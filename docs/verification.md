@@ -83,37 +83,42 @@ Measured with PicoGK 2.4.1 on one Windows x64 PC. The tests repeat most of these
 
 ### Minimum wall and gap
 
-From every triangle of the surface, Patina goes straight in until it reaches the opposite face, or straight out for a gap. It counts the distance if the two faces are within 15° of parallel. Corners don't count, because their faces aren't parallel.
+From every triangle of the surface, Patina goes straight in until it reaches the opposite face, or straight out for a gap. If the two faces are within 15° of parallel, that is the width of a wall or a gap. Ordinary corners don't count, because their faces aren't parallel.
 
 We first planned to shrink the part by half the limit, grow it back, and see what disappeared. That also removes every sharp corner: a bracket with lattice walls of about 1.6 mm lost 2% of its volume at a limit of 1 mm.
 
 | Result | When |
 | --- | --- |
 | Pass | Nothing narrower than the limit is found, and the limit is at least 3 voxels |
-| Fail | A wall or gap is narrower than the limit by more than 0.75 voxels |
-| Inconclusive | It is closer to the limit than that, it is a sharp edge, or the voxels are too large |
+| Fail | A wall or gap is narrower than the limit by more than 0.75 voxels, even if only part of it is |
+| Inconclusive | It is closer to the limit than that, it is a sharp edge, a blade or a tiny sliver, or the voxels are too large |
 
-**Sharp edges.** Where a lattice is cut off, the cut and a wall meet in an edge that runs down to nothing. On the exact shape, 454 of 455 cut lattices had places thinner than the limit, so these are not false alarms, but they aren't walls either. Patina lists them and is inconclusive. A rim avoids them. It tells them apart by evenness: following the place out to where the faces are 60° apart, a sharp edge's narrowest tenth is less than 0.7 of its widest.
+**Sharp edges.** Where a lattice is cut off, the cut and a wall meet in an edge that runs down to nothing. On the exact shape, 454 of 455 cut lattices had places thinner than the limit, so these are not false alarms, but they aren't walls either. Patina lists them and is inconclusive. A rim avoids them. A place counts as a sharp edge if both of these are true, following it out to where the faces are 60° apart:
+
+- Its narrowest tenth is less than 0.7 of its widest.
+- Its widest tenth reaches at least 0.7 of the limit. A tapered rib that is thin all over stops short of that, so it fails.
+
+**Blades,** whose faces are 15° to 30° apart, are thin near the tip and are also inconclusive. **Slivers** with less area than a square as wide as they are thick are too small to tell a wall from an edge.
 
 We tried it on random parts that were not used to choose these numbers, at 0.25 mm and 0.5 mm voxels:
 
 | | Pass | Fail | Inconclusive |
 | --- | --- | --- | --- |
-| 199 walls, rods, webs, pins, slots and holes, more than 0.75 voxels under the limit | 0 | 189 | 10 |
-| 169 just under the limit | 0 | 6 | 163 |
-| 257 at or over the limit | 217 | 0 | 40 |
-| 66 lattices with thick enough walls, cut by a box or ball | 1 | 1 | 64 |
+| 240 walls, rods, webs, pins, slots and holes, more than 0.75 voxels under the limit | 0 | 240 | 0 |
+| 184 just under the limit | 0 | 8 | 176 |
+| 288 at or over the limit | 253 | 0 | 35 |
+| 34 lattices with thick enough walls, cut by a box or ball | 0 | 1 | 33 |
 
 All of the parts in this table had at least 3 voxels across the limit. With 2 to 3, some features thinner than one voxel were missed, which is why such a result is never a pass.
 
 **What it doesn't cover**
 
 - **A wall too thin for the voxels** is missing from the part, so nothing can find it.
-- **A tiny sliver at a sharp edge** can be missed, as in the lattice above that passed.
-- **Faces more than 15° apart** count as a corner, even when the solid between them is thin near the tip.
-- **Widths are read slightly small,** by up to 0.65 voxels on thin rods and holes, and by almost nothing on flat walls.
+- **A tiny sliver at a sharp edge** can be missed. In an earlier trial, 1 of 66 cut lattices passed.
+- **Faces more than 30° apart** count as a corner, even though the solid between them is thin near the tip.
+- **Widths are read slightly small** on thin rods and holes: by up to 0.4 voxels near the limit, and 0.8 far below it. On flat walls the error is almost nothing.
 
-On the 100 mm lattice above, walls took 6 s at a limit of 1 mm and 13 s at 2.5 mm, and gaps 5 s. Checking both needed up to 3.0 GB. Measured on one Windows x64 PC.
+On the 100 mm lattice above, walls took 8 s at a limit of 1 mm and 21 s at 2.5 mm, and gaps 5 s. Checking both needed up to 3.2 GB. Measured on one Windows x64 PC.
 
 ## Level 2: formulas
 

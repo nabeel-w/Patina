@@ -15,7 +15,10 @@ public sealed record Piece(double VolumeMm3, Vector3 MinMm, Vector3 MaxMm);
 /// <param name="NarrowMm">A tenth of the area is narrower than this, including the edges around it.</param>
 /// <param name="WideMm">Nine tenths of the area is narrower than this, including the edges around it.</param>
 /// <param name="PositionMm">A point in the middle of it.</param>
-public sealed record ThinPlace(double TypicalMm, double NarrowMm, double WideMm, Vector3 PositionMm);
+/// <param name="AreaMm2">Of the nearly parallel faces, on both sides.</param>
+/// <param name="IsParallel">False for a blade, whose faces are 15° to 30° apart.</param>
+public sealed record ThinPlace(
+    double TypicalMm, double NarrowMm, double WideMm, Vector3 PositionMm, double AreaMm2, bool IsParallel);
 
 /// <summary>
 /// Checks on the exported part. They apply only to that file: another voxel size gives another file, which needs its own
@@ -32,11 +35,14 @@ public static class PartChecks
     /// <summary>With fewer voxels across the limit, a thin wall can be missed. None was with this many, in our trial.</summary>
     public const double LeastVoxelsAcross = 3;
 
-    // Widths are read up to 0.65 voxels too small, on thin rods and holes. Anything this close to the limit isn't certain.
+    // Rods and holes near the limit are read up to 0.4 voxels too small. Anything this close to it isn't certain.
     private const double WidthErrorVoxels = 0.75;
 
     // Where two faces meet at a sharp edge, the width runs down to nothing. A wall keeps at least this share of its width.
     private const double LeastEvenness = 0.7;
+
+    // An edge widens until it reaches the limit. Something that stops short of it, by this share, is a thin wall.
+    private const double LeastReach = 0.7;
 
     private const int MostPiecesListed = 5;
 
@@ -114,36 +120,41 @@ public static class PartChecks
         return new("single_body", Outcome.Fail, [pieces.Count], "", explanation, method);
     }
 
-    /// <param name="places">Every wall thinner than the limit.</param>
-    public static CheckResult MinWall(IReadOnlyList<ThinPlace> places, double voxelSizeMm, double minMm) =>
-        MinWidth("min_wall", "wall", "thin", places, voxelSizeMm, minMm);
+    /// <param name="find">Finds every wall thinner than a limit in mm. It is called with this limit, and a little less.</param>
+    public static CheckResult MinWall(Func<double, IReadOnlyList<ThinPlace>> find, double voxelSizeMm, double minMm) =>
+        MinWidth("min_wall", "wall", "thin", find, voxelSizeMm, minMm);
 
-    /// <param name="places">Every gap, slot or hole narrower than the limit.</param>
-    public static CheckResult MinGap(IReadOnlyList<ThinPlace> places, double voxelSizeMm, double minMm) =>
-        MinWidth("min_gap", "gap", "narrow", places, voxelSizeMm, minMm);
+    /// <param name="find">Finds every gap, slot or hole narrower than a limit in mm, as for a wall.</param>
+    public static CheckResult MinGap(Func<double, IReadOnlyList<ThinPlace>> find, double voxelSizeMm, double minMm) =>
+        MinWidth("min_gap", "gap", "narrow", find, voxelSizeMm, minMm);
 
     private static CheckResult MinWidth(
-        string check, string what, string narrow, IReadOnlyList<ThinPlace> places, double voxelSizeMm, double minMm)
+        string check, string what, string narrow, Func<double, IReadOnlyList<ThinPlace>> find, double voxelSizeMm, double minMm)
     {
         Limit(minMm, nameof(minMm));
         Limit(voxelSizeMm, nameof(voxelSizeMm));
-        var method = $"Distance straight through each {what} to the opposite face, where the two are within 15° of parallel, in " +
+        var method = $"Distance straight through each {what} to the opposite face, where the two are within 15° of parallel, or 30° for a blade, in " +
             $"the exported part, built with {Number(voxelSizeMm)} mm voxels. A {what} too {narrow} for the voxels is not in the " +
             "part, so it can't be found.";
         CheckResult Result(Outcome outcome, IReadOnlyList<ThinPlace> about, string explanation) => new(
             check, outcome, about.Count > 0 ? [about.Min(place => place.TypicalMm)] : [], "mm", explanation, method);
 
-        if (places.Any(place => !double.IsFinite(place.NarrowMm + place.TypicalMm + place.WideMm) || place.NarrowMm <= 0))
+        var places = find(minMm);
+        // Looked for on its own, a very thin patch in a wall that is almost thick enough isn't averaged away.
+        var clearlyMm = minMm - WidthErrorVoxels * voxelSizeMm;
+        var clearly = places.Count > 0 && clearlyMm > 0 ? find(clearlyMm) : [];
+        if (places.Concat(clearly).Any(place =>
+            !double.IsFinite(place.NarrowMm + place.TypicalMm + place.WideMm + place.AreaMm2) || place.NarrowMm <= 0))
             return new(check, Outcome.Inconclusive, [], "mm", $"A {what} could not be measured. Build the part again.", method);
 
         var limit = $"the limit of {Number(minMm)} mm";
-        var too = places.Where(place => IsEven(place) && place.TypicalMm < minMm - WidthErrorVoxels * voxelSizeMm).ToList();
+        var too = clearly.Where(place => IsWall(place, clearlyMm)).ToList();
         if (too.Count > 0)
         {
             return Result(Outcome.Fail, too,
                 $"{Count(too.Count, what)} narrower than {limit}: {List(too)}. Make {(too.Count == 1 ? "it" : "them")} wider.");
         }
-        var close = places.Where(IsEven).ToList();
+        var close = places.Where(place => IsWall(place, minMm)).ToList();
         if (close.Count > 0)
         {
             return Result(Outcome.Inconclusive, close,
@@ -165,7 +176,10 @@ public static class PartChecks
         return Result(Outcome.Pass, [], $"No {what} narrower than {limit} was found.");
     }
 
-    private static bool IsEven(ThinPlace place) => place.NarrowMm >= LeastEvenness * place.WideMm;
+    // Otherwise it is an edge, or too small to tell: less than a square as wide as the place is thick.
+    private static bool IsWall(ThinPlace place, double limitMm) =>
+        place.IsParallel && place.AreaMm2 >= place.TypicalMm * place.TypicalMm &&
+        (place.NarrowMm >= LeastEvenness * place.WideMm || place.WideMm < LeastReach * limitMm);
 
     private static string Count(int count, string what) => count == 1 ? $"1 {what} is" : $"{count} {what}s are";
 

@@ -256,6 +256,39 @@ public sealed class GeometryTests : IDisposable
     }
 
     [Fact]
+    public void Finds_a_thin_patch_inside_a_wall_that_is_almost_thick_enough()
+    {
+        using var part = Reopen(0.25f, library => Shape(library, 17, p =>
+        {
+            p = Vector3.Transform(p, Turn);
+            return Math.Max(InBox(p, 20, 20, 1.4f), -InBox(p - new Vector3(3, 3, 1.2f), 6, 6, 2.8f));
+        }));
+
+        Assert.InRange(Assert.Single(part.FindThinWalls(1.5)).TypicalMm, 1.35, 1.42);
+        Assert.InRange(Assert.Single(part.FindThinWalls(1.3)).TypicalMm, 0.45, 0.52);
+        Assert.InRange(Assert.Single(part.FindThinWalls(1.5)).TypicalMm, 1.35, 1.42);
+    }
+
+    [Theory]
+    [InlineData(12, true, true)]
+    [InlineData(20, true, false)]
+    [InlineData(40, false, false)]
+    public void Finds_blades_but_not_ordinary_corners(float degrees, bool isFound, bool isParallel)
+    {
+        var (sin, cos) = MathF.SinCos(degrees * MathF.PI / 360);
+        using var part = Reopen(0.25f, library => Shape(library, 14, p =>
+        {
+            p = Vector3.Transform(p, Turn);
+            return Math.Max(Math.Abs(p.Y) * cos + (p.X - 6) * sin, Math.Max(-p.X - 6, Math.Abs(p.Z) - 6));
+        }));
+
+        var walls = part.FindThinWalls(1.5);
+
+        Assert.Equal(isFound, walls.Count > 0);
+        Assert.All(walls, wall => Assert.Equal(isParallel, wall.IsParallel));
+    }
+
+    [Fact]
     public void Refuses_to_look_for_thin_places_in_a_broken_surface()
     {
         using var part = Reopen(0.5f, library => Shape(library, 8, p => p.Z));

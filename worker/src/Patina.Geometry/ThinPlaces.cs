@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Numerics;
 using PicoGK;
 
@@ -10,29 +11,43 @@ namespace Patina.Geometry;
 /// </summary>
 internal sealed class ThinPlaces
 {
-    // Faces that meet at a corner are never this close to parallel, unless the corner is as sharp as a blade.
+    // Two faces this close to parallel make a wall, or a gap.
     private static readonly float Parallel15 = MathF.Cos(15 * MathF.PI / 180);
+
+    // Between the two, it is a blade: thin near its tip, but not a wall. Ordinary corners are blunter.
+    private static readonly float Blade30 = MathF.Cos(30 * MathF.PI / 180);
 
     // Followed out this far, a wall still ends in a rim, but a sharp edge runs down to nothing.
     private static readonly float Around60 = MathF.Cos(60 * MathF.PI / 180);
 
+    private enum Facing : byte { Around, Blade, Parallel }
+
     private const int Bins = 200;
 
+    // Distances are kept in square tiles. Those with one value, deep inside or far outside, share a tile.
+    private const int TileBits = 4, TileSide = 1 << TileBits, InTile = TileSide - 1;
+
     private readonly float _voxel;
-    private readonly float[] _distances;
-    private readonly int _countX, _countY, _countZ;
+    private readonly float[]?[] _tiles;
+    private readonly int _countX, _countY, _countZ, _tilesX, _tilesY;
     private readonly Vector3 _origin;
 
-    /// <summary>Copies the distances out of PicoGK, at 4 bytes for each voxel in the box, because reading them one by one is slow.</summary>
+    // The last search, because a check looks at the same walls with two limits.
+    private (Mesh Surface, bool Gaps, float Limit, float[] Widths, Vector3[] Middles, Facing[] Facings)? _last;
+
+    /// <summary>Copies the distances out of PicoGK, because reading them one by one is slow.</summary>
     public ThinPlaces(Voxels voxels)
     {
         _voxel = voxels.fVoxelSize;
         voxels.GetVoxelDimensions(out var x, out var y, out var z, out _countX, out _countY, out _countZ);
         _origin = new Vector3(x, y, z);
-        var size = (long)_countX * _countY * _countZ;
-        if (size > Array.MaxLength)
+        _tilesX = (_countX + InTile) >> TileBits;
+        _tilesY = (_countY + InTile) >> TileBits;
+        var count = (long)_tilesX * _tilesY * _countZ;
+        if (count > Array.MaxLength)
             throw new PartException("The part is too large to search for thin places. Use a larger voxel size.");
-        _distances = new float[size];
+        _tiles = new float[]?[count];
+        var shared = new ConcurrentDictionary<float, float[]>();
         // PicoGK only reads here, so slices can be copied side by side. One at a time, a 100 mm lattice took 9 s.
         var damaged = false;
         Parallel.For(0, _countZ, () => voxels.imgAllocateSlice(out _, Voxels.ESliceAxis.Z), (k, _, slice) =>
@@ -41,33 +56,62 @@ internal sealed class ThinPlaces
             // Something that isn't a number would never count as reaching a face, and so would hide a thin place.
             if (!Array.TrueForAll(slice.m_afValues, float.IsFinite))
                 Volatile.Write(ref damaged, true);
-            // Slices are stored from the highest y down.
-            for (var j = 0; j < _countY; j++)
-                Array.Copy(slice.m_afValues, (_countY - 1 - j) * _countX, _distances, Index(0, j, k), _countX);
+            else
+                CopySlice(slice.m_afValues, k, shared);
             return slice;
         }, _ => { });
         if (damaged)
             throw new PartException("The voxels are damaged, so thin places can't be found.");
     }
 
+    private void CopySlice(float[] values, int k, ConcurrentDictionary<float, float[]> shared)
+    {
+        Span<float> tile = stackalloc float[TileSide * TileSide];
+        for (var tileY = 0; tileY < _tilesY; tileY++)
+        {
+            for (var tileX = 0; tileX < _tilesX; tileX++)
+            {
+                int left = tileX << TileBits, low = tileY << TileBits;
+                tile.Fill(3 * _voxel); // Beyond the last voxel is outside.
+                for (var j = 0; j < Math.Min(TileSide, _countY - low); j++)
+                {
+                    // Slices are stored from the highest y down.
+                    values.AsSpan((_countY - 1 - low - j) * _countX + left, Math.Min(TileSide, _countX - left))
+                        .CopyTo(tile[(j << TileBits)..]);
+                }
+                var first = tile[0];
+                _tiles[((long)k * _tilesY + tileY) * _tilesX + tileX] = tile.ContainsAnyExcept(first)
+                    ? tile.ToArray()
+                    : shared.GetOrAdd(first, value => Enumerable.Repeat(value, TileSide * TileSide).ToArray());
+            }
+        }
+    }
+
     public IReadOnlyList<ThinPlace> Find(Mesh surface, float limit, bool gaps)
     {
         var count = surface.nTriangleCount();
-        var widths = new float[count];
-        var middles = new Vector3[count];
-        var parallel = new bool[count];
-        Parallel.For(0, count, i =>
+        if (_last is not { } last || last.Surface != surface || last.Gaps != gaps || last.Limit < limit)
         {
-            surface.GetTriangle(i, out var a, out var b, out var c);
-            widths[i] = Width((a + b + c) / 3, limit, gaps ? 1 : -1, out middles[i], out parallel[i]);
-        });
+            _last = null; // So that the old search can be freed first.
+            last = (surface, gaps, limit, new float[count], new Vector3[count], new Facing[count]);
+            Parallel.For(0, count, i =>
+            {
+                surface.GetTriangle(i, out var a, out var b, out var c);
+                // PicoGK sometimes squeezes a triangle into a line or a point, which has no direction and no area.
+                last.Widths[i] = Vector3.Cross(b - a, c - a) == Vector3.Zero
+                    ? float.NaN
+                    : Width((a + b + c) / 3, limit, gaps ? 1 : -1, out last.Middles[i], out last.Facings[i]);
+            });
+            _last = last;
+        }
+        var (widths, middles, facings) = (last.Widths, last.Middles, last.Facings);
 
         // Both faces of a wall share the same middle, so grouping by where the middle is reports each wall once.
         var places = new List<ThinPlace>();
         var cells = new Dictionary<(int, int, int), List<int>>();
         for (var i = 0; i < count; i++)
         {
-            if (float.IsNaN(widths[i]))
+            if (!(widths[i] < limit)) // Also when it isn't a number.
                 continue;
             var cell = Cell(middles[i], limit);
             if (!cells.TryGetValue(cell, out var list))
@@ -91,21 +135,24 @@ internal sealed class ThinPlaces
                             if (cells.ContainsKey((x + dx, y + dy, z + dz)))
                                 waiting.Enqueue((x + dx, y + dy, z + dz));
             }
-            if (group.Any(i => parallel[i]))
-                places.Add(Describe(group));
+            if (group.Count == 0)
+                continue; // Already part of an earlier place.
+            var best = group.Max(i => facings[i]);
+            if (best != Facing.Around)
+                places.Add(Describe(group, best));
         }
         return [.. places.OrderByDescending(place => place.AreaMm2)];
 
-        ThinPlace Describe(List<int> group)
+        ThinPlace Describe(List<int> group, Facing best)
         {
-            var faces = group.Where(i => parallel[i]).ToList();
+            var faces = group.Where(i => facings[i] == best).ToList();
             var centre = Vector3.Zero;
             foreach (var i in faces)
                 centre += middles[i] / faces.Count;
             var typical = Share(faces, 0.5, out var area);
             var at = faces.Where(i => widths[i] <= typical + limit / Bins).DefaultIfEmpty(faces[0])
                 .MinBy(i => Vector3.DistanceSquared(middles[i], centre));
-            return new ThinPlace(typical, Share(group, 0.1, out _), Share(group, 0.9, out _), middles[at], area);
+            return new ThinPlace(typical, Share(group, 0.1, out _), Share(group, 0.9, out _), middles[at], area, best == Facing.Parallel);
         }
 
         // The width that this share of the area is below.
@@ -132,10 +179,10 @@ internal sealed class ThinPlaces
     }
 
     /// <summary>The distance to the opposite face, or NaN if it isn't under the limit or doesn't face back at all.</summary>
-    private float Width(Vector3 from, float limit, int sign, out Vector3 middle, out bool parallel)
+    private float Width(Vector3 from, float limit, int sign, out Vector3 middle, out Facing facing)
     {
         middle = default;
-        parallel = false;
+        facing = Facing.Around;
         var normal = Normal(from);
         var direction = normal * sign;
         var step = _voxel / 2;
@@ -157,9 +204,9 @@ internal sealed class ThinPlaces
             }
         }
         middle = from + direction * (width / 2);
-        var facing = -Vector3.Dot(normal, Normal(from + direction * width));
-        parallel = facing >= Parallel15;
-        return width < limit && facing >= Around60 ? width : float.NaN;
+        var towards = -Vector3.Dot(normal, Normal(from + direction * width));
+        facing = towards >= Parallel15 ? Facing.Parallel : towards >= Blade30 ? Facing.Blade : Facing.Around;
+        return width < limit && towards >= Around60 ? width : float.NaN;
     }
 
     private static (int, int, int) Cell(Vector3 point, float size) =>
@@ -188,7 +235,7 @@ internal sealed class ThinPlaces
     private static float Mix(float a, float b, float share) => a + (b - a) * share;
 
     private float Value(int x, int y, int z) =>
-        x < 0 || y < 0 || z < 0 || x >= _countX || y >= _countY || z >= _countZ ? 3 * _voxel : _distances[Index(x, y, z)];
-
-    private long Index(int x, int y, int z) => ((long)z * _countY + y) * _countX + x;
+        x < 0 || y < 0 || z < 0 || x >= _countX || y >= _countY || z >= _countZ
+            ? 3 * _voxel
+            : _tiles[((long)z * _tilesY + (y >> TileBits)) * _tilesX + (x >> TileBits)]![((y & InTile) << TileBits) | (x & InTile)];
 }
