@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" Version="4.0.4" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Patina.Preview/Patina.Preview.csproj" />
+    <!-- Only the tests use PicoGK, to draw a real part. -->
+    <ProjectReference Include="../../src/Patina.Geometry/Patina.Geometry.csproj" />
+  </ItemGroup>
+</Project>

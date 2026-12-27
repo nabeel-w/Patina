@@ -1,6 +1,6 @@
 # Architecture
 
-> **Status:** mostly planned. `patina build` and the [geometry worker](#the-geometry-worker) can build a model, with limits but without a sandbox yet. The other parts below are skeletons or not started, unless a section says otherwise. See [what works today](../README.md#what-works-today).
+> **Status:** mostly planned. `patina build` and the [geometry worker](#the-geometry-worker) can build a model, with limits but without a sandbox yet, and [preview images](#preview-images) can be drawn from the result. The other parts below are skeletons or not started, unless a section says otherwise. See [what works today](../README.md#what-works-today).
 
 ## Overview
 
@@ -109,6 +109,25 @@ What a model prints is returned as a log and is never treated as a result.
 | Measure and write the STL | 0.26 s | 1.0 s |
 
 Measured on one Apple Silicon Mac, two or three builds each.
+
+## Preview images
+
+**Built** as a library, `Patina.Preview`. The worker has no message for it yet, so nothing calls it.
+
+It reads the STL from a build and draws a PNG in plain C#, without PicoGK or a graphics library. It therefore needs no window, display or graphics card, and works the same on every platform.
+
+- **Angles:** six named sides, an isometric view, or any direction. There is no perspective, and each image comes with its scale in mm per pixel.
+- **Section cuts:** one flat cut across X, Y or Z. The side nearer the viewer is removed, and solid material is shown in copper.
+- **Failed areas:** striped, with a ring and a cross. If an area is hidden, its ring is dashed and the result says so, so that nobody mistakes a hidden failure for a clean part.
+
+An image has no text, so whatever shows it must add the word "Fail" and the numbers. Images are only for looking at: no check uses them.
+
+| Example bracket, `Plate` = 6 mm | 0.5 mm voxels | 0.25 mm voxels |
+| --- | --- | --- |
+| Triangles | 324,168 | 1,331,840 |
+| Draw at 800 × 600 | 0.15 s or less | 0.2 s or less |
+
+Measured on one Windows 11 x64 PC, three images each.
 
 ## Projects on disk
 
