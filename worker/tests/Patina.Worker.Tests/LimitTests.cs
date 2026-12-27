@@ -30,7 +30,7 @@ public class LimitTests
     [InlineData("var all = new List<Voxels>(); while (true) all.Add(Voxels.voxSphere(lib, Vector3.Zero, 200f));")]
     public async Task A_model_that_uses_too_much_memory_is_stopped_and_the_next_build_works(string body)
     {
-        await using var worker = await WorkerProcess.Start();
+        await using var worker = await WorkerProcess.Start(unscreened: true);
         worker.Limits = worker.Limits with { MemoryMb = 512 };
 
         var error = await worker.FailToBuild(Models.WithBuild(body));
@@ -47,7 +47,7 @@ public class LimitTests
     [InlineData("var t = new System.Threading.Thread(() => GC.KeepAlive(new byte[600_000_000])); t.Start(); t.Join(); return null;", "")]
     public async Task Running_out_of_memory_is_recognised_wherever_it_happens(string body, string expected)
     {
-        await using var worker = await WorkerProcess.Start();
+        await using var worker = await WorkerProcess.Start(unscreened: true);
         worker.Limits = worker.Limits with { MemoryMb = 512 };
 
         var error = await worker.FailToBuild(Models.WithBuild(body));

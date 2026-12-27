@@ -11,7 +11,7 @@ public static class Builder
     // A timer can't be set for longer than about 49 days.
     private const double LongestSeconds = 7 * 24 * 60 * 60;
 
-    public static async Task<BuildResult> Build(ISandbox sandbox, BuildParams request, Action<Stage> progress, CancellationToken cancel)
+    public static async Task<BuildResult> Build(ISandbox sandbox, bool screen, BuildParams request, Action<Stage> progress, CancellationToken cancel)
     {
         sandbox.EnsureAvailable();
         var limits = request.Limits;
@@ -24,7 +24,7 @@ public static class Builder
         deadline.CancelAfter(TimeSpan.FromSeconds(limits.TimeSeconds));
         try
         {
-            return await BuildWithin(sandbox, request, progress, deadline.Token);
+            return await BuildWithin(sandbox, screen, request, progress, deadline.Token);
         }
         catch (OperationCanceledException error) when (!cancel.IsCancellationRequested)
         {
@@ -44,7 +44,7 @@ public static class Builder
         Log = log,
     };
 
-    private static async Task<BuildResult> BuildWithin(ISandbox sandbox, BuildParams request, Action<Stage> progress, CancellationToken cancel)
+    private static async Task<BuildResult> BuildWithin(ISandbox sandbox, bool screen, BuildParams request, Action<Stage> progress, CancellationToken cancel)
     {
         var memoryMb = request.Limits.MemoryMb;
         var programs = new ChildProcess(sandbox, memoryMb);
@@ -54,7 +54,7 @@ public static class Builder
 
         progress(Stage.Compile);
         var clock = Stopwatch.StartNew();
-        var model = ModelCompiler.Compile(await ReadModel(request.ModelPath, cancel), cancel);
+        var model = ModelCompiler.Compile(await ReadModel(request.ModelPath, cancel), screen, cancel);
         var parameters = ParameterValues.Resolve(model.Parameters, request.Parameters);
         SizeLimit.CheckVoxelCount(model.MaxSize, voxelSize, memoryMb);
         var compileSeconds = Lap(clock);

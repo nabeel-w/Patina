@@ -24,13 +24,13 @@ public sealed class WorkerProcess : IAsyncDisposable
     public static string Launcher { get; } = Path.Combine(Models.Repository, "sandbox/target/release/patina-sandbox");
 
     /// <summary>
-    /// The real worker with its sandbox on macOS. Other systems have no sandbox yet, so they use the unprotected worker.
-    /// Tests of what happens without a sandbox can ask for that one anywhere.
+    /// On macOS, the real worker. Other systems have no sandbox yet, so they use the unprotected worker. Tests can ask for
+    /// less protection: <paramref name="unscreened"/> keeps the sandbox, and <paramref name="unprotected"/> has neither.
     /// </summary>
-    public static Task<WorkerProcess> Start(bool initialize = true, bool unprotected = false) =>
-        unprotected || !OperatingSystem.IsMacOS()
-            ? Start(initialize, "patina-unprotected-worker")
-            : Start(initialize, "patina-worker", "--sandbox", Launcher);
+    public static Task<WorkerProcess> Start(bool initialize = true, bool unscreened = false, bool unprotected = false) =>
+        unprotected || !OperatingSystem.IsMacOS() ? Start(initialize, "patina-unprotected-worker")
+        : unscreened ? Start(initialize, "patina-unprotected-worker", Launcher)
+        : Start(initialize, "patina-worker", "--sandbox", Launcher);
 
     public static async Task<WorkerProcess> Start(bool initialize, string name, params string[] arguments)
     {

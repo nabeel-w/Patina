@@ -7,21 +7,22 @@ using Patina.Protocol;
 namespace Patina.Worker;
 
 /// <summary>Reads one message per line and answers. Builds run side by side, so a cancel is seen while they work.</summary>
-public sealed class Server(TextReader input, TextWriter output, ISandbox sandbox)
+/// <param name="screen">Whether <see cref="ModelScreen"/> checks each model. Always true outside tests.</param>
+public sealed class Server(TextReader input, TextWriter output, ISandbox sandbox, bool screen)
 {
     private readonly ConcurrentDictionary<int, CancellationTokenSource> _running = new();
     private readonly Lock _writing = new();
     private bool _initialized;
 
     /// <summary>Answers messages on standard input and output until the core closes them.</summary>
-    public static async Task Serve(ISandbox sandbox)
+    public static async Task Serve(ISandbox sandbox, bool screen)
     {
         var utf8 = new UTF8Encoding(false);
         var input = new StreamReader(Console.OpenStandardInput(), utf8);
         var output = new StreamWriter(Console.OpenStandardOutput(), utf8) { NewLine = "\n" };
         // Standard output carries only messages. Anything else printed by accident goes to standard error.
         Console.SetOut(Console.Error);
-        await new Server(input, output, sandbox).Run();
+        await new Server(input, output, sandbox, screen).Run();
     }
 
     /// <summary>Returns when the core closes our input, after stopping any build.</summary>
@@ -119,7 +120,7 @@ public sealed class Server(TextReader input, TextWriter output, ISandbox sandbox
             Action answer;
             try
             {
-                var result = await Builder.Build(sandbox, parameters, stage => Progress(id, stage), source.Token);
+                var result = await Builder.Build(sandbox, screen, parameters, stage => Progress(id, stage), source.Token);
                 answer = () => Reply(id, result);
             }
             catch (OperationCanceledException)

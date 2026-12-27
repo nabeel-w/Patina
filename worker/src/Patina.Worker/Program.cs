@@ -4,11 +4,11 @@ using Patina.Worker;
 switch (args)
 {
     case []:
-        await Server.Serve(new Sandbox(null));
+        await Server.Serve(new Sandbox(null), screen: true);
         return 0;
 
     case ["--sandbox", var launcher]:
-        await Server.Serve(new Sandbox(launcher));
+        await Server.Serve(new Sandbox(launcher), screen: true);
         return 0;
 
     case [Measurement.Command]:
