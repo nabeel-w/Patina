@@ -74,6 +74,6 @@ Optimiser, design comparison, fluid flow, more simulation types, ARM on Windows 
 | Simulation is too slow or uses too much memory | Coarse size while iterating, fine size only to confirm, GPU if needed |
 | The agent games the simulation, for example by moving a load | Loads, supports and limits are locked in the tools |
 | Voxel stress misleads people | Three-state results, published errors, clear limits |
-| Windows sandboxing proves difficult | Approval fallback until it is ready |
+| Windows sandboxing proves difficult | Patina refuses to build on Windows until it is ready |
 | PicoGK 3.x breaks us | Pinned version and an adapter |
 | Larger projects add PicoGK support | Focus on trustworthy checks, which are harder to copy than an interface |

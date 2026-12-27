@@ -1,16 +1,14 @@
-using System.Text;
 using Patina.Geometry;
 using Patina.Worker;
 
 switch (args)
 {
     case []:
-        var utf8 = new UTF8Encoding(false);
-        var input = new StreamReader(Console.OpenStandardInput(), utf8);
-        var output = new StreamWriter(Console.OpenStandardOutput(), utf8) { NewLine = "\n" };
-        // Standard output carries only messages. Anything else printed by accident goes to standard error.
-        Console.SetOut(Console.Error);
-        await new Server(input, output).Run();
+        await Server.Serve(new Sandbox(null));
+        return 0;
+
+    case ["--sandbox", var launcher]:
+        await Server.Serve(new Sandbox(launcher));
         return 0;
 
     case [Measurement.Command]:
@@ -21,6 +19,8 @@ switch (args)
         return 0;
 
     default:
-        Console.Error.WriteLine("Usage: patina-worker [--version]\n\nWith no arguments, it reads JSON-RPC messages from standard input.");
+        Console.Error.WriteLine(
+            "Usage: patina-worker --sandbox <path of patina-sandbox>\n       patina-worker --version\n\n" +
+            "The first reads JSON-RPC messages from standard input.");
         return 2;
 }

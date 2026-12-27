@@ -107,7 +107,7 @@ public class BuildTests
     [Fact]
     public void Models_cannot_use_the_worker()
     {
-        var source = Good.Replace("return Sphere(lib);", "Patina.Worker.Builder.Build(null, null, default); return null;");
+        var source = Good.Replace("return Sphere(lib);", "Patina.Worker.Builder.Build(null, null, null, default); return null;");
 
         Assert.Throws<BuildException>(() => ModelCompiler.Compile(source, TestContext.Current.CancellationToken));
     }
@@ -193,7 +193,7 @@ public class BuildTests
     public async Task A_program_left_running_by_a_model_does_not_block_the_build()
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Uses sleep.");
-        await using var worker = await WorkerProcess.Start();
+        await using var worker = await WorkerProcess.Start(unprotected: true);
 
         var result = await worker.Build(Models.WithBuild(
             "System.Diagnostics.Process.Start(\"/bin/sleep\", \"20\"); Console.WriteLine(\"started\"); return Sphere(lib);"));
@@ -208,7 +208,7 @@ public class BuildTests
     public async Task A_link_in_place_of_the_part_is_refused(string body)
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Creating links on Windows needs extra rights.");
-        await using var worker = await WorkerProcess.Start();
+        await using var worker = await WorkerProcess.Start(unprotected: true);
 
         var error = await worker.FailToBuild(Models.WithBuild($"{body} Environment.Exit(0); return null;"));
 

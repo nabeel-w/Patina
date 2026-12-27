@@ -1,0 +1,41 @@
+; The macOS sandbox for one build. Everything is refused unless a line below allows it: no network, no system
+; services, no other programs, no information about other processes.
+;
+; Paths arrive as parameters, never as text in this file, so a strange file name can't add a rule.
+(version 1)
+(deny default)
+
+; The program itself. It replaces the launcher, so no second process is needed, and none is allowed.
+(allow process-exec (literal (param "PROGRAM")))
+
+; Refused by name, because "deny default" doesn't cover listing processes.
+(deny process-info*)
+(allow process-info* (target self))
+
+; Crashing on purpose, as .NET does after a fatal error, sends a signal to itself.
+(allow signal (target self))
+
+; What any program needs to start.
+(allow file-read* file-map-executable
+    (subpath "/usr/lib")
+    (subpath "/System/Library")
+    (subpath "/System/Cryptexes")
+    (subpath "/System/Volumes/Preboot/Cryptexes"))
+(allow file-read*
+    (literal "/")
+    (literal "/dev/null")
+    (literal "/dev/random")
+    (literal "/dev/urandom"))
+
+; Facts about the machine, such as page size and number of cores. Not kern.proc*, which describes other programs.
+(allow sysctl-read
+    (sysctl-name-prefix "hw.")
+    (sysctl-name "kern.argmax")
+    (sysctl-name "kern.osproductversion")
+    (sysctl-name "kern.osrelease")
+    (sysctl-name "kern.ostype")
+    (sysctl-name "kern.osversion")
+    (sysctl-name "kern.osvariant_status")
+    (sysctl-name "kern.secure_kernel")
+    (sysctl-name "kern.usrstack64")
+    (sysctl-name "kern.version"))

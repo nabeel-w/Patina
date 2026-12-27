@@ -184,6 +184,12 @@
           "Patina.Sdk": "[0.0.0, )"
         }
       },
+      "patina-unprotected-worker": {
+        "type": "Project",
+        "dependencies": {
+          "patina-worker": "[0.0.0, )"
+        }
+      },
       "patina-worker": {
         "type": "Project",
         "dependencies": {

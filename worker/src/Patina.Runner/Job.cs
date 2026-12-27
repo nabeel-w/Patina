@@ -8,6 +8,21 @@ public sealed record Job(
     float VoxelSizeMm,
     IReadOnlyDictionary<string, double> Parameters);
 
+public static class StartMarker
+{
+    /// <summary>
+    /// The first line a program prints, before it touches anything from a model. It proves that the sandbox launcher
+    /// handed over, so a model that ends with the launcher's own exit code can't pass itself off as the launcher.
+    /// </summary>
+    public const string Line = "patina-started\n";
+
+    public static void Print()
+    {
+        Console.Out.Write(Line);
+        Console.Out.Flush();
+    }
+}
+
 public static class RunnerExitCodes
 {
     /// <summary>The model threw an exception, which is described on standard error.</summary>

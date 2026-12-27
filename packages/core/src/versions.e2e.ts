@@ -29,45 +29,68 @@ async function patina(...args: string[]) {
   return { output, errors, code };
 }
 
-test("saves two versions, goes back to the first and rebuilds it exactly", async () => {
-  const model = await Bun.file(join(folder, "model/Bracket.cs")).text();
-  expect((await patina("save", "--voxel", "1", "--note", "first")).code).toBe(0);
-  await Bun.write(join(folder, "model/Bracket.cs"), model.replace("60, 40, Plate", "50, 40, Plate"));
-  expect((await patina("save", "--voxel", "1", "--param", "Plate=6")).code).toBe(0);
+// Other systems have no sandbox yet, so nothing may run there.
+const onMac = test.if(process.platform === "darwin");
 
-  const { output } = await patina("compare", "1", "2");
-  expect(output).toContain("Model         changed");
-  expect(output).toContain("Plate: 5 → 6");
-  expect(output).toContain("60.0 × 40.0 × 60.0 mm → 50.0 × 40.0 × 60.0 mm");
-
-  expect((await patina("restore", "1")).code).toBe(0);
-  expect(await Bun.file(join(folder, "model/Bracket.cs")).text()).toBe(model);
-  await rm(join(folder, "versions/0001/part.vdb"));
-  const rebuilt = await patina("rebuild", "1");
-  expect(rebuilt.code).toBe(0);
-  expect(rebuilt.output).toContain("is identical");
-  expect(rebuilt.output).toContain("have been replaced");
-  expect((await patina("rebuild", "1")).output).toBe("Version 1 was rebuilt, and is identical.\n");
-  expect(await Bun.file(join(folder, "versions/0001/part.vdb")).exists()).toBe(true);
-}, 90_000);
-
-test("patina build uses the project's params.json, and --param wins", async () => {
-  await Bun.write(join(folder, "params.json"), '{ "Plate": 6, "Cell": 12 }');
-
-  const { output, errors, code } = await patina("build", "model/Bracket.cs", "--voxel", "1", "--param", "Plate=8");
-
-  expect(errors).toContain("Using params.json from the project: Plate=8 Cell=12");
-  expect(output).toContain("Volume");
-  expect(code).toBe(0);
-  await rm(join(folder, "params.json"));
-}, 60_000);
-
-test("a model that doesn't compile is not saved, and the error names the real file", async () => {
-  await Bun.write(join(folder, "model/Bracket.cs"), "public class Bracket : IDesign { }");
-
-  const { errors, code } = await patina("save");
+test.skipIf(process.platform === "darwin")("saves nothing without a sandbox", async () => {
+  const { errors, code } = await patina("save", "--voxel", "1");
 
   expect(code).toBe(1);
-  expect(errors).toMatch(/model[\\/]Bracket\.cs:1:\d+: CS0535/);
-  expect((await patina("versions")).output.trim().split("\n")).toHaveLength(2);
-}, 60_000);
+  expect(errors).toContain("nothing was run");
+  expect((await patina("versions")).output).toContain("no versions yet");
+});
+
+onMac(
+  "saves two versions, goes back to the first and rebuilds it exactly",
+  async () => {
+    const model = await Bun.file(join(folder, "model/Bracket.cs")).text();
+    expect((await patina("save", "--voxel", "1", "--note", "first")).code).toBe(0);
+    await Bun.write(join(folder, "model/Bracket.cs"), model.replace("60, 40, Plate", "50, 40, Plate"));
+    expect((await patina("save", "--voxel", "1", "--param", "Plate=6")).code).toBe(0);
+
+    const { output } = await patina("compare", "1", "2");
+    expect(output).toContain("Model         changed");
+    expect(output).toContain("Plate: 5 → 6");
+    expect(output).toContain("60.0 × 40.0 × 60.0 mm → 50.0 × 40.0 × 60.0 mm");
+
+    expect((await patina("restore", "1")).code).toBe(0);
+    expect(await Bun.file(join(folder, "model/Bracket.cs")).text()).toBe(model);
+    await rm(join(folder, "versions/0001/part.vdb"));
+    const rebuilt = await patina("rebuild", "1");
+    expect(rebuilt.code).toBe(0);
+    expect(rebuilt.output).toContain("is identical");
+    expect(rebuilt.output).toContain("have been replaced");
+    expect((await patina("rebuild", "1")).output).toBe("Version 1 was rebuilt, and is identical.\n");
+    expect(await Bun.file(join(folder, "versions/0001/part.vdb")).exists()).toBe(true);
+  },
+  90_000,
+);
+
+onMac(
+  "patina build uses the project's params.json, and --param wins",
+  async () => {
+    await Bun.write(join(folder, "params.json"), '{ "Plate": 6, "Cell": 12 }');
+
+    const { output, errors, code } = await patina("build", "model/Bracket.cs", "--voxel", "1", "--param", "Plate=8");
+
+    expect(errors).toContain("Using params.json from the project: Plate=8 Cell=12");
+    expect(output).toContain("Volume");
+    expect(code).toBe(0);
+    await rm(join(folder, "params.json"));
+  },
+  60_000,
+);
+
+onMac(
+  "a model that doesn't compile is not saved, and the error names the real file",
+  async () => {
+    await Bun.write(join(folder, "model/Bracket.cs"), "public class Bracket : IDesign { }");
+
+    const { errors, code } = await patina("save");
+
+    expect(code).toBe(1);
+    expect(errors).toMatch(/model[\\/]Bracket\.cs:1:\d+: CS0535/);
+    expect((await patina("versions")).output.trim().split("\n")).toHaveLength(2);
+  },
+  60_000,
+);

@@ -8,5 +8,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Patina.Worker/Patina.Worker.csproj" />
+    <ProjectReference Include="../Patina.UnprotectedWorker/Patina.UnprotectedWorker.csproj" />
   </ItemGroup>
 </Project>

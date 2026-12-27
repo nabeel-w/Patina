@@ -11,8 +11,9 @@ public static class Builder
     // A timer can't be set for longer than about 49 days.
     private const double LongestSeconds = 7 * 24 * 60 * 60;
 
-    public static async Task<BuildResult> Build(BuildParams request, Action<Stage> progress, CancellationToken cancel)
+    public static async Task<BuildResult> Build(ISandbox sandbox, BuildParams request, Action<Stage> progress, CancellationToken cancel)
     {
+        sandbox.EnsureAvailable();
         var limits = request.Limits;
         if (!(limits.TimeSeconds is > 0 and <= LongestSeconds))
             throw new BuildException(FailureKind.InvalidParameter, "The time limit must be more than 0 s and at most 7 days.");
@@ -23,7 +24,7 @@ public static class Builder
         deadline.CancelAfter(TimeSpan.FromSeconds(limits.TimeSeconds));
         try
         {
-            return await BuildWithin(request, progress, deadline.Token);
+            return await BuildWithin(sandbox, request, progress, deadline.Token);
         }
         catch (OperationCanceledException error) when (!cancel.IsCancellationRequested)
         {
@@ -43,9 +44,10 @@ public static class Builder
         Log = log,
     };
 
-    private static async Task<BuildResult> BuildWithin(BuildParams request, Action<Stage> progress, CancellationToken cancel)
+    private static async Task<BuildResult> BuildWithin(ISandbox sandbox, BuildParams request, Action<Stage> progress, CancellationToken cancel)
     {
         var memoryMb = request.Limits.MemoryMb;
+        var programs = new ChildProcess(sandbox, memoryMb);
         var voxelSize = (float)request.VoxelSizeMm;
         if (!float.IsFinite(voxelSize) || voxelSize <= 0)
             throw new BuildException(FailureKind.InvalidParameter, "The voxel size must be more than 0 mm. Try 0.5.");
@@ -68,13 +70,14 @@ public static class Builder
             var run = Directory.CreateDirectory(Path.Combine(temporary, "run")).FullName;
             var vdb = Path.Combine(run, "part.vdb");
             var log = await RunModel(
+                programs,
                 new Job(assembly, model.TypeName, vdb, voxelSize, parameters.ToDictionary(it => it.Name, it => it.Value)), run, memoryMb, cancel);
             var buildSeconds = Lap(clock);
 
             progress(Stage.Measure);
             var measured = Directory.CreateDirectory(Path.Combine(temporary, "measured")).FullName;
             var stl = Path.Combine(measured, "part.stl");
-            var (volume, bounds) = await Measurement.Run(vdb, stl, voxelSize, measured, memoryMb, cancel);
+            var (volume, bounds) = await Measurement.Run(programs, vdb, stl, voxelSize, memoryMb, cancel);
             SizeLimit.CheckPart(model.MaxSize, bounds, voxelSize);
 
             var (vdbPath, stlPath) = Publish(vdb, stl, request.OutputFolder);
@@ -114,9 +117,10 @@ public static class Builder
     }
 
     /// <summary>Returns what the model printed. Nothing in it is trusted.</summary>
-    private static async Task<string> RunModel(Job job, string folder, double memoryMb, CancellationToken cancel)
+    private static async Task<string> RunModel(
+        ChildProcess programs, Job job, string folder, double memoryMb, CancellationToken cancel)
     {
-        var result = await ChildProcess.Run("patina-runner", [], JsonSerializer.Serialize(job), folder, memoryMb, cancel);
+        var result = await programs.Run("patina-runner", [], JsonSerializer.Serialize(job), folder, [job.AssemblyPath], cancel);
         if (result.OutOfMemory || result.ExitCode == RunnerExitCodes.OutOfMemory)
             throw OutOfMemory("the model", memoryMb, result.Output + result.Errors);
         if (result.ExitCode == RunnerExitCodes.ModelError)

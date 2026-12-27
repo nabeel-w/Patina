@@ -24,6 +24,7 @@ const tasks: Record<string, () => Promise<void>> = {
   async test() {
     await run(["node", "--test", "scripts/changelog.test.mjs"]);
     await run(["bun", "test", "packages"]);
+    await run(["cargo", "build", "--locked", "--release"], sandbox); // The C# tests start it.
     await run(["dotnet", "test", "--no-restore", "-c", "Release"], worker); // Also builds what the next line uses.
     await run(["bun", "test", "./packages/core/src/build.e2e.ts", "./packages/core/src/versions.e2e.ts"]);
     await run(["cargo", "test", "--locked"], sandbox);

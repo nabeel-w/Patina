@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Patina.Geometry;
 using Patina.Protocol;
+using Patina.Runner;
 
 namespace Patina.Worker;
 
@@ -17,10 +18,10 @@ internal static class Measurement
     private sealed record Reply(double VolumeMm3, Bounds? Bounds, string? Error);
 
     public static async Task<(double VolumeMm3, Bounds Bounds)> Run(
-        string vdbPath, string stlPath, float voxelSizeMm, string folder, double memoryMb, CancellationToken cancel)
+        ChildProcess programs, string vdbPath, string stlPath, float voxelSizeMm, double memoryMb, CancellationToken cancel)
     {
         var job = JsonSerializer.Serialize(new Job(vdbPath, stlPath, voxelSizeMm));
-        var result = await ChildProcess.Run("patina-worker", [Command], job, folder, memoryMb, cancel);
+        var result = await programs.Run("patina-worker", [Command], job, Path.GetDirectoryName(stlPath)!, [vdbPath], cancel);
         if (result.OutOfMemory)
             throw Builder.OutOfMemory("measuring the part", memoryMb);
         // The reply is the last line, in case the native library prints something.
@@ -38,6 +39,7 @@ internal static class Measurement
     /// <summary>What the second copy does.</summary>
     public static int Answer()
     {
+        StartMarker.Print();
         var job = JsonSerializer.Deserialize<Job>(Console.In.ReadLine() ?? "null");
         if (job is null)
             return 2;

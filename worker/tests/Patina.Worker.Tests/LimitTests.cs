@@ -3,6 +3,8 @@ using Xunit;
 
 namespace Patina.Worker.Tests;
 
+// Some of these start other programs, which the macOS sandbox refuses, so they use the unprotected worker. Limits have to
+// hold on their own too.
 public class LimitTests
 {
     private static readonly string Good = Models.WithBuild("return Sphere(lib);");
@@ -58,7 +60,7 @@ public class LimitTests
     public async Task A_program_that_leaves_the_group_is_still_stopped()
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Uses perl.");
-        await using var worker = await WorkerProcess.Start();
+        await using var worker = await WorkerProcess.Start(unprotected: true);
         worker.Limits = worker.Limits with { TimeSeconds = 5 };
 
         var error = await worker.FailToBuild(Models.WithBuild(
@@ -72,7 +74,7 @@ public class LimitTests
     public async Task Programs_started_by_a_model_are_stopped_with_it()
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Uses sleep.");
-        await using var worker = await WorkerProcess.Start();
+        await using var worker = await WorkerProcess.Start(unprotected: true);
         const string start = "Console.WriteLine(System.Diagnostics.Process.Start(\"/bin/sleep\", \"100\").Id);";
 
         var finished = await worker.Build(Models.WithBuild($"{start} return Sphere(lib);"));
@@ -88,7 +90,7 @@ public class LimitTests
     public async Task Memory_used_by_a_program_the_model_starts_counts()
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows measures only the model's own process.");
-        await using var worker = await WorkerProcess.Start();
+        await using var worker = await WorkerProcess.Start(unprotected: true);
         worker.Limits = worker.Limits with { MemoryMb = 512, TimeSeconds = 30 };
 
         var error = await worker.FailToBuild(Models.WithBuild(
