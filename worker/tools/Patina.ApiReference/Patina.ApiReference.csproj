@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <AssemblyName>patina-api-reference</AssemblyName>
+    <!-- Copies PicoGK.xml next to PicoGK.dll, so the documentation can be read with the assembly. -->
+    <CopyDocumentationFilesFromPackages>true</CopyDocumentationFilesFromPackages>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Gets PicoGK through Patina.Sdk, which models compile against, so the reference matches what models can use. -->
+    <ProjectReference Include="../../src/Patina.Sdk/Patina.Sdk.csproj" />
+  </ItemGroup>
+</Project>

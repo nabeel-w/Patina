@@ -48,6 +48,7 @@ Patina closes that loop. You state what the part must do, the agent writes a Pic
 | `patina build`: turn a C# model into a measured STL, from a [source checkout](#try-it) | **Built** on macOS, with time and memory limits and a sandbox. Linux ([#61](https://github.com/nabeel-w/Patina/issues/61)) and Windows ([#62](https://github.com/nabeel-w/Patina/issues/62)) refuse to build until they have one |
 | Running PicoGK without a window, on macOS, Windows and Linux | **Built**, as a test only |
 | Preview images from any angle, with section cuts and failed areas marked | **Built**, but nothing calls it yet |
+| Searchable PicoGK reference for agents, with compiled examples | **Built**, as a library with tests. No tool uses it yet |
 | Starter material list, with a source for every value | **Built**, not yet used by any check |
 | Structural formulas, tested against published examples | **Built**, not yet used by any check |
 | Reading, validating and approving `requirements.yaml` | **Built**, as a library with tests. No command or interface uses it yet |

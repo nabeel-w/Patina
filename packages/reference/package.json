@@ -1,0 +1,10 @@
+{
+  "name": "@patina/reference",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "generate": "bun ../../scripts/tools.ts dotnet run -c Release --project worker/tools/Patina.ApiReference && bun x biome format --write picogk.json"
+  }
+}
