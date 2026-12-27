@@ -1,0 +1,423 @@
+import { describe, expect, test } from "bun:test";
+import { formatErrors, parseRequirements, type Requirements, type RequirementsError } from "./parse.ts";
+
+const valid = `# The example from docs/architecture.md, with units written out.
+material: alsi10mg-lpbf-as-built
+loads:
+  - name: shelf load
+    region: load_face
+    force: [0, 0, -500]
+    unit: N
+    source: 50 kg shelf, rounded up
+supports:
+  - region: bolt_holes
+    fixed: all
+requirements:
+  - { check: mass,            max: 120, unit: g }
+  - { check: safety_factor,   min: 2.0, load: shelf load }
+  - { check: min_wall,        min: 1.5, unit: mm }
+  - { check: overhang_angle,  min: 45,  unit: deg }
+`;
+
+function parsed(text: string): Requirements {
+  const result = parseRequirements(text);
+  if (!result.ok) throw new Error(formatErrors(result.errors));
+  return result.value;
+}
+
+function errors(text: string, options = {}): RequirementsError[] {
+  const result = parseRequirements(text, options);
+  if (result.ok) throw new Error("Expected errors, but the file was accepted.");
+  return result.errors;
+}
+
+/** The single error a file produces. */
+function only(text: string, options = {}): RequirementsError {
+  const found = errors(text, options);
+  if (found.length !== 1) throw new Error(`Expected one error, got:\n${formatErrors(found)}`);
+  return found[0] as RequirementsError;
+}
+
+const withLoad = (requirement: string) => `loads:
+  - { name: shelf load, region: load_face, force: [0, 0, -500], unit: N }
+supports:
+  - { region: bolt_holes, fixed: all }
+requirements:
+  - ${requirement}
+`;
+
+describe("a valid file", () => {
+  test("reads every section and converts to working units", () => {
+    const value = parsed(valid);
+    expect(value.material).toBe("alsi10mg-lpbf-as-built");
+    expect(value.loads).toEqual([
+      {
+        name: "shelf load",
+        region: "load_face",
+        kind: "force",
+        force: { value: [0, 0, -500], unit: "N", working: [0, 0, -500] },
+        source: "50 kg shelf, rounded up",
+        line: 4,
+      },
+    ]);
+    expect(value.supports).toEqual([{ region: "bolt_holes", fixed: ["x", "y", "z"], line: 10 }]);
+    expect(value.requirements.map((r) => r.check)).toEqual(["mass", "safety_factor", "min_wall", "overhang_angle"]);
+    expect(value.requirements[0]?.max).toEqual({ value: 120, unit: "g", working: 0.12 });
+    expect(value.requirements[1]).toEqual({
+      check: "safety_factor",
+      load: "shelf load",
+      min: { value: 2, unit: "", working: 2 },
+      line: 14,
+    });
+  });
+
+  test("other units are converted", () => {
+    const value = parsed(`loads:
+  - { name: wind, region: face, pressure: 2, unit: kPa }
+  - { name: hang, region: hook, force: [0, -1, 0], unit: kN }
+supports:
+  - { region: base, fixed: [z, x] }
+requirements:
+  - { check: max_stress, max: 30, unit: ksi, load: hang, region: hook }
+  - { check: deflection, max: 0.02, unit: in, load: wind }
+  - { check: size, max: [4, 2, 1], unit: in }
+  - { check: mass, min: 0.1, max: 0.5, unit: lb }
+  - { check: stiffness, min: 2, unit: kN/mm, load: hang }
+  - { check: single_body }
+  - { check: trapped_powder }
+`);
+    const [wind, hang] = value.loads;
+    expect(wind?.kind === "pressure" && wind.pressure.working).toBeCloseTo(0.002, 12);
+    expect(hang?.kind === "force" && hang.force.working).toEqual([0, -1000, 0]);
+    expect(value.supports[0]?.fixed).toEqual(["x", "z"]);
+    const [stress, deflection, size, mass, stiffness] = value.requirements;
+    expect(stress?.max?.working as number).toBeCloseTo(206.8427, 4);
+    expect(stress?.region).toBe("hook");
+    expect(deflection?.max?.working as number).toBeCloseTo(0.508, 12);
+    expect(size?.max?.working).toEqual([101.6, 50.8, 25.4]);
+    expect(mass?.min?.working as number).toBeCloseTo(0.045359237, 15);
+    expect(stiffness?.min?.working).toBe(2000);
+  });
+
+  test("loads and supports are optional for geometry-only requirements", () => {
+    const value = parsed("requirements:\n  - { check: min_gap, min: 0.8, unit: mm }\n");
+    expect(value.loads).toEqual([]);
+    expect(value.supports).toEqual([]);
+  });
+
+  test("known regions and materials are accepted", () => {
+    const result = parseRequirements(valid, {
+      regions: ["load_face", "bolt_holes"],
+      materials: ["alsi10mg-lpbf-as-built"],
+    });
+    expect(result.ok).toBe(true);
+  });
+});
+
+describe("errors point to the line and suggest a fix", () => {
+  test("an unknown check suggests the closest one", () => {
+    expect(only("requirements:\n  - { check: min_wal, min: 1, unit: mm }\n")).toEqual({
+      line: 2,
+      column: 14,
+      path: "requirements[0].check",
+      problem: 'There is no check called "min_wal".',
+      fix: 'Did you mean "min_wall"?',
+    });
+  });
+
+  test("an unknown check with nothing close lists them all", () => {
+    expect(only("requirements:\n  - { check: colour }\n").fix).toMatch(/^Use one of: mass, size,/);
+  });
+
+  test("a missing unit is an error", () => {
+    const error = only("requirements:\n  - { check: min_wall, min: 1.5 }\n");
+    expect(error.line).toBe(2);
+    expect(error.problem).toContain("unit is missing");
+    expect(error.fix).toContain('"unit: mm"');
+  });
+
+  test("a load with no unit is an error", () => {
+    const error = only(withLoad("{ check: mass, max: 1, unit: kg }").replace(", unit: N }", " }"));
+    expect(error.line).toBe(2);
+    expect(error.problem).toContain("The load is a force");
+  });
+
+  test("a number written with its unit is explained", () => {
+    const error = only('requirements:\n  - { check: min_wall, min: "1.5 mm" }\n');
+    expect(error.fix).toBe('Write the number and the unit separately, as in "min: 1.5, unit: mm".');
+  });
+
+  test("a unit of the wrong kind", () => {
+    const error = only("requirements:\n  - { check: mass, max: 120, unit: mm }\n");
+    expect(error.problem).toBe('"mm" is a unit of length, but this value is a mass.');
+    expect(error.column).toBe(36);
+  });
+
+  test("a misspelt unit", () => {
+    expect(only("requirements:\n  - { check: mass, max: 1, unit: KG }\n").fix).toBe('Did you mean "kg"?');
+  });
+
+  test("a plain number given a unit", () => {
+    expect(only(withLoad("{ check: safety_factor, min: 2, unit: MPa, load: shelf load }")).fix).toBe('Remove "unit".');
+  });
+
+  test.each([
+    ["{ check: min_wall, min: 0, unit: mm }", "greater than zero"],
+    ["{ check: min_wall, min: -1, unit: mm }", "greater than zero"],
+    ["{ check: mass, max: 0, unit: g }", "greater than zero"],
+    ["{ check: overhang_angle, min: 95, unit: deg }", "from 0 to 90 deg"],
+    ["{ check: overhang_angle, min: 2, unit: rad }", "from 0 to 90 deg"],
+    ["{ check: size, max: [10, 0, 10], unit: mm }", "greater than zero"],
+  ])("an impossible limit: %s", (requirement, reason) => {
+    expect(only(`requirements:\n  - ${requirement}\n`).problem).toContain(reason);
+  });
+
+  test("a safety factor below 1 is impossible", () => {
+    expect(only(withLoad("{ check: safety_factor, min: 0.8, load: shelf load }")).problem).toContain(
+      "allows the part to yield",
+    );
+  });
+
+  test("a minimum above the maximum", () => {
+    const error = only("requirements:\n  - { check: mass, min: 200, max: 100, unit: g }\n");
+    expect(error.problem).toBe("The minimum (200) is larger than the maximum (100), so no design can pass.");
+  });
+
+  test("a limit the check doesn't take", () => {
+    expect(only("requirements:\n  - { check: min_wall, max: 3, unit: mm }\n").fix).toBe(
+      'Use "min:" instead of "max:".',
+    );
+    expect(only("requirements:\n  - { check: single_body, min: 1 }\n").fix).toBe('Remove "min".');
+    expect(only("requirements:\n  - { check: min_wall, unit: mm }\n").fix).toBe('Add "min".');
+  });
+
+  test("non-finite and non-numeric limits", () => {
+    expect(only("requirements:\n  - { check: mass, max: .inf, unit: g }\n").problem).toContain("isn't a usable number");
+    expect(only("requirements:\n  - { check: mass, max: [1], unit: g }\n").problem).toBe("A number is missing.");
+    expect(only("requirements:\n  - { check: size, max: 10, unit: mm }\n").problem).toContain("three numbers");
+  });
+
+  test("a check that needs a load case", () => {
+    expect(only(withLoad("{ check: max_stress, max: 100, unit: MPa }")).fix).toBe('Add "load: shelf load".');
+    expect(only("requirements:\n  - { check: max_stress, max: 100, unit: MPa }\n").fix).toContain('Add a "loads" list');
+  });
+
+  test("an unknown load case suggests the closest", () => {
+    expect(only(withLoad("{ check: deflection, max: 1, unit: mm, load: shelf lod }")).fix).toBe(
+      'Did you mean "shelf load"?',
+    );
+  });
+
+  test("a load case on a check that doesn't use one", () => {
+    expect(only(withLoad("{ check: mass, max: 1, unit: kg, load: shelf load }")).fix).toBe('Remove "load".');
+  });
+
+  test("a region on a whole-part check", () => {
+    expect(only("requirements:\n  - { check: mass, max: 1, unit: kg, region: ribs }\n").problem).toContain(
+      "whole part",
+    );
+  });
+
+  test("the same requirement twice", () => {
+    const error = only("requirements:\n  - { check: mass, max: 1, unit: kg }\n  - { check: mass, max: 2, unit: kg }\n");
+    expect(error.line).toBe(3);
+    expect(error.problem).toContain("listed twice");
+  });
+
+  test("the same check on different regions is allowed", () => {
+    parsed(
+      "requirements:\n  - { check: min_wall, min: 1, unit: mm, region: ribs }\n  - { check: min_wall, min: 2, unit: mm }\n",
+    );
+  });
+
+  test("a misspelt key", () => {
+    const error = only("requirements:\n  - { check: mass, mx: 1, unit: kg }\n");
+    expect(error.fix).toBe('Did you mean "max"?');
+    expect(error.path).toBe("requirements[0].mx");
+  });
+
+  test("a misspelt section", () => {
+    const found = errors("requirments:\n  - { check: mass, max: 1, unit: kg }\n");
+    expect(found[0]?.fix).toBe('Did you mean "requirements"?');
+    expect(found[1]?.problem).toBe("There is no requirements list.");
+  });
+
+  test("an empty file or an empty list", () => {
+    expect(only("").problem).toBe("The file is empty.");
+    expect(only("# only a comment\n").problem).toBe("The file is empty.");
+    expect(only("requirements: []\n").problem).toBe("The requirements list is empty.");
+  });
+
+  test("YAML that doesn't parse gives its line", () => {
+    const error = only("requirements:\n  - check: mass\n    max: 1\n  unit: kg\n");
+    expect(error.line).toBe(4);
+    expect(error.problem).toContain("isn't valid YAML");
+  });
+
+  test("a duplicate key", () => {
+    expect(only("requirements:\n  - { check: mass, max: 1, max: 2, unit: kg }\n").problem).toBe(
+      "The same key appears twice in one place.",
+    );
+  });
+
+  test("aliases are refused", () => {
+    expect(only("requirements:\n  - &a { check: mass, max: 1, unit: kg }\n  - *a\n").problem).toContain("aliases");
+  });
+
+  test("the top level must be a mapping", () => {
+    expect(only("- mass\n").problem).toContain('"key: value" pairs');
+  });
+});
+
+describe("loads and supports", () => {
+  test("loads without supports", () => {
+    const error = only(
+      "loads:\n  - { name: a, region: r, force: [1, 0, 0], unit: N }\nrequirements:\n  - { check: mass, max: 1, unit: kg }\n",
+    );
+    expect(error.problem).toContain("no supports");
+    expect(error.line).toBe(2);
+  });
+
+  test("a zero force or pressure", () => {
+    expect(only(withLoad("{ check: mass, max: 1, unit: kg }").replace("[0, 0, -500]", "[0, 0, 0]")).problem).toBe(
+      "The force is zero.",
+    );
+    expect(
+      only(
+        withLoad("{ check: mass, max: 1, unit: kg }").replace("force: [0, 0, -500], unit: N", "pressure: 0, unit: MPa"),
+      ).problem,
+    ).toBe("The pressure is zero.");
+  });
+
+  test("a force needs three components", () => {
+    expect(only(withLoad("{ check: mass, max: 1, unit: kg }").replace("[0, 0, -500]", "[0, -500]")).problem).toContain(
+      "three numbers",
+    );
+  });
+
+  test("a load needs exactly one of force and pressure", () => {
+    expect(only(withLoad("{ check: mass, max: 1, unit: kg }").replace("force: [0, 0, -500], ", "")).problem).toBe(
+      "The load has no force or pressure.",
+    );
+    expect(only(withLoad("{ check: mass, max: 1, unit: kg }").replace("unit: N", "pressure: 1, unit: N")).problem).toBe(
+      "A load can't have both a force and a pressure.",
+    );
+  });
+
+  test("two loads with one name", () => {
+    const text = withLoad("{ check: mass, max: 1, unit: kg }").replace(
+      "loads:\n",
+      "loads:\n  - { name: shelf load, region: other, force: [1, 0, 0], unit: N }\n",
+    );
+    expect(only(text).problem).toBe('Two loads are called "shelf load".');
+  });
+
+  test("a requirement naming a load that has errors isn't reported twice", () => {
+    const found = errors(
+      withLoad("{ check: deflection, max: 1, unit: mm, load: shelf load }").replace(", unit: N }", " }"),
+    );
+    expect(found).toHaveLength(1);
+    expect(found[0]?.problem).toContain("unit is missing");
+  });
+
+  test("support directions", () => {
+    const base = withLoad("{ check: mass, max: 1, unit: kg }");
+    expect(only(base.replace("fixed: all", "fixed: [x, x]")).problem).toContain("listed twice");
+    expect(only(base.replace("fixed: all", "fixed: [w]")).problem).toBe('"w" isn\'t a direction.');
+    expect(only(base.replace("fixed: all", "fixed: []")).problem).toContain("which directions");
+    expect(only(base.replace(", fixed: all", "")).problem).toContain("which directions");
+    expect(only(base.replace("supports:\n", "supports:\n  - { region: bolt_holes, fixed: [z] }\n")).problem).toBe(
+      'The region "bolt_holes" is supported twice.',
+    );
+  });
+});
+
+describe("materials and regions are names only", () => {
+  test("material properties can't be written inline", () => {
+    const error = only(
+      "material: { name: AlSi10Mg, yield_strength: 230 }\nrequirements:\n  - { check: mass, max: 1, unit: kg }\n",
+    );
+    expect(error.problem).toBe("The material must be a name, not a list of values.");
+    expect(error.fix).toContain("material list");
+  });
+
+  test("a region with a space suggests the underscore form", () => {
+    const error = only(withLoad("{ check: mass, max: 1, unit: kg }").replace("region: load_face", "region: load face"));
+    expect(error.fix).toBe('Use "load_face". Region names have no spaces.');
+  });
+
+  test("an unknown region, when the model's regions are known", () => {
+    const error = only(valid, { regions: ["load_faces", "bolt_holes"] });
+    expect(error.problem).toBe('There is no region called "load_face".');
+    expect(error.fix).toBe('Did you mean "load_faces"?');
+  });
+
+  test("an unknown material, when the material list is known", () => {
+    const error = only(valid, { materials: ["316l-lpbf-as-built", "pla-fdm"] });
+    expect(error.problem).toBe('There is no material called "alsi10mg-lpbf-as-built".');
+    expect(error.fix).toBe("Use one of the ids in the material list: 316l-lpbf-as-built, pla-fdm.");
+  });
+});
+
+describe("several mistakes", () => {
+  test("are all reported, in line order", () => {
+    const found = errors(`requirements:
+  - { check: mas, max: 1, unit: kg }
+  - { check: min_wall, min: 1 }
+  - { check: overhang_angle, min: 100, unit: deg }
+`);
+    expect(found.map((error) => error.line)).toEqual([2, 3, 4]);
+  });
+
+  test("format as file:line:column", () => {
+    const found = errors("requirements:\n  - { check: mas, max: 1, unit: kg }\n");
+    expect(formatErrors(found, "bracket/requirements.yaml")).toBe(
+      'bracket/requirements.yaml:2:14: There is no check called "mas". Did you mean "mass"?',
+    );
+  });
+});
+
+describe("the material list", () => {
+  test("its ids are accepted as materials, and a short name suggests them", async () => {
+    const { parse } = await import("yaml");
+    const file = await Bun.file(`${import.meta.dir}/../../../worker/src/Patina.Checks/Materials/materials.yaml`).text();
+    const ids = (parse(file) as { materials: { id: string }[] }).materials.map((material) => material.id);
+    expect(ids.length).toBeGreaterThan(0);
+    for (const id of ids) {
+      const result = parseRequirements(`material: ${id}\nrequirements:\n  - { check: mass, max: 1, unit: kg }\n`, {
+        materials: ids,
+      });
+      expect(result.ok, id).toBe(true);
+    }
+    const error = only("material: AlSi10Mg\nrequirements:\n  - { check: mass, max: 1, unit: kg }\n", {
+      materials: ids,
+    });
+    expect(error.fix).toBe('Did you mean "alsi10mg-lpbf-as-built" or "alsi10mg-lpbf-stress-relieved"?');
+  });
+});
+
+describe("review follow-ups", () => {
+  test("a quoted plain number gets the plain fix, not a made-up unit", () => {
+    expect(only('requirements:\n  - { check: mass, max: "120", unit: g }\n').fix).toBe("Write a number, such as 1.5.");
+    expect(only('requirements:\n  - { check: mass, max: "2kg" }\n').fix).toBe(
+      'Write the number and the unit separately, as in "max: 2, unit: kg".',
+    );
+  });
+
+  test("a negative pressure is accepted as suction", () => {
+    const value = parsed(
+      withLoad("{ check: mass, max: 1, unit: kg }").replace(
+        "force: [0, 0, -500], unit: N",
+        "pressure: -0.05, unit: MPa",
+      ),
+    );
+    const load = value.loads[0];
+    expect(load?.kind === "pressure" && load.pressure.working).toBe(-0.05);
+  });
+
+  test("micrometres with the Greek letter mu", () => {
+    expect(
+      parsed("requirements:\n  - { check: min_wall, min: 800, unit: μm }\n").requirements[0]?.min?.working,
+    ).toBeCloseTo(0.8, 12);
+  });
+});

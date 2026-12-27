@@ -1,0 +1,325 @@
+import { describe, expect, test } from "bun:test";
+import {
+  approveProposal,
+  diffRequirements,
+  hashText,
+  type Proposal,
+  proposeChange,
+  rejectProposal,
+} from "./changes.ts";
+import { formatErrors, parseRequirements, type Requirements } from "./parse.ts";
+
+const approved = `material: alsi10mg-lpbf-as-built
+loads:
+  - { name: shelf load, region: load_face, force: [0, 0, -500], unit: N }
+supports:
+  - { region: bolt_holes, fixed: all }
+requirements:
+  - { check: mass, max: 120, unit: g }
+  - { check: safety_factor, min: 2, load: shelf load }
+  - { check: min_wall, min: 1.5, unit: mm }
+`;
+
+function read(text: string): Requirements {
+  const result = parseRequirements(text);
+  if (!result.ok) throw new Error(formatErrors(result.errors));
+  return result.value;
+}
+
+function diff(after: string) {
+  return diffRequirements(read(approved), read(after));
+}
+
+const now = new Date("2026-12-27T21:00:00Z");
+
+function propose(proposedText: string): Proposal {
+  const result = proposeChange({ approvedText: approved, proposedText, proposedBy: "agent", reason: "Too heavy", now });
+  if (!result.ok) throw new Error(result.problem);
+  return result.proposal;
+}
+
+describe("describing changes", () => {
+  test("comments, formatting and order don't count", () => {
+    const reordered = `# rewritten
+requirements:
+  - check: min_wall
+    min: 1.5
+    unit: mm
+  - { check: safety_factor, load: shelf load, min: 2.0 }
+  - { check: mass, max: 120, unit: g }
+supports: [{ region: bolt_holes, fixed: [z, y, x] }]
+loads:
+  - { name: shelf load, region: load_face, force: [0, 0, -500], unit: N }
+material: alsi10mg-lpbf-as-built
+`;
+    expect(diff(reordered)).toEqual([]);
+  });
+
+  test("a loosened limit", () => {
+    expect(diff(approved.replace("max: 120, unit: g", "max: 150, unit: g"))).toEqual([
+      {
+        kind: "changed",
+        section: "requirements",
+        item: "mass",
+        description: "mass: maximum changed from 120 g to 150 g",
+        direction: "looser",
+      },
+    ]);
+    expect(diff(approved.replace("min: 2,", "min: 1.5,"))[0]?.direction).toBe("looser");
+  });
+
+  test("a tightened limit, in another unit", () => {
+    const [change] = diff(approved.replace("min: 1.5, unit: mm", "min: 0.0787, unit: in"));
+    expect(change?.description).toBe("min_wall: minimum changed from 1.5 mm to 0.0787 in");
+    expect(change?.direction).toBe("stricter"); // 0.0787 in = 1.99898 mm
+  });
+
+  test("the same limit in another unit", () => {
+    const [change] = diff(approved.replace("max: 120, unit: g", "max: 0.12, unit: kg"));
+    expect(change?.description).toBe("mass: maximum changed from 120 g to 0.12 kg (the same limit in another unit)");
+    expect(change?.direction).toBeUndefined();
+  });
+
+  test("removed and added requirements", () => {
+    const changes = diff(
+      approved.replace(
+        "  - { check: min_wall, min: 1.5, unit: mm }\n",
+        "  - { check: overhang_angle, min: 45, unit: deg }\n",
+      ),
+    );
+    expect(changes).toEqual([
+      {
+        kind: "removed",
+        section: "requirements",
+        item: "min_wall",
+        description: "Requirement removed: min_wall, minimum 1.5 mm",
+        direction: "looser",
+      },
+      {
+        kind: "added",
+        section: "requirements",
+        item: "overhang_angle",
+        description: "Requirement added: overhang_angle, minimum 45 deg",
+        direction: "stricter",
+      },
+    ]);
+  });
+
+  test("a limit added to or removed from a requirement", () => {
+    expect(diff(approved.replace("max: 120, unit: g", "min: 50, max: 120, unit: g"))[0]).toMatchObject({
+      description: "mass: minimum 50 g added",
+      direction: "stricter",
+    });
+  });
+
+  test("a size limit loosened in one direction counts as looser", () => {
+    const before = "requirements:\n  - { check: size, max: [60, 40, 60], unit: mm }\n";
+    const after = "requirements:\n  - { check: size, max: [50, 40, 70], unit: mm }\n";
+    expect(diffRequirements(read(before), read(after))[0]?.direction).toBe("looser");
+  });
+
+  test("changed loads, supports and material", () => {
+    // Directions for these are tested above; this checks the wording.
+    const changes = diff(
+      approved
+        .replace("[0, 0, -500], unit: N", "[0, 0, -0.4], unit: kN")
+        .replace("fixed: all", "fixed: [z]")
+        .replace("alsi10mg-lpbf-as-built", "ti-6al-4v-lpbf-as-built"),
+    );
+    expect(changes.map((change) => change.description)).toEqual([
+      "Material changed from alsi10mg-lpbf-as-built to ti-6al-4v-lpbf-as-built",
+      'Load "shelf load": force changed from [0, 0, -500] N to [0, 0, -0.4] kN',
+      'Support on "bolt_holes": changed from fixed in all directions to fixed in z',
+    ]);
+  });
+
+  test("a load moved to another region is unclear", () => {
+    expect(diff(approved.replace("region: load_face", "region: tip"))[0]).toMatchObject({
+      description: 'Load "shelf load": region changed from load_face to tip',
+      direction: "unclear",
+    });
+  });
+
+  test("a smaller load is looser, a larger one stricter, and a turned one unclear", () => {
+    expect(diff(approved.replace("[0, 0, -500]", "[0, 0, -250]"))[0]?.direction).toBe("looser");
+    expect(diff(approved.replace("[0, 0, -500]", "[0, 0, -600]"))[0]?.direction).toBe("stricter");
+    expect(diff(approved.replace("[0, 0, -500]", "[0, -500, 0]"))[0]?.direction).toBe("unclear");
+    expect(diff(approved.replace("[0, 0, -500], unit: N", "[0, 0, -0.5], unit: kN"))[0]?.direction).toBeUndefined();
+  });
+
+  test("removing a load is looser; holding a region in fewer directions is stricter", () => {
+    const noLoad = approved
+      .replace("  - { name: shelf load, region: load_face, force: [0, 0, -500], unit: N }\n", "")
+      .replace("  - { check: safety_factor, min: 2, load: shelf load }\n", "");
+    const loadChange = diff(noLoad).find((change) => change.section === "loads");
+    expect(loadChange).toMatchObject({ kind: "removed", direction: "looser" });
+    expect(diff(approved.replace("fixed: all", "fixed: [z]"))[0]?.direction).toBe("stricter");
+  });
+
+  test("a renamed load is a removal and an addition", () => {
+    const changes = diff(approved.replaceAll("shelf load", "shelf"));
+    expect(changes.map((change) => change.kind)).toEqual(["removed", "added", "removed", "added"]);
+  });
+});
+
+describe("proposing", () => {
+  test("records who, why, when and what it was based on", () => {
+    const proposal = propose(approved.replace("max: 120", "max: 100"));
+    expect(proposal.proposedBy).toBe("agent");
+    expect(proposal.reason).toBe("Too heavy");
+    expect(proposal.createdAt).toBe("2026-12-27T21:00:00.000Z");
+    expect(proposal.baseHash).toBe(hashText(approved));
+    expect(proposal.textHash).toBe(hashText(proposal.text));
+    expect(proposal.changes).toHaveLength(1);
+    expect(proposal.id).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  test("an invalid proposal is refused, with its errors", () => {
+    const result = proposeChange({
+      approvedText: approved,
+      proposedText: approved.replace("check: mass", "check: mas"),
+      proposedBy: "agent",
+      reason: "typo",
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.errors?.[0]?.fix).toBe('Did you mean "mass"?');
+  });
+
+  test("an unchanged file or a missing reason is refused", () => {
+    expect(proposeChange({ approvedText: approved, proposedText: approved, proposedBy: "agent", reason: "x" }).ok).toBe(
+      false,
+    );
+    expect(
+      proposeChange({ approvedText: approved, proposedText: `${approved}\n`, proposedBy: "agent", reason: " " }).ok,
+    ).toBe(false);
+  });
+
+  test("a proposal against a broken approved file is refused", () => {
+    const result = proposeChange({
+      approvedText: "requirements: [",
+      proposedText: approved,
+      proposedBy: "agent",
+      reason: "fix",
+    });
+    expect(result.ok).toBe(false);
+  });
+
+  test("the first requirements can be proposed when there is no file yet", () => {
+    const result = proposeChange({
+      approvedText: "",
+      proposedText: approved,
+      proposedBy: "agent",
+      reason: "From the request",
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.proposal.changes.every((change) => change.kind === "added")).toBe(true);
+  });
+});
+
+describe("approving", () => {
+  test("returns the new text and records the decision", () => {
+    const proposal = propose(approved.replace("max: 120", "max: 100"));
+    const result = approveProposal({
+      approvedText: approved,
+      proposal,
+      shownTextHash: proposal.textHash,
+      approvedBy: "user",
+      now: new Date("2026-12-28T09:00:00Z"),
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.text).toBe(proposal.text);
+    expect(result.record).toEqual({
+      decision: "approved",
+      proposalId: proposal.id,
+      proposedBy: "agent",
+      reason: "Too heavy",
+      proposedAt: "2026-12-27T21:00:00.000Z",
+      decidedBy: "user",
+      decidedAt: "2026-12-28T09:00:00.000Z",
+      beforeHash: hashText(approved),
+      afterHash: hashText(proposal.text),
+      changes: [
+        {
+          kind: "changed",
+          section: "requirements",
+          item: "mass",
+          description: "mass: maximum changed from 120 g to 100 g",
+          direction: "stricter",
+        },
+      ],
+    });
+  });
+
+  test("refuses when the approved file changed since the proposal", () => {
+    const proposal = propose(approved.replace("max: 120", "max: 100"));
+    const edited = approved.replace("min: 1.5", "min: 2");
+    const result = approveProposal({
+      approvedText: edited,
+      proposal,
+      shownTextHash: proposal.textHash,
+      approvedBy: "user",
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.problem).toContain("changed after this proposal");
+  });
+
+  test("refuses a proposal edited after it was shown", () => {
+    const proposal = propose(approved.replace("max: 120", "max: 100"));
+    // Someone edits the proposal after the user saw it, to slip in a loosened limit.
+    const tampered: Proposal = { ...proposal, text: approved.replace("max: 120", "max: 900") };
+    const result = approveProposal({
+      approvedText: approved,
+      proposal: tampered,
+      shownTextHash: proposal.textHash,
+      approvedBy: "user",
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.problem).toContain("changed since it was shown");
+    // Updating the stored hash too doesn't help, because the user was shown the old one.
+    const rehashed: Proposal = { ...tampered, textHash: hashText(tampered.text) };
+    expect(
+      approveProposal({
+        approvedText: approved,
+        proposal: rehashed,
+        shownTextHash: proposal.textHash,
+        approvedBy: "user",
+      }).ok,
+    ).toBe(false);
+  });
+
+  test("refuses a proposal whose listed changes don't match its text", () => {
+    const proposal = propose(approved.replace("max: 120", "max: 100"));
+    const hidden: Proposal = { ...proposal, changes: [] };
+    const result = approveProposal({
+      approvedText: approved,
+      proposal: hidden,
+      shownTextHash: proposal.textHash,
+      approvedBy: "user",
+    });
+    expect(result.ok).toBe(false);
+  });
+
+  test("refuses a proposal whose text no longer validates", () => {
+    const proposal = propose(approved.replace("max: 120", "max: 100"));
+    const broken: Proposal = { ...proposal, text: "requirements: []", textHash: hashText("requirements: []") };
+    expect(
+      approveProposal({ approvedText: approved, proposal: broken, shownTextHash: broken.textHash, approvedBy: "user" })
+        .ok,
+    ).toBe(false);
+  });
+
+  test("a rejection leaves the file as it was", () => {
+    const proposal = propose(approved.replace("max: 120", "max: 100"));
+    const record = rejectProposal({ approvedText: approved, proposal, rejectedBy: "user", now });
+    expect(record.decision).toBe("rejected");
+    expect(record.beforeHash).toBe(record.afterHash);
+    // The record works out the changes from the text, not from what was stored.
+    const edited = rejectProposal({
+      approvedText: approved,
+      proposal: { ...proposal, changes: [] },
+      rejectedBy: "user",
+    });
+    expect(edited.changes).toEqual(proposal.changes);
+  });
+});
