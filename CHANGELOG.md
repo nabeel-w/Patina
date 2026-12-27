@@ -49,3 +49,7 @@ Use only the headings you need, in this order:
 - `requirements.yaml` is read and validated, with the line and a suggested fix for each mistake, units converted in one place, and agent proposals kept apart until the user approves them (#19).
 - Ten bracket problems for the benchmark, from easy to hard, two of which can't be solved as stated. Every load, limit and material value has a source or a hand calculation (#41).
 - Searchable PicoGK reference for agents, generated from the installed package, with compiled examples and suggestions for method names that don't exist (#29).
+
+### Fixed
+
+- For contributors: the voxel file tests no longer fail at random on Windows with "being used by another process" (#105).
