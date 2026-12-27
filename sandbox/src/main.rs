@@ -66,3 +66,41 @@ fn run(request: &Request) -> String {
 fn run(_: &Request) -> String {
     "There is no sandbox for this system yet. Linux is issue #61 and Windows is issue #62.".into()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse_text(text: &str) -> Result<Request, String> {
+        parse(text.split(' ').map(OsString::from).collect())
+    }
+
+    #[test]
+    fn reads_paths_and_the_program() {
+        let request = parse_text("--read /a --write /b --read /c -- /bin/x --read y").unwrap();
+        assert_eq!(request.readable, [PathBuf::from("/a"), "/c".into()]);
+        assert_eq!(request.writable, [PathBuf::from("/b")]);
+        assert_eq!(request.program, PathBuf::from("/bin/x"));
+        assert_eq!(request.arguments, ["--read", "y"]);
+    }
+
+    #[test]
+    fn refuses_unclear_requests() {
+        for text in [
+            "",
+            "/bin/ls",
+            "--read",
+            "--read /a",
+            "--write /a --",
+            "--allow-all -- /bin/ls",
+        ] {
+            assert!(parse_text(text).is_err(), "{text}");
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn refuses_on_systems_without_a_sandbox() {
+        assert!(run(&parse_text("-- /bin/ls").unwrap()).contains("no sandbox"));
+    }
+}

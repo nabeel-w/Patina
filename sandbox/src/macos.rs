@@ -47,6 +47,10 @@ fn real(path: &Path) -> Result<PathBuf, String> {
         .map_err(|error| format!("{} can't be used: {error}.", path.display()))
 }
 
+fn absolute(path: &Path) -> Result<PathBuf, String> {
+    std::path::absolute(path).map_err(|error| format!("{} can't be used: {error}.", path.display()))
+}
+
 /// The rules, and the paths they mention as name and value pairs.
 fn profile(
     program: &Path,
@@ -71,7 +75,7 @@ fn profile(
         .map(|path| (path, "file-write-create file-write-data file-write-unlink"));
     for (index, (path, more)) in readable.chain(writable).enumerate() {
         add(format!("PATH{index}"), &real(path)?)?;
-        add(format!("GIVEN{index}"), path)?;
+        add(format!("GIVEN{index}"), &absolute(path)?)?;
         // Finding a file means looking at every folder above it, including links on the way, such as /var. That shows
         // whether those folders exist, but not what is in them.
         rules.push_str(&format!(
@@ -98,7 +102,19 @@ fn close_inherited_files() -> Result<(), String> {
     Ok(())
 }
 
+fn in_sandbox() -> bool {
+    // SAFETY: with no operation, this only asks whether the process is in a sandbox.
+    unsafe { sandbox_check(std::process::id() as c_int, std::ptr::null(), 0) == 1 }
+}
+
 fn apply(profile: &str, parameters: &[CString]) -> Result<(), String> {
+    if in_sandbox() {
+        return Err(
+            "Patina was started inside another sandbox, and macOS doesn't allow a second one. \
+             Start it from an ordinary terminal."
+                .into(),
+        );
+    }
     let profile = CString::new(profile).expect("the profile has no zero bytes");
     let mut pointers: Vec<*const c_char> = parameters.iter().map(|text| text.as_ptr()).collect();
     pointers.push(std::ptr::null());
@@ -113,10 +129,9 @@ fn apply(profile: &str, parameters: &[CString]) -> Result<(), String> {
             // SAFETY: when set, this is a string from the system. It is never freed, because we are about to exit.
             unsafe { CStr::from_ptr(error) }.to_string_lossy()
         };
-        return Err(format!("macOS refused the sandbox: {reason}."));
+        return Err(format!("macOS refused the sandbox: {}.", reason.trim()));
     }
-    // SAFETY: with no operation, this only asks whether the process is in a sandbox.
-    if unsafe { sandbox_check(std::process::id() as c_int, std::ptr::null(), 0) } != 1 {
+    if !in_sandbox() {
         return Err("macOS did not turn the sandbox on.".into());
     }
     Ok(())

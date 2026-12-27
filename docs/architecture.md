@@ -1,6 +1,6 @@
 # Architecture
 
-> **Status:** mostly planned. `patina build` and the [geometry worker](#the-geometry-worker) can build a model, with limits but without a sandbox yet. The other parts below are skeletons or not started, unless a section says otherwise. See [what works today](../README.md#what-works-today).
+> **Status:** mostly planned. `patina build` and the [geometry worker](#the-geometry-worker) can build a model, on macOS, and [preview images](#preview-images) can be drawn from the result. The other parts below are skeletons or not started, unless a section says otherwise. See [what works today](../README.md#what-works-today).
 
 ## Overview
 
@@ -75,7 +75,7 @@ public sealed class Bracket : IDesign
 
 ## The geometry worker
 
-**Built**, except for the sandbox. For each build, the worker:
+**Built.** It only runs models on macOS, because the other systems have no [sandbox](#running-generated-code-safely) yet. For each build, the worker:
 
 1. **Compiles** the file. The model can use .NET, PicoGK and `Patina.Sdk`, and nothing else of ours. Reference assemblies are copied into `refs/` next to the worker.
 2. **Reads the parameters** from the compiler's view of the code, and checks names and limits. Nothing has run yet, so a model can't misreport them. This is why a parameter must start with a constant.
@@ -94,7 +94,7 @@ limits:
 
 - **Time** covers the whole build, from compiling to the finished STL.
 - **Memory** is checked every 25 ms, or every 100 ms on Linux, so a fast allocation can go over the limit briefly before it is stopped. On macOS and Linux it includes programs that the model starts. On Windows it covers only the model's own process.
-- **Everything stops together.** On macOS and Linux the runner has its own process group, which is stopped whenever a build ends, for any reason. A program that moves itself to another group, and whose parent has already ended, would escape that. Preventing it is the sandbox's job.
+- **Everything stops together.** On macOS and Linux the runner has its own process group, which is stopped whenever a build ends, for any reason. A program that moves itself to another group, and whose parent has already ended, would escape that. The macOS sandbox prevents it by not allowing new programs at all.
 - **Size is checked first.** Each model declares the largest box it can fill with `[MaxSize(x, y, z)]`. Before running anything, the worker works out how many voxels that box could hold. It refuses if they would not fit in the memory limit even for a plain solid, at 12 bytes each, and suggests a voxel size with more room, at 40 bytes each. A finished part larger than its declared size is an error.
 
 These figures come from 100 mm cubes at 0.25 mm. Building took 9 bytes for each voxel of a solid, 14 for a lattice and 38 for four lattices joined together. Measuring took 12 for the solid and up to 150 for a very fine lattice, so a build that passes the first check may still reach the memory limit. See [#101](https://github.com/nabeel-w/Patina/issues/101).
@@ -109,6 +109,25 @@ What a model prints is returned as a log and is never treated as a result.
 | Measure and write the STL | 0.26 s | 1.0 s |
 
 Measured on one Apple Silicon Mac, two or three builds each.
+
+## Preview images
+
+**Built** as a library, `Patina.Preview`. The worker has no message for it yet, so nothing calls it.
+
+It reads the STL from a build and draws a PNG in plain C#, without PicoGK or a graphics library. It therefore needs no window, display or graphics card, and works the same on every platform.
+
+- **Angles:** six named sides, an isometric view, or any direction. There is no perspective, and each image comes with its scale in mm per pixel.
+- **Section cuts:** one flat cut across X, Y or Z. The side nearer the viewer is removed, and solid material is shown in copper.
+- **Failed areas:** striped, with a ring and a cross. If an area is hidden, its ring is dashed and the result says so, so that nobody mistakes a hidden failure for a clean part.
+
+An image has no text, so whatever shows it must add the word "Fail" and the numbers. Images are only for looking at: no check uses them.
+
+| Example bracket, `Plate` = 6 mm | 0.5 mm voxels | 0.25 mm voxels |
+| --- | --- | --- |
+| Triangles | 324,168 | 1,331,840 |
+| Draw at 800 × 600 | 0.15 s or less | 0.2 s or less |
+
+Measured on one Windows 11 x64 PC, three images each.
 
 ## Projects on disk
 
@@ -172,10 +191,35 @@ Solver options, materials, loads, result formats and PicoGK integration are in [
 
 Patina compiles and runs code written by an AI model, on your computer. That code could be wrong or, if a prompt was tampered with, hostile. So:
 
-1. **Separate process.** Every build runs in its own process, which is stopped if it exceeds its time or memory limit.
-2. **System sandbox.** No network, and write access only to that version's folder. We plan to use Seatbelt on macOS, Bubblewrap on Linux and AppContainer on Windows.
-3. **Code screening.** File, network, process and reflection APIs are rejected at compile time. This catches mistakes and gives the agent a clear error. It is **not** a security boundary.
-4. **Approval fallback.** Where the system sandbox is unavailable, Patina shows the code and asks before running it.
+1. **Separate process. Built.** Every build runs in its own process, which is stopped if it exceeds its time or memory limit.
+2. **System sandbox. Built on macOS**, with Seatbelt. No network, and write access only to one folder inside that version's folder. We plan to use Bubblewrap on Linux and AppContainer on Windows. Until then, Patina refuses to build there.
+3. **Code screening. Planned.** File, network, process and reflection APIs are rejected at compile time. This catches mistakes and gives the agent a clear error. It is **not** a security boundary.
+4. **Approval fallback. Planned.** Where the system sandbox is unavailable, Patina shows the code and asks before running it.
+
+### The macOS sandbox
+
+`patina-sandbox` applies the profile in `sandbox/src/macos.sb` to itself, checks that it is on, and is then replaced by the program it was asked to run. The profile refuses everything it doesn't list:
+
+| A model can | A model can't |
+| --- | --- |
+| Read .NET, PicoGK, the worker's own program folder, macOS system libraries and its own compiled code | Read or list anything else, including your home folder and temporary folders |
+| Write to its own build folder | Write anywhere else, including through a link |
+| Use as much time and memory as the limits allow | Use the network, look up names, start or copy programs, or see or signal other programs |
+
+- **It can't be turned off.** If the launcher is missing, or macOS refuses the sandbox, the build fails and nothing runs. macOS doesn't allow one sandbox inside another, so Patina can't build when it was itself started in one.
+- **The measuring step uses it too,** because it reads a file that generated code wrote.
+- **Tests try to escape.** Each attack in `SandboxTests.cs` must work without the sandbox and fail inside it.
+
+**What it doesn't cover:** a model can still fill the disk through its own build folder until it reaches the time limit. It can see whether the folders that contain its files exist, and facts about the machine such as the macOS version and number of cores. Seatbelt has no public documentation from Apple, so a macOS update could change how it behaves. A fault in macOS itself could also let a model out.
+
+| Example bracket, median of 21 builds | Sandboxed | Not sandboxed |
+| --- | --- | --- |
+| Build at 0.5 mm | 0.097 s | 0.095 s |
+| Measure at 0.5 mm | 0.271 s | 0.274 s |
+| Build at 0.25 mm | 0.281 s | 0.275 s |
+| Measure at 0.25 mm | 1.079 s | 1.075 s |
+
+Measured on one Apple Silicon Mac, so differences this small may be noise.
 
 API keys are stored in the system keychain and never reach the geometry worker.
 

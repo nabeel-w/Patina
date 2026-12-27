@@ -30,9 +30,11 @@ Use only the headings you need, in this order:
 - Messages between the core and the geometry worker, defined once and shared by TypeScript and C#. Mismatched versions are refused with a clear error (#11).
 - Every pull request is built and tested on macOS ARM64, Windows x64 and Linux x64, and reports the PicoGK version and a measured volume for each (#10).
 - Starter material list for AlSi10Mg, 316L, Ti-6Al-4V, PLA, PETG and PA12. Every value has a source and a condition, values without a trustworthy source are left out, and you can add your own (#26).
+- Preview images of a part from any angle, with section cuts and failed areas marked. They need no window or display (#28).
 - Structural formulas for axial, bending, bearing and hoop stress, cantilever deflection, column buckling and lattice stiffness. Each has a source and a valid range, and is inconclusive outside it (#25).
 - Geometry worker that compiles a C# model, builds it in a separate process, and measures its volume and size. Compile errors give the line, column and code, and a model that crashes does not stop the worker (#12).
 - `patina build <model.cs>` writes an STL and prints the volume, size and time. Set the voxel size with `--voxel`, parameters with `--param` and the file with `--out` (#17).
 - Builds stop after 2 minutes or 4 GB of memory, together with everything they started. Change either limit under `limits` in `patina.yaml` (#13).
 - Models declare their largest size with `[MaxSize(x, y, z)]`. Patina uses it to refuse a voxel size that could not fit in memory, and suggests one that does (#13).
+- On macOS, models run in a sandbox with no network, no access to your files and no other programs. They can write only to their own build folder. Patina refuses to build if the sandbox can't start, which for now includes Linux and Windows (#14).
 - Release workflow that builds, checksums and publishes assets when a version is tagged.

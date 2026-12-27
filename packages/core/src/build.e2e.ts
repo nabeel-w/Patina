@@ -65,7 +65,19 @@ async function readStl(path: string) {
   return { volume, size: max.map((value, axis) => value - (min[axis] as number)) };
 }
 
-test("builds the example bracket to an STL that matches the printed numbers", async () => {
+// Other systems have no sandbox yet, so nothing may run there.
+const onMac = test.if(process.platform === "darwin");
+
+test.skipIf(process.platform === "darwin")("refuses to build without a sandbox", async () => {
+  const { output, errors, code } = await finish(start(bracket));
+
+  expect(code).toBe(1);
+  expect(output).toBe("");
+  expect(errors).toContain("nothing was run");
+  expect(existsSync(join(folder, "Bracket.stl"))).toBe(false);
+});
+
+onMac("builds the example bracket to an STL that matches the printed numbers", async () => {
   const { output, code } = await finish(start(bracket, "--voxel", "0.5", "--param", "Plate=6"));
 
   expect(code).toBe(0);
@@ -77,7 +89,7 @@ test("builds the example bracket to an STL that matches the printed numbers", as
   expect(size.map((length) => Math.round(length))).toEqual([60, 40, 60]);
 });
 
-test("a broken model exits with 1, says where, and writes nothing", async () => {
+onMac("a broken model exits with 1, says where, and writes nothing", async () => {
   const model = join(folder, "Broken.cs");
   await Bun.write(model, (await Bun.file(bracket).text()).replace("part.BoolAdd(web)", "part.BoolUnion(web)"));
 
@@ -89,14 +101,14 @@ test("a broken model exits with 1, says where, and writes nothing", async () => 
   expect(existsSync(join(folder, "Broken.stl"))).toBe(false);
 });
 
-test("an unknown parameter exits with 1 and lists the real ones", async () => {
+onMac("an unknown parameter exits with 1 and lists the real ones", async () => {
   const { errors, code } = await finish(start(bracket, "--param", "Thickness=6"));
 
   expect(code).toBe(1);
   expect(errors).toContain("Plate, Cell, Wall");
 });
 
-test("a project's own time limit stops an endless loop with exit code 1", async () => {
+onMac("a project's own time limit stops an endless loop with exit code 1", async () => {
   await Bun.write(join(folder, "slow", "patina.yaml"), "limits: { time_seconds: 3 }\n");
   const model = join(folder, "slow", "model", "Endless.cs");
   await Bun.write(model, ENDLESS);
@@ -107,7 +119,7 @@ test("a project's own time limit stops an endless loop with exit code 1", async 
   expect(errors).toContain("longer than 3 s");
 });
 
-test("a voxel size that is far too small is refused with one that fits", async () => {
+onMac("a voxel size that is far too small is refused with one that fits", async () => {
   const { errors, code } = await finish(start(bracket, "--voxel", "0.01"));
 
   expect(code).toBe(1);
@@ -115,7 +127,7 @@ test("a voxel size that is far too small is refused with one that fits", async (
   expect(Number(suggested)).toBeGreaterThan(0.01);
 });
 
-test.skipIf(process.platform === "win32")("Ctrl+C stops the build and cleans up", async () => {
+onMac("Ctrl+C stops the build and cleans up", async () => {
   const model = join(folder, "Endless.cs");
   await Bun.write(model, ENDLESS);
   const command = start(model);
