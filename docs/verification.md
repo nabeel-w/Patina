@@ -1,6 +1,6 @@
 # Verification
 
-> **Status:** planned. No checks are built yet. See [what works today](../README.md#what-works-today).
+> **Status:** mostly planned. The structural [formulas](#level-2-formulas) are built as a library, but no check uses them yet. See [what works today](../README.md#what-works-today).
 
 This is the part of Patina that has to be right. Every check runs as ordinary, tested code, and every result says how it was obtained.
 
@@ -32,15 +32,19 @@ Simulated checks run at two voxel sizes. If the results differ by more than 10%,
 
 These give quick estimates before simulation, and catch simulation results that are far off. Each states when it applies and reports inconclusive outside that range.
 
+The structural formulas are **built**, in [StructuralFormulas.cs](../worker/src/Patina.Checks/Formulas/StructuralFormulas.cs), which gives the source for each.
+
 | Check | Formula | Applies when |
 | --- | --- | --- |
-| Axial stress | σ = F / A | Load along the axis, away from ends and holes |
-| Bending stress | σ = M c / I | Slender beam, linear material |
-| Cantilever deflection | δ = F L³ / (3 E I) | Slender beam, small deflection, load at the tip |
+| Axial stress | σ = F / A | Load along the axis, at least one section width from ends, holes and loads |
+| Bending stress | σ = M c / I | Length at least 10 × depth, stress no higher than yield |
+| Cantilever deflection | δ = F L³ / (3 E I) | Load at the tip, length at least 10 × depth, deflection no more than length / 10, stress no higher than yield |
 | Bolt bearing stress | σ = F / (d t) | Average stress only |
-| Column buckling | P = π² E I / (K L)² | Slender column, elastic |
+| Column buckling | P = π² E I / (K L)² | Slender column: critical stress no more than half of yield |
 | Pressure hoop stress | σ = p r / t | Thin wall, t < r / 10 |
-| Lattice stiffness | E*/E ≈ C (ρ*/ρ)ⁿ | n ≈ 2 for bending-dominated and ≈ 1 for stretch-dominated lattices. C must be calibrated |
+| Lattice stiffness | E*/E ≈ C (ρ*/ρ)ⁿ | n ≈ 2 for bending-dominated and ≈ 1 for stretch-dominated lattices. C must be calibrated for that lattice, and the density must be inside the calibrated range |
+
+The code can't check everything. For example, it can't tell whether a column is straight or a load is central. Each formula lists what it assumes, so that a report can show it.
 
 For heat exchangers:
 
