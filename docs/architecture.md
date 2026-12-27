@@ -260,8 +260,8 @@ API keys are stored in the system keychain and never reach the geometry worker.
 | System | To download | Unpacked | Also needs |
 | --- | --- | --- | --- |
 | macOS ARM64 | 50 MB | 138 MB | macOS 15 or later |
-| Linux x64 | not measured | not measured | glibc 2.34 or later, and `libstdc++` |
-| Windows x64 | not measured | not measured | The Microsoft Visual C++ runtime, which a new computer may not have |
+| Linux x64 | 46 MB | 120 MB | glibc 2.34 or later, and `libstdc++` |
+| Windows x64 | 49 MB | 120 MB | The Microsoft Visual C++ runtime, which a new computer may not have |
 
 The macOS and Linux needs are what PicoGK's files ask for. The tests copy the folder elsewhere, and check that .NET and PicoGK are loaded from it. They run on GitHub's computers, which have many tools installed, so **no package has been tried on a truly clean computer yet**.
 

@@ -50,11 +50,16 @@ Patina closes that loop. You state what the part must do, the agent writes a Pic
 | Running PicoGK without a window, on macOS, Windows and Linux | **Built**, as a test only |
 | Preview images from any angle, with section cuts and failed areas marked | **Built**, but nothing calls it yet |
 | Searchable PicoGK reference for agents, with compiled examples | **Built**. `patina build` uses it to suggest real names under compile errors |
-| Starter material list, with a source for every value | **Built**, not yet used by any check |
+| Starter material list, with a source for every value | **Built**, and used by the mass check |
+| Mass, size and single body checks | **Built**, as a library with tests. No command runs them yet |
 | Structural formulas, tested against published examples | **Built**, not yet used by any check |
 | Reading, validating and approving `requirements.yaml` | **Built**, as a library with tests. No command or interface uses it yet |
+<<<<<<< HEAD
 | A folder with the geometry worker and .NET, so that .NET need not be installed | **Built**, but the `patina` command is not in it yet and there is nothing to download |
 | Design loop, checks and AI connections | Planned, [M1](docs/roadmap.md#m1-design-loop) |
+=======
+| Design loop, the other checks and AI connections | Planned, [M1](docs/roadmap.md#m1-design-loop) |
+>>>>>>> origin/main
 | FEA, and refining designs from its results | Proposed, [M2](docs/roadmap.md#m2-simulation) |
 | Desktop app | Planned, [M3](docs/roadmap.md#m3-desktop-app) |
 

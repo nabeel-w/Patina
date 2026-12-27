@@ -36,6 +36,7 @@ Use only the headings you need, in this order:
 - Every pull request is built and tested on macOS ARM64, Windows x64 and Linux x64, and reports the PicoGK version and a measured volume for each (#10).
 - Starter material list for AlSi10Mg, 316L, Ti-6Al-4V, PLA, PETG and PA12. Every value has a source and a condition, values without a trustworthy source are left out, and you can add your own (#26).
 - Preview images of a part from any angle, with section cuts and failed areas marked. They need no window or display (#28).
+- Checks for mass, size and a single body. Each result is pass, fail or inconclusive, with the value, how it was obtained, and what to change. Loose pieces are listed with their volume and position. No command runs the checks yet (#22).
 - Structural formulas for axial, bending, bearing and hoop stress, cantilever deflection, column buckling and lattice stiffness. Each has a source and a valid range, and is inconclusive outside it (#25).
 - Geometry worker that compiles a C# model, builds it in a separate process, and measures its volume and size. Compile errors give the line, column and code, and a model that crashes does not stop the worker (#12).
 - `patina build <model.cs>` writes an STL and prints the volume, size and time. Set the voxel size with `--voxel`, parameters with `--param` and the file with `--out` (#17).

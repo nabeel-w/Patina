@@ -1,6 +1,6 @@
 # Verification
 
-> **Status:** mostly planned. [Volume](#how-volume-is-measured) is measured, and the structural [formulas](#level-2-formulas) are built as a library, but there are no checks yet. See [what works today](../README.md#what-works-today).
+> **Status:** mostly planned. The [mass, size and single body](#level-1-geometry-and-printability) checks and the structural [formulas](#level-2-formulas) are built as libraries, but no command runs them yet. See [what works today](../README.md#what-works-today).
 
 This is the part of Patina that has to be right. Every check runs as ordinary, tested code, and every result says how it was obtained.
 
@@ -8,7 +8,7 @@ This is the part of Patina that has to be right. Every check runs as ordinary, t
 
 | Result | Meaning |
 | --- | --- |
-| **Pass** | The limit is met, and the answer holds when the voxel size changes |
+| **Pass** | The limit is met, and the answer holds when the voxel size changes. Mass, size and single body [describe one exported file](#mass-size-and-single-body) instead |
 | **Fail** | The limit is not met |
 | **Inconclusive** | The check ran but its answer can't be trusted, for example because it changed too much between voxel sizes |
 
@@ -18,13 +18,34 @@ Simulated checks run at two voxel sizes. If the results differ by more than 10%,
 
 | Check | Method |
 | --- | --- |
-| Mass | [Volume inside the surface](#how-volume-is-measured) × material density |
-| Overall size | Bounding box, compared with the space allowed or the printer's build volume |
-| Single body | Count disconnected pieces |
+| Mass (built) | [Volume inside the surface](#how-volume-is-measured) × material density |
+| Overall size (built) | Bounding box, compared with the space allowed or the printer's build volume |
+| Single body (built) | Count disconnected pieces |
 | Minimum wall | Shrink the part by half the limit, grow it back, and see what disappeared |
 | Minimum gap or channel | The same test on the empty space |
 | Overhang | Angle between each downward-facing surface and the build plate |
 | Trapped powder | Flood the empty space from outside. Anything not reached is sealed in |
+
+### Mass, size and single body
+
+**These describe the exported STL, not the ideal shape,** because the STL is what gets printed. A result applies only to that file and states its voxel size. Exporting at another voxel size gives another part, which needs its own checks.
+
+We first tried to give mass a margin for the ideal shape, so that a pass would hold at any voxel size. No margin was safe:
+
+- **From the voxel size and surface area.** A 1 mm rod at 0.5 mm voxels was off by almost 4 times the margin.
+- **From a second build at twice the voxel size.** The error was larger than the margin in 58 of 984 random boxes and gyroids. A plate 0.47 mm thick vanished at both sizes, so its margin was zero.
+
+A feature that is too thin for the voxels is missing from the STL and from its mass. The minimum wall check has to catch that.
+
+| Check | Passes when | Inconclusive when |
+| --- | --- | --- |
+| Mass | It is within the limits. Only rounding in the arithmetic is allowed for, one part in a billion | The material isn't in the list or has no density, or there is no volume |
+| Size | No axis is more than 0.01 mm over its limit, which allows for rounding. The part is never turned to make it fit | There is no size |
+| Single body | There is exactly one piece. Every loose piece fails, however small, and is listed with its volume and position | No piece is found, or one can't be measured |
+
+A piece is one connected outer surface. A sealed void isn't a piece, but something loose inside one is. Two pieces joined only at a point or along an edge count as separate. Finding the pieces of the lattice below took 4 s.
+
+A part whose surface is partly inside out is refused, because a loose piece could then look like a void. This is found by comparing boxes, so a deliberately damaged file whose loose piece sits inside the box of another could still get through.
 
 ### How volume is measured
 
@@ -51,7 +72,7 @@ Adding up voxels is the most accurate when a model gives true distances, but not
 | Cube, 4 mm | −12.17% | −3.28% |
 | Gyroid with walls of about 1 mm, filling a 20 mm cube | −4.07% | −0.84% |
 
-Halving the voxel size cuts the error to about a quarter. The error is largest where a part has a lot of edge for its volume, so small, thin and lattice parts need finer voxels. These solid shapes line up with the voxels, which is the worst case we found. The gyroid's exact volume was worked out from 64 million sample points. A mass limit that is met by less than this error isn't certain, and the mass check has to allow for that.
+Halving the voxel size cuts the error to about a quarter. The error is largest where a part has a lot of edge for its volume, so small, thin and lattice parts need finer voxels. These solid shapes line up with the voxels, which is the worst case we found. The gyroid's exact volume was worked out from 64 million sample points. This is the difference from the shape that was intended. The volume of the exported STL itself is exact, and that is what the [mass check](#mass-size-and-single-body) uses.
 
 **A surface with holes is refused,** because it has no volume. PicoGK makes one in two cases:
 
