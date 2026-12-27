@@ -1,0 +1,20 @@
+# Drone arm in PA12. Where every number comes from is in notes.md.
+material: pa12-sls
+loads:
+  - name: full thrust
+    region: motor_mount
+    force: [0, 0, 14.71]
+    unit: N
+    source: "1.5 kgf from the request × 9.80665 N/kgf = 14.71 N, upwards"
+supports:
+  - region: centre_plate_holes
+    fixed: all
+    source: "Bolted to the centre plate, from the request"
+requirements:
+  - { check: safety_factor, min: 2, load: full thrust, source: "From the request" }
+  - { check: deflection, max: 2, unit: mm, load: full thrust, region: motor_mount, source: "From the request" }
+  - { check: mass, max: 25, unit: g, source: "From the request" }
+  - { check: size, max: [160, 30, 30], unit: mm, source: "From the request" }
+  - { check: min_wall, min: 0.8, unit: mm, source: "From the request" }
+  - { check: trapped_powder, source: "From the request" }
+  - { check: single_body, source: "One printed part" }

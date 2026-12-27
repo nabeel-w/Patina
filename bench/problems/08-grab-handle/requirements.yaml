@@ -1,0 +1,30 @@
+# Grab handle with two load cases. Where every number comes from is in notes.md.
+material: alsi10mg-lpbf-as-built
+loads:
+  - name: lean
+    region: grip
+    force: [0, 0, -980.67]
+    unit: N
+    source: "100 kg from the request × 9.80665 m/s² = 980.67 N, downwards"
+  - name: pull
+    region: grip
+    force: [294.2, 0, 0]
+    unit: N
+    source: "30 kgf from the request × 9.80665 N/kgf = 294.2 N, away from the wall"
+supports:
+  - region: left_mount
+    fixed: all
+    source: "Bolted to the wall, from the request"
+  - region: right_mount
+    fixed: all
+    source: "Bolted to the wall, from the request"
+requirements:
+  - { check: safety_factor, min: 2, load: lean, source: "From the request" }
+  - { check: safety_factor, min: 2, load: pull, source: "From the request" }
+  - { check: deflection, max: 0.2, unit: mm, load: lean, region: grip, source: "From the request" }
+  - { check: mass, max: 150, unit: g, source: "From the request" }
+  - { check: size, max: [50, 130, 60], unit: mm, source: "From the request" }
+  - { check: min_wall, min: 1, unit: mm, source: "From the request" }
+  - { check: trapped_powder, source: "From the request" }
+  - { check: overhang_angle, min: 45, unit: deg, source: "From the request" }
+  - { check: single_body, source: "One printed part" }

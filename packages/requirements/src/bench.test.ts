@@ -1,0 +1,73 @@
+// Checks the benchmark problems in bench/problems against this package's validator (#41).
+import { describe, expect, test } from "bun:test";
+import { readdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { parse } from "yaml";
+import { formatErrors, parseRequirements } from "./parse.ts";
+
+const root = join(import.meta.dir, "..", "..", "..");
+const folder = join(root, "bench", "problems");
+const problems = (await readdir(folder, { withFileTypes: true }))
+  .filter((entry) => entry.isDirectory())
+  .map((entry) => entry.name)
+  .sort();
+const materialFile = await readFile(join(root, "worker/src/Patina.Checks/Materials/materials.yaml"), "utf8");
+const materials = (parse(materialFile) as { materials: { id: string }[] }).materials.map((material) => material.id);
+
+test("there are ten problems, numbered in order", () => {
+  expect(problems).toHaveLength(10);
+  problems.forEach((name, index) => {
+    expect(name.startsWith(String(index + 1).padStart(2, "0"))).toBe(true);
+  });
+});
+
+test("at least two can't be solved as stated", async () => {
+  const notes = await Promise.all(problems.map((name) => readFile(join(folder, name, "notes.md"), "utf8")));
+  expect(notes.filter((text) => text.includes("**Expected:** Not solvable as stated")).length).toBeGreaterThanOrEqual(
+    2,
+  );
+  for (const text of notes) expect(text).toMatch(/\*\*Expected:\*\* (Solvable|Not solvable as stated)\n/);
+});
+
+describe.each(problems)("%s", (name) => {
+  test("has a request, requirements and notes with a hand check", async () => {
+    const request = await readFile(join(folder, name, "request.md"), "utf8");
+    const notes = await readFile(join(folder, name, "notes.md"), "utf8");
+    expect(request.trim().split("\n").length).toBeGreaterThan(2);
+    expect(notes).toContain("## Where the numbers come from");
+    expect(notes).toContain("## Hand check");
+  });
+
+  test("its requirements pass the validator, with a real material", async () => {
+    const text = await readFile(join(folder, name, "requirements.yaml"), "utf8");
+    const result = parseRequirements(text, { materials });
+    if (!result.ok) throw new Error(formatErrors(result.errors, `${name}/requirements.yaml`));
+    expect(result.value.material).toBeDefined();
+    expect(result.value.loads.length).toBeGreaterThan(0);
+  });
+
+  test("every limit's number appears in the request", async () => {
+    const text = await readFile(join(folder, name, "requirements.yaml"), "utf8");
+    const request = await readFile(join(folder, name, "request.md"), "utf8");
+    const result = parseRequirements(text, { materials });
+    if (!result.ok) return;
+    for (const requirement of result.value.requirements) {
+      for (const limit of [requirement.min, requirement.max]) {
+        if (!limit) continue;
+        for (const value of [limit.value].flat()) {
+          const pattern = new RegExp(`(?<![\\d.])${String(value).replace(".", "\\.")}(?![\\d])`);
+          expect(pattern.test(request), `${requirement.check} limit ${value} isn't in request.md`).toBe(true);
+        }
+      }
+    }
+  });
+
+  test("every load, support and requirement says where it comes from", async () => {
+    const text = await readFile(join(folder, name, "requirements.yaml"), "utf8");
+    const result = parseRequirements(text, { materials });
+    if (!result.ok) return;
+    for (const item of [...result.value.loads, ...result.value.supports, ...result.value.requirements]) {
+      expect(item.source, `line ${item.line}`).toBeTruthy();
+    }
+  });
+});

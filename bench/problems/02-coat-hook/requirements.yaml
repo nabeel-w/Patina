@@ -1,0 +1,19 @@
+# Coat hook in PETG. Where every number comes from is in notes.md.
+material: petg-fdm
+loads:
+  - name: bag
+    region: hook_tip
+    force: [0, 0, -78.45]
+    unit: N
+    source: "8 kg from the request, × 9.80665 m/s² = 78.45 N, downwards"
+supports:
+  - region: screw_holes
+    fixed: all
+    source: "Two screws into the wall, from the request"
+requirements:
+  - { check: safety_factor, min: 2, load: bag, source: "From the request" }
+  - { check: mass, max: 35, unit: g, source: "From the request" }
+  - { check: size, max: [40, 20, 60], unit: mm, source: "From the request" }
+  - { check: min_wall, min: 1.2, unit: mm, source: "From the request" }
+  - { check: overhang_angle, min: 45, unit: deg, source: "Printed without supports, from the request" }
+  - { check: single_body, source: "One printed part" }
