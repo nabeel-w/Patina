@@ -1,6 +1,6 @@
 # Architecture
 
-> **Status:** mostly planned. The [geometry worker](#the-geometry-worker) can build a model, without limits or a sandbox yet. The other parts below are skeletons or not started, unless a section says otherwise. See [what works today](../README.md#what-works-today).
+> **Status:** mostly planned. `patina build` and the [geometry worker](#the-geometry-worker) can build a model, without limits or a sandbox yet. The other parts below are skeletons or not started, unless a section says otherwise. See [what works today](../README.md#what-works-today).
 
 ## Overview
 

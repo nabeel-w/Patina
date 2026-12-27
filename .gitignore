@@ -6,6 +6,8 @@ target/
 bin/
 obj/
 *.log
+*.stl
+*.vdb
 .DS_Store
 .env
 .env.*

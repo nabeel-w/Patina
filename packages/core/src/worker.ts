@@ -1,0 +1,134 @@
+// Starts the geometry worker and exchanges messages with it.
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import {
+  type BuildParams,
+  BuildResult,
+  type Failure,
+  InitializeResult,
+  METHODS,
+  PROTOCOL_VERSION,
+  ProgressParams,
+  Request,
+  Response,
+  type RpcError,
+  type Stage,
+} from "@patina/protocol";
+import type { z } from "zod";
+import manifest from "../package.json" with { type: "json" };
+
+const root = join(import.meta.dir, "../../..");
+const windows = process.platform === "win32";
+
+/** Something the user should see. The message says what happened and what to do next. */
+export class PatinaError extends Error {
+  readonly details?: Failure;
+
+  constructor(error: Pick<RpcError, "message" | "data">) {
+    super(error.message);
+    this.details = error.data;
+  }
+}
+
+/** Only what .NET needs to start, so that a key or token in our own environment never reaches the worker. */
+export function workerEnvironment(source: Record<string, string | undefined> = process.env): Record<string, string> {
+  const allowed = ["SystemRoot", "TEMP", "TMP", "TMPDIR"];
+  const kept = Object.entries(source).filter(([name, value]) => allowed.includes(name) && value !== undefined);
+  return { ...(Object.fromEntries(kept) as Record<string, string>), DOTNET_ROOT: join(root, ".tools", "dotnet") };
+}
+
+type Waiting = { resolve: (result: unknown) => void; reject: (error: Error) => void; onStage?: (stage: Stage) => void };
+
+export class GeometryWorker {
+  readonly #process: Bun.Subprocess<"pipe", "pipe", "inherit">;
+  readonly #waiting = new Map<number, Waiting>();
+  #lastId = 0;
+
+  private constructor(program: string) {
+    this.#process = Bun.spawn([program], {
+      env: workerEnvironment(),
+      stdio: ["pipe", "pipe", "inherit"],
+      // Its own process group, so Ctrl+C reaches only us and we can stop the build in order.
+      detached: !windows,
+      windowsHide: true,
+    });
+    this.#listen().catch((error) => this.#stopAll(error));
+  }
+
+  static async start(): Promise<GeometryWorker> {
+    const folder = join(root, "worker/src/Patina.Worker/bin/Release/net10.0");
+    const program = join(folder, windows ? "patina-worker.exe" : "patina-worker");
+    if (!existsSync(program)) {
+      throw new PatinaError({
+        message: 'The geometry worker has not been built. Run "bun run setup", then "bun run build".',
+      });
+    }
+    const worker = new GeometryWorker(program);
+    try {
+      const params = { protocolVersion: PROTOCOL_VERSION, clientVersion: manifest.version };
+      await worker.#ask(METHODS.initialize, params, InitializeResult).answer;
+      return worker;
+    } catch (error) {
+      await worker.close();
+      throw error;
+    }
+  }
+
+  build(params: BuildParams, onStage?: (stage: Stage) => void): { result: Promise<BuildResult>; cancel: () => void } {
+    const { id, answer } = this.#ask(METHODS.build, params, BuildResult, onStage);
+    return { result: answer, cancel: () => this.#send({ method: METHODS.cancel, params: { requestId: id } }) };
+  }
+
+  /** Stops anything still running and waits for the worker to end. */
+  async close(): Promise<void> {
+    await this.#process.stdin.end();
+    await this.#process.exited;
+  }
+
+  #ask<T extends z.ZodType>(method: string, params: unknown, schema: T, onStage?: (stage: Stage) => void) {
+    const id = ++this.#lastId;
+    const answer = new Promise<unknown>((resolve, reject) => {
+      this.#waiting.set(id, { resolve, reject, onStage });
+    }).then((result) => schema.parse(result));
+    this.#send({ id, method, params });
+    return { id, answer };
+  }
+
+  #send(message: Omit<Request, "jsonrpc">) {
+    this.#process.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
+    this.#process.stdin.flush();
+  }
+
+  async #listen() {
+    const decoder = new TextDecoder();
+    let text = "";
+    for await (const chunk of this.#process.stdout) {
+      const lines = (text + decoder.decode(chunk, { stream: true })).split("\n");
+      text = lines.pop() ?? "";
+      for (const line of lines) this.#receive(JSON.parse(line));
+    }
+    const code = await this.#process.exited;
+    this.#stopAll(new PatinaError({ message: `The geometry worker stopped (exit code ${code}). Try again.` }));
+  }
+
+  #receive(message: unknown) {
+    const request = Request.safeParse(message);
+    if (request.success) {
+      if (request.data.method !== METHODS.progress) return;
+      const { requestId, stage } = ProgressParams.parse(request.data.params);
+      this.#waiting.get(requestId)?.onStage?.(stage);
+      return;
+    }
+    const { id, result, error } = Response.parse(message);
+    const waiting = id === null ? undefined : this.#waiting.get(id);
+    if (id === null || !waiting) return;
+    this.#waiting.delete(id);
+    if (error) waiting.reject(new PatinaError(error));
+    else waiting.resolve(result);
+  }
+
+  #stopAll(error: Error) {
+    for (const { reject } of this.#waiting.values()) reject(error);
+    this.#waiting.clear();
+  }
+}

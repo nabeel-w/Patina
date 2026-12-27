@@ -21,7 +21,7 @@
 </p>
 
 > [!NOTE]
-> **Status: early development.** There is nothing to install yet. Most of this page describes what we are building, and the images are mock-ups. See [what works today](#what-works-today).
+> **Status: early development.** There is nothing to install yet, but you can [build a part from source](#try-it). Most of this page describes what we are building, and the images are mock-ups. See [what works today](#what-works-today).
 
 ![Mock-up of the Patina desktop app: chat on the left, a lattice bracket in the centre, a requirements table on the right](docs/assets/mockup-gui.png)
 
@@ -45,13 +45,28 @@ Patina closes that loop. You state what the part must do, the agent writes a Pic
 | | Status |
 | --- | --- |
 | Project structure, automated checks and release workflow | **Built** |
-| Geometry worker: compile a C# model, build it in its own process, measure it and write an STL | **Built**, but there is no command for it yet, and it is not sandboxed |
+| `patina build`: turn a C# model into a measured STL, from a [source checkout](#try-it) | **Built**, but not limited or sandboxed yet, so only build models you trust |
 | Running PicoGK without a window, on macOS, Windows and Linux | **Built**, as a test only |
 | Starter material list, with a source for every value | **Built**, not yet used by any check |
 | Structural formulas, tested against published examples | **Built**, not yet used by any check |
 | Requirements, design loop, checks and AI connections | Planned, [M1](docs/roadmap.md#m1-design-loop) |
 | FEA, and refining designs from its results | Proposed, [M2](docs/roadmap.md#m2-simulation) |
 | Desktop app | Planned, [M3](docs/roadmap.md#m3-desktop-app) |
+
+## Try it
+
+You need [Bun](https://bun.sh) 1.4.4 or later, Node 22 or later, and a C compiler. [Contributing](CONTRIBUTING.md#setting-up) says which one for each system.
+
+```sh
+bun run setup
+bun run build
+bun run patina build examples/bracket/model/Bracket.cs --voxel 0.5 --param Plate=6
+```
+
+This writes `Bracket.stl` and prints its volume, size and build time. The exit code is 0 for success, 1 if the build failed and 2 if the command is wrong.
+
+> [!WARNING]
+> A model is a program, and nothing limits or sandboxes it yet. Only build models you trust.
 
 ## What it will do
 

@@ -1,15 +1,34 @@
 #!/usr/bin/env bun
+import { BUILD_USAGE, build, parseBuild, UsageError } from "./build.ts";
 import { versions } from "./index.ts";
 
-export function run(args: string[]): { output: string; exitCode: number } {
-  if (args.length === 1 && args[0] === "--version") {
-    return { output: `patina ${versions.patina} (protocol ${versions.protocol})`, exitCode: 0 };
+const USAGE = `${BUILD_USAGE}
+
+       patina --version
+
+Exit codes: 0 success, 1 the build failed, 2 the command is wrong`;
+
+/** Prints to the terminal and returns the exit code. */
+export async function run([command, ...rest]: string[]): Promise<number> {
+  try {
+    if (command === "build") return await build(parseBuild(rest));
+    if (command === "--version" && !rest.length) {
+      console.log(`patina ${versions.patina} (protocol ${versions.protocol})`);
+      return 0;
+    }
+    if (command === "--help" || command === undefined) {
+      console.log(USAGE);
+      return 0;
+    }
+    throw new UsageError(`There is no command "${[command, ...rest].join(" ")}".`);
+  } catch (error) {
+    if (error instanceof UsageError) {
+      console.error(`${error.message}\n\n${USAGE}`);
+      return 2;
+    }
+    console.error(`Patina could not finish. ${error instanceof Error ? error.message : error}`);
+    return 1;
   }
-  return { output: "Usage: patina --version\n\nNo other commands exist yet.", exitCode: args.length ? 2 : 0 };
 }
 
-if (import.meta.main) {
-  const { output, exitCode } = run(process.argv.slice(2));
-  (exitCode ? console.error : console.log)(output);
-  process.exit(exitCode);
-}
+if (import.meta.main) process.exitCode = await run(process.argv.slice(2));
