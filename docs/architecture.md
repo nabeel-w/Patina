@@ -93,11 +93,11 @@ limits:
 ```
 
 - **Time** covers the whole build, from compiling to the finished STL.
-- **Memory** is checked every 25 ms, so a fast allocation can go over the limit briefly before it is stopped. On macOS and Linux it includes programs that the model starts. On Windows it covers only the model's own process.
-- **Everything stops together.** On macOS and Linux the runner has its own process group, which is stopped whenever a build ends, for any reason. A program that moves itself to another group would escape that. Preventing it is the sandbox's job.
-- **Size is checked first.** Each model declares the largest box it can fill with `[MaxSize(x, y, z)]`. Before running anything, the worker works out how many voxels that box could hold and refuses if they would not fit in the memory limit, at 40 bytes each. The error suggests a voxel size that fits. A finished part larger than its declared size is an error.
+- **Memory** is checked every 25 ms, or every 100 ms on Linux, so a fast allocation can go over the limit briefly before it is stopped. On macOS and Linux it includes programs that the model starts. On Windows it covers only the model's own process.
+- **Everything stops together.** On macOS and Linux the runner has its own process group, which is stopped whenever a build ends, for any reason. A program that moves itself to another group, and whose parent has already ended, would escape that. Preventing it is the sandbox's job.
+- **Size is checked first.** Each model declares the largest box it can fill with `[MaxSize(x, y, z)]`. Before running anything, the worker works out how many voxels that box could hold. It refuses if they would not fit in the memory limit even for a plain solid, at 12 bytes each, and suggests a voxel size with more room, at 40 bytes each. A finished part larger than its declared size is an error.
 
-The 40 bytes come from building 100 mm cubes at 0.25 mm: 9 bytes for each voxel of a solid, 14 for a lattice and 38 for four lattices joined together. Measuring a detailed lattice can need up to 150, so a build that passes the first check may still reach the memory limit. See [#101](https://github.com/nabeel-w/Patina/issues/101).
+These figures come from 100 mm cubes at 0.25 mm. Building took 9 bytes for each voxel of a solid, 14 for a lattice and 38 for four lattices joined together. Measuring took 12 for the solid and up to 150 for a very fine lattice, so a build that passes the first check may still reach the memory limit. See [#101](https://github.com/nabeel-w/Patina/issues/101).
 
 What a model prints is returned as a log and is never treated as a result.
 

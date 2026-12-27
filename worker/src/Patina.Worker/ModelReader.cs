@@ -57,7 +57,7 @@ internal static class ModelReader
                 $"{design.Name} must be a plain class, not nested or generic, with a public constructor that takes nothing."));
         }
 
-        var declared = design.GetAttributes().FirstOrDefault(it => it.AttributeClass?.ToDisplayString() == typeof(MaxSizeAttribute).FullName);
+        var declared = Lineage(design).SelectMany(it => it.GetAttributes()).FirstOrDefault(it => it.AttributeClass?.ToDisplayString() == typeof(MaxSizeAttribute).FullName);
         double[] sides = declared is null ? [] : [.. declared.ConstructorArguments.Select(it => it.Value as double? ?? 0)];
         if (sides.Length != 3 || !sides.All(side => double.IsFinite(side) && side > 0))
         {
@@ -85,11 +85,14 @@ internal static class ModelReader
 
     private static IEnumerable<IFieldSymbol> Fields(INamedTypeSymbol design)
     {
+        return Lineage(design).SelectMany(type => type.GetMembers().OfType<IFieldSymbol>());
+    }
+
+    /// <summary>The class, then the classes it is based on.</summary>
+    private static IEnumerable<INamedTypeSymbol> Lineage(INamedTypeSymbol design)
+    {
         for (var type = design; type is { SpecialType: SpecialType.None }; type = type.BaseType)
-        {
-            foreach (var field in type.GetMembers().OfType<IFieldSymbol>())
-                yield return field;
-        }
+            yield return type;
     }
 
     /// <summary>Returns what is wrong with the field, or null and the parameter.</summary>

@@ -6,27 +6,30 @@ namespace Patina.Worker;
 /// <summary>The size a model declares with [MaxSize], in mm.</summary>
 public sealed record MaxSize(double X, double Y, double Z);
 
-/// <summary>Refuses builds that could never fit in memory, before any generated code runs.</summary>
+/// <summary>
+/// Refuses builds that are clearly too large, before any generated code runs. Many parts need more memory than this
+/// allows for, and the memory limit then stops them.
+/// </summary>
 public static class SizeLimit
 {
-    /// <summary>
-    /// Memory for each voxel in the part's largest box. Measured with PicoGK 2.4.1 on 100 mm cubes at 0.25 mm: 9 bytes
-    /// for a solid, 14 for a lattice, and 38 for four lattices joined together. This only catches builds that are clearly
-    /// too large. A detailed surface can need more later, and the memory limit then stops it.
-    /// </summary>
-    public const double BytesPerVoxel = 40;
+    // Memory for each voxel in the part's largest box, measured with PicoGK 2.4.1 on 100 mm cubes at 0.25 mm. Building and
+    // measuring a plain solid took 12 bytes, so nothing that needs more voxels than that allows could ever fit.
+    // Building four lattices joined together took 38, so a size chosen with 40 leaves room for a detailed part.
+    private const double LeastBytesPerVoxel = 12;
+    private const double RoomyBytesPerVoxel = 40;
 
     public static void CheckVoxelCount(MaxSize size, double voxelSizeMm, double memoryMb)
     {
         var volume = size.X * size.Y * size.Z;
         var voxels = volume / Math.Pow(voxelSizeMm, 3);
-        var allowed = memoryMb * 1024 * 1024 / BytesPerVoxel;
+        var memory = memoryMb * 1024 * 1024;
+        var allowed = memory / LeastBytesPerVoxel;
         if (voxels <= allowed)
             return;
         throw new BuildException(FailureKind.TooLarge,
             $"This could need {Millions(voxels)} million voxels, because the model can be up to {Text(size)} mm and the voxel " +
-            $"size is {Number(voxelSizeMm)} mm. The {Number(memoryMb)} MB memory limit allows about {Millions(allowed)} million. " +
-            $"Use a voxel size of {Number(RoundUp(Math.Cbrt(volume / allowed)))} mm or more, or raise the memory limit.");
+            $"size is {Number(voxelSizeMm)} mm. The {Number(memoryMb)} MB memory limit allows {Millions(allowed)} million at most. " +
+            $"Use a voxel size of {Number(RoundUp(Math.Cbrt(volume * RoomyBytesPerVoxel / memory)))} mm or more, or raise the memory limit.");
     }
 
     public static void CheckPart(MaxSize size, Bounds bounds, double voxelSizeMm)
@@ -49,7 +52,10 @@ public static class SizeLimit
 
     private static string Text(MaxSize size) => $"{Number(size.X)} × {Number(size.Y)} × {Number(size.Z)}";
 
-    private static string Number(double value) => value.ToString("#,0.####", CultureInfo.InvariantCulture);
+    // Seven figures, which is all a voxel size has, and never in the form 1E-05.
+    private static string Number(double value) =>
+        decimal.Parse(value.ToString("G7", CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture)
+            .ToString("#,0.####################", CultureInfo.InvariantCulture);
 
     private static string Millions(double count) => (count / 1e6).ToString("#,0", CultureInfo.InvariantCulture);
 }

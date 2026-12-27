@@ -97,8 +97,8 @@ public class BuildTests
     public void A_hidden_base_parameter_is_ignored()
     {
         var model = ModelCompiler.Compile("""
-            public abstract class Base { [Param("Old")] public float Size = 1; [Param("Other")] public int Count = 2; }
-            [MaxSize(1, 1, 1)] public class Part : Base, IDesign { [Param("New")] public new float Size = 3; public Voxels Build(Library l) => null; }
+            [MaxSize(1, 1, 1)] public abstract class Base { [Param("Old")] public float Size = 1; [Param("Other")] public int Count = 2; }
+            public class Part : Base, IDesign { [Param("New")] public new float Size = 3; public Voxels Build(Library l) => null; }
             """, TestContext.Current.CancellationToken);
 
         Assert.Equal([("Size", 3.0), ("Count", 2.0)], model.Parameters.Select(it => (it.Name, it.Default)));

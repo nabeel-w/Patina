@@ -34,7 +34,7 @@ test.each([
   ["limits: { time_seconds: -1 }", "limits.time_seconds"],
   ["limits: { time_seconds: .inf }", "limits.time_seconds"],
   ["limits: { memory_mb: lots }", "limits.memory_mb"],
-  ["limits: [", "can't be read"],
+  ["limits: [", "not valid YAML"],
 ])("refuses %s", (text, expected) => {
   settings(text);
   expect(() => readLimits(model)).toThrow(expected);

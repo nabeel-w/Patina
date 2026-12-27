@@ -36,12 +36,16 @@ export function readLimits(modelPath: string): Limits {
   try {
     content = Bun.YAML.parse(readFileSync(path, "utf8"));
   } catch (error) {
-    throw new PatinaError({ message: `${path} can't be read. ${error instanceof Error ? error.message : error}` });
+    throw new PatinaError({
+      message: `${path} is not valid YAML. ${error instanceof Error ? error.message : error} Correct it and build again.`,
+    });
   }
   const settings = Settings.safeParse(content ?? {});
   if (!settings.success) {
     const problems = settings.error.issues.map((issue) => `${issue.path.join(".") || "The file"}: ${issue.message}`);
-    throw new PatinaError({ message: `${path} has a mistake.\n${problems.join("\n")}` });
+    throw new PatinaError({
+      message: `${path} has a mistake. Correct it, or remove "limits" to use the defaults.\n${problems.join("\n")}`,
+    });
   }
   const { time_seconds, memory_mb } = settings.data.limits ?? {};
   return {

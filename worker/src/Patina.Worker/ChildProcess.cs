@@ -7,6 +7,12 @@ namespace Patina.Worker;
 
 internal sealed record ChildResult(int ExitCode, string Output, string Errors, bool OutOfMemory);
 
+/// <summary>A cancel or a time limit stopped the program. Keeps what it printed, which may show where it got stuck.</summary>
+internal sealed class StoppedException(string log, CancellationToken cancel) : OperationCanceledException(cancel)
+{
+    public string Log { get; } = log;
+}
+
 /// <summary>
 /// Runs one of our own programs that sits next to the worker. Stops it, and everything it started, when it is cancelled,
 /// uses too much memory or ends.
@@ -18,8 +24,9 @@ internal static partial class ChildProcess
     /// </summary>
     private static readonly TimeSpan LastOutput = TimeSpan.FromSeconds(1);
 
-    /// <summary>How often memory is checked. A program can go over the limit by what it can fill in this time.</summary>
-    private static readonly TimeSpan MemoryCheck = TimeSpan.FromMilliseconds(25);
+    /// <summary>How often memory is checked. A program can go over the limit by what it can fill in this time.
+    /// Less often on Linux, where each check has to look at every process.</summary>
+    private static readonly TimeSpan MemoryCheck = TimeSpan.FromMilliseconds(OperatingSystem.IsLinux() ? 100 : 25);
 
     public static async Task<ChildResult> Run(
         string program, string[] arguments, string input, string folder, double memoryMb, CancellationToken cancel)
@@ -65,8 +72,9 @@ internal static partial class ChildProcess
             Kill(process);
         }
         KillGroup(process.Id); // Anything it left running.
-        cancel.ThrowIfCancellationRequested();
         await Task.WhenAny(Task.WhenAll(output.Finished, errors.Finished), Task.Delay(LastOutput, CancellationToken.None));
+        if (cancel.IsCancellationRequested)
+            throw new StoppedException(output.ToString() + errors, cancel);
         return new ChildResult(process.ExitCode, output.ToString(), errors.ToString(), outOfMemory);
     }
 
@@ -87,7 +95,7 @@ internal static partial class ChildProcess
 
     private static void Kill(Process process)
     {
-        KillGroup(process.Id);
+        // The tree first. Once the parent has ended, nothing links it to its children any more.
         try
         {
             process.Kill(entireProcessTree: true);
@@ -101,6 +109,7 @@ internal static partial class ChildProcess
             // This runs inside a cancel, where an exception would stop the whole worker.
             Console.Error.WriteLine($"Could not stop everything a build started: {error.Message}");
         }
+        KillGroup(process.Id);
     }
 
     /// <summary>

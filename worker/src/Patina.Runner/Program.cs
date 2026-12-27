@@ -19,9 +19,16 @@ if (job is null)
 new Thread(() =>
 {
     while (Console.In.Read() >= 0) { }
-    Environment.Exit(RunnerExitCodes.Abandoned);
+    ProcessGroup.Stop(RunnerExitCodes.Abandoned);
 })
 { IsBackground = true }.Start();
+
+// An exception on a thread that the model started never reaches the catch below.
+AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+{
+    if (IsOutOfMemory(args.ExceptionObject as Exception))
+        Environment.Exit(RunnerExitCodes.OutOfMemory);
+};
 
 try
 {
@@ -43,8 +50,6 @@ try
 catch (Exception error)
 {
     var cause = error is TargetInvocationException { InnerException: { } inner } ? inner : error;
-    if (cause is OutOfMemoryException)
-        return RunnerExitCodes.OutOfMemory;
     Console.Error.WriteLine($"{cause.GetType().Name}: {cause.Message}");
     // Only the model's own lines help whoever wrote it.
     foreach (var frame in new System.Diagnostics.StackTrace(cause, fNeedFileInfo: true).GetFrames())
@@ -52,5 +57,9 @@ catch (Exception error)
         if (frame.GetMethod() is { } method && method.Module.Assembly.Location == job.AssemblyPath)
             Console.Error.WriteLine($"  at {method.DeclaringType?.Name}.{method.Name}, line {frame.GetFileLineNumber()}");
     }
-    return RunnerExitCodes.ModelError;
+    return IsOutOfMemory(error) ? RunnerExitCodes.OutOfMemory : RunnerExitCodes.ModelError;
 }
+
+// Parallel code and static fields wrap the exception that matters in others.
+static bool IsOutOfMemory(Exception? error) => error is OutOfMemoryException
+    || (error is AggregateException all ? all.InnerExceptions.Any(IsOutOfMemory) : error is not null && IsOutOfMemory(error.InnerException));

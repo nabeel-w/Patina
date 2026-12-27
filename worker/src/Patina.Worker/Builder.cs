@@ -25,11 +25,14 @@ public static class Builder
         {
             return await BuildWithin(request, progress, deadline.Token);
         }
-        catch (OperationCanceledException) when (!cancel.IsCancellationRequested)
+        catch (OperationCanceledException error) when (!cancel.IsCancellationRequested)
         {
             throw new BuildException(FailureKind.TimedOut,
                 $"The build was stopped because it took longer than {limits.TimeSeconds} s. Look for a loop that never ends, " +
-                "use a larger voxel size, or raise the project's time limit.");
+                "use a larger voxel size, or raise the project's time limit.")
+            {
+                Log = (error as StoppedException)?.Log,
+            };
         }
     }
 
@@ -115,7 +118,7 @@ public static class Builder
     {
         var result = await ChildProcess.Run("patina-runner", [], JsonSerializer.Serialize(job), folder, memoryMb, cancel);
         if (result.OutOfMemory || result.ExitCode == RunnerExitCodes.OutOfMemory)
-            throw OutOfMemory("the model", memoryMb, result.Output);
+            throw OutOfMemory("the model", memoryMb, result.Output + result.Errors);
         if (result.ExitCode == RunnerExitCodes.ModelError)
         {
             throw new BuildException(FailureKind.ModelError, $"The model stopped with an error.\n{result.Errors.TrimEnd()}")
