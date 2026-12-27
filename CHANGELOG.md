@@ -27,4 +27,5 @@ Use only the headings you need, in this order:
 - Contribution guide, issue forms, and guides for coding agents.
 - Proposed plan for simulation-driven design, and a clear split between what works today and what is planned.
 - Project structure for TypeScript, C# and Rust, with one command each to set up, check, test and build (#9).
+- Every pull request is built and tested on macOS ARM64, Windows x64 and Linux x64, and reports the PicoGK version and a measured volume for each (#10).
 - Release workflow that builds, checksums and publishes assets when a version is tagged.

@@ -29,3 +29,6 @@ export async function run(command: string[], cwd = root): Promise<void> {
     .exited;
   if (code !== 0) throw new Error(`"${command.join(" ")}" failed with exit code ${code}.`);
 }
+
+// Runs one tool by hand, for example: bun scripts/tools.ts dotnet --version
+if (import.meta.main) await run(process.argv.slice(2));

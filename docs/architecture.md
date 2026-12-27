@@ -44,7 +44,7 @@ A small trial on an Apple Silicon Mac with PicoGK 2.4.1 and .NET 9. The sphere t
 | Are compile errors useful to an agent? | Yes. An invented method returned its position, error code and a clear message |
 | How long does a lattice bracket take? | The example below built in 0.24 s at 0.5 mm voxels and 1.0 s at 0.25 mm |
 
-These are single runs on one machine. The sphere test also passes on Linux x64 in our automated checks. Windows is untested.
+These are single runs on one machine. The sphere test also runs on macOS ARM64, Windows x64 and Linux x64 for every pull request, which prints the measured volume for each.
 
 ## A Patina model
 

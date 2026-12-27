@@ -53,9 +53,9 @@ bun run build     # release builds
 bun run format    # fix formatting
 ```
 
-You need Bun and Node 22 or later. On macOS you also need the Xcode command line tools, and on Linux a C compiler. `scripts/dev.ts` lists what each command runs.
+You need Bun and Node 22 or later. On macOS you also need the Xcode command line tools, on Linux a C compiler, and on Windows the Visual Studio C++ build tools. `scripts/dev.ts` lists what each command runs.
 
-To run one tool yourself, use the copy in `.tools`, as in `.tools/dotnet/dotnet`, with the variables set in `scripts/tools.ts`.
+To run one tool yourself, use `bun scripts/tools.ts`, as in `bun scripts/tools.ts dotnet --version`. It uses the copy in `.tools` with the right variables.
 
 Dependencies are locked. After changing C# packages, run `bun run setup` and commit the updated `packages.lock.json`.
 

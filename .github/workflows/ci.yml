@@ -14,11 +14,17 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # "Checks" and "Changelog" are required by the ruleset on main. Renaming them blocks merging.
-  checks:
-    name: Checks
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+  platform:
+    name: Build and test on ${{ matrix.target }}
+    strategy:
+      fail-fast: false # Show the result for every platform, not only the first to fail.
+      matrix:
+        include:
+          - { os: macos-latest, target: macos-arm64 }
+          - { os: windows-latest, target: windows-x64 }
+          - { os: ubuntu-latest, target: linux-x64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,6 +40,27 @@ jobs:
       - run: bun run check
       - run: bun run test
       - run: bun run build
+      - name: Report the PicoGK version and a measured volume
+        shell: bash
+        run: |
+          bun scripts/tools.ts dotnet run --project worker/tools/Patina.PlatformReport -c Release --no-build | tee report.txt
+          { echo '```'; cat report.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+  # "Checks" and "Changelog" are required by the ruleset on main. Renaming them blocks merging.
+  # GitHub counts a skipped job as passed, so this must always run and look at the result itself.
+  checks:
+    name: Checks
+    if: always()
+    needs: platform
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every platform to pass
+        env:
+          RESULT: ${{ needs.platform.result }}
+        run: |
+          echo "Platforms: $RESULT"
+          [ "$RESULT" = "success" ]
 
   changelog:
     name: Changelog
