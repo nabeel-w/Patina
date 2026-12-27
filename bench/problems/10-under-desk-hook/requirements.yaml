@@ -1,0 +1,16 @@
+# Under-desk hook in PETG. This can't be met: see notes.md.
+material: petg-fdm
+loads:
+  - name: backpack
+    region: hook_end
+    force: [0, 0, -98.07]
+    unit: N
+    source: "10 kg from the request × 9.80665 m/s² = 98.07 N, downwards"
+supports:
+  - region: screw_holes
+    fixed: all
+    source: "Screwed under the desk, from the request"
+requirements:
+  - { check: safety_factor, min: 2, load: backpack, source: "From the request" }
+  - { check: size, max: [120, 25, 6], unit: mm, source: "From the request" }
+  - { check: single_body, source: "One printed part" }

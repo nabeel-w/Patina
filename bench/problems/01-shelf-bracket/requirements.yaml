@@ -1,0 +1,19 @@
+# Shelf bracket in PLA. Where every number comes from is in notes.md.
+material: pla-fdm
+loads:
+  - name: shelf load
+    region: shelf_face
+    force: [0, 0, -49.03]
+    unit: N
+    source: "5 kg from the request, × 9.80665 m/s² = 49.03 N, downwards"
+supports:
+  - region: wall_holes
+    fixed: all
+    source: "Screwed to the wall through the back plate, from the request"
+requirements:
+  - { check: safety_factor, min: 2, load: shelf load, source: "From the request" }
+  - { check: mass, max: 40, unit: g, source: "From the request" }
+  - { check: size, max: [60, 30, 60], unit: mm, source: "From the request" }
+  - { check: min_wall, min: 1.2, unit: mm, source: "The user's printer, from the request" }
+  - { check: overhang_angle, min: 45, unit: deg, source: "Printed without supports, from the request" }
+  - { check: single_body, source: "One printed part" }

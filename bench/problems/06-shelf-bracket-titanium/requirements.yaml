@@ -1,0 +1,19 @@
+# Shelf bracket in titanium. Where every number comes from is in notes.md.
+material: ti-6al-4v-lpbf-heat-treated
+loads:
+  - name: shelf load
+    region: load_face
+    force: [0, 0, -500]
+    unit: N
+    source: "500 N from the request"
+supports:
+  - region: bolt_holes
+    fixed: all
+    source: "Bolted to the wall through the back plate, from the request"
+requirements:
+  - { check: safety_factor, min: 2, load: shelf load, source: "From the request" }
+  - { check: mass, max: 120, unit: g, source: "From the request" }
+  - { check: size, max: [60, 40, 60], unit: mm, source: "From the request" }
+  - { check: min_wall, min: 1.5, unit: mm, source: "From the request" }
+  - { check: overhang_angle, min: 45, unit: deg, source: "From the request" }
+  - { check: single_body, source: "One printed part" }

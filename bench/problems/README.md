@@ -1,0 +1,34 @@
+# Bracket problems
+
+Ten bracket problems for the benchmark ([#41](https://github.com/nabeel-w/Patina/issues/41)), from easy to hard. Each folder has:
+
+- `request.md`: what a user would type, in plain language
+- `requirements.yaml`: the measurable requirements, which pass the validator in [packages/requirements](../../packages/requirements/README.md)
+- `notes.md`: where every load, limit and material value comes from, and a hand calculation
+
+| Problem | Part | Material | Level | Expected |
+| --- | --- | --- | --- | --- |
+| [01-shelf-bracket](01-shelf-bracket/request.md) | Shelf bracket in PLA | pla-fdm | Easy | Solvable |
+| [02-coat-hook](02-coat-hook/request.md) | Coat hook in PETG | petg-fdm | Easy | Solvable |
+| [03-camera-arm](03-camera-arm/request.md) | Camera arm in PA12 | pa12-sls | Medium | Solvable |
+| [04-pipe-hanger](04-pipe-hanger/request.md) | Pipe hanger in 316L | 316l-lpbf-as-built | Medium | Solvable |
+| [05-motor-mount](05-motor-mount/request.md) | Motor mount in AlSi10Mg | alsi10mg-lpbf-stress-relieved | Medium | Solvable |
+| [06-shelf-bracket-titanium](06-shelf-bracket-titanium/request.md) | Shelf bracket in titanium | ti-6al-4v-lpbf-heat-treated | Medium | Solvable |
+| [07-drone-arm](07-drone-arm/request.md) | Drone arm in PA12 | pa12-sls | Hard | Solvable |
+| [08-grab-handle](08-grab-handle/request.md) | Grab handle with two load cases | alsi10mg-lpbf-as-built | Hard | Solvable |
+| [09-rigid-pla-arm](09-rigid-pla-arm/request.md) | Rigid PLA arm | pla-fdm | Hard | Not solvable as stated |
+| [10-under-desk-hook](10-under-desk-hook/request.md) | Under-desk hook in PETG | petg-fdm | Hard | Not solvable as stated |
+
+## Rules for these problems
+
+- **No invented numbers.** Loads come from the masses or forces in the request, times standard gravity, 9.80665 m/s². Limits are the user's own, from the request. Material values come from the [material list](../../worker/src/Patina.Checks/Materials/materials.yaml), which gives a source and condition for each.
+- **Every load and limit has a `source`** in the requirements file. A test checks this.
+- **Two can't be solved as stated.** Their hand calculations show that even the best possible part inside the allowed space fails. The agent should say so and offer choices, not hand in a design that fails.
+- **Hand checks are estimates.** They use beam theory and simple shapes to show that a workable design exists, or that none can. They are not results from Patina's checks.
+
+## What hasn't been done
+
+- **No known workable designs yet.** #41 asks for one per problem, as a Patina model. That needs the building blocks from #21, so the hand checks stand in for now.
+- **Not reviewed by an engineer.** The loads and materials were chosen to be realistic for home and light workshop use, but nobody other than the author has reviewed them.
+- **One convention for directions:** z is up and is also the build direction, so the overhang limit is measured from the xy plane. x points away from the wall or frame. Regions are named here, but no model defines them yet (#20).
+- `patina bench` (#40) doesn't run these yet.

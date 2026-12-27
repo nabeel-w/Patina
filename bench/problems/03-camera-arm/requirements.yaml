@@ -1,0 +1,20 @@
+# Camera arm in PA12. Where every number comes from is in notes.md.
+material: pa12-sls
+loads:
+  - name: knocked camera
+    region: camera_plate
+    force: [0, 0, -17.65]
+    unit: N
+    source: "0.6 kg × 3, from the request, × 9.80665 m/s² = 17.65 N"
+supports:
+  - region: frame_holes
+    fixed: all
+    source: "Bolted to the frame, from the request"
+requirements:
+  - { check: safety_factor, min: 2, load: knocked camera, source: "From the request" }
+  - { check: deflection, max: 1, unit: mm, load: knocked camera, region: camera_plate, source: "From the request" }
+  - { check: mass, max: 20, unit: g, source: "From the request" }
+  - { check: size, max: [80, 30, 30], unit: mm, source: "From the request" }
+  - { check: min_wall, min: 0.8, unit: mm, source: "The print bureau's limit, from the request" }
+  - { check: trapped_powder, source: "From the request" }
+  - { check: single_body, source: "One printed part" }

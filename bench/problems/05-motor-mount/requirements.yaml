@@ -1,0 +1,21 @@
+# Motor mount in AlSi10Mg. Where every number comes from is in notes.md.
+material: alsi10mg-lpbf-stress-relieved
+loads:
+  - name: shaking motor
+    region: motor_face
+    force: [0, 0, -58.84]
+    unit: N
+    source: "1.2 kg × 5, from the request, × 9.80665 m/s² = 58.84 N"
+supports:
+  - region: frame_holes
+    fixed: all
+    source: "Bolted to the machine frame, from the request"
+requirements:
+  - { check: safety_factor, min: 3, load: shaking motor, source: "From the request" }
+  - { check: deflection, max: 0.2, unit: mm, load: shaking motor, region: motor_face, source: "From the request" }
+  - { check: mass, max: 80, unit: g, source: "From the request" }
+  - { check: size, max: [80, 50, 50], unit: mm, source: "From the request" }
+  - { check: min_wall, min: 0.8, unit: mm, source: "From the request" }
+  - { check: trapped_powder, source: "From the request" }
+  - { check: overhang_angle, min: 45, unit: deg, source: "From the request" }
+  - { check: single_body, source: "One printed part" }

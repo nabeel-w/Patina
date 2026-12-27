@@ -1,0 +1,20 @@
+# Pipe hanger in 316L. Where every number comes from is in notes.md.
+material: 316l-lpbf-as-built
+loads:
+  - name: pipe
+    region: pipe_loop
+    force: [0, 0, -245.17]
+    unit: N
+    source: "25 kg from the request, × 9.80665 m/s² = 245.17 N, downwards"
+supports:
+  - region: ceiling_plate
+    fixed: all
+    source: "Bolted to the ceiling, from the request"
+requirements:
+  - { check: safety_factor, min: 3, load: pipe, source: "From the request" }
+  - { check: mass, max: 150, unit: g, source: "From the request" }
+  - { check: size, max: [40, 40, 130], unit: mm, source: "From the request" }
+  - { check: min_wall, min: 1, unit: mm, source: "From the request" }
+  - { check: trapped_powder, source: "From the request" }
+  - { check: overhang_angle, min: 45, unit: deg, source: "From the request" }
+  - { check: single_body, source: "One printed part" }

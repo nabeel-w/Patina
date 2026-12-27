@@ -1,0 +1,17 @@
+# Rigid PLA arm. This can't be met: see notes.md.
+material: pla-fdm
+loads:
+  - name: weight
+    region: arm_end
+    force: [0, 0, -49.03]
+    unit: N
+    source: "5 kg from the request × 9.80665 m/s² = 49.03 N, downwards"
+supports:
+  - region: wall_plate
+    fixed: all
+    source: "Screwed to the wall, from the request"
+requirements:
+  - { check: deflection, max: 0.15, unit: mm, load: weight, region: arm_end, source: "From the request" }
+  - { check: safety_factor, min: 2, load: weight, source: "From the request" }
+  - { check: size, max: [120, 20, 20], unit: mm, source: "From the request" }
+  - { check: single_body, source: "One printed part" }
