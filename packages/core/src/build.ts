@@ -6,6 +6,7 @@ import { basename, dirname, extname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import type { BuildParams, BuildResult, InitializeResult, Stage } from "@patina/protocol";
 import { readLimits } from "./project.ts";
+import { ProjectVersions } from "./versions.ts";
 import { GeometryWorker, PatinaError } from "./worker.ts";
 
 export const BUILD_USAGE = `Usage: patina build <model.cs> [options]
@@ -99,43 +100,67 @@ export function explain(error: PatinaError, modelPath: string): string {
   return printable([error.message, ...lines].join("\n"));
 }
 
-/** Starts a worker, builds one model and shows what it is doing. Ctrl+C cancels the build. */
-export async function runBuild(params: BuildParams): Promise<{ result: BuildResult; versions: InitializeResult }> {
+/**
+ * Runs something that Ctrl+C should stop in order. The signal is raised, and Patina keeps running until `work` has
+ * cleaned up after itself.
+ */
+export async function interruptible<T>(work: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const controller = new AbortController();
+  const interrupt = () => controller.abort();
+  process.on("SIGINT", interrupt).on("SIGTERM", interrupt);
+  try {
+    return await work(controller.signal);
+  } finally {
+    process.off("SIGINT", interrupt).off("SIGTERM", interrupt);
+  }
+}
+
+/** Starts a worker, builds one model and shows what it is doing. */
+export async function runBuild(
+  params: BuildParams,
+  signal: AbortSignal,
+): Promise<{ result: BuildResult; versions: InitializeResult }> {
   let worker: GeometryWorker | undefined;
   let cancel = () => {};
-  let interrupted = false;
-  const interrupt = () => {
-    interrupted = true;
-    cancel();
-  };
-  process.on("SIGINT", interrupt).on("SIGTERM", interrupt);
   try {
     worker = await GeometryWorker.start();
     const running = worker.build(params, (stage) => console.error(`${STAGES[stage]}…`));
     cancel = running.cancel;
-    if (interrupted) cancel();
+    signal.addEventListener("abort", cancel, { once: true });
+    if (signal.aborted) cancel();
     const result = await running.result;
     if (result.log) console.error(`The model printed:\n${printable(result.log.trimEnd())}`);
     return { result, versions: worker.versions };
   } finally {
-    process.off("SIGINT", interrupt).off("SIGTERM", interrupt);
+    // The worker is about to close, so it can no longer be asked to cancel.
+    signal.removeEventListener("abort", cancel);
     await worker?.close();
   }
 }
 
 /** Returns the exit code: 0 when the part was written, 1 when the build failed. */
-export async function build(options: BuildOptions): Promise<number> {
+export const build = (options: BuildOptions) => interruptible((signal) => buildToStl(options, signal));
+
+/** The project's own parameter values, when the model is in a project's model folder. */
+async function projectParameters(modelPath: string): Promise<Record<string, number>> {
+  const folder = dirname(modelPath);
+  return basename(folder) === "model" ? new ProjectVersions(dirname(folder)).currentParameters() : {};
+}
+
+async function buildToStl(options: BuildOptions, signal: AbortSignal): Promise<number> {
   const started = performance.now();
   const folder = await mkdtemp(join(tmpdir(), "patina-"));
   try {
-    const { modelPath, voxelSizeMm, parameters, out } = options;
-    const { result } = await runBuild({
-      modelPath,
-      outputFolder: folder,
-      voxelSizeMm,
-      parameters,
-      limits: readLimits(modelPath),
-    });
+    const { modelPath, voxelSizeMm, out } = options;
+    const fromProject = await projectParameters(modelPath);
+    const parameters = { ...fromProject, ...options.parameters };
+    if (Object.keys(fromProject).length) {
+      const values = Object.entries(parameters).map(([name, value]) => `${name}=${value}`);
+      console.error(printable(`Using params.json from the project: ${values.join(" ")}`));
+    }
+    const limits = readLimits(modelPath);
+    const { result } = await runBuild({ modelPath, outputFolder: folder, voxelSizeMm, parameters, limits }, signal);
+    if (signal.aborted) throw new PatinaError({ message: "The build was cancelled." });
     await copyFile(result.stlPath, out);
     console.log(describe(result, out, (performance.now() - started) / 1000));
     return 0;

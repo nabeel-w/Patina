@@ -2,7 +2,7 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { explain, parseNumber, parseParameters, printable, runBuild, UsageError } from "./build.ts";
+import { explain, interruptible, parseNumber, parseParameters, printable, runBuild, UsageError } from "./build.ts";
 import { type Comparison, compareVersions, ProjectVersions, type SavedVersion } from "./versions.ts";
 import { PatinaError } from "./worker.ts";
 
@@ -126,7 +126,9 @@ export async function runVersionCommand(command: Command, args: string[]): Promi
     switch (command) {
       case "save": {
         modelPath = (await project.currentModel()).path;
-        const saved = await project.save(options, runBuild);
+        const saved = await interruptible((signal) =>
+          project.save({ ...options, signal }, (params) => runBuild(params, signal)),
+        );
         console.log(`Saved   version ${saved.number} in ${saved.folder}`);
         console.log(describeVersion(saved).trim());
         console.log("Checks  none yet, so nothing shows that it meets its requirements");
@@ -157,7 +159,9 @@ export async function runVersionCommand(command: Command, args: string[]): Promi
       }
       case "rebuild": {
         modelPath = `version ${first}`;
-        const { differences, voxelsReplaced } = await project.rebuild(first, runBuild);
+        const { differences, voxelsReplaced } = await interruptible((signal) =>
+          project.rebuild(first, (params) => runBuild(params, signal)),
+        );
         if (!differences.length) {
           console.log(`Version ${first} was rebuilt, and is identical.`);
           if (voxelsReplaced) console.log("Its saved voxels were missing or damaged, and have been replaced.");

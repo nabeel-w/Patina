@@ -1,7 +1,7 @@
 // Uses a stand-in for the build, so these run without the geometry worker. versions.e2e.ts uses the real one.
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Parameter } from "@patina/protocol";
@@ -227,6 +227,13 @@ test("a restore that fails puts everything back", async () => {
   expect(readdirSync(at("model")).sort()).toEqual(["Other.cs", "Part.cs"]);
   expect(read("model/Other.cs")).toBe("// second\n");
   expect(read("params.json")).toBe('{ "Plate": 7 }');
+
+  await rm(at("model/Part.cs"), { recursive: true });
+  await rm(at("params.json"));
+  await save();
+  await mkdir(at("model/Part.cs"));
+  await expect(project.restore(1)).rejects.toThrow();
+  expect(existsSync(at("params.json"))).toBe(false);
 });
 
 test("keeps an edit made to params.json during a build", async () => {
@@ -287,6 +294,65 @@ test("a rebuild says what came out differently, and puts missing voxels back whe
   expect(await project.rebuild(1, build)).toEqual({ differences: [], voxelsReplaced: true });
   expect(read("versions/0001/part.vdb")).toBe("voxels");
   expect(readdirSync(at("versions"))).toEqual(["0001"]);
+});
+
+test("a rebuild with the same surface but other voxels is not identical", async () => {
+  await save();
+  await rm(at("versions/0001/part.vdb"));
+  const other: RunBuild = async (params) => {
+    const built = await build(params);
+    await writeFile(built.result.vdbPath, "other voxels");
+    return built;
+  };
+
+  expect(await project.rebuild(1, other)).toEqual({
+    differences: ["The voxels are different."],
+    voxelsReplaced: false,
+  });
+  expect(existsSync(at("versions/0001/part.vdb"))).toBe(false);
+});
+
+// "junction" lets Windows make a link to a folder without extra rights. Other systems ignore it.
+test("a link in a shared project can't make Patina write or delete elsewhere", async () => {
+  await save();
+  const outside = await mkdtemp(join(tmpdir(), "patina-outside-"));
+  try {
+    await writeFile(join(outside, "Theirs.cs"), "// not ours\n");
+    await rm(at("model"), { recursive: true });
+    await symlink(outside, at("model"), "junction");
+
+    await expect(project.restore(1, { discardChanges: true })).rejects.toThrow("is a link");
+    await expect(save()).rejects.toThrow("is a link");
+
+    expect(readdirSync(outside)).toEqual(["Theirs.cs"]);
+
+    await rm(at("model"));
+    await symlink(outside, at("versions/0002"), "junction");
+    await expect(project.read(2)).rejects.toThrow("is a link");
+  } finally {
+    await rm(outside, { recursive: true, force: true });
+  }
+});
+
+test("a version that can't be read doesn't stop the others", async () => {
+  await save();
+  await mkdir(at("versions/0002/results.json"), { recursive: true });
+
+  expect((await project.list()).map((it) => "problem" in it)).toEqual([false, true]);
+  await project.restore(1);
+});
+
+test("a save cancelled after the build leaves nothing behind", async () => {
+  const controller = new AbortController();
+  const cancelled: RunBuild = async (params) => {
+    const built = await build(params);
+    controller.abort();
+    return built;
+  };
+
+  await expect(project.save({ voxelSizeMm: 0.5, signal: controller.signal }, cancelled)).rejects.toThrow("cancelled");
+
+  expect(readdirSync(at("versions"))).toEqual([]);
 });
 
 test("needs exactly one model and valid parameters", async () => {

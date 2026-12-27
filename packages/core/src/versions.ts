@@ -2,7 +2,7 @@
 // docs/architecture.md for the folder layout.
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream, existsSync } from "node:fs";
-import { copyFile, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { copyFile, lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Bounds, type BuildParams, type BuildResult, type InitializeResult, Parameter } from "@patina/protocol";
@@ -89,6 +89,33 @@ const hashResults = ({ resultsHash: _, ...rest }: Results) => sha256(JSON.string
 /** Windows refuses for a moment while a virus scanner reads new files. */
 const remove = (path: string) => rm(path, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
 
+/** Renames, and tries again while Windows refuses because a virus scanner is reading a new file. */
+async function move(from: string, to: string): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await rename(from, to);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code ?? "";
+      if (attempt === 10 || !["EPERM", "EACCES", "EBUSY"].includes(code)) throw error;
+      await Bun.sleep(50);
+    }
+  }
+}
+
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/** For a step after the real work is done, where a failure must not make the work look failed. */
+const warn = (what: string) => (error: unknown) => console.error(`${what} ${messageOf(error)}`);
+
+/** A project may come from someone else. A link in it could make us write to, or delete from, another folder. */
+async function refuseLink(path: string) {
+  const isLink = await lstat(path).then(
+    (it) => it.isSymbolicLink(),
+    () => false,
+  );
+  if (isLink) throw failed(`${path} is a link to somewhere else. Replace it with the real file or folder.`);
+}
+
 async function readIfPresent(path: string): Promise<Buffer | undefined> {
   try {
     return await readFile(path);
@@ -165,9 +192,10 @@ export class ProjectVersions {
 
   /** Builds the current model and keeps everything needed to get the same part again. */
   async save(
-    options: { voxelSizeMm: number; parameters?: Parameters; note?: string },
+    options: { voxelSizeMm: number; parameters?: Parameters; note?: string; signal?: AbortSignal },
     build: RunBuild,
   ): Promise<SavedVersion> {
+    await this.#refuseLinks();
     const model = await this.currentModel();
     const chosen = { ...(await this.currentParameters()), ...options.parameters };
     const requirements = await readIfPresent(join(this.folder, "requirements.yaml"));
@@ -208,10 +236,13 @@ export class ProjectVersions {
         await writeFile(join(saving, "results.json"), json({ ...results, resultsHash: hashResults(results) }));
         // Read again, because the file may have been edited during the build.
         const current = { ...(await this.currentParameters()), ...options.parameters };
+        if (options.signal?.aborted) throw failed("The save was cancelled.");
         const published = await this.#publish(saving);
         // Keeps the project in step with what was just saved.
         if (options.parameters && Object.keys(options.parameters).length)
-          await this.#writeParameters(current, result.parameters);
+          await this.#writeParameters(current, result.parameters).catch(
+            warn(`Version ${published} was saved, but params.json could not be updated.`),
+          );
         return published;
       });
       return await this.read(number);
@@ -227,8 +258,7 @@ export class ProjectVersions {
       try {
         found.push(await this.read(number));
       } catch (error) {
-        if (!(error instanceof PatinaError)) throw error;
-        found.push({ number, problem: error.message });
+        found.push({ number, problem: messageOf(error) });
       }
     }
     return found;
@@ -237,6 +267,7 @@ export class ProjectVersions {
   /** Reads a version, and refuses one whose files were changed after it was saved. */
   async read(number: number): Promise<SavedVersion> {
     const folder = this.pathOf(number);
+    await refuseLink(folder);
     if (!existsSync(folder)) throw failed(`There is no version ${number}. List the versions to see which exist.`);
     const need = async (name: string) => {
       const data = await readIfPresent(join(folder, name));
@@ -272,6 +303,7 @@ export class ProjectVersions {
    * change a requirement. `requirementsDiffer` says when the version was made for different ones.
    */
   async restore(number: number, options: { discardChanges?: boolean } = {}): Promise<{ requirementsDiffer: boolean }> {
+    await this.#refuseLinks();
     const version = await this.read(number);
     if (!options.discardChanges && !(await this.#isSaved())) {
       throw failed(
@@ -293,20 +325,22 @@ export class ProjectVersions {
       for (const file of await this.#modelFiles()) {
         const path = join(folder, file);
         const keptAs = join(folder, `${id}-${aside.length}.old`);
-        await rename(path, keptAs);
+        await move(path, keptAs);
         aside.push({ path, keptAs });
       }
-      await rename(fresh, target);
+      await move(fresh, target);
       placed = true;
       await this.#writeParameters(version.parameters, version.results.parameters);
     } catch (error) {
       await remove(fresh);
       if (placed) await remove(target);
-      for (const { path, keptAs } of aside) await rename(keptAs, path);
+      for (const { path, keptAs } of aside) await move(keptAs, path);
       if (oldParameters) await writeFile(parametersFile, oldParameters);
+      else await remove(parametersFile);
       throw error;
     }
-    for (const { keptAs } of aside) await remove(keptAs);
+    for (const { keptAs } of aside)
+      await remove(keptAs).catch(warn(`The version was restored, but ${keptAs} is left over.`));
     const requirements = await readIfPresent(join(this.folder, "requirements.yaml"));
     return { requirementsDiffer: !same(requirements, version.requirements) };
   }
@@ -316,12 +350,14 @@ export class ProjectVersions {
    * rebuild also puts back voxels that are missing or damaged.
    */
   async rebuild(number: number, build: RunBuild): Promise<Rebuilt> {
+    await this.#refuseLinks();
     const version = await this.read(number);
     const saved = version.results;
     const model = { file: saved.modelFile, text: version.model };
     return this.#buildCopy(model, version.parameters, saved.voxelSizeMm, build, async ({ result, versions }) => {
       const differences: string[] = [];
       if ((await sha256OfFile(result.stlPath)) !== saved.surfaceSha256) differences.push("The surface is different.");
+      if ((await hashOfVoxels(result.vdbPath)) !== saved.voxelsSha256) differences.push("The voxels are different.");
       if (result.volumeMm3 !== saved.volumeMm3)
         differences.push(`The volume is ${result.volumeMm3} mm³ instead of ${saved.volumeMm3} mm³.`);
       if (differences.length) {
@@ -341,12 +377,18 @@ export class ProjectVersions {
       const copy = join(this.#versions, `.saving-${randomUUID()}`);
       try {
         await copyFile(result.vdbPath, copy);
-        await rename(copy, voxels);
+        await move(copy, voxels);
       } finally {
         await remove(copy);
       }
       return { differences, voxelsReplaced: true };
     });
+  }
+
+  /** Everything in the project that Patina writes to. */
+  async #refuseLinks() {
+    for (const name of ["model", "versions", "params.json", ".gitignore", ".gitattributes"])
+      await refuseLink(join(this.folder, name));
   }
 
   async #modelFiles(): Promise<string[]> {
@@ -389,7 +431,7 @@ export class ProjectVersions {
       return await use(await build({ modelPath, outputFolder: folder, voxelSizeMm, parameters, limits }));
     } finally {
       // A locked temporary file must not turn a finished save into a failure.
-      await remove(folder).catch(() => console.error(`Could not delete the temporary folder ${folder}.`));
+      await remove(folder).catch(warn(`Could not delete the temporary folder ${folder}.`));
     }
   }
 

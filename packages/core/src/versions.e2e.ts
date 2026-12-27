@@ -51,6 +51,17 @@ test("saves two versions, goes back to the first and rebuilds it exactly", async
   expect(await Bun.file(join(folder, "versions/0001/part.vdb")).exists()).toBe(true);
 }, 90_000);
 
+test("patina build uses the project's params.json, and --param wins", async () => {
+  await Bun.write(join(folder, "params.json"), '{ "Plate": 6, "Cell": 12 }');
+
+  const { output, errors, code } = await patina("build", "model/Bracket.cs", "--voxel", "1", "--param", "Plate=8");
+
+  expect(errors).toContain("Using params.json from the project: Plate=8 Cell=12");
+  expect(output).toContain("Volume");
+  expect(code).toBe(0);
+  await rm(join(folder, "params.json"));
+}, 60_000);
+
 test("a model that doesn't compile is not saved, and the error names the real file", async () => {
   await Bun.write(join(folder, "model/Bracket.cs"), "public class Bracket : IDesign { }");
 
