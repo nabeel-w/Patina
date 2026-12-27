@@ -1,6 +1,6 @@
 # Agent
 
-> **Status:** planned. None of this is built yet. See [what works today](../README.md#what-works-today).
+> **Status:** mostly planned. The [PicoGK reference](#helping-models-write-picogk-code) and the [list of what a model can use](#what-a-model-can-use) are built. The rest is not. See [what works today](../README.md#what-works-today).
 
 ## The loop
 
@@ -61,7 +61,7 @@ PicoGK is a small, specialised library, so we expect models to invent methods th
 | Allowed | Not allowed |
 | --- | --- |
 | `PicoGK` and `PicoGK.Shapes` | PicoGK's viewer, starting a second `Library`, and loading or saving files |
-| `System`, for example `MathF`, `Array`, `Random` and `Console.WriteLine` | `Environment`, `Activator`, `AppDomain`, `Type`, `dynamic`, and reading from `Console` |
+| `System`, for example `MathF`, `Array`, `Random` and `Console.WriteLine` | `Environment`, `Activator`, `AppDomain`, `Type`, `dynamic`, the current date and time, and reading from `Console` |
 | `System.Numerics`, `System.Linq`, `System.Text`, `System.Globalization` and the collections | Files, network, other programs, threads, reflection and system libraries |
 | `Patina.Sdk` | The rest of Patina |
 

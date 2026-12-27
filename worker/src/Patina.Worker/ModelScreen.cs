@@ -19,7 +19,7 @@ internal static class ModelScreen
     private const string Reflection = "models can't inspect or load code while they run. Call the type directly";
     private const string Native = "models can't call system libraries or use raw memory. Use PicoGK and ordinary C#";
     private const string Threads = "models can't start threads or tasks. Use an ordinary loop";
-    private const string Machine = "a part must not depend on the computer it is built on. Use a constant or a [Param]";
+    private const string Machine = "a part must come out the same on every computer, at any time. Use a constant or a [Param]";
     private const string Input = "nobody can type an answer while a model runs. Use a [Param]";
     private const string Window = "models run without a window. Return the voxels from Build, and Patina shows them";
     private const string OwnLibrary = "Patina has already started PicoGK with the right voxel size. Use the Library passed to Build";
@@ -30,17 +30,21 @@ internal static class ModelScreen
         "System", "System.Collections", "System.Collections.Concurrent", "System.Collections.Frozen", "System.Collections.Generic",
         "System.Collections.Immutable", "System.Collections.ObjectModel", "System.Globalization", "System.Linq", "System.Numerics",
         "System.Text", "PicoGK", "PicoGK.Shapes", "Patina.Sdk",
+        "System.Diagnostics.CodeAnalysis", // Only notes for the compiler.
     ];
 
     /// <summary>Types outside the allowed namespaces that are harmless and useful.</summary>
     private static readonly HashSet<string> AllowedTypes =
     [
-        "System.Diagnostics.CodeAnalysis.SuppressMessageAttribute",
         "System.Diagnostics.Debug",
         "System.Diagnostics.Stopwatch",
         "System.IO.StringReader",
         "System.IO.StringWriter",
+        "System.IO.TextReader", // What StringReader is based on.
         "System.IO.TextWriter", // The type of Console.Out and Console.Error.
+        "System.Runtime.CompilerServices.CallerArgumentExpressionAttribute",
+        "System.Runtime.CompilerServices.CallerLineNumberAttribute",
+        "System.Runtime.CompilerServices.CallerMemberNameAttribute",
         "System.Runtime.CompilerServices.MethodImplAttribute",
         "System.Runtime.CompilerServices.MethodImplOptions",
     ];
@@ -69,9 +73,16 @@ internal static class ModelScreen
         ["System.AppContext"] = Machine,
         ["System.AppDomain"] = Reflection,
         ["System.Environment"] = Machine,
+        ["System.Linq.ParallelEnumerable"] = Threads,
+        ["System.Linq.ParallelQuery"] = Threads,
+        ["System.OperatingSystem"] = Machine,
+        ["System.TimeZoneInfo"] = Machine,
         ["System.Type"] = Reflection,
         ["PicoGK.Viewer"] = Window,
     };
+
+    /// <summary>Members allowed inside a refused type.</summary>
+    private static readonly HashSet<string> AllowedMembers = ["System.Environment.NewLine"];
 
     /// <summary>Members refused inside an allowed type.</summary>
     private static readonly Dictionary<string, string> RefusedMembers = new()
@@ -81,6 +92,11 @@ internal static class ModelScreen
         ["System.Console.Read"] = Input,
         ["System.Console.ReadKey"] = Input,
         ["System.Console.ReadLine"] = Input,
+        ["System.DateTime.Now"] = Machine,
+        ["System.DateTime.Today"] = Machine,
+        ["System.DateTime.UtcNow"] = Machine,
+        ["System.DateTimeOffset.Now"] = Machine,
+        ["System.DateTimeOffset.UtcNow"] = Machine,
         ["PicoGK.Library.Go"] = Window,
         ["PicoGK.Library.Library"] = OwnLibrary,
     };
@@ -100,11 +116,25 @@ internal static class ModelScreen
                 continue;
             }
             if (Refuse(semantics, node, compilation.Assembly, cancel) is var (name, reason))
-                errors.Add((ModelCompiler.At(node.GetLocation(), NotAllowed, $"{name} can't be used in a model, because {reason}."), reason));
+                errors.Add((ModelCompiler.At(NameIn(node).GetLocation(), NotAllowed, $"{name} can't be used in a model, because {reason}."), reason));
         }
         // One call is several nodes: the call itself, then the types it names. The whole call comes first, and is enough.
         return [.. errors.DistinctBy(it => (it.Error.Line, it.Reason)).Select(it => it.Error)];
     }
+
+    /// <summary>The last name in a call, so that a call written over several lines is reported on the right one.</summary>
+    private static SyntaxNode NameIn(SyntaxNode node) => node switch
+    {
+        InvocationExpressionSyntax it => NameIn(it.Expression),
+        MemberAccessExpressionSyntax it => it.Name,
+        ConditionalAccessExpressionSyntax it => NameIn(it.WhenNotNull),
+        MemberBindingExpressionSyntax it => it.Name,
+        QualifiedNameSyntax it => it.Right,
+        AliasQualifiedNameSyntax it => it.Name,
+        ObjectCreationExpressionSyntax it => NameIn(it.Type),
+        AttributeSyntax it => NameIn(it.Name),
+        _ => node,
+    };
 
     private static (string Name, string Reason)? Refuse(SemanticModel semantics, SyntaxNode node, IAssemblySymbol own, CancellationToken cancel)
     {
@@ -118,6 +148,10 @@ internal static class ModelScreen
             _ => null,
         };
         if (type is null || SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, own))
+            return null;
+
+        // In "File.Delete", the member is what counts.
+        if (symbol is INamedTypeSymbol && node.Parent is MemberAccessExpressionSyntax access && access.Expression == node)
             return null;
 
         type = type.OriginalDefinition;
@@ -135,7 +169,7 @@ internal static class ModelScreen
 
     private static string? Reason(INamedTypeSymbol type, string name, string full, ISymbol? member)
     {
-        if (AllowedTypes.Contains(name))
+        if (AllowedTypes.Contains(name) || AllowedMembers.Contains(full))
             return null;
         for (var outer = type; outer is not null; outer = outer.ContainingType)
         {
@@ -154,7 +188,11 @@ internal static class ModelScreen
                 .Select(it => it.Reason)
                 .FirstOrDefault(Other);
         }
-        if (!space.StartsWith("PicoGK", StringComparison.Ordinal) || member is not IMethodSymbol method)
+        if (!space.StartsWith("PicoGK", StringComparison.Ordinal))
+            return null;
+        if (full.Contains("Folder", StringComparison.Ordinal)) // Utils.TempFolder and helpers such as Utils.strHomeFolder.
+            return Files;
+        if (member is not IMethodSymbol method)
             return null;
         if (method.Parameters.Any(TakesFile))
             return Files;
