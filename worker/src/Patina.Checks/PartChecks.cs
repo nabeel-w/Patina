@@ -10,10 +10,17 @@ namespace Patina.Checks;
 /// <param name="MaxMm">Highest corner of the box around it.</param>
 public sealed record Piece(double VolumeMm3, Vector3 MinMm, Vector3 MaxMm);
 
+/// <summary>A wall or a gap that is narrower than a limit.</summary>
+/// <param name="TypicalMm">The middle width, where the faces are nearly parallel.</param>
+/// <param name="NarrowMm">A tenth of the area is narrower than this, including the edges around it.</param>
+/// <param name="WideMm">Nine tenths of the area is narrower than this, including the edges around it.</param>
+/// <param name="PositionMm">A point in the middle of it.</param>
+public sealed record ThinPlace(double TypicalMm, double NarrowMm, double WideMm, Vector3 PositionMm);
+
 /// <summary>
 /// Checks on the exported part. They apply only to that file: another voxel size gives another file, which needs its own
 /// checks. See "Level 1" in docs/verification.md.
-/// </summary>
+///</summary>
 public static class PartChecks
 {
     /// <summary>A part this much over a size limit still meets it, so that rounding can't fail a part made to size.</summary>
@@ -21,6 +28,15 @@ public static class PartChecks
 
     // Only for the last digit of a multiplication. Without it, a part at exactly its limit could fail.
     private const double ArithmeticRounding = 1e-9;
+
+    /// <summary>With fewer voxels across the limit, a thin wall can be missed. None was with this many, in our trial.</summary>
+    public const double LeastVoxelsAcross = 3;
+
+    // Widths are read up to 0.65 voxels too small, on thin rods and holes. Anything this close to the limit isn't certain.
+    private const double WidthErrorVoxels = 0.75;
+
+    // Where two faces meet at a sharp edge, the width runs down to nothing. A wall keeps at least this share of its width.
+    private const double LeastEvenness = 0.7;
 
     private const int MostPiecesListed = 5;
 
@@ -96,6 +112,69 @@ public static class PartChecks
         var explanation = $"The part is in {pieces.Count} separate pieces. Join the others to the largest, or remove them: " +
             $"{string.Join("; ", loose)}{(more > 0 ? $"; and {more} more" : "")}.";
         return new("single_body", Outcome.Fail, [pieces.Count], "", explanation, method);
+    }
+
+    /// <param name="places">Every wall thinner than the limit.</param>
+    public static CheckResult MinWall(IReadOnlyList<ThinPlace> places, double voxelSizeMm, double minMm) =>
+        MinWidth("min_wall", "wall", "thin", places, voxelSizeMm, minMm);
+
+    /// <param name="places">Every gap, slot or hole narrower than the limit.</param>
+    public static CheckResult MinGap(IReadOnlyList<ThinPlace> places, double voxelSizeMm, double minMm) =>
+        MinWidth("min_gap", "gap", "narrow", places, voxelSizeMm, minMm);
+
+    private static CheckResult MinWidth(
+        string check, string what, string narrow, IReadOnlyList<ThinPlace> places, double voxelSizeMm, double minMm)
+    {
+        Limit(minMm, nameof(minMm));
+        Limit(voxelSizeMm, nameof(voxelSizeMm));
+        var method = $"Distance straight through each {what} to the opposite face, where the two are within 15° of parallel, in " +
+            $"the exported part, built with {Number(voxelSizeMm)} mm voxels. A {what} too {narrow} for the voxels is not in the " +
+            "part, so it can't be found.";
+        CheckResult Result(Outcome outcome, IReadOnlyList<ThinPlace> about, string explanation) => new(
+            check, outcome, about.Count > 0 ? [about.Min(place => place.TypicalMm)] : [], "mm", explanation, method);
+
+        if (places.Any(place => !double.IsFinite(place.NarrowMm + place.TypicalMm + place.WideMm) || place.NarrowMm <= 0))
+            return new(check, Outcome.Inconclusive, [], "mm", $"A {what} could not be measured. Build the part again.", method);
+
+        var limit = $"the limit of {Number(minMm)} mm";
+        var too = places.Where(place => IsEven(place) && place.TypicalMm < minMm - WidthErrorVoxels * voxelSizeMm).ToList();
+        if (too.Count > 0)
+        {
+            return Result(Outcome.Fail, too,
+                $"{Count(too.Count, what)} narrower than {limit}: {List(too)}. Make {(too.Count == 1 ? "it" : "them")} wider.");
+        }
+        var close = places.Where(IsEven).ToList();
+        if (close.Count > 0)
+        {
+            return Result(Outcome.Inconclusive, close,
+                $"{Count(close.Count, what)} too close to {limit} to be sure: {List(close)}. Use smaller voxels, or make " +
+                $"{(close.Count == 1 ? "it" : "them")} wider.");
+        }
+        if (places.Count > 0)
+        {
+            return Result(Outcome.Inconclusive, places,
+                $"{Count(places.Count, "sharp edge")} narrower than {limit}, which may be where a lattice was cut: {List(places)}. " +
+                "Add a rim, blunt the edge, or ask the user whether a smaller limit is acceptable.");
+        }
+        if (minMm < LeastVoxelsAcross * voxelSizeMm * (1 - ArithmeticRounding))
+        {
+            return Result(Outcome.Inconclusive, [],
+                $"No {what} narrower than {limit} was found, but the voxels are too large to be sure. Use " +
+                $"{Number(Math.Floor(minMm / LeastVoxelsAcross * 1000) / 1000)} mm voxels or smaller.");
+        }
+        return Result(Outcome.Pass, [], $"No {what} narrower than {limit} was found.");
+    }
+
+    private static bool IsEven(ThinPlace place) => place.NarrowMm >= LeastEvenness * place.WideMm;
+
+    private static string Count(int count, string what) => count == 1 ? $"1 {what} is" : $"{count} {what}s are";
+
+    private static string List(IReadOnlyList<ThinPlace> places)
+    {
+        var listed = places.OrderBy(place => place.TypicalMm).Take(MostPiecesListed).Select(place =>
+            $"about {Rounded(place.TypicalMm)} mm at ({Rounded(place.PositionMm.X)}, {Rounded(place.PositionMm.Y)}, {Rounded(place.PositionMm.Z)}) mm");
+        var more = places.Count - MostPiecesListed;
+        return $"{string.Join("; ", listed)}{(more > 0 ? $"; and {more} more" : "")}";
     }
 
     private static bool IsMeasurable(Piece piece) =>

@@ -14,8 +14,17 @@ public interface IPart : IDisposable
     /// The connected pieces, largest first. A sealed void is not a piece, but something loose inside one is. Throws
     /// <see cref="PartException"/> if the part is empty, or its surface has holes or is inside out. The last of these also
     /// makes <see cref="Measure"/> read too low, so don't trust either result if this throws.
-    /// </summary>
+    ///</summary>
     IReadOnlyList<PartPiece> FindPieces();
+
+    /// <summary>
+    /// Walls thinner than the limit, largest first. Walls too thin for the voxels are missing from the part, so they aren't
+    /// found. Throws <see cref="PartException"/> if the part is empty, damaged or has holes.
+    /// </summary>
+    IReadOnlyList<ThinPlace> FindThinWalls(double limitMm);
+
+    /// <summary>Gaps, slots and holes narrower than the limit, largest first.</summary>
+    IReadOnlyList<ThinPlace> FindNarrowGaps(double limitMm);
 
     /// <summary>Writes the surface as a binary STL in mm.</summary>
     void SaveStl(string path);
@@ -28,3 +37,11 @@ public sealed record PartPiece(double VolumeMm3, Vector3 MinMm, Vector3 MaxMm);
 
 /// <summary>The saved voxels can't be used. The message is written for the user.</summary>
 public sealed class PartException(string message, Exception? inner = null) : Exception(message, inner);
+
+/// <summary>A wall or gap under a limit.</summary>
+/// <param name="TypicalMm">The middle width, where the faces are nearly parallel.</param>
+/// <param name="NarrowMm">A tenth of the area is narrower than this, including the edges around it.</param>
+/// <param name="WideMm">Nine tenths of the area is narrower than this, including the edges around it.</param>
+/// <param name="PositionMm">A point in the middle of the wall or gap, where it is narrow.</param>
+/// <param name="AreaMm2">Of the faces on both sides.</param>
+public sealed record ThinPlace(double TypicalMm, double NarrowMm, double WideMm, Vector3 PositionMm, double AreaMm2);

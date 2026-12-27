@@ -51,7 +51,7 @@ Patina closes that loop. You state what the part must do, the agent writes a Pic
 | Preview images from any angle, with section cuts and failed areas marked | **Built**, but nothing calls it yet |
 | Searchable PicoGK reference for agents, with compiled examples | **Built**. `patina build` uses it to suggest real names under compile errors |
 | Starter material list, with a source for every value | **Built**, and used by the mass check |
-| Mass, size and single body checks | **Built**, as a library with tests. No command runs them yet |
+| Mass, size, single body, minimum wall and minimum gap checks | **Built**, as a library with tests. No command runs them yet |
 | Structural formulas, tested against published examples | **Built**, not yet used by any check |
 | Reading, validating and approving `requirements.yaml` | **Built**, as a library with tests. No command or interface uses it yet |
 | Design loop, the other checks and AI connections | Planned, [M1](docs/roadmap.md#m1-design-loop) |

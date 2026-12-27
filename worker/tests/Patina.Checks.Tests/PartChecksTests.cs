@@ -160,6 +160,56 @@ public class PartChecksTests
         Assert.EndsWith("4 mm³ centred on (40, 0, 0) mm; and 3 more.", result.Explanation);
     }
 
+    private static ThinPlace Even(double mm) => new(mm, mm * 0.9, mm * 1.05, new(1, 2, 3));
+
+    private static ThinPlace SharpEdge(double mm) => new(mm, mm * 0.3, mm * 1.2, new(4, 5, 6));
+
+    [Fact]
+    public void No_thin_wall_passes_only_with_enough_voxels_across_the_limit()
+    {
+        Assert.Equal(Outcome.Pass, PartChecks.MinWall([], 0.5, 1.5).Outcome); // Exactly three.
+        var coarse = PartChecks.MinWall([], 0.5, 1.4);
+        Assert.Equal(Outcome.Inconclusive, coarse.Outcome);
+        Assert.Contains("Use 0.466 mm voxels or smaller", coarse.Explanation);
+        Assert.Equal(Outcome.Pass, PartChecks.MinWall([], 0.466, 1.4).Outcome);
+    }
+
+    [Theory]
+    [InlineData(1.0, Outcome.Fail)]
+    [InlineData(1.11, Outcome.Fail)]
+    [InlineData(1.13, Outcome.Inconclusive)] // Within 0.75 voxels of the limit.
+    [InlineData(1.49, Outcome.Inconclusive)]
+    public void A_thin_wall_fails_unless_it_is_too_close_to_the_limit(double mm, Outcome expected)
+    {
+        Assert.Equal(expected, PartChecks.MinWall([Even(mm)], 0.5, 1.5).Outcome);
+        Assert.Equal(expected, PartChecks.MinGap([Even(mm)], 0.5, 1.5).Outcome);
+    }
+
+    [Fact]
+    public void A_sharp_edge_is_inconclusive_but_never_hides_a_thin_wall()
+    {
+        var edge = PartChecks.MinWall([SharpEdge(0.6)], 0.25, 1.5);
+        Assert.Equal(Outcome.Inconclusive, edge.Outcome);
+        Assert.Contains("1 sharp edge is narrower", edge.Explanation);
+
+        var both = PartChecks.MinWall([SharpEdge(0.6), Even(1)], 0.25, 1.5);
+        Assert.Equal(Outcome.Fail, both.Outcome);
+        Assert.Equal("1 wall is narrower than the limit of 1.5 mm: about 1 mm at (1, 2, 3) mm. Make it wider.", both.Explanation);
+        Assert.Equal([1], both.Values);
+    }
+
+    [Theory]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(-1)]
+    [InlineData(0)]
+    public void A_wall_that_makes_no_sense_is_inconclusive_and_such_a_limit_is_refused(double mm)
+    {
+        Assert.Equal(Outcome.Inconclusive, PartChecks.MinWall([new(mm, mm, mm, default)], 0.5, 1.5).Outcome);
+        Assert.Throws<ArgumentOutOfRangeException>(() => PartChecks.MinWall([], 0.5, mm));
+        Assert.Throws<ArgumentOutOfRangeException>(() => PartChecks.MinGap([], mm, 1.5));
+    }
+
     private static Piece Cube(double volumeMm3, float x)
     {
         var half = new Vector3((float)Math.Cbrt(volumeMm3) / 2);

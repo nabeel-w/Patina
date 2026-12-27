@@ -8,6 +8,7 @@ public sealed class PicoGKPart : IPart
     private readonly Library _library;
     private readonly Voxels _voxels;
     private Mesh? _surface;
+    private ThinPlaces? _thin;
 
     private PicoGKPart(Library library, Voxels voxels) => (_library, _voxels) = (library, voxels);
 
@@ -40,6 +41,8 @@ public sealed class PicoGKPart : IPart
     // Everything is measured on the surface that goes into the STL. Voxels.CalculateProperties is slow, counts a sealed
     // void as solid, and can include stray voxels outside the part. See "How volume is measured" in docs/verification.md.
     private Mesh Surface => _surface ??= _voxels.mshAsMesh();
+
+    private ThinPlaces Thin => _thin ??= new ThinPlaces(_voxels);
 
     public PartSize Measure()
     {
@@ -125,6 +128,28 @@ public sealed class PicoGKPart : IPart
         if (surfaces.Values.Any(it => it.SixTimes < 0 && !pieces.Any(piece => Encloses(piece, it.Min, it.Max))))
             throw new PartException("Part of the surface is inside out, so its pieces can't be told apart.");
         return pieces;
+    }
+
+    public IReadOnlyList<ThinPlace> FindThinWalls(double limitMm) => FindThinPlaces(limitMm, gaps: false);
+
+    public IReadOnlyList<ThinPlace> FindNarrowGaps(double limitMm) => FindThinPlaces(limitMm, gaps: true);
+
+    private IReadOnlyList<ThinPlace> FindThinPlaces(double limitMm, bool gaps)
+    {
+        if (!double.IsFinite(limitMm) || limitMm <= 0)
+            throw new ArgumentOutOfRangeException(nameof(limitMm), limitMm, "A limit must be a number greater than zero.");
+        // Finding nothing must mean that there is nothing thin, so an empty or broken surface is refused.
+        var count = Surface.nTriangleCount();
+        if (count == 0)
+            throw new PartException("The part is empty.");
+        var edges = 0L;
+        for (var i = 0; i < count; i++)
+        {
+            Surface.GetTriangle(i, out var a, out var b, out var c);
+            edges = unchecked(edges + Edges(a, b, c));
+        }
+        RefuseHoles(edges);
+        return Thin.Find(Surface, (float)limitMm, gaps);
     }
 
     private static bool Encloses(PartPiece piece, Vector3 min, Vector3 max) =>

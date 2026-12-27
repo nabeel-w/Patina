@@ -1,6 +1,6 @@
 # Verification
 
-> **Status:** mostly planned. The [mass, size and single body](#level-1-geometry-and-printability) checks and the structural [formulas](#level-2-formulas) are built as libraries, but no command runs them yet. See [what works today](../README.md#what-works-today).
+> **Status:** mostly planned. The [mass, size, single body, minimum wall and minimum gap](#level-1-geometry-and-printability) checks and the structural [formulas](#level-2-formulas) are built as libraries, but no command runs them yet. See [what works today](../README.md#what-works-today).
 
 This is the part of Patina that has to be right. Every check runs as ordinary, tested code, and every result says how it was obtained.
 
@@ -8,7 +8,7 @@ This is the part of Patina that has to be right. Every check runs as ordinary, t
 
 | Result | Meaning |
 | --- | --- |
-| **Pass** | The limit is met, and the answer holds when the voxel size changes. Mass, size and single body [describe one exported file](#mass-size-and-single-body) instead |
+| **Pass** | The limit is met, and the answer holds when the voxel size changes. The built checks [describe one exported file](#mass-size-and-single-body) instead |
 | **Fail** | The limit is not met |
 | **Inconclusive** | The check ran but its answer can't be trusted, for example because it changed too much between voxel sizes |
 
@@ -21,8 +21,8 @@ Simulated checks run at two voxel sizes. If the results differ by more than 10%,
 | Mass (built) | [Volume inside the surface](#how-volume-is-measured) × material density |
 | Overall size (built) | Bounding box, compared with the space allowed or the printer's build volume |
 | Single body (built) | Count disconnected pieces |
-| Minimum wall | Shrink the part by half the limit, grow it back, and see what disappeared |
-| Minimum gap or channel | The same test on the empty space |
+| Minimum wall (built) | [Distance straight through the solid](#minimum-wall-and-gap) to the opposite face |
+| Minimum gap or channel (built) | The same through the empty space |
 | Overhang | Angle between each downward-facing surface and the build plate |
 | Trapped powder | Flood the empty space from outside. Anything not reached is sealed in |
 
@@ -35,7 +35,7 @@ We first tried to give mass a margin for the ideal shape, so that a pass would h
 - **From the voxel size and surface area.** A 1 mm rod at 0.5 mm voxels was off by almost 4 times the margin.
 - **From a second build at twice the voxel size.** The error was larger than the margin in 58 of 984 random boxes and gyroids. A plate 0.47 mm thick vanished at both sizes, so its margin was zero.
 
-A feature that is too thin for the voxels is missing from the STL and from its mass. The minimum wall check has to catch that.
+A feature that is too thin for the voxels is missing from the STL and from its mass. The [minimum wall check](#minimum-wall-and-gap) can't see it either, so look at the preview, or use smaller voxels.
 
 | Check | Passes when | Inconclusive when |
 | --- | --- | --- |
@@ -81,7 +81,39 @@ Halving the voxel size cuts the error to about a quarter. The error is largest w
 
 Measured with PicoGK 2.4.1 on one Windows x64 PC. The tests repeat most of these shapes on every platform.
 
-**Known issue with the wall check.** Shrinking and growing also rounds sharp corners. In our trial, a bracket with lattice walls of about 1.6 mm still lost about 2% of its volume when tested at 1 mm, which is consistent with corners and clipped lattice edges. When tested at 2 mm it lost 44%, because its lattice walls vanished. The check therefore has to look for whole features that disappear and ignore corner losses, instead of failing on any lost volume.
+### Minimum wall and gap
+
+From every triangle of the surface, Patina goes straight in until it reaches the opposite face, or straight out for a gap. It counts the distance if the two faces are within 15° of parallel. Corners don't count, because their faces aren't parallel.
+
+We first planned to shrink the part by half the limit, grow it back, and see what disappeared. That also removes every sharp corner: a bracket with lattice walls of about 1.6 mm lost 2% of its volume at a limit of 1 mm.
+
+| Result | When |
+| --- | --- |
+| Pass | Nothing narrower than the limit is found, and the limit is at least 3 voxels |
+| Fail | A wall or gap is narrower than the limit by more than 0.75 voxels |
+| Inconclusive | It is closer to the limit than that, it is a sharp edge, or the voxels are too large |
+
+**Sharp edges.** Where a lattice is cut off, the cut and a wall meet in an edge that runs down to nothing. On the exact shape, 454 of 455 cut lattices had places thinner than the limit, so these are not false alarms, but they aren't walls either. Patina lists them and is inconclusive. A rim avoids them. It tells them apart by evenness: following the place out to where the faces are 60° apart, a sharp edge's narrowest tenth is less than 0.7 of its widest.
+
+We tried it on random parts that were not used to choose these numbers, at 0.25 mm and 0.5 mm voxels:
+
+| | Pass | Fail | Inconclusive |
+| --- | --- | --- | --- |
+| 199 walls, rods, webs, pins, slots and holes, more than 0.75 voxels under the limit | 0 | 189 | 10 |
+| 169 just under the limit | 0 | 6 | 163 |
+| 257 at or over the limit | 217 | 0 | 40 |
+| 66 lattices with thick enough walls, cut by a box or ball | 1 | 1 | 64 |
+
+All of the parts in this table had at least 3 voxels across the limit. With 2 to 3, some features thinner than one voxel were missed, which is why such a result is never a pass.
+
+**What it doesn't cover**
+
+- **A wall too thin for the voxels** is missing from the part, so nothing can find it.
+- **A tiny sliver at a sharp edge** can be missed, as in the lattice above that passed.
+- **Faces more than 15° apart** count as a corner, even when the solid between them is thin near the tip.
+- **Widths are read slightly small,** by up to 0.65 voxels on thin rods and holes, and by almost nothing on flat walls.
+
+On the 100 mm lattice above, walls took 6 s at a limit of 1 mm and 13 s at 2.5 mm, and gaps 5 s. Checking both needed up to 3.0 GB. Measured on one Windows x64 PC.
 
 ## Level 2: formulas
 
