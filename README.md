@@ -46,6 +46,7 @@ Patina closes that loop. You state what the part must do, the agent writes a Pic
 | --- | --- |
 | Project structure, automated checks and release workflow | **Built** |
 | `patina build`: turn a C# model into a measured STL, from a [source checkout](#try-it) | **Built**, but not limited or sandboxed yet, so only build models you trust |
+| Saving versions, and listing, comparing, restoring and rebuilding them | **Built**, as [commands](docs/architecture.md#versions) |
 | Running PicoGK without a window, on macOS, Windows and Linux | **Built**, as a test only |
 | Preview images from any angle, with section cuts and failed areas marked | **Built**, but nothing calls it yet |
 | Starter material list, with a source for every value | **Built**, not yet used by any check |

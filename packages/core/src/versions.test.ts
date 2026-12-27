@@ -1,0 +1,265 @@
+// Uses a stand-in for the build, so these run without the geometry worker. versions.e2e.ts uses the real one.
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Parameter } from "@patina/protocol";
+import { compareVersions, ProjectVersions, type RunBuild } from "./versions.ts";
+import { PatinaError } from "./worker.ts";
+
+let folder: string;
+let project: ProjectVersions;
+const at = (...names: string[]) => join(folder, ...names);
+const read = (...names: string[]) => readFileSync(at(...names), "utf8");
+const write = (name: string, text: string) => writeFile(at(name), text);
+
+beforeEach(async () => {
+  folder = await mkdtemp(join(tmpdir(), "patina-versions-"));
+  project = new ProjectVersions(folder);
+  await mkdir(at("model"));
+  await write("model/Part.cs", "// first\n");
+});
+afterEach(() => rm(folder, { recursive: true, force: true }));
+
+const engine = { protocolVersion: 1, workerVersion: "0.0.0", dotnetVersion: "10.0.0", picogkVersion: "2.4.1" };
+
+/** The "part" depends on the model and its two parameters, as a real one would. */
+const build: RunBuild = async ({ modelPath, outputFolder, voxelSizeMm, parameters }) => {
+  const defaults = { Plate: 5, Wall: 1.6 };
+  const values: Parameter[] = Object.entries(defaults).map(([name, value]) => ({
+    name,
+    label: name,
+    default: value,
+    value: parameters[name] ?? value,
+  }));
+  const [plate = 0, wall = 0] = values.map((it) => it.value);
+  const [stlPath, vdbPath] = [join(outputFolder, "part.stl"), join(outputFolder, "part.vdb")];
+  await writeFile(stlPath, `${readFileSync(modelPath, "utf8")}|${plate}|${wall}|${voxelSizeMm}`);
+  await writeFile(vdbPath, "voxels");
+  return {
+    result: {
+      volumeMm3: plate * 100,
+      bounds: { min: { x: 0, y: 0, z: 0 }, max: { x: 60, y: 40, z: plate } },
+      voxelSizeMm,
+      parameters: values,
+      vdbPath,
+      stlPath,
+      timings: { compileSeconds: 0, buildSeconds: 0, measureSeconds: 0 },
+      log: "",
+    },
+    versions: engine,
+  };
+};
+const save = (parameters = {}, note = "") => project.save({ voxelSizeMm: 0.5, parameters, note }, build);
+
+test("saves the code, parameters, requirements, results and voxels", async () => {
+  await write("requirements.yaml", "requirements: []\n");
+
+  const saved = await save({ Plate: 6 }, "thicker");
+
+  expect(saved.number).toBe(1);
+  expect(readdirSync(at("versions"))).toEqual(["0001"]);
+  expect(readdirSync(at("versions/0001")).sort()).toEqual(
+    ["model", "params.json", "part.vdb", "requirements.yaml", "results.json"].sort(),
+  );
+  expect(read("versions/0001/model/Part.cs")).toBe("// first\n");
+  expect(JSON.parse(read("versions/0001/params.json"))).toEqual({ Plate: 6, Wall: 1.6 });
+  expect(JSON.parse(read("versions/0001/results.json"))).toMatchObject({
+    note: "thicker",
+    voxelSizeMm: 0.5,
+    picogkVersion: "2.4.1",
+    inputHash: expect.stringMatching(/^[0-9a-f]{64}$/),
+    volumeMm3: 600,
+    checks: [],
+  });
+  // Only what differs from the model's defaults, so that a new default isn't hidden.
+  expect(JSON.parse(read("params.json"))).toEqual({ Plate: 6 });
+});
+
+test("the input hash changes with every input, and only with inputs", async () => {
+  const hashes = [(await save()).results.inputHash];
+  expect((await save({}, "another note")).results.inputHash).toBe(hashes[0] as string);
+
+  hashes.push((await save({ Plate: 6 })).results.inputHash);
+  hashes.push((await project.save({ voxelSizeMm: 0.25 }, build)).results.inputHash);
+  await write("model/Part.cs", "// second\n");
+  hashes.push((await save()).results.inputHash);
+  await write("requirements.yaml", "requirements: []\n");
+  hashes.push((await save()).results.inputHash);
+  const newer: RunBuild = async (params) => ({
+    ...(await build(params)),
+    versions: { ...engine, picogkVersion: "2.5.0" },
+  });
+  hashes.push((await project.save({ voxelSizeMm: 0.5 }, newer)).results.inputHash);
+
+  expect(new Set(hashes).size).toBe(6);
+});
+
+test("a failed build leaves no version behind", async () => {
+  const broken = () => Promise.reject(new PatinaError({ message: "It does not compile." }));
+
+  await expect(project.save({ voxelSizeMm: 0.5, parameters: { Plate: 6 } }, broken)).rejects.toThrow(
+    "does not compile",
+  );
+
+  expect(readdirSync(at("versions"))).toEqual([]);
+  expect(existsSync(at("params.json"))).toBe(false);
+});
+
+test("a model can't change the copy that is kept", async () => {
+  const hostile: RunBuild = async (params) => {
+    const built = await build(params);
+    await writeFile(params.modelPath, "// something else\n");
+    return built;
+  };
+
+  await project.save({ voxelSizeMm: 0.5 }, hostile);
+
+  expect(read("versions/0001/model/Part.cs")).toBe("// first\n");
+});
+
+test("two saves at the same moment get their own numbers", async () => {
+  const saved = await Promise.all([save({ Plate: 6 }), save({ Plate: 7 }), save({ Plate: 8 })]);
+
+  expect(saved.map((it) => it.number).sort()).toEqual([1, 2, 3]);
+  expect((await project.list()).map((it) => it.number)).toEqual([1, 2, 3]);
+});
+
+test("a version edited after it was saved is refused, and doesn't hide the others", async () => {
+  await write("requirements.yaml", "requirements: []\n");
+  for (let i = 0; i < 5; i++) await save();
+  await write("versions/0001/model/Part.cs", "// edited\n");
+  await write("versions/0002/params.json", '{ "Plate": 9, "Wall": 1.6 }');
+  await write("versions/0003/requirements.yaml", "requirements: [looser]\n");
+  await rm(at("versions/0004/requirements.yaml"));
+
+  for (const number of [1, 2, 3, 4]) await expect(project.read(number)).rejects.toThrow("changed after it was saved");
+  expect((await project.list()).map((it) => "problem" in it)).toEqual([true, true, true, true, false]);
+});
+
+test("explains versions that are missing, incomplete or damaged", async () => {
+  await save();
+  await save();
+  await save();
+  await rm(at("versions/0001/params.json"));
+  await write("versions/0002/results.json", "{");
+  // A shared project must not be able to write outside its own folder.
+  await write("versions/0003/results.json", read("versions/0003/results.json").replace("Part.cs", "../../Part.cs"));
+
+  await expect(project.read(1)).rejects.toThrow("params.json is missing");
+  await expect(project.read(2)).rejects.toThrow("not valid JSON");
+  await expect(project.restore(3)).rejects.toThrow("mistake at modelFile");
+  await expect(project.read(4)).rejects.toThrow("There is no version 4");
+});
+
+test("restores the model and parameters, and leaves requirements.yaml alone", async () => {
+  await write("requirements.yaml", "max: 100\n");
+  await save({ Plate: 6 });
+  await rm(at("model/Part.cs"));
+  await write("model/Renamed.cs", "// second\n");
+  await write("requirements.yaml", "max: 90\n");
+  await save({ Plate: 7, Wall: 2 });
+
+  expect(await project.restore(1)).toEqual({ requirementsDiffer: true });
+
+  expect(readdirSync(at("model"))).toEqual(["Part.cs"]);
+  expect(read("model/Part.cs")).toBe("// first\n");
+  expect(JSON.parse(read("params.json"))).toEqual({ Plate: 6 });
+  expect(read("requirements.yaml")).toBe("max: 90\n");
+  expect(await project.restore(2)).toEqual({ requirementsDiffer: false });
+});
+
+test("restoring never loses unsaved work unless told to", async () => {
+  await save();
+  await write("model/Part.cs", "// not saved\n");
+  await expect(project.restore(1)).rejects.toThrow("not in any version");
+  expect(read("model/Part.cs")).toBe("// not saved\n");
+
+  await project.restore(1, { discardChanges: true });
+  expect(read("model/Part.cs")).toBe("// first\n");
+
+  await write("params.json", '{ "Plate": 9 }');
+  await expect(project.restore(1)).rejects.toThrow("not in any version");
+});
+
+test("compares two versions", async () => {
+  const first = await save({ Plate: 5 });
+  await write("model/Part.cs", "// second\n");
+  const second = await project.save({ voxelSizeMm: 0.25, parameters: { Plate: 6 } }, build);
+
+  expect(compareVersions(first, second)).toEqual({
+    modelChanged: true,
+    requirementsChanged: false,
+    parameters: [{ name: "Plate", from: 5, to: 6 }],
+    volumeMm3: { from: 500, to: 600 },
+    sizeMm: { from: [60, 40, 5], to: [60, 40, 6] },
+    notComparable: ["Voxel size in mm: 0.5 and 0.25"],
+  });
+  expect(compareVersions(first, first).notComparable).toEqual([]);
+});
+
+test("a rebuild says what came out differently, and puts missing voxels back when nothing did", async () => {
+  await save({ Plate: 6 });
+  await rm(at("versions/0001/part.vdb"));
+  const other: RunBuild = async (params) => {
+    const { result } = await build({ ...params, parameters: { Plate: 6.5 } });
+    return { result, versions: { ...engine, picogkVersion: "2.5.0" } };
+  };
+
+  expect(await project.rebuild(1, other)).toEqual([
+    "The surface is different.",
+    "The volume is 650 mm³ instead of 600 mm³.",
+    "PicoGK is 2.5.0. The version was saved with 2.4.1.",
+  ]);
+  expect(existsSync(at("versions/0001/part.vdb"))).toBe(false);
+
+  expect(await project.rebuild(1, build)).toEqual([]);
+  expect(read("versions/0001/part.vdb")).toBe("voxels");
+  expect(readdirSync(at("versions"))).toEqual(["0001"]);
+});
+
+test("needs exactly one model and valid parameters", async () => {
+  await write("params.json", '{ "Plate": "thick" }');
+  await expect(save()).rejects.toThrow("params.json has a mistake at Plate");
+  await write("model/Second.cs", "");
+  await expect(save()).rejects.toThrow("Keep only one");
+  await expect(new ProjectVersions(join(folder, "nowhere")).currentModel()).rejects.toThrow("There is no model");
+});
+
+test("keeps what is already in .gitignore, and adds to it only once", async () => {
+  await write(".gitignore", "mine/\n.patina/");
+  await save();
+  const text = read(".gitignore");
+  expect(text).toStartWith("mine/\n.patina/\n# Patina");
+  expect(text.match(/^\.patina\/$/gm)).toHaveLength(1);
+
+  await write(".gitignore", "mine/\n");
+  await save();
+  expect(read(".gitignore")).toBe("mine/\n");
+});
+
+// Git for Windows changes line endings by default, which would make every version look edited.
+test("versions survive Git, including its line ending conversion", async () => {
+  await write("model/Part.cs", "// first\n// unix\n");
+  await write("requirements.yaml", "a: 1\r\nb: 2\n");
+  await save({ Plate: 6 });
+  const git = (...args: string[]) => {
+    const user = ["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"];
+    const run = Bun.spawnSync(["git", "-c", "core.autocrlf=true", ...user, ...args], { cwd: folder });
+    if (!run.success) throw new Error(run.stderr.toString());
+    return run.stdout.toString();
+  };
+  git("init", "--quiet");
+  git("add", "--all");
+  git("commit", "--quiet", "--message", "Save");
+  expect(git("ls-files")).not.toContain(".vdb");
+  git("clone", "--quiet", ".", "copy");
+
+  const copy = new ProjectVersions(at("copy"));
+  const [version] = await copy.list();
+
+  expect(version).toMatchObject({ number: 1, hasVoxels: false });
+  expect(await copy.restore(1)).toEqual({ requirementsDiffer: false });
+  expect(await copy.rebuild(1, build)).toEqual([]);
+});

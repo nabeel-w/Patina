@@ -1,17 +1,21 @@
 #!/usr/bin/env bun
 import { BUILD_USAGE, build, parseBuild, UsageError } from "./build.ts";
 import { versions } from "./index.ts";
+import { isVersionCommand, runVersionCommand, VERSION_USAGE } from "./version-commands.ts";
 
 const USAGE = `${BUILD_USAGE}
 
+${VERSION_USAGE}
+
        patina --version
 
-Exit codes: 0 success, 1 the build failed, 2 the command is wrong`;
+Exit codes: 0 success, 1 it failed, 2 the command is wrong`;
 
 /** Prints to the terminal and returns the exit code. */
 export async function run([command, ...rest]: string[]): Promise<number> {
   try {
     if (command === "build") return await build(parseBuild(rest));
+    if (isVersionCommand(command)) return await runVersionCommand(command, rest);
     if (command === "--version" && !rest.length) {
       console.log(`patina ${versions.patina} (protocol ${versions.protocol})`);
       return 0;

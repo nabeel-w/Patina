@@ -4,7 +4,7 @@ import { copyFile, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import type { BuildResult, Stage } from "@patina/protocol";
+import type { BuildParams, BuildResult, InitializeResult, Stage } from "@patina/protocol";
 import { GeometryWorker, PatinaError } from "./worker.ts";
 
 export const BUILD_USAGE = `Usage: patina build <model.cs> [options]
@@ -20,11 +20,22 @@ export type BuildOptions = { modelPath: string; voxelSizeMm: number; parameters:
 
 const STAGES: Record<Stage, string> = { compile: "Compiling", build: "Building", measure: "Measuring" };
 
-function number(text: string, name: string): number {
+export function parseNumber(text: string, name: string): number {
   // Number("") is 0, which would hide a missing value.
   const value = text.trim() === "" ? Number.NaN : Number(text);
   if (!Number.isFinite(value)) throw new UsageError(`${name} must be a number, not "${text}".`);
   return value;
+}
+
+export function parseParameters(texts: string[]): Record<string, number> {
+  const parameters: Record<string, number> = {};
+  for (const text of texts) {
+    const [, name, value] = /^([^=]+)=(.*)$/.exec(text) ?? [];
+    if (!name || value === undefined) throw new UsageError(`--param needs Name=value, not "${text}".`);
+    if (Object.hasOwn(parameters, name)) throw new UsageError(`--param ${name} is given twice.`);
+    parameters[name] = parseNumber(value, `--param ${name}`);
+  }
+  return parameters;
 }
 
 export function parseBuild(args: string[]): BuildOptions {
@@ -40,16 +51,10 @@ export function parseBuild(args: string[]): BuildOptions {
   const modelPath = resolve(model);
   if (!existsSync(modelPath)) throw new UsageError(`There is no file at ${modelPath}.`);
 
-  const voxelSizeMm = number(values.voxel, "--voxel");
+  const voxelSizeMm = parseNumber(values.voxel, "--voxel");
   if (voxelSizeMm <= 0) throw new UsageError("--voxel must be more than 0.");
 
-  const parameters: Record<string, number> = {};
-  for (const text of values.param) {
-    const [, name, value] = /^([^=]+)=(.*)$/.exec(text) ?? [];
-    if (!name || value === undefined) throw new UsageError(`--param needs Name=value, not "${text}".`);
-    if (Object.hasOwn(parameters, name)) throw new UsageError(`--param ${name} is given twice.`);
-    parameters[name] = number(value, `--param ${name}`);
-  }
+  const parameters = parseParameters(values.param);
 
   const out = resolve(values.out ?? `${basename(modelPath, extname(modelPath))}.stl`);
   // Also stops a slip such as "--out Bracket.cs" from replacing the model.
@@ -93,10 +98,8 @@ export function explain(error: PatinaError, modelPath: string): string {
   return printable([error.message, ...lines].join("\n"));
 }
 
-/** Returns the exit code: 0 when the part was written, 1 when the build failed. */
-export async function build(options: BuildOptions): Promise<number> {
-  const started = performance.now();
-  const folder = await mkdtemp(join(tmpdir(), "patina-"));
+/** Starts a worker, builds one model and shows what it is doing. Ctrl+C cancels the build. */
+export async function runBuild(params: BuildParams): Promise<{ result: BuildResult; versions: InitializeResult }> {
   let worker: GeometryWorker | undefined;
   let cancel = () => {};
   let interrupted = false;
@@ -107,15 +110,26 @@ export async function build(options: BuildOptions): Promise<number> {
   process.on("SIGINT", interrupt).on("SIGTERM", interrupt);
   try {
     worker = await GeometryWorker.start();
-    const { modelPath, voxelSizeMm, parameters, out } = options;
-    const running = worker.build({ modelPath, outputFolder: folder, voxelSizeMm, parameters }, (stage) =>
-      console.error(`${STAGES[stage]}…`),
-    );
+    const running = worker.build(params, (stage) => console.error(`${STAGES[stage]}…`));
     cancel = running.cancel;
     if (interrupted) cancel();
     const result = await running.result;
-    await copyFile(result.stlPath, out);
     if (result.log) console.error(`The model printed:\n${printable(result.log.trimEnd())}`);
+    return { result, versions: worker.versions };
+  } finally {
+    process.off("SIGINT", interrupt).off("SIGTERM", interrupt);
+    await worker?.close();
+  }
+}
+
+/** Returns the exit code: 0 when the part was written, 1 when the build failed. */
+export async function build(options: BuildOptions): Promise<number> {
+  const started = performance.now();
+  const folder = await mkdtemp(join(tmpdir(), "patina-"));
+  try {
+    const { modelPath, voxelSizeMm, parameters, out } = options;
+    const { result } = await runBuild({ modelPath, outputFolder: folder, voxelSizeMm, parameters });
+    await copyFile(result.stlPath, out);
     console.log(describe(result, out, (performance.now() - started) / 1000));
     return 0;
   } catch (error) {
@@ -123,8 +137,6 @@ export async function build(options: BuildOptions): Promise<number> {
     console.error(explain(error, options.modelPath));
     return 1;
   } finally {
-    process.off("SIGINT", interrupt).off("SIGTERM", interrupt);
-    await worker?.close();
     await rm(folder, { recursive: true, force: true });
   }
 }

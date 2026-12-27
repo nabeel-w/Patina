@@ -43,6 +43,7 @@ export class GeometryWorker {
   readonly #process: Bun.Subprocess<"pipe", "pipe", "inherit">;
   readonly #waiting = new Map<number, Waiting>();
   #lastId = 0;
+  #versions: InitializeResult | undefined;
 
   private constructor(program: string) {
     this.#process = Bun.spawn([program], {
@@ -66,12 +67,18 @@ export class GeometryWorker {
     const worker = new GeometryWorker(program);
     try {
       const params = { protocolVersion: PROTOCOL_VERSION, clientVersion: manifest.version };
-      await worker.#ask(METHODS.initialize, params, InitializeResult).answer;
+      worker.#versions = await worker.#ask(METHODS.initialize, params, InitializeResult).answer;
       return worker;
     } catch (error) {
       await worker.close();
       throw error;
     }
+  }
+
+  /** The versions that affect results. */
+  get versions(): InitializeResult {
+    if (!this.#versions) throw new Error("The worker has not started.");
+    return this.#versions;
   }
 
   build(params: BuildParams, onStage?: (stage: Stage) => void): { result: Promise<BuildResult>; cancel: () => void } {

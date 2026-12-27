@@ -1,0 +1,174 @@
+// The commands that save, list, restore, compare and rebuild versions.
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
+import { parseArgs } from "node:util";
+import { explain, parseNumber, parseParameters, printable, runBuild, UsageError } from "./build.ts";
+import { type Comparison, compareVersions, ProjectVersions, type SavedVersion } from "./versions.ts";
+import { PatinaError } from "./worker.ts";
+
+export const VERSION_USAGE = `       patina save [--voxel <mm>] [--param <Name=value>] [--note <text>]
+       patina versions                 List the saved versions
+       patina compare <from> <to>      Show what changed between two versions
+       patina restore <n> [--discard]  Go back to a version. --discard gives up unsaved changes
+       patina rebuild <n>              Build a version again and check that it is identical
+
+  These work on the project in this folder. Use --project <folder> for another`;
+
+const COMMANDS = ["save", "versions", "compare", "restore", "rebuild"] as const;
+type Command = (typeof COMMANDS)[number];
+
+export const isVersionCommand = (name: string | undefined): name is Command => COMMANDS.includes(name as Command);
+
+const sizeText = (size: number[]) => `${size.map((length) => length.toFixed(1)).join(" × ")} mm`;
+const oneLine = (text: string) => printable(text).replace(/\s+/g, " ").trim();
+
+export function describeVersion({ number, results, parameters }: SavedVersion): string {
+  const values = Object.entries(parameters).map(([name, value]) => `${name}=${value}`);
+  const when = `${results.createdAt.slice(0, 16).replace("T", " ")} UTC`;
+  const parts = [
+    `${number}`.padStart(4),
+    when,
+    `${results.volumeMm3.toFixed(1)} mm³`,
+    `${results.voxelSizeMm} mm voxels`,
+  ];
+  return oneLineEach([...parts, values.join(" "), results.note]);
+}
+
+const oneLineEach = (parts: string[]) =>
+  parts
+    .map((part, index) => (index ? oneLine(part) : part))
+    .filter(Boolean)
+    .join("  ");
+
+const change = (from: number, to: number) => {
+  const percent = from ? ` (${to >= from ? "+" : ""}${((to / from - 1) * 100).toFixed(1)}%)` : "";
+  return `${from.toFixed(1)} → ${to.toFixed(1)} mm³${percent}`;
+};
+
+export function describeComparison(it: Comparison): string {
+  const [from, to] = [sizeText(it.sizeMm.from), sizeText(it.sizeMm.to)];
+  const lines = [
+    `Model         ${it.modelChanged ? "changed" : "same"}`,
+    `Requirements  ${it.requirementsChanged ? "changed" : "same"}`,
+    ...(it.parameters.length
+      ? it.parameters.map((p) => `Parameter     ${oneLine(p.name)}: ${p.from ?? "none"} → ${p.to ?? "none"}`)
+      : ["Parameters    same"]),
+    `Volume        ${change(it.volumeMm3.from, it.volumeMm3.to)}`,
+    `Size          ${from === to ? from : `${from} → ${to}`}`,
+  ];
+  if (it.notComparable.length) {
+    lines.push("", "Don't read much into small differences. These settings were not the same:");
+    lines.push(...it.notComparable.map((reason) => `  ${reason}`));
+  }
+  return lines.join("\n");
+}
+
+function parse(args: string[]) {
+  try {
+    return parseArgs({
+      args,
+      allowPositionals: true,
+      options: {
+        project: { type: "string", default: "." },
+        voxel: { type: "string" },
+        param: { type: "string", multiple: true },
+        note: { type: "string" },
+        discard: { type: "boolean" },
+      },
+    });
+  } catch (error) {
+    throw new UsageError(error instanceof Error ? error.message : String(error));
+  }
+}
+
+const ALLOWED: Record<Command, { numbers: number; options: string[] }> = {
+  save: { numbers: 0, options: ["voxel", "param", "note"] },
+  versions: { numbers: 0, options: [] },
+  compare: { numbers: 2, options: [] },
+  restore: { numbers: 1, options: ["discard"] },
+  rebuild: { numbers: 1, options: [] },
+};
+
+export function parseVersionCommand(command: Command, args: string[]) {
+  const { values, positionals } = parse(args);
+  const { numbers, options } = ALLOWED[command];
+  const extra = Object.keys(values).find((name) => name !== "project" && !options.includes(name));
+  if (extra) throw new UsageError(`"patina ${command}" has no option --${extra}.`);
+  if (positionals.length !== numbers) {
+    const wanted = ["no version numbers", "one version number", "two version numbers"][numbers];
+    throw new UsageError(`"patina ${command}" takes ${wanted}.`);
+  }
+  const versions = positionals.map((text) => {
+    if (!/^0*[1-9]\d{0,8}$/.test(text)) throw new UsageError(`A version is a number such as 3, not "${text}".`);
+    return Number(text);
+  });
+  const project = resolve(values.project);
+  if (!existsSync(project)) throw new UsageError(`There is no folder at ${project}.`);
+  const voxelSizeMm = parseNumber(values.voxel ?? "0.5", "--voxel");
+  if (voxelSizeMm <= 0) throw new UsageError("--voxel must be more than 0.");
+  return {
+    project,
+    versions,
+    voxelSizeMm,
+    parameters: parseParameters(values.param ?? []),
+    note: values.note ?? "",
+    discardChanges: values.discard ?? false,
+  };
+}
+
+/** Returns the exit code: 0 when it worked, 1 when it didn't, including a rebuild that came out differently. */
+export async function runVersionCommand(command: Command, args: string[]): Promise<number> {
+  const options = parseVersionCommand(command, args);
+  const project = new ProjectVersions(options.project);
+  const [first = 0, second = 0] = options.versions;
+  let modelPath = "The model";
+  try {
+    switch (command) {
+      case "save": {
+        modelPath = (await project.currentModel()).path;
+        const saved = await project.save(options, runBuild);
+        console.log(`Saved   version ${saved.number} in ${saved.folder}`);
+        console.log(describeVersion(saved).trim());
+        console.log("Checks  none yet, so nothing shows that it meets its requirements");
+        return 0;
+      }
+      case "versions": {
+        const all = await project.list();
+        if (!all.length) console.log('There are no versions yet. Run "patina save" to make one.');
+        for (const it of all)
+          console.log(
+            "problem" in it ? `${`${it.number}`.padStart(4)}  ? ${oneLine(it.problem)}` : describeVersion(it),
+          );
+        return 0;
+      }
+      case "compare":
+        console.log(describeComparison(compareVersions(await project.read(first), await project.read(second))));
+        return 0;
+      case "restore": {
+        const { requirementsDiffer } = await project.restore(first, options);
+        console.log(`Restored the model and parameters of version ${first}.`);
+        if (requirementsDiffer) {
+          console.log(
+            `It was made for different requirements. requirements.yaml was left alone, because only you can change it.\n` +
+              `Compare it with ${project.pathOf(first)}.`,
+          );
+        }
+        return 0;
+      }
+      case "rebuild": {
+        modelPath = `version ${first}`;
+        const differences = await project.rebuild(first, runBuild);
+        if (!differences.length) {
+          console.log(`Version ${first} was rebuilt, and is identical.`);
+          return 0;
+        }
+        console.error([`Version ${first} did not come out the same.`, ...differences].join("\n"));
+        return 1;
+      }
+    }
+  } catch (error) {
+    if (!(error instanceof PatinaError)) throw error;
+    console.error(explain(error, modelPath));
+    return 1;
+  }
+}

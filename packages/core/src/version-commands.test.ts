@@ -1,0 +1,46 @@
+import { expect, test } from "bun:test";
+import { UsageError } from "./build.ts";
+import { describeComparison, parseVersionCommand } from "./version-commands.ts";
+
+test("reads version numbers and options", () => {
+  expect(parseVersionCommand("compare", ["1", "0002"]).versions).toEqual([1, 2]);
+  expect(parseVersionCommand("restore", ["3", "--discard"])).toMatchObject({ versions: [3], discardChanges: true });
+  expect(parseVersionCommand("save", ["--param", "Plate=6", "--voxel", "0.25", "--note", "thicker"])).toMatchObject({
+    parameters: { Plate: 6 },
+    voxelSizeMm: 0.25,
+    note: "thicker",
+  });
+});
+
+test.each([
+  ["compare", ["1"], "two version numbers"],
+  ["restore", [], "one version number"],
+  ["versions", ["1"], "no version numbers"],
+  ["restore", ["../1"], "such as 3"],
+  ["restore", ["0"], "such as 3"],
+  ["restore", ["1", "--voxel", "1"], "has no option --voxel"],
+  ["save", ["--voxel", "0"], "more than 0"],
+  ["save", ["--wrong"], "--wrong"],
+  ["versions", ["--project", "/no/such/folder"], "There is no folder"],
+] as const)("refuses patina %s %p", (command, args, reason) => {
+  expect(() => parseVersionCommand(command, [...args])).toThrow(UsageError);
+  expect(() => parseVersionCommand(command, [...args])).toThrow(reason);
+});
+
+test("shows a comparison, with a warning when settings differ", () => {
+  const text = describeComparison({
+    modelChanged: true,
+    requirementsChanged: false,
+    parameters: [{ name: "Plate\u001b[2J", from: 5, to: undefined }],
+    volumeMm3: { from: 500, to: 600 },
+    sizeMm: { from: [60, 40, 5], to: [60, 40, 6] },
+    notComparable: ["Voxel size in mm: 0.5 and 0.25"],
+  });
+
+  expect(text).toContain("Model         changed");
+  expect(text).toContain("5 → none");
+  expect(text).toContain("500.0 → 600.0 mm³ (+20.0%)");
+  expect(text).toContain("60.0 × 40.0 × 5.0 mm → 60.0 × 40.0 × 6.0 mm");
+  expect(text).toContain("Voxel size in mm: 0.5 and 0.25");
+  expect(text).not.toContain("\u001b");
+});

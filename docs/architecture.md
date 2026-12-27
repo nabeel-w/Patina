@@ -119,14 +119,16 @@ A project is an ordinary folder that works with Git and can be opened without Pa
 bracket/
   patina.yaml            name, material, process, voxel sizes
   requirements.yaml      limits and load cases
-  model/Bracket.cs       the current model
+  model/Bracket.cs       the current model, one file
+  params.json            parameters that differ from the model's defaults
   versions/
     0005/
       model/             exact code for this version
-      params.json        parameter values
-      results.json       every check, its value, method and inputs
-      part.vdb           voxels
-      preview.png
+      params.json        every parameter value
+      requirements.yaml  as it was when the version was saved
+      results.json       measurements, every check, and how they were made
+      part.vdb           voxels (not committed)
+      preview.png        planned
   .patina/session.db     chat and tool history (not committed)
 ```
 
@@ -148,6 +150,16 @@ requirements:
 ```
 
 Each result records the PicoGK version, voxel size, solver version and a hash of the inputs. Two results are comparable only when those match.
+
+### Versions
+
+**Built**, as `patina save`, `versions`, `compare`, `restore` and `rebuild`. There are no checks to run yet, so the list of checks in `results.json` is empty and nothing says that a version passed.
+
+- **Saving** builds a copy of the model, then keeps that copy with its parameters, requirements, measurements and voxels. A version appears only when it is complete, and Patina never changes it afterwards.
+- **The input hash** covers the model, parameters, requirements, voxel size, and the PicoGK and worker versions. It is checked every time a version is read, so one that was edited by hand is refused. It finds accidents, not forgery: anyone who can edit the files can also write a new hash.
+- **Rebuilding exactly** is checked with a hash of the STL. The example bracket, built three times each at 0.5 mm and 0.25 mm on Windows x64, gave identical STL files every time. The VDB files differ only by a random identifier. We have not compared platforms with each other, so a rebuild on another one may be reported as different.
+- **Restoring** brings back the model and parameters. It refuses if that would lose changes that no version has. It **never changes `requirements.yaml`**, because only the user can change a requirement. It says so when the version was made for different ones.
+- **Git.** The first save adds lines to `.gitignore` and `.gitattributes`. Voxels are left out because they are large, at 2 MB and 14 MB for the example, and `patina rebuild` puts them back. Line ending conversion is turned off for saved files, or every version would look edited on Windows.
 
 ## Simulation (proposed)
 
