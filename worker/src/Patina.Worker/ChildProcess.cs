@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
+using Patina.Runner;
 
 namespace Patina.Worker;
 
@@ -83,12 +84,15 @@ internal sealed partial class ChildProcess(ISandbox sandbox, double memoryMb)
         }
         KillGroup(process.Id); // Anything it left running.
         await Task.WhenAny(Task.WhenAll(output.Finished, errors.Finished), Task.Delay(LastOutput, CancellationToken.None));
-        // The program itself could end with the same code, but then the build has failed as well.
-        if (process.ExitCode == Sandbox.Refused)
+        var printed = output.ToString();
+        var started = printed.StartsWith(StartMarker.Line, StringComparison.Ordinal);
+        if (started)
+            printed = printed[StartMarker.Line.Length..];
+        else if (process.ExitCode == Sandbox.Refused)
             throw Sandbox.Unavailable(errors.ToString().Replace("Refusing to run without a sandbox. ", "").Trim());
         if (cancel.IsCancellationRequested)
-            throw new StoppedException(output.ToString() + errors, cancel);
-        return new ChildResult(process.ExitCode, output.ToString(), errors.ToString(), outOfMemory);
+            throw new StoppedException(printed + errors, cancel);
+        return new ChildResult(process.ExitCode, printed, errors.ToString(), outOfMemory);
     }
 
     // Starts from nothing, so that a key or token in the worker's environment can never reach generated code.

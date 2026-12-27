@@ -194,7 +194,7 @@ Patina compiles and runs code written by an AI model, on your computer. That cod
 1. **Separate process. Built.** Every build runs in its own process, which is stopped if it exceeds its time or memory limit.
 2. **System sandbox. Built on macOS**, with Seatbelt. No network, and write access only to one folder inside that version's folder. We plan to use Bubblewrap on Linux and AppContainer on Windows. Until then, Patina refuses to build there.
 3. **Code screening. Planned.** File, network, process and reflection APIs are rejected at compile time. This catches mistakes and gives the agent a clear error. It is **not** a security boundary.
-4. **Approval fallback. Planned.** Where the system sandbox is unavailable, Patina shows the code and asks before running it.
+4. **No fallback.** Where the system sandbox is unavailable, Patina refuses to run the model. It never offers to run one unprotected.
 
 ### The macOS sandbox
 

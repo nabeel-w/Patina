@@ -6,6 +6,7 @@ using Patina.Runner;
 using Patina.Sdk;
 using PicoGK;
 
+StartMarker.Print();
 ProcessGroup.Create();
 
 var job = Console.In.ReadLine() is { } line ? JsonSerializer.Deserialize<Job>(line) : null;

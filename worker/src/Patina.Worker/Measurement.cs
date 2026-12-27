@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Patina.Geometry;
 using Patina.Protocol;
+using Patina.Runner;
 
 namespace Patina.Worker;
 
@@ -38,6 +39,7 @@ internal static class Measurement
     /// <summary>What the second copy does.</summary>
     public static int Answer()
     {
+        StartMarker.Print();
         var job = JsonSerializer.Deserialize<Job>(Console.In.ReadLine() ?? "null");
         if (job is null)
             return 2;

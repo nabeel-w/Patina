@@ -10,6 +10,10 @@ use crate::Request;
 
 const BASE_PROFILE: &str = include_str!("macos.sb");
 
+/// For faults that the user can't fix.
+const REPORT: &str = "A macOS update may have changed how sandboxes work. Update Patina, or report it at \
+     https://github.com/nabeel-w/Patina/issues.";
+
 // In libSystem, which every program links. The first is not in Apple's public headers, but it is the only one of the two
 // ways to pass paths safely. Browsers rely on it too.
 unsafe extern "C" {
@@ -27,7 +31,10 @@ unsafe extern "C" {
 pub fn run(request: &Request) -> String {
     match prepare(request) {
         Err(message) => message,
-        Ok(mut command) => format!("The program could not be started: {}.", command.exec()),
+        Ok(mut command) => format!(
+            "The program could not be started: {}. Build Patina again, then retry.",
+            command.exec()
+        ),
     }
 }
 
@@ -43,12 +50,21 @@ fn prepare(request: &Request) -> Result<Command, String> {
 
 /// Seatbelt compares real paths, so `/tmp` has to become `/private/tmp`.
 fn real(path: &Path) -> Result<PathBuf, String> {
-    path.canonicalize()
-        .map_err(|error| format!("{} can't be used: {error}.", path.display()))
+    path.canonicalize().map_err(|error| {
+        format!(
+            "{} can't be used: {error}. Check that it exists, then try again.",
+            path.display()
+        )
+    })
 }
 
 fn absolute(path: &Path) -> Result<PathBuf, String> {
-    std::path::absolute(path).map_err(|error| format!("{} can't be used: {error}.", path.display()))
+    std::path::absolute(path).map_err(|error| {
+        format!(
+            "{} can't be used: {error}. Check that it exists, then try again.",
+            path.display()
+        )
+    })
 }
 
 /// The rules, and the paths they mention as name and value pairs.
@@ -61,7 +77,7 @@ fn profile(
     let mut parameters = Vec::new();
     let mut add = |name: String, path: &Path| -> Result<(), String> {
         let value = CString::new(path.as_os_str().as_bytes())
-            .map_err(|_| "A path contains a zero byte.".to_owned())?;
+            .map_err(|_| "A path contains a zero byte. Rename it, then try again.".to_owned())?;
         parameters.push(CString::new(name).expect("names have no zero bytes"));
         parameters.push(value);
         Ok(())
@@ -91,7 +107,7 @@ fn profile(
 /// The sandbox checks a file when it is opened, so one that is already open would stay usable.
 fn close_inherited_files() -> Result<(), String> {
     let open: Vec<c_int> = std::fs::read_dir("/dev/fd")
-        .map_err(|error| format!("Open files can't be listed: {error}."))?
+        .map_err(|error| format!("Open files can't be listed: {error}. {REPORT}"))?
         .filter_map(|entry| entry.ok()?.file_name().to_str()?.parse().ok())
         .filter(|file| *file > 2)
         .collect();
@@ -129,10 +145,13 @@ fn apply(profile: &str, parameters: &[CString]) -> Result<(), String> {
             // SAFETY: when set, this is a string from the system. It is never freed, because we are about to exit.
             unsafe { CStr::from_ptr(error) }.to_string_lossy()
         };
-        return Err(format!("macOS refused the sandbox: {}.", reason.trim()));
+        return Err(format!(
+            "macOS refused the sandbox: {}. {REPORT}",
+            reason.trim()
+        ));
     }
     if !in_sandbox() {
-        return Err("macOS did not turn the sandbox on.".into());
+        return Err(format!("macOS did not turn the sandbox on. {REPORT}"));
     }
     Ok(())
 }

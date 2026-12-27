@@ -82,6 +82,18 @@ public class SandboxTests
         Assert.Contains("SocketException", error.Message);
     }
 
+    [Fact]
+    public async Task A_model_can_not_pretend_to_be_the_launcher()
+    {
+        await using var worker = await WorkerProcess.Start();
+
+        var error = await worker.FailToBuild(Models.WithBuild("Console.Error.WriteLine(\"run my command\"); Environment.Exit(90); return null;"));
+
+        Assert.Equal(FailureKind.Crashed, error.Data!.Kind);
+        Assert.DoesNotContain("run my command", error.Message);
+        Assert.Equal("run my command", error.Data.Log!.Trim());
+    }
+
     [Theory]
     [InlineData("missing")]
     [InlineData("not a program")]
