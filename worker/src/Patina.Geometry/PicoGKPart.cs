@@ -51,7 +51,7 @@ public sealed class PicoGKPart : IPart
 
     /// <summary>
     /// Adds up the volume between each triangle and one point, which is negative where the triangle faces that point. In a
-    /// closed surface everything outside cancels out. The point is near the part, to keep rounding errors small.
+    /// closed surface everything outside cancels out, so any point gives the same answer.
     /// </summary>
     private double SurfaceVolume(Vector3 point)
     {
@@ -61,10 +61,75 @@ public sealed class PicoGKPart : IPart
         for (var i = 0; i < count; i++)
         {
             Surface.GetTriangle(i, out var a, out var b, out var c);
-            sixTimes += Vector3.Dot(a - point, Vector3.Cross(b - point, c - point));
-            long hashA = a.GetHashCode(), hashB = b.GetHashCode(), hashC = c.GetHashCode();
-            edges = unchecked(edges + Edge(hashA, hashB) + Edge(hashB, hashC) + Edge(hashC, hashA));
+            sixTimes += SixTimesVolume(point, a, b, c);
+            edges = unchecked(edges + Edges(a, b, c));
         }
+        RefuseHoles(edges);
+        // Only a damaged or inside-out part gets here.
+        return double.IsFinite(sixTimes) && sixTimes > 0 ? sixTimes / 6 : throw new PartException("The part has no volume.");
+    }
+
+    public IReadOnlyList<PartPiece> FindPieces()
+    {
+        if (Surface.nTriangleCount() == 0)
+            throw new PartException("The part is empty.");
+        var points = new Vector3[Surface.nVertexCount()];
+        for (var i = 0; i < points.Length; i++)
+            points[i] = Surface.vecVertexAt(i);
+
+        // Each point leads to another in the same surface, and the last one, which leads to itself, stands for all of them.
+        var next = Enumerable.Range(0, points.Length).ToArray();
+        int Last(int point)
+        {
+            while (next[point] != point)
+                point = next[point] = next[next[point]];
+            return point;
+        }
+
+        var edges = 0L;
+        var count = Surface.nTriangleCount();
+        for (var i = 0; i < count; i++)
+        {
+            var triangle = Surface.oTriangleAt(i);
+            next[Last(triangle.B)] = Last(triangle.A);
+            next[Last(triangle.C)] = Last(triangle.A);
+            edges = unchecked(edges + Edges(points[triangle.A], points[triangle.B], points[triangle.C]));
+        }
+        RefuseHoles(edges);
+
+        var surfaces = new Dictionary<int, (double SixTimes, Vector3 Min, Vector3 Max)>();
+        for (var i = 0; i < count; i++)
+        {
+            var triangle = Surface.oTriangleAt(i);
+            var (a, b, c) = (points[triangle.A], points[triangle.B], points[triangle.C]);
+            var last = Last(triangle.A);
+            // Any point would do. One on the same surface keeps rounding too small to change the sign of a tiny piece.
+            var from = points[last];
+            var (sixTimes, min, max) = surfaces.GetValueOrDefault(last, (0, from, from));
+            surfaces[last] = (
+                sixTimes + SixTimesVolume(from, a, b, c),
+                Vector3.Min(min, Vector3.Min(a, Vector3.Min(b, c))),
+                Vector3.Max(max, Vector3.Max(a, Vector3.Max(b, c))));
+        }
+        // The surface of a void faces inwards, so its volume is negative.
+        return [.. surfaces.Values
+            .Where(it => !(it.SixTimes < 0))
+            .Select(it => new PartPiece(it.SixTimes / 6, it.Min, it.Max))
+            .OrderByDescending(it => it.VolumeMm3)];
+    }
+
+    // In double precision, because the rounding of millions of triangles adds up. In single precision, a 100 mm lattice
+    // came out up to 15 mm³ different depending on the point.
+    private static double SixTimesVolume(Vector3 point, Vector3 a, Vector3 b, Vector3 c)
+    {
+        double ax = (double)a.X - point.X, ay = (double)a.Y - point.Y, az = (double)a.Z - point.Z;
+        double bx = (double)b.X - point.X, by = (double)b.Y - point.Y, bz = (double)b.Z - point.Z;
+        double cx = (double)c.X - point.X, cy = (double)c.Y - point.Y, cz = (double)c.Z - point.Z;
+        return ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx);
+    }
+
+    private static void RefuseHoles(long edges)
+    {
         if (edges != 0)
         {
             throw new PartException(
@@ -72,14 +137,18 @@ public sealed class PicoGKPart : IPart
                 "solid material, or a shape function changes too quickly. Make the bounds larger than the shape, or intersect " +
                 "it with a solid. A shape function should return roughly the distance to the surface in mm.");
         }
-        // Only a damaged or inside-out part gets here.
-        return double.IsFinite(sixTimes) && sixTimes > 0 ? sixTimes / 6 : throw new PartException("The part has no volume.");
     }
 
     /// <summary>
-    /// A number for an edge that changes sign with its direction. Neighbouring triangles use their shared edge in opposite
-    /// directions, so the sum over a closed surface is exactly zero.
+    /// Adds up a number for each edge that changes sign with its direction. Neighbouring triangles use their shared edge in
+    /// opposite directions, so the sum over a closed surface is exactly zero.
     /// </summary>
+    private static long Edges(Vector3 a, Vector3 b, Vector3 c)
+    {
+        long hashA = a.GetHashCode(), hashB = b.GetHashCode(), hashC = c.GetHashCode();
+        return unchecked(Edge(hashA, hashB) + Edge(hashB, hashC) + Edge(hashC, hashA));
+    }
+
     private static long Edge(long from, long to) => unchecked(from * to * (from - to));
 
     public void SaveStl(string path) => Surface.SaveToStlFile(path, Mesh.EStlUnit.MM);

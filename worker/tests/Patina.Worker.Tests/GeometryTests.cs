@@ -54,6 +54,9 @@ public sealed class GeometryTests : IDisposable
     [InlineData("cube", 0.25f, 8000, 0.2)]
     [InlineData("plate", 0.5f, 3200, 2)]
     [InlineData("plate", 0.25f, 3200, 0.6)]
+    [InlineData("thin plate", 0.5f, 1600, 4)]
+    [InlineData("thin plate", 0.25f, 1600, 1)]
+    [InlineData("cube off the voxel grid", 0.5f, 8000, 0.3)]
     [InlineData("sealed void", 0.5f, Sphere * (1000 - 216), 0.4)]
     [InlineData("sealed void", 0.25f, Sphere * (1000 - 216), 0.1)]
     [InlineData("two bodies", 0.25f, Sphere * 250, 0.4)]
@@ -66,6 +69,8 @@ public sealed class GeometryTests : IDisposable
             "sphere" => Voxels.voxSphere(library, Vector3.Zero, 10),
             "cube" => Box(library, new Vector3(20)),
             "plate" => Box(library, new Vector3(40, 40, 2)),
+            "thin plate" => Box(library, new Vector3(40, 40, 1)),
+            "cube off the voxel grid" => Box(library, new Vector3(20), new Vector3(0.13f, 0.21f, 0.07f)),
             "sealed void" => Hollow(library),
             "two bodies" => Voxels.voxSphere(library, Vector3.Zero, 5).voxBoolAdd(Voxels.voxSphere(library, new Vector3(60, 0, 0), 5)),
             "tenth of the distance" => Shape(library, 12, p => (p.Length() - 10) * 0.1f),
@@ -85,8 +90,53 @@ public sealed class GeometryTests : IDisposable
             ? Shape(library, 12, p => (p.Length() - 10) * 10)
             : Shape(library, 8, p => p.Z));
 
-        var error = Assert.Throws<PartException>(() => part.Measure());
-        Assert.Contains("has holes", error.Message);
+        Assert.Contains("has holes", Assert.Throws<PartException>(() => part.Measure()).Message);
+        Assert.Contains("has holes", Assert.Throws<PartException>(() => part.FindPieces()).Message);
+    }
+
+    // Volumes are of the outer surface, so a sealed void isn't taken off and isn't a piece.
+    [Theory]
+    [InlineData("one", new[] { 1000.0 })]
+    [InlineData("sealed void", new[] { 1000.0 })]
+    [InlineData("loose in a sealed void", new[] { 1000.0, 8 })]
+    [InlineData("apart", new[] { 1000.0, 125 })]
+    [InlineData("overlapping", new[] { 1000.0 + 125 })]
+    public void Finds_each_connected_piece(string shape, double[] radiiCubed)
+    {
+        using var part = Reopen(0.25f, library =>
+        {
+            var solid = shape.Contains("void") ? Hollow(library) : Voxels.voxSphere(library, Vector3.Zero, 10);
+            if (shape == "loose in a sealed void")
+                solid.BoolAdd(Voxels.voxSphere(library, new Vector3(2, 0, 0), 2));
+            if (shape is "apart" or "overlapping")
+                solid.BoolAdd(Voxels.voxSphere(library, new Vector3(shape == "apart" ? 40 : 14.9f, 0, 0), 5));
+            return solid;
+        });
+
+        var pieces = part.FindPieces();
+
+        Assert.Equal(radiiCubed.Length, pieces.Count);
+        foreach (var (piece, cubed) in pieces.Zip(radiiCubed))
+            Assert.InRange(piece.VolumeMm3 / (Sphere * cubed), 0.98, 1.01);
+    }
+
+    [Fact]
+    public void Finds_where_a_tiny_fragment_is()
+    {
+        using var part = Reopen(0.5f, library =>
+        {
+            var solid = Voxels.voxSphere(library, Vector3.Zero, 10);
+            solid.BoolAdd(Voxels.voxSphere(library, new Vector3(100, -50, 25), 0.8f)); // PicoGK makes nothing smaller.
+            return solid;
+        });
+
+        var pieces = part.FindPieces();
+
+        Assert.Equal(2, pieces.Count);
+        Assert.Equal(part.Measure().VolumeMm3, pieces.Sum(piece => piece.VolumeMm3), 9);
+        var fragment = pieces[1];
+        Assert.InRange(fragment.VolumeMm3, 1, Sphere * 0.512);
+        Assert.InRange(Vector3.Distance((fragment.MinMm + fragment.MaxMm) / 2, new Vector3(100, -50, 25)), 0, 0.25);
     }
 
     /// <summary>Saves a shape and opens it again, as a build does.</summary>
@@ -105,9 +155,9 @@ public sealed class GeometryTests : IDisposable
         return part;
     }
 
-    private static Voxels Box(Library library, Vector3 size) => Shape(library, size.X / 2 + 2, p =>
+    private static Voxels Box(Library library, Vector3 size, Vector3 centre = default) => Shape(library, size.X / 2 + 2, p =>
     {
-        var outside = Vector3.Abs(p) - size / 2;
+        var outside = Vector3.Abs(p - centre) - size / 2;
         return Vector3.Max(outside, Vector3.Zero).Length() + Math.Min(Math.Max(outside.X, Math.Max(outside.Y, outside.Z)), 0);
     });
 

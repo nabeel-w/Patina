@@ -1,0 +1,154 @@
+using System.Numerics;
+using Patina.Checks.Materials;
+using Xunit;
+
+namespace Patina.Checks.Tests;
+
+/// <summary>Expected values are worked out by hand from exact shapes. Finding the volume, box and pieces of a real part is tested in GeometryTests.</summary>
+public class PartChecksTests
+{
+    // A made-up density that keeps the arithmetic easy: a 20 mm cube is 8 cm³, so it weighs 20 g.
+    private static readonly Material Easy = new("easy", "Easy metal")
+    {
+        Density = new SourcedValue(2.5, "g/cm3", "none", "our example"),
+    };
+
+    [Theory]
+    [InlineData(null, 0.021, Outcome.Pass)]
+    [InlineData(null, 0.02, Outcome.Pass)] // Exactly at the limit.
+    [InlineData(null, 0.01999, Outcome.Fail)]
+    [InlineData(0.019, null, Outcome.Pass)]
+    [InlineData(0.02, null, Outcome.Pass)]
+    [InlineData(0.02001, null, Outcome.Fail)]
+    [InlineData(null, 0.01999999, Outcome.Fail)] // Rounding covers the last digits of the arithmetic, and nothing more.
+    [InlineData(0.019, 0.021, Outcome.Pass)]
+    [InlineData(0.021, 0.022, Outcome.Fail)]
+    [InlineData(0.018, 0.019, Outcome.Fail)]
+    public void Mass_is_compared_with_its_limits(double? minKg, double? maxKg, Outcome expected)
+    {
+        var result = PartChecks.Mass(8000, 0.5, Easy, minKg, maxKg);
+
+        Assert.Equal(expected, result.Outcome);
+        Assert.Equal(0.02, Assert.Single(result.Values), 12);
+        Assert.Equal("kg", result.Unit);
+    }
+
+    [Fact]
+    public void Mass_says_how_far_over_it_is_and_where_the_numbers_come_from()
+    {
+        var result = PartChecks.Mass(8000, 0.25, Easy, maxKg: 0.0185);
+
+        Assert.Equal("The part is 20 g. That is 1.5 g over the limit of 18.5 g.", result.Explanation);
+        Assert.Equal(
+            "Volume of the exported part, built with 0.25 mm voxels, × density of Easy metal, 2.5 g/cm3 (our example)",
+            result.Method);
+    }
+
+    [Fact]
+    public void A_tiny_amount_over_is_not_shown_as_nothing()
+    {
+        Assert.Contains("less than 0.01 g over", PartChecks.Mass(8000, 0.5, Easy, maxKg: 0.019999).Explanation);
+    }
+
+    [Fact]
+    public void Mass_is_inconclusive_without_a_material_or_its_density()
+    {
+        var unknown = PartChecks.Mass(8000, 0.5, null, maxKg: 1);
+        var noDensity = PartChecks.Mass(8000, 0.5, new Material("new", "New alloy"), maxKg: 1);
+
+        Assert.Equal(Outcome.Inconclusive, unknown.Outcome);
+        Assert.Empty(unknown.Values);
+        Assert.Contains("not in the material list", unknown.Explanation);
+        Assert.Equal(Outcome.Inconclusive, noDensity.Outcome);
+        Assert.Contains("New alloy has no density", noDensity.Explanation);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-5)]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    public void Mass_is_inconclusive_when_the_volume_makes_no_sense(double volumeMm3)
+    {
+        Assert.Equal(Outcome.Inconclusive, PartChecks.Mass(volumeMm3, 0.5, Easy, maxKg: 1).Outcome);
+        Assert.Equal(Outcome.Inconclusive, PartChecks.Mass(volumeMm3, 0.5, Easy, minKg: 1).Outcome);
+    }
+
+    [Fact]
+    public void A_limit_that_would_pass_everything_is_refused()
+    {
+        Assert.Throws<ArgumentException>(() => PartChecks.Mass(8000, 0.5, Easy));
+        Assert.Throws<ArgumentOutOfRangeException>(() => PartChecks.Mass(8000, 0.5, Easy, maxKg: double.NaN));
+        Assert.Throws<ArgumentOutOfRangeException>(() => PartChecks.Mass(8000, 0.5, Easy, minKg: 0));
+        Assert.Throws<ArgumentOutOfRangeException>(() => PartChecks.Size(new(10), 0.5, new(20, float.NaN, 20)));
+    }
+
+    [Theory]
+    [InlineData(60, 40, 60, Outcome.Pass)] // Made exactly to size.
+    [InlineData(60.009f, 40, 60, Outcome.Pass)]
+    [InlineData(60.02f, 40, 60, Outcome.Fail)]
+    [InlineData(40, 60, 60, Outcome.Fail)] // It would fit if it were turned.
+    [InlineData(1, 1, 1, Outcome.Pass)]
+    public void Size_is_compared_along_each_axis(float x, float y, float z, Outcome expected)
+    {
+        var result = PartChecks.Size(new(x, y, z), 0.5, new(60, 40, 60));
+
+        Assert.Equal(expected, result.Outcome);
+        Assert.Equal([x, y, z], result.Values);
+    }
+
+    [Fact]
+    public void Size_names_every_axis_that_is_too_long()
+    {
+        var result = PartChecks.Size(new(62, 40, 60.5f), 0.5, new(60, 40, 60));
+
+        Assert.Equal(
+            "The part is 62 × 40 × 60.5 mm. It is 2 mm too long in x, where the limit is 60 mm. " +
+            "It is 0.5 mm too long in z, where the limit is 60 mm.",
+            result.Explanation);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(float.NaN)]
+    [InlineData(float.PositiveInfinity)]
+    public void Size_is_inconclusive_when_the_box_makes_no_sense(float length)
+    {
+        Assert.Equal(Outcome.Inconclusive, PartChecks.Size(new(10, length, 10), 0.5, new(60)).Outcome);
+    }
+
+    [Fact]
+    public void One_piece_passes_and_none_is_inconclusive()
+    {
+        Assert.Equal(Outcome.Pass, PartChecks.SingleBody([Cube(1000, 0)], 0.5).Outcome);
+        Assert.Equal(Outcome.Inconclusive, PartChecks.SingleBody([], 0.5).Outcome);
+    }
+
+    [Fact]
+    public void Loose_pieces_fail_however_small_and_are_located()
+    {
+        var result = PartChecks.SingleBody([Cube(0.001, 30), Cube(1000, 0), Cube(8, -20)], 0.5);
+
+        Assert.Equal(Outcome.Fail, result.Outcome);
+        Assert.Equal([3], result.Values);
+        Assert.Equal(
+            "The part is in 3 separate pieces. Join the others to the largest, or remove them: " +
+            "8 mm³ centred on (-20, 0, 0) mm; less than 0.01 mm³ centred on (30, 0, 0) mm.",
+            result.Explanation);
+    }
+
+    [Fact]
+    public void Many_loose_pieces_are_counted_but_not_all_listed()
+    {
+        var result = PartChecks.SingleBody([.. Enumerable.Range(1, 9).Select(it => Cube(it, it * 10))], 0.5);
+
+        Assert.StartsWith("The part is in 9 separate pieces.", result.Explanation);
+        Assert.EndsWith("4 mm³ centred on (40, 0, 0) mm; and 3 more.", result.Explanation);
+    }
+
+    private static Piece Cube(double volumeMm3, float x)
+    {
+        var half = new Vector3((float)Math.Cbrt(volumeMm3) / 2);
+        return new(volumeMm3, new Vector3(x, 0, 0) - half, new Vector3(x, 0, 0) + half);
+    }
+}
