@@ -5,12 +5,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const root = join(import.meta.dir, "../../..");
+let temporary: string;
 let folder: string;
 beforeAll(async () => {
-  folder = await mkdtemp(join(tmpdir(), "patina-e2e-"));
+  temporary = await mkdtemp(join(tmpdir(), "patina-e2e-"));
+  // PicoGK can't write to a path like this on Windows, and a build adds about 100 characters to it.
+  folder = join(temporary, "проект-部品".padEnd(Math.max(180 - temporary.length, 20), "-"));
   await cp(join(root, "examples/bracket/model"), join(folder, "model"), { recursive: true });
 });
-afterAll(() => rm(folder, { recursive: true, force: true }));
+afterAll(() => rm(temporary, { recursive: true, force: true }));
 
 async function patina(...args: string[]) {
   const command = Bun.spawn([process.execPath, join(import.meta.dir, "cli.ts"), ...args], {
@@ -41,9 +44,12 @@ test("saves two versions, goes back to the first and rebuilds it exactly", async
   expect(await Bun.file(join(folder, "model/Bracket.cs")).text()).toBe(model);
   await rm(join(folder, "versions/0001/part.vdb"));
   const rebuilt = await patina("rebuild", "1");
-  expect(rebuilt).toMatchObject({ code: 0, output: "Version 1 was rebuilt, and is identical.\n" });
+  expect(rebuilt.code).toBe(0);
+  expect(rebuilt.output).toContain("is identical");
+  expect(rebuilt.output).toContain("have been replaced");
+  expect((await patina("rebuild", "1")).output).toBe("Version 1 was rebuilt, and is identical.\n");
   expect(await Bun.file(join(folder, "versions/0001/part.vdb")).exists()).toBe(true);
-}, 60_000);
+}, 90_000);
 
 test("a model that doesn't compile is not saved, and the error names the real file", async () => {
   await Bun.write(join(folder, "model/Bracket.cs"), "public class Bracket : IDesign { }");

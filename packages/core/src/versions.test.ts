@@ -146,11 +146,14 @@ test("explains versions that are missing, incomplete or damaged", async () => {
   await write("versions/0002/results.json", "{");
   // A shared project must not be able to write outside its own folder.
   await write("versions/0003/results.json", read("versions/0003/results.json").replace("Part.cs", "../../Part.cs"));
+  await save();
+  await write("versions/0004/results.json", read("versions/0004/results.json").replace("500", "400"));
 
   await expect(project.read(1)).rejects.toThrow("params.json is missing");
   await expect(project.read(2)).rejects.toThrow("not valid JSON");
   await expect(project.restore(3)).rejects.toThrow("mistake at modelFile");
-  await expect(project.read(4)).rejects.toThrow("There is no version 4");
+  await expect(project.read(4)).rejects.toThrow("changed after it was saved");
+  await expect(project.read(5)).rejects.toThrow("There is no version 5");
 });
 
 test("restores the model and parameters, and leaves requirements.yaml alone", async () => {
@@ -181,6 +184,54 @@ test("restoring never loses unsaved work unless told to", async () => {
 
   await write("params.json", '{ "Plate": 9 }');
   await expect(project.restore(1)).rejects.toThrow("not in any version");
+  await rm(at("model/Part.cs"));
+  await expect(project.restore(1)).rejects.toThrow("not in any version");
+});
+
+test("a model whose name ends in .CS is still a model", async () => {
+  await save();
+  await rm(at("model/Part.cs"));
+  await write("model/Part.CS", "// not saved\n");
+
+  await expect(project.restore(1)).rejects.toThrow("not in any version");
+  await project.restore(1, { discardChanges: true });
+
+  expect(readdirSync(at("model"))).toEqual(["Part.cs"]);
+  expect(read("model/Part.cs")).toBe("// first\n");
+});
+
+test("a restore that fails puts everything back", async () => {
+  await save({ Plate: 6 });
+  await rm(at("model/Part.cs"));
+  await write("model/Other.cs", "// second\n");
+  await write("params.json", '{ "Plate": 7 }');
+  await save();
+  await mkdir(at("model/Part.cs")); // A folder in the way, so the model can't be moved into place.
+
+  await expect(project.restore(1)).rejects.toThrow();
+
+  expect(readdirSync(at("model")).sort()).toEqual(["Other.cs", "Part.cs"]);
+  expect(read("model/Other.cs")).toBe("// second\n");
+  expect(read("params.json")).toBe('{ "Plate": 7 }');
+});
+
+test("keeps an edit made to params.json during a build", async () => {
+  const slow: RunBuild = async (params) => {
+    await write("params.json", '{ "Wall": 2 }');
+    return build(params);
+  };
+
+  await project.save({ voxelSizeMm: 0.5, parameters: { Plate: 6 } }, slow);
+
+  expect(JSON.parse(read("params.json"))).toEqual({ Wall: 2, Plate: 6 });
+});
+
+test("refuses a model name that a version could not hold", async () => {
+  await rm(at("model/Part.cs"));
+  await write("model/.cs", "// first\n");
+
+  await expect(save()).rejects.toThrow("Rename it");
+  expect(existsSync(at("versions"))).toBe(false);
 });
 
 test("compares two versions", async () => {
@@ -207,14 +258,19 @@ test("a rebuild says what came out differently, and puts missing voxels back whe
     return { result, versions: { ...engine, picogkVersion: "2.5.0" } };
   };
 
-  expect(await project.rebuild(1, other)).toEqual([
+  const { differences } = await project.rebuild(1, other);
+  expect(differences).toEqual([
     "The surface is different.",
     "The volume is 650 mm³ instead of 600 mm³.",
     "PicoGK is 2.5.0. The version was saved with 2.4.1.",
   ]);
   expect(existsSync(at("versions/0001/part.vdb"))).toBe(false);
 
-  expect(await project.rebuild(1, build)).toEqual([]);
+  expect(await project.rebuild(1, build)).toEqual({ differences: [], voxelsReplaced: true });
+  expect(read("versions/0001/part.vdb")).toBe("voxels");
+  expect(await project.rebuild(1, build)).toEqual({ differences: [], voxelsReplaced: false });
+  await write("versions/0001/part.vdb", "vox");
+  expect(await project.rebuild(1, build)).toEqual({ differences: [], voxelsReplaced: true });
   expect(read("versions/0001/part.vdb")).toBe("voxels");
   expect(readdirSync(at("versions"))).toEqual(["0001"]);
 });
@@ -225,6 +281,16 @@ test("needs exactly one model and valid parameters", async () => {
   await write("model/Second.cs", "");
   await expect(save()).rejects.toThrow("Keep only one");
   await expect(new ProjectVersions(join(folder, "nowhere")).currentModel()).rejects.toThrow("There is no model");
+});
+
+test("sets up Git on the next save if it failed the first time", async () => {
+  await mkdir(at(".gitattributes"));
+  await expect(save()).rejects.toThrow();
+  await rm(at(".gitattributes"), { recursive: true });
+
+  await save();
+
+  expect(read(".gitattributes")).toContain("versions/** -text");
 });
 
 test("keeps what is already in .gitignore, and adds to it only once", async () => {
@@ -261,5 +327,5 @@ test("versions survive Git, including its line ending conversion", async () => {
 
   expect(version).toMatchObject({ number: 1, hasVoxels: false });
   expect(await copy.restore(1)).toEqual({ requirementsDiffer: false });
-  expect(await copy.rebuild(1, build)).toEqual([]);
+  expect(await copy.rebuild(1, build)).toEqual({ differences: [], voxelsReplaced: true });
 });

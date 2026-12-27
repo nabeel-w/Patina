@@ -34,7 +34,7 @@ test("shows a comparison, with a warning when settings differ", () => {
     parameters: [{ name: "Plate\u001b[2J", from: 5, to: undefined }],
     volumeMm3: { from: 500, to: 600 },
     sizeMm: { from: [60, 40, 5], to: [60, 40, 6] },
-    notComparable: ["Voxel size in mm: 0.5 and 0.25"],
+    notComparable: ["Voxel size in mm: 0.5 and 0.25", "PicoGK: 2.4.1 and \u001b[2J"],
   });
 
   expect(text).toContain("Model         changed");

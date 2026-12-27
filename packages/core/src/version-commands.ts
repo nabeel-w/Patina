@@ -58,7 +58,7 @@ export function describeComparison(it: Comparison): string {
   ];
   if (it.notComparable.length) {
     lines.push("", "Don't read much into small differences. These settings were not the same:");
-    lines.push(...it.notComparable.map((reason) => `  ${reason}`));
+    lines.push(...it.notComparable.map((reason) => `  ${oneLine(reason)}`));
   }
   return lines.join("\n");
 }
@@ -157,12 +157,13 @@ export async function runVersionCommand(command: Command, args: string[]): Promi
       }
       case "rebuild": {
         modelPath = `version ${first}`;
-        const differences = await project.rebuild(first, runBuild);
+        const { differences, voxelsReplaced } = await project.rebuild(first, runBuild);
         if (!differences.length) {
           console.log(`Version ${first} was rebuilt, and is identical.`);
+          if (voxelsReplaced) console.log("Its saved voxels were missing or damaged, and have been replaced.");
           return 0;
         }
-        console.error([`Version ${first} did not come out the same.`, ...differences].join("\n"));
+        console.error([`Version ${first} did not come out the same.`, ...differences.map(oneLine)].join("\n"));
         return 1;
       }
     }
