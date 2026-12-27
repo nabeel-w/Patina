@@ -2,16 +2,13 @@ name: CI
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, labeled, unlabeled]
-  push:
-    branches: [main]
 
 permissions:
   contents: read
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 
 jobs:
   platform:
@@ -46,7 +43,7 @@ jobs:
           bun scripts/tools.ts dotnet run --project worker/tools/Patina.PlatformReport -c Release --no-build | tee report.txt
           { echo '```'; cat report.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
-  # "Checks" and "Changelog" are required by the ruleset on main. Renaming them blocks merging.
+  # The ruleset on main requires a job named "Checks". Renaming it blocks merging.
   # GitHub counts a skipped job as passed, so this must always run and look at the result itself.
   checks:
     name: Checks
@@ -61,27 +58,3 @@ jobs:
         run: |
           echo "Platforms: $RESULT"
           [ "$RESULT" = "success" ]
-
-  changelog:
-    name: Changelog
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Look for a changelog entry
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-          SKIP: ${{ contains(github.event.pull_request.labels.*.name, 'no changelog') || github.actor == 'dependabot[bot]' }}
-        run: |
-          if [ "$SKIP" = "true" ]; then
-            echo "Skipped: this change doesn't need an entry."
-          elif git diff --quiet "$BASE...HEAD" -- CHANGELOG.md; then
-            echo "::error::Add a line under Unreleased in CHANGELOG.md, or add the 'no changelog' label if users won't notice this change."
-            exit 1
-          else
-            echo "CHANGELOG.md was updated."
-          fi

@@ -1,0 +1,38 @@
+name: Changelog
+
+# Separate from CI so that adding a label doesn't rerun every check.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: changelog-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # The ruleset on main requires a job named "Changelog". Renaming it blocks merging.
+  changelog:
+    name: Changelog
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Look for a changelog entry
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          SKIP: ${{ contains(github.event.pull_request.labels.*.name, 'no changelog') || github.actor == 'dependabot[bot]' }}
+        run: |
+          if [ "$SKIP" = "true" ]; then
+            echo "Skipped: this change doesn't need an entry."
+          elif git diff --quiet "$BASE...HEAD" -- CHANGELOG.md; then
+            echo "::error::Add a line under Unreleased in CHANGELOG.md, or add the 'no changelog' label if users won't notice this change."
+            exit 1
+          else
+            echo "CHANGELOG.md was updated."
+          fi
