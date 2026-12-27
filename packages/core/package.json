@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@patina/protocol": "workspace:*",
+    "@patina/reference": "workspace:*",
     "zod": "4.6.7"
   }
 }

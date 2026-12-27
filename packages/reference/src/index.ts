@@ -293,13 +293,18 @@ export interface CompilerHelp {
   suggestions: string[];
   /** For a wrong call: the member's real signatures. */
   signatures: string[];
+  /**
+   * True when the error doesn't name a PicoGK type, so the suggestions are only a likely intention. This happens when
+   * a name like Union matches a LINQ method instead of failing outright.
+   */
+  guess?: boolean;
 }
 
 /**
  * Explains a C# compiler error about a PicoGK name, using the reference. Returns undefined for other errors.
  *
  * Takes either a whole line from `dotnet build`, such as "Program.cs(4,3): error CS1061: …", or the code and message
- * separately, as the worker sends them in a Diagnostic. Nothing passes the worker's errors through this yet: see #29.
+ * separately, as the worker sends them in a Diagnostic. `patina build` uses it for hints under compile errors.
  */
 export function explainCompilerError(message: string, code?: string): CompilerHelp | undefined {
   const prefixed = /error (CS\d{4}): (.*)$/s.exec(message);
@@ -330,22 +335,31 @@ export function explainCompilerError(message: string, code?: string): CompilerHe
     }
     case "CS1501": {
       const [, name = ""] = /^No overload for method '(\w+)' takes \d+ arguments/.exec(text) ?? [];
-      // The message doesn't name the type, so every PicoGK type with that method is listed.
-      return signaturesFor(
-        id,
-        name
-          ? reference.types.flatMap((t) =>
-              t.members.some((m) => m.name === name) ? findMember(`${t.name}.${name}`) : [],
-            )
-          : [],
-      );
+      // The message doesn't name the type, so every PicoGK type with that method is listed, as a guess.
+      const hits = name
+        ? reference.types.flatMap((t) =>
+            t.members.some((m) => m.name === name) ? findMember(`${t.name}.${name}`) : [],
+          )
+        : [];
+      return signaturesFor(id, hits, true);
+    }
+    // The type arguments for method 'ParallelEnumerable.Union<TSource>(…)' cannot be inferred from the usage.
+    // A made-up PicoGK name such as Union can land on a LINQ method of the same name, and fail like this instead.
+    case "CS0411": {
+      // Only LINQ's own classes: a model's own generic method with the same name is left alone.
+      const [, name = ""] =
+        /^The type arguments for method '(?:System\.Linq\.)?(?:Enumerable|ParallelEnumerable|Queryable)\.(\w+)</.exec(
+          text,
+        ) ?? [];
+      const suggestions = [...new Set(synonymsFor(name))].slice(0, 3);
+      return suggestions.length > 0 ? { code: id, name, suggestions, signatures: [], guess: true } : undefined;
     }
     default:
       return undefined;
   }
 }
 
-function signaturesFor(code: string, hits: Hit[]): CompilerHelp | undefined {
+function signaturesFor(code: string, hits: Hit[], guess = false): CompilerHelp | undefined {
   const first = hits[0];
   if (!first) return undefined;
   return {
@@ -354,6 +368,7 @@ function signaturesFor(code: string, hits: Hit[]): CompilerHelp | undefined {
     type: first.type.name,
     suggestions: [],
     signatures: hits.map((hit) => `${hit.type.name}: ${hit.member?.signature}`),
+    ...(guess ? { guess } : {}),
   };
 }
 

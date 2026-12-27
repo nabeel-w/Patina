@@ -31,6 +31,62 @@ test("prints volume, size and time", () => {
   ]);
 });
 
+// The message is as the worker sends it: the compiler's own text, with the code separate.
+test("suggests real PicoGK names for ones that don't exist", () => {
+  const error = new PatinaError({
+    message: "The model has 2 compile errors.",
+    data: {
+      kind: "compile",
+      diagnostics: [
+        {
+          line: 9,
+          column: 14,
+          code: "CS1061",
+          message:
+            "'Voxels' does not contain a definition for 'Union' and no accessible extension method 'Union' accepting a first argument of type 'Voxels' could be found (are you missing a using directive or an assembly reference?)",
+        },
+        {
+          line: 12,
+          column: 9,
+          code: "CS7036",
+          message:
+            "There is no argument given that corresponds to the required parameter 'oBBox' of 'Voxels.CalculateProperties(out float, out BBox3)'",
+        },
+      ],
+    },
+  });
+  const lines = explain(error, "/m/Bracket.cs").split("\n");
+  expect(lines[1]).toStartWith("/m/Bracket.cs:9:14: CS1061: 'Voxels' does not contain a definition for 'Union'");
+  expect(lines[2]).toBe("  Did you mean Voxels.BoolAdd, Voxels.voxBoolAdd or Voxels.voxCombine?");
+  expect(lines[3]).toStartWith("/m/Bracket.cs:12:9: CS7036: ");
+  expect(lines.slice(4)).toEqual([
+    "  PicoGK has:",
+    "    Voxels: void CalculateProperties(out float fVolumeCubicMM, out BBox3 oBBox)",
+  ]);
+});
+
+test("words hints that are only a guess as a guess", () => {
+  const error = new PatinaError({
+    message: "The model has 2 compile errors.",
+    data: {
+      kind: "compile",
+      diagnostics: [
+        {
+          line: 21,
+          column: 14,
+          code: "CS0411",
+          message:
+            "The type arguments for method 'ParallelEnumerable.Union<TSource>(ParallelQuery<TSource>, IEnumerable<TSource>)' cannot be inferred from the usage. Try specifying the type arguments explicitly.",
+        },
+        { line: 22, column: 5, code: "CS1501", message: "No overload for method 'voxShell' takes 4 arguments" },
+      ],
+    },
+  });
+  const lines = explain(error, "/m/Bracket.cs").split("\n");
+  expect(lines[2]).toBe("  If you meant a PicoGK method, try Voxels.BoolAdd, Voxels.voxBoolAdd or Voxels.voxCombine.");
+  expect(lines[4]).toBe("  If this is a PicoGK call, PicoGK has:");
+});
+
 test("prints compile errors with their position", () => {
   const error = new PatinaError({
     message: "The model has 1 compile error.",

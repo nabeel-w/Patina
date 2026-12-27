@@ -253,3 +253,24 @@ describe("review follow-ups", () => {
     expect(reference.types.filter((type) => type.kind === "abstract class").length).toBeGreaterThan(0);
   });
 });
+
+// Captured from `patina build` on a model that called part.Union(web), .NET 10.0.116 SDK.
+test("CS0411: a made-up name that lands on a LINQ method is a guess", () => {
+  const help = explainCompilerError(
+    "The type arguments for method 'ParallelEnumerable.Union<TSource>(ParallelQuery<TSource>, IEnumerable<TSource>)' cannot be inferred from the usage. Try specifying the type arguments explicitly.",
+    "CS0411",
+  );
+  expect(help).toEqual({
+    code: "CS0411",
+    name: "Union",
+    suggestions: ["Voxels.BoolAdd", "Voxels.voxBoolAdd", "Voxels.voxCombine"],
+    signatures: [],
+    guess: true,
+  });
+  expect(
+    explainCompilerError(
+      "The type arguments for method 'Enumerable.Select<TSource, TResult>(…)' cannot be inferred from the usage.",
+      "CS0411",
+    ),
+  ).toBeUndefined();
+});

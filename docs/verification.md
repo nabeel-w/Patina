@@ -1,6 +1,6 @@
 # Verification
 
-> **Status:** mostly planned. The structural [formulas](#level-2-formulas) are built as a library, but no check uses them yet. See [what works today](../README.md#what-works-today).
+> **Status:** mostly planned. [Volume](#how-volume-is-measured) is measured, and the structural [formulas](#level-2-formulas) are built as a library, but there are no checks yet. See [what works today](../README.md#what-works-today).
 
 This is the part of Patina that has to be right. Every check runs as ordinary, tested code, and every result says how it was obtained.
 
@@ -18,13 +18,47 @@ Simulated checks run at two voxel sizes. If the results differ by more than 10%,
 
 | Check | Method |
 | --- | --- |
-| Mass | Voxel volume × material density |
+| Mass | [Volume inside the surface](#how-volume-is-measured) × material density |
 | Overall size | Bounding box, compared with the space allowed or the printer's build volume |
 | Single body | Count disconnected pieces |
 | Minimum wall | Shrink the part by half the limit, grow it back, and see what disappeared |
 | Minimum gap or channel | The same test on the empty space |
 | Overhang | Angle between each downward-facing surface and the build plate |
 | Trapped powder | Flood the empty space from outside. Anything not reached is sealed in |
+
+### How volume is measured
+
+**Built**, and used by `patina build`. Patina builds the part's surface, the same one that goes into the STL, and adds up the volume between each triangle and one point. Triangles facing the point count as negative, so in a closed surface everything outside the part cancels out. We compared three methods:
+
+| | Surface (chosen) | PicoGK's `CalculateProperties` | Adding up voxels, slice by slice |
+| --- | --- | --- | --- |
+| 100 mm gyroid cube at 0.25 mm, 30 million triangles | 3.1 s, 2.0 GB | 32 to 35 s, 3.0 GB | 0.9 s on 16 threads, 9 s on one, 0.4 GB |
+| Sphere with a sealed void | Correct | **27% too high**, because it counts the void as solid | Correct |
+| Shape function that isn't a true distance | Correct | Correct | **Up to 72% too high** |
+| Matches the exported STL | Always | No | No |
+
+Adding up voxels is the most accurate when a model gives true distances, but nothing makes sure that it does. A gyroid, for example, normally doesn't. The surface depends only on where the distance is zero.
+
+**It measures slightly low,** because the surface cuts across corners and edges. Error against the exact volume:
+
+| Shape | 0.5 mm voxels | 0.25 mm voxels |
+| --- | --- | --- |
+| Sphere, 10 mm radius | −0.29% | −0.07% |
+| The same sphere with a sealed 6 mm radius void | −0.15% | −0.04% |
+| Cube, 20 mm | −0.55% | −0.14% |
+| Plate, 40 × 40 × 2 mm | −1.88% | −0.48% |
+| Plate, 40 × 40 × 1 mm | −3.72% | −0.94% |
+| Cube, 4 mm | −12.17% | −3.28% |
+| Gyroid with walls of about 1 mm, filling a 20 mm cube | −4.07% | −0.84% |
+
+Halving the voxel size cuts the error to about a quarter. The error is largest where a part has a lot of edge for its volume, so small, thin and lattice parts need finer voxels. These solid shapes line up with the voxels, which is the worst case we found. The gyroid's exact volume was worked out from 64 million sample points. A mass limit that is met by less than this error isn't certain, and the mass check has to allow for that.
+
+**A surface with holes is refused,** because it has no volume. PicoGK makes one in two cases:
+
+- **The bounds given to `Voxels` cut through solid material.** Make them larger than the shape, or intersect it with a solid.
+- **A shape function changes much faster than the distance to the surface.** In our trial this happened at 7 times, but not at 5.
+
+Measured with PicoGK 2.4.1 on one Windows x64 PC. The tests repeat most of these shapes on every platform.
 
 **Known issue with the wall check.** Shrinking and growing also rounds sharp corners. In our trial, a bracket with lattice walls of about 1.6 mm still lost about 2% of its volume when tested at 1 mm, which is consistent with corners and clipped lattice edges. When tested at 2 mm it lost 44%, because its lattice walls vanished. The check therefore has to look for whole features that disappear and ignore corner losses, instead of failing on any lost volume.
 

@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import type { BuildParams, BuildResult, InitializeResult, Stage } from "@patina/protocol";
+import { explainCompilerError } from "@patina/reference";
 import { readLimits } from "./project.ts";
 import { ProjectVersions } from "./versions.ts";
 import { GeometryWorker, PatinaError } from "./worker.ts";
@@ -95,9 +96,26 @@ export function describe(result: BuildResult, out: string, seconds: number): str
 
 export function explain(error: PatinaError, modelPath: string): string {
   const { diagnostics = [], log } = error.details ?? {};
-  const lines = diagnostics.map((it) => `${modelPath}:${it.line}:${it.column}: ${it.code}: ${it.message}`);
+  const lines = diagnostics.flatMap((it) => [
+    `${modelPath}:${it.line}:${it.column}: ${it.code}: ${it.message}`,
+    ...hints(it.code, it.message),
+  ]);
   if (log) lines.push("The model printed:", log.trimEnd());
   return printable([error.message, ...lines].join("\n"));
+}
+
+/** Real PicoGK names for a compile error about one that doesn't exist, or real signatures for a wrong call (#29). */
+function hints(code: string, message: string): string[] {
+  const help = explainCompilerError(message, code);
+  if (!help) return [];
+  if (help.signatures.length > 0) {
+    const heading = help.guess ? "  If this is a PicoGK call, PicoGK has:" : "  PicoGK has:";
+    return [heading, ...help.signatures.map((signature) => `    ${signature}`)];
+  }
+  if (help.suggestions.length === 0) return [];
+  const names = help.suggestions;
+  const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} or ${names.at(-1)}`;
+  return [help.guess ? `  If you meant a PicoGK method, try ${list}.` : `  Did you mean ${list}?`];
 }
 
 /**

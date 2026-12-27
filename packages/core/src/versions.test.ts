@@ -312,6 +312,23 @@ test("a rebuild with the same surface but other voxels is not identical", async 
   expect(existsSync(at("versions/0001/part.vdb"))).toBe(false);
 });
 
+test("the same part with another volume still gets its voxels back", async () => {
+  await save({ Plate: 6 });
+  await rm(at("versions/0001/part.vdb"));
+  const measuredAnotherWay: RunBuild = async (params) => {
+    const built = await build(params);
+    return { ...built, result: { ...built.result, volumeMm3: 599 } };
+  };
+
+  expect(await project.rebuild(1, measuredAnotherWay)).toEqual({
+    differences: [
+      "The volume is 599 mm³ instead of 600 mm³. The part itself is the same, so Patina now measures volume in another way.",
+    ],
+    voxelsReplaced: true,
+  });
+  expect(read("versions/0001/part.vdb")).toBe("voxels");
+});
+
 // "junction" lets Windows make a link to a folder without extra rights. Other systems ignore it.
 test("a link in a shared project can't make Patina write or delete elsewhere", async () => {
   await save();
