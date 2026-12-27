@@ -85,7 +85,7 @@ internal sealed partial class ChildProcess(ISandbox sandbox, double memoryMb)
         await Task.WhenAny(Task.WhenAll(output.Finished, errors.Finished), Task.Delay(LastOutput, CancellationToken.None));
         // The program itself could end with the same code, but then the build has failed as well.
         if (process.ExitCode == Sandbox.Refused)
-            throw Sandbox.Unavailable(errors.ToString().Trim());
+            throw Sandbox.Unavailable(errors.ToString().Replace("Refusing to run without a sandbox. ", "").Trim());
         if (cancel.IsCancellationRequested)
             throw new StoppedException(output.ToString() + errors, cancel);
         return new ChildResult(process.ExitCode, output.ToString(), errors.ToString(), outOfMemory);
