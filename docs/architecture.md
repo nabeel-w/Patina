@@ -1,6 +1,6 @@
 # Architecture
 
-> **Status:** mostly planned. `patina build` and the [geometry worker](#the-geometry-worker) can build a model, without limits or a sandbox yet, and [preview images](#preview-images) can be drawn from the result. The other parts below are skeletons or not started, unless a section says otherwise. See [what works today](../README.md#what-works-today).
+> **Status:** mostly planned. `patina build` and the [geometry worker](#the-geometry-worker) can build a model, with limits but without a sandbox yet, and [preview images](#preview-images) can be drawn from the result. The other parts below are skeletons or not started, unless a section says otherwise. See [what works today](../README.md#what-works-today).
 
 ## Overview
 
@@ -51,6 +51,7 @@ These are single runs on one machine. The sphere test also runs on macOS ARM64, 
 The agent writes a class that builds a part. Fields marked `[Param]` become sliders. This example was compiled and run in the trial. `IDesign` and `[Param]` are ours; the rest is PicoGK.
 
 ```csharp
+[MaxSize(60, 40, 60)]   // the largest it can ever be, in mm
 public sealed class Bracket : IDesign
 {
     [Param("Plate thickness", Unit = "mm", Min = 3, Max = 10)] public float Plate = 5f;
@@ -74,12 +75,29 @@ public sealed class Bracket : IDesign
 
 ## The geometry worker
 
-**Built**, except for limits and the sandbox. For each build, the worker:
+**Built**, except for the sandbox. For each build, the worker:
 
 1. **Compiles** the file. The model can use .NET, PicoGK and `Patina.Sdk`, and nothing else of ours. Reference assemblies are copied into `refs/` next to the worker.
 2. **Reads the parameters** from the compiler's view of the code, and checks names and limits. Nothing has run yet, so a model can't misreport them. This is why a parameter must start with a constant.
 3. **Runs** the model in a new `patina-runner` process, which saves the voxels to a VDB file. That process starts with an almost empty environment, so it can't see keys or tokens.
 4. **Measures** that file in a second, short-lived copy of the worker, which also writes the STL. The file comes from generated code and is read by native code, so a corrupt one could crash whatever opens it. Only our code runs in that copy, so a model can't report its own results.
+
+### Limits
+
+A build is stopped after 2 minutes, or when a process it started uses more than 4 GB. A project can change both in `patina.yaml`:
+
+```yaml
+limits:
+  time_seconds: 300
+  memory_mb: 8192
+```
+
+- **Time** covers the whole build, from compiling to the finished STL.
+- **Memory** is checked every 25 ms, or every 100 ms on Linux, so a fast allocation can go over the limit briefly before it is stopped. On macOS and Linux it includes programs that the model starts. On Windows it covers only the model's own process.
+- **Everything stops together.** On macOS and Linux the runner has its own process group, which is stopped whenever a build ends, for any reason. A program that moves itself to another group, and whose parent has already ended, would escape that. Preventing it is the sandbox's job.
+- **Size is checked first.** Each model declares the largest box it can fill with `[MaxSize(x, y, z)]`. Before running anything, the worker works out how many voxels that box could hold. It refuses if they would not fit in the memory limit even for a plain solid, at 12 bytes each, and suggests a voxel size with more room, at 40 bytes each. A finished part larger than its declared size is an error.
+
+These figures come from 100 mm cubes at 0.25 mm. Building took 9 bytes for each voxel of a solid, 14 for a lattice and 38 for four lattices joined together. Measuring took 12 for the solid and up to 150 for a very fine lattice, so a build that passes the first check may still reach the memory limit. See [#101](https://github.com/nabeel-w/Patina/issues/101).
 
 What a model prints is returned as a log and is never treated as a result.
 
@@ -117,7 +135,7 @@ A project is an ordinary folder that works with Git and can be opened without Pa
 
 ```text
 bracket/
-  patina.yaml            name, material, process, voxel sizes
+  patina.yaml            name, material, process, voxel sizes, build limits
   requirements.yaml      limits and load cases
   model/Bracket.cs       the current model, one file
   params.json            parameters that differ from the model's defaults

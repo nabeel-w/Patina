@@ -45,7 +45,7 @@ Patina closes that loop. You state what the part must do, the agent writes a Pic
 | | Status |
 | --- | --- |
 | Project structure, automated checks and release workflow | **Built** |
-| `patina build`: turn a C# model into a measured STL, from a [source checkout](#try-it) | **Built**, but not limited or sandboxed yet, so only build models you trust |
+| `patina build`: turn a C# model into a measured STL, from a [source checkout](#try-it) | **Built**, with time and memory limits, but not sandboxed yet, so only build models you trust |
 | Saving versions, and listing, comparing, restoring and rebuilding them | **Built**, as [commands](docs/architecture.md#versions) |
 | Running PicoGK without a window, on macOS, Windows and Linux | **Built**, as a test only |
 | Preview images from any angle, with section cuts and failed areas marked | **Built**, but nothing calls it yet |
@@ -68,7 +68,7 @@ bun run patina build examples/bracket/model/Bracket.cs --voxel 0.5 --param Plate
 This writes `Bracket.stl` and prints its volume, size and build time. The exit code is 0 for success, 1 if the build failed and 2 if the command is wrong.
 
 > [!WARNING]
-> A model is a program, and nothing limits or sandboxes it yet. Only build models you trust.
+> A model is a program. Patina limits its time and memory, but does not sandbox it yet, so it can read and change your files. Only build models you trust.
 
 ## What it will do
 

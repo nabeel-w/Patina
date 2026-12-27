@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Bounds, type BuildParams, type BuildResult, type InitializeResult, Parameter } from "@patina/protocol";
 import { z } from "zod";
+import { readLimits } from "./project.ts";
 import { PatinaError } from "./worker.ts";
 
 /** Runs one build. Passed in, so that this file doesn't depend on how a build is started or shown. */
@@ -379,11 +380,13 @@ export class ProjectVersions {
     build: RunBuild,
     use: (built: Awaited<ReturnType<RunBuild>>) => Promise<T>,
   ): Promise<T> {
+    // Read from the project, because its patina.yaml can't be found from the temporary folder.
+    const limits = readLimits(join(this.folder, "model", model.file));
     const folder = await mkdtemp(join(tmpdir(), "patina-"));
     try {
       const modelPath = join(folder, model.file);
       await writeFile(modelPath, model.text);
-      return await use(await build({ modelPath, outputFolder: folder, voxelSizeMm, parameters }));
+      return await use(await build({ modelPath, outputFolder: folder, voxelSizeMm, parameters, limits }));
     } finally {
       // A locked temporary file must not turn a finished save into a failure.
       await remove(folder).catch(() => console.error(`Could not delete the temporary folder ${folder}.`));

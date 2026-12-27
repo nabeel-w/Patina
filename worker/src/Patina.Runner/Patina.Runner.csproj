@@ -3,6 +3,7 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <AssemblyName>patina-runner</AssemblyName>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks> <!-- For one system call in ProcessGroup.cs. -->
     <InvariantGlobalization>true</InvariantGlobalization>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>

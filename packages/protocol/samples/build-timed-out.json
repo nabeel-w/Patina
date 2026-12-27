@@ -1,0 +1,14 @@
+{
+  "envelope": "Response",
+  "message": {
+    "jsonrpc": "2.0",
+    "id": 2,
+    "error": {
+      "code": -32000,
+      "message": "The build was stopped because it took longer than 120 s.",
+      "data": {
+        "kind": "timed_out"
+      }
+    }
+  }
+}

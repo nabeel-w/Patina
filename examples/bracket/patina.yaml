@@ -1,0 +1,4 @@
+# When to stop a build. These are the defaults, so this section can be left out.
+limits:
+  time_seconds: 120
+  memory_mb: 4096   # for each process a build starts

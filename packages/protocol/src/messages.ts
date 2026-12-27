@@ -6,7 +6,7 @@
 import { z } from "zod";
 
 /** Both sides must use the same version. `initialize` checks it. */
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
 /** `check` is reserved for M1 and has no messages yet. */
 export const METHODS = {
@@ -46,6 +46,9 @@ export const Request = define(
 );
 export type Request = z.infer<typeof Request>;
 
+/** Used when a project doesn't set its own. */
+export const DEFAULT_LIMITS = { timeSeconds: 120, memoryMb: 4096 } as const;
+
 export const InitializeParams = define(
   "InitializeParams",
   "The first message. Nothing else is accepted until it succeeds.",
@@ -65,6 +68,13 @@ export const InitializeResult = define(
 );
 export type InitializeResult = z.infer<typeof InitializeResult>;
 
+export const Limits = define(
+  "Limits",
+  "When to stop a build. Time covers the whole build. Memory covers each process it starts, in MiB.",
+  z.object({ timeSeconds: z.number(), memoryMb: z.number() }),
+);
+export type Limits = z.infer<typeof Limits>;
+
 export const BuildParams = define(
   "BuildParams",
   "Compiles a model, builds it and measures the result.",
@@ -73,6 +83,7 @@ export const BuildParams = define(
     outputFolder: z.string().describe("Absolute path of the version folder. Results are written here."),
     voxelSizeMm: z.number(),
     parameters: z.record(z.string(), z.number()).describe("Values by field name. Anything left out keeps its default."),
+    limits: Limits,
   }),
 );
 export type BuildParams = z.infer<typeof BuildParams>;
@@ -157,6 +168,9 @@ export const FailureKind = define(
     "model_error",
     "crashed",
     "invalid_output",
+    "too_large",
+    "timed_out",
+    "out_of_memory",
     "cancelled",
   ]),
 );

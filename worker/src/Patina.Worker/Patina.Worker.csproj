@@ -2,6 +2,7 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <AssemblyName>patina-worker</AssemblyName>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks> <!-- For the system calls in ProcessMemory.cs. -->
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
   <ItemGroup>

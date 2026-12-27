@@ -119,6 +119,20 @@ test("a model can't change the copy that is kept", async () => {
   expect(read("versions/0001/model/Part.cs")).toBe("// first\n");
 });
 
+test("saving and rebuilding use the project's own build limits", async () => {
+  await write("patina.yaml", "limits:\n  time_seconds: 7\n");
+  const used: number[] = [];
+  const watching: RunBuild = (params) => {
+    used.push(params.limits.timeSeconds);
+    return build(params);
+  };
+
+  await project.save({ voxelSizeMm: 0.5 }, watching);
+  await project.rebuild(1, watching);
+
+  expect(used).toEqual([7, 7]);
+});
+
 test("two saves at the same moment get their own numbers", async () => {
   const saved = await Promise.all([save({ Plate: 6 }), save({ Plate: 7 }), save({ Plate: 8 })]);
 

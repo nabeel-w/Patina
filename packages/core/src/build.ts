@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import type { BuildParams, BuildResult, InitializeResult, Stage } from "@patina/protocol";
+import { readLimits } from "./project.ts";
 import { GeometryWorker, PatinaError } from "./worker.ts";
 
 export const BUILD_USAGE = `Usage: patina build <model.cs> [options]
@@ -128,7 +129,13 @@ export async function build(options: BuildOptions): Promise<number> {
   const folder = await mkdtemp(join(tmpdir(), "patina-"));
   try {
     const { modelPath, voxelSizeMm, parameters, out } = options;
-    const { result } = await runBuild({ modelPath, outputFolder: folder, voxelSizeMm, parameters });
+    const { result } = await runBuild({
+      modelPath,
+      outputFolder: folder,
+      voxelSizeMm,
+      parameters,
+      limits: readLimits(modelPath),
+    });
     await copyFile(result.stlPath, out);
     console.log(describe(result, out, (performance.now() - started) / 1000));
     return 0;
