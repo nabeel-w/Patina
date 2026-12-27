@@ -3,7 +3,7 @@
 //   requirements.yaml               approved by the user. Only approve() writes it.
 //   requirements-history.jsonl      one line per approval or rejection, never rewritten
 //   .patina/proposals/<id>.json     waiting for the user's decision
-import { appendFile, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { appendFile, lstat, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   type ApprovalRecord,
@@ -39,8 +39,32 @@ export class RequirementsStore {
     }
   }
 
+  /**
+   * A project may come from someone else, so a link could lead anywhere. The store never reads or writes through one,
+   * and says which path is a link.
+   */
+  async linkProblem(id?: string): Promise<{ ok: false; problem: string; fix: string } | undefined> {
+    const paths = [approvedFile, historyFile, ".patina", proposalsFolder].map((name) => join(this.folder, name));
+    if (id !== undefined && idPattern.test(id)) paths.push(this.proposalPath(id));
+    for (const path of paths) {
+      try {
+        if ((await lstat(path)).isSymbolicLink())
+          return {
+            ok: false,
+            problem: `${path} is a link, so Patina won't read or write through it.`,
+            fix: "Ask the user to replace it with an ordinary file or folder.",
+          };
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      }
+    }
+    return undefined;
+  }
+
   /** Saves a proposal for the user to decide on. The approved file is never written. */
   async propose(proposedText: string, by: { proposedBy: string; reason: string }): Promise<ProposeResult> {
+    const link = await this.linkProblem();
+    if (link) return link;
     const result = proposeChange({
       approvedText: await this.readApproved(),
       proposedText,
@@ -102,6 +126,8 @@ export class RequirementsStore {
    * can call should lead here. `shownTextHash` is the proposal's `textHash` as the user saw it.
    */
   async approve(id: string, by: { approvedBy: string; shownTextHash: string; now?: Date }): Promise<ApproveResult> {
+    const link = await this.linkProblem(id);
+    if (link) return link;
     const found = await this.load(id);
     if (!found) return missing(id);
     if (!found.ok) return found;
@@ -122,6 +148,8 @@ export class RequirementsStore {
     id: string,
     by: { rejectedBy: string; now?: Date },
   ): Promise<{ ok: true; record: ApprovalRecord } | { ok: false; problem: string; fix: string }> {
+    const link = await this.linkProblem(id);
+    if (link) return link;
     const found = await this.load(id);
     if (!found) return missing(id);
     // A damaged proposal can still be rejected: the record then has no changes.

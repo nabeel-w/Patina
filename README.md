@@ -53,7 +53,8 @@ Patina closes that loop. You state what the part must do, the agent writes a Pic
 | Starter material list, with a source for every value | **Built**, and used by the mass check |
 | Mass, size, single body, minimum wall and minimum gap checks | **Built**, as a library with tests. No command runs them yet |
 | Structural formulas, tested against published examples | **Built**, not yet used by any check |
-| Reading, validating and approving `requirements.yaml` | **Built**, as a library with tests. No command or interface uses it yet |
+| Reading, validating and approving `requirements.yaml` | **Built**, as a library with tests. Agents can propose changes over MCP, but there is no command to approve them yet |
+| Agent tools over MCP, for Claude Code and other agents | **Started**. `patina mcp` offers six of the nine tools, tested with the MCP SDK's client and a stand-in for builds, not yet with Claude Code or the real worker |
 | A folder with the geometry worker and .NET, so that .NET need not be installed | **Built**, but the `patina` command is not in it yet and there is nothing to download |
 | Design loop, the other checks and AI connections | Planned, [M1](docs/roadmap.md#m1-design-loop) |
 | FEA, and refining designs from its results | Proposed, [M2](docs/roadmap.md#m2-simulation) |

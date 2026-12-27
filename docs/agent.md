@@ -1,6 +1,6 @@
 # Agent
 
-> **Status:** mostly planned. The [PicoGK reference](#helping-models-write-picogk-code) and the [list of what a model can use](#what-a-model-can-use) are built. The rest is not. See [what works today](../README.md#what-works-today).
+> **Status:** mostly planned. The [PicoGK reference](#helping-models-write-picogk-code) and the [list of what a model can use](#what-a-model-can-use) are built, and six of the [tools](#tools), all but `estimate`, `render` and `check`, are offered over MCP by `patina mcp` ([packages/mcp](../packages/mcp/README.md)). The rest is not. See [what works today](../README.md#what-works-today).
 
 ## The loop
 

@@ -1,0 +1,16 @@
+{
+  "name": "@patina/mcp",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "@modelcontextprotocol/server": "2.6.0",
+    "@patina/reference": "workspace:*",
+    "@patina/requirements": "workspace:*",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "2.6.0"
+  }
+}

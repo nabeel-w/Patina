@@ -8,8 +8,12 @@
     "patina": "./src/cli.ts"
   },
   "dependencies": {
+    "@patina/mcp": "workspace:*",
     "@patina/protocol": "workspace:*",
     "@patina/reference": "workspace:*",
     "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "2.6.0"
   }
 }

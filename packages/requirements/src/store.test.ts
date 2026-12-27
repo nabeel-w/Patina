@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { approvedFile, historyFile, proposalsFolder, RequirementsStore } from "./store.ts";
 
 const approved = "requirements:\n  - { check: mass, max: 120, unit: g }\n";
 const proposed = "requirements:\n  - { check: mass, max: 150, unit: g }\n";
+const proposed2 = "requirements:\n  - { check: mass, max: 160, unit: g }\n";
 
 let folder: string;
 let store: RequirementsStore;
@@ -143,5 +144,39 @@ describe("the requirements store", () => {
       reason: "x",
     });
     expect(result.ok).toBe(false);
+  });
+
+  test("never reads or writes through a link", async () => {
+    const outside = await mkdtemp(join(tmpdir(), "patina-outside-"));
+    try {
+      await symlink(outside, join(folder, ".patina"));
+      const proposed = await store.propose(proposed2, { proposedBy: "agent", reason: "x" });
+      expect(proposed).toMatchObject({ ok: false, problem: expect.stringContaining("is a link") });
+      expect(await readdir(outside)).toEqual([]);
+
+      await rm(join(folder, ".patina"));
+      const proposal = await proposeOne();
+      await writeFile(join(outside, "secret.yaml"), approved);
+      await rm(join(folder, approvedFile));
+      await symlink(join(outside, "secret.yaml"), join(folder, approvedFile));
+      expect(await store.propose(proposed2, { proposedBy: "agent", reason: "x" })).toMatchObject({ ok: false });
+      expect(await store.approve(proposal.id, { approvedBy: "user", shownTextHash: proposal.textHash })).toMatchObject({
+        ok: false,
+      });
+      expect(await store.reject(proposal.id, { rejectedBy: "user" })).toMatchObject({ ok: false });
+      expect(await readFile(join(outside, "secret.yaml"), "utf8")).toBe(approved);
+
+      await rm(join(folder, approvedFile));
+      await writeFile(join(folder, approvedFile), approved);
+      await mkdir(join(outside, "p"));
+      const file = join(folder, proposalsFolder, `${proposal.id}.json`);
+      await writeFile(join(outside, "p", "x.json"), await readFile(file));
+      await rm(file);
+      await symlink(join(outside, "p", "x.json"), file);
+      expect(await store.reject(proposal.id, { rejectedBy: "user" })).toMatchObject({ ok: false });
+      expect(await readdir(join(outside, "p"))).toEqual(["x.json"]);
+    } finally {
+      await rm(outside, { recursive: true, force: true });
+    }
   });
 });

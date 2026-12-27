@@ -54,6 +54,7 @@ Use only the headings you need, in this order:
 - Ten bracket problems for the benchmark, from easy to hard, two of which can't be solved as stated. Every load, limit and material value has a source or a hand calculation (#41).
 - Searchable PicoGK reference for agents, generated from the installed package, with compiled examples and suggestions for method names that don't exist (#29).
 - `patina build` suggests real PicoGK names under a compile error about one that doesn't exist, and shows the real signatures when a method is called wrongly (#29).
+- `patina mcp` offers Patina's tools to your own agent, such as Claude Code, over MCP: search the PicoGK reference, propose requirements for your approval, write the model, build it with progress and cancelling, set parameters, and compare versions. Successful replies end with a suggested next step, and refusals say what to change (#30).
 
 ### Fixed
 

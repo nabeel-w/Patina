@@ -133,16 +133,17 @@ export async function interruptible<T>(work: (signal: AbortSignal) => Promise<T>
   }
 }
 
-/** Starts a worker, builds one model and shows what it is doing. */
+/** Starts a worker, builds one model and shows what it is doing, on the terminal unless `onStage` is given. */
 export async function runBuild(
   params: BuildParams,
   signal: AbortSignal,
+  onStage: (stage: Stage) => void = (stage) => console.error(`${STAGES[stage]}…`),
 ): Promise<{ result: BuildResult; versions: InitializeResult }> {
   let worker: GeometryWorker | undefined;
   let cancel = () => {};
   try {
     worker = await GeometryWorker.start();
-    const running = worker.build(params, (stage) => console.error(`${STAGES[stage]}…`));
+    const running = worker.build(params, onStage);
     cancel = running.cancel;
     signal.addEventListener("abort", cancel, { once: true });
     if (signal.aborted) cancel();

@@ -8,9 +8,9 @@ Each milestone ends with something that works and a test that proves it. We don'
 
 Epic: [#1](https://github.com/nabeel-w/Patina/issues/1)
 
-Prove the risky parts before building interfaces: a sandboxed geometry worker, bundled .NET, builds on three platforms, and answers on subscription terms.
+Prove the risky parts before building interfaces: a sandboxed geometry worker on macOS, bundled .NET, and a decision on subscriptions. The code is built and tested on all three platforms, but running a model on Windows and Linux needs their sandboxes, which come in [M4](#m4-first-public-release).
 
-**Done when** the example bracket builds from one command on all three platforms, and a model that loops forever or tries to open a file is stopped cleanly.
+**Done when** the example bracket builds from one command on macOS, without .NET installed, and a model that loops forever or tries to open a file is stopped cleanly.
 
 ## M1. Design loop
 
@@ -49,7 +49,7 @@ Epic: [#7](https://github.com/nabeel-w/Patina/issues/7)
 
 Sandboxing on Windows and Linux, signed installers, updates, reports, 3MF, user guide, and basic local model support.
 
-**Done when** a new user can go from download to exported part on each platform.
+**Done when** the example bracket also builds on Windows and Linux, and a new user can go from download to exported part on each platform.
 
 ## M5. Heat exchangers
 
