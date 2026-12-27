@@ -1,0 +1,18 @@
+{
+  "envelope": "Request",
+  "body": "BuildParams",
+  "message": {
+    "jsonrpc": "2.0",
+    "id": 2,
+    "method": "build",
+    "params": {
+      "modelPath": "/projects/bracket/model/Bracket.cs",
+      "outputFolder": "/projects/bracket/versions/0005",
+      "voxelSizeMm": 0.5,
+      "parameters": {
+        "Plate": 6,
+        "Wall": 1.6
+      }
+    }
+  }
+}

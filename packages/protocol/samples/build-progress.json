@@ -1,0 +1,12 @@
+{
+  "envelope": "Request",
+  "body": "ProgressParams",
+  "message": {
+    "jsonrpc": "2.0",
+    "method": "progress",
+    "params": {
+      "requestId": 2,
+      "stage": "compile"
+    }
+  }
+}

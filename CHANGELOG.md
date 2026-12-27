@@ -27,4 +27,5 @@ Use only the headings you need, in this order:
 - Contribution guide, issue forms, and guides for coding agents.
 - Proposed plan for simulation-driven design, and a clear split between what works today and what is planned.
 - Project structure for TypeScript, C# and Rust, with one command each to set up, check, test and build (#9).
+- Messages between the core and the geometry worker, defined once and shared by TypeScript and C#. Mismatched versions are refused with a clear error (#11).
 - Release workflow that builds, checksums and publishes assets when a version is tagged.

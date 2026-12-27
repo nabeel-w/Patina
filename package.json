@@ -16,7 +16,8 @@
     "build": "bun scripts/dev.ts build",
     "check": "bun scripts/dev.ts check",
     "test": "bun scripts/dev.ts test",
-    "format": "bun scripts/dev.ts format"
+    "format": "bun scripts/dev.ts format",
+    "generate": "bun packages/protocol/scripts/generate-csharp.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.12",

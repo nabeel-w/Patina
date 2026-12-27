@@ -1,4 +1,6 @@
 <Solution>
+  <Project Path="src/Patina.Protocol/Patina.Protocol.csproj" />
   <Project Path="src/Patina.Worker/Patina.Worker.csproj" />
+  <Project Path="tests/Patina.Protocol.Tests/Patina.Protocol.Tests.csproj" />
   <Project Path="tests/Patina.Worker.Tests/Patina.Worker.Tests.csproj" />
 </Solution>

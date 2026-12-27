@@ -143,6 +143,7 @@ API keys are stored in the system keychain and never reach the geometry worker.
 
 ## How the parts communicate
 
+- The core and the geometry worker exchange JSON-RPC 2.0 messages over standard input and output, one message per line. **Defined, but not used yet.** `packages/protocol/src/messages.ts` is the only definition, and the C# types are generated from it. The first message carries a protocol version, and a mismatch is refused.
 - The interfaces and the core exchange JSON-RPC messages. The desktop app starts the core as a bundled Tauri sidecar and talks to it over standard input and output, so no network port is opened.
 - The user's own agent runs as a separate program. Patina starts it, passes it the address of Patina's MCP server, and never reads its login.
 - Meshes and simulation results are written to files and loaded by path. They are too large to send as messages.

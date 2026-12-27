@@ -14,6 +14,7 @@ const tasks: Record<string, () => Promise<void>> = {
   async check() {
     await run(["bun", "x", "biome", "ci"]);
     await run(["bun", "x", "tsc"]);
+    await run(["bun", "run", "generate", "--check"]);
     await run(["dotnet", "format", "--no-restore", "--verify-no-changes"], worker);
     await run(["cargo", "fmt", "--check"], sandbox);
     await run(["cargo", "clippy", "--locked", "--all-targets", "--", "-D", "warnings"], sandbox);

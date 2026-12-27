@@ -1,0 +1,11 @@
+{
+  "envelope": "Request",
+  "body": "CancelParams",
+  "message": {
+    "jsonrpc": "2.0",
+    "method": "cancel",
+    "params": {
+      "requestId": 2
+    }
+  }
+}

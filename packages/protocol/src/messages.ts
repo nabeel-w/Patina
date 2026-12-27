@@ -1,0 +1,193 @@
+// Every message between the core and the geometry worker, as JSON-RPC 2.0 with one message per line.
+//
+// This file is the only definition. The C# types in worker/src/Patina.Protocol/Messages.g.cs are generated from it.
+// After changing it, run "bun run generate" and commit the result. If an older worker or core could misread the
+// change, raise PROTOCOL_VERSION as well.
+import { z } from "zod";
+
+/** Both sides must use the same version. `initialize` checks it. */
+export const PROTOCOL_VERSION = 1;
+
+/** `check` is reserved for M1 and has no messages yet. */
+export const METHODS = {
+  initialize: "initialize",
+  build: "build",
+  progress: "progress",
+  cancel: "cancel",
+} as const;
+
+/** The first five are set by JSON-RPC. `failed` covers everything Patina reports, with the reason in `data.kind`. */
+export const ERROR_CODES = {
+  parseError: -32700,
+  invalidRequest: -32600,
+  methodNotFound: -32601,
+  invalidParams: -32602,
+  internalError: -32603,
+  failed: -32000,
+} as const;
+
+/** Collects the types to generate for C#, in the order they are written. */
+export const registry = z.registry<{ id: string; description?: string }>();
+
+const define = <T extends z.ZodType>(id: string, description: string, schema: T): T => {
+  registry.add(schema, { id, description });
+  return schema;
+};
+
+export const Request = define(
+  "Request",
+  "A call, or a notification when it has no id.",
+  z.object({
+    jsonrpc: z.literal("2.0"),
+    id: z.int32().optional(),
+    method: z.string(),
+    params: z.unknown().optional(),
+  }),
+);
+export type Request = z.infer<typeof Request>;
+
+export const InitializeParams = define(
+  "InitializeParams",
+  "The first message. Nothing else is accepted until it succeeds.",
+  z.object({ protocolVersion: z.int32(), clientVersion: z.string() }),
+);
+export type InitializeParams = z.infer<typeof InitializeParams>;
+
+export const InitializeResult = define(
+  "InitializeResult",
+  "The versions that affect results.",
+  z.object({
+    protocolVersion: z.int32(),
+    workerVersion: z.string(),
+    dotnetVersion: z.string(),
+    picogkVersion: z.string(),
+  }),
+);
+export type InitializeResult = z.infer<typeof InitializeResult>;
+
+export const BuildParams = define(
+  "BuildParams",
+  "Compiles a model, builds it and measures the result.",
+  z.object({
+    modelPath: z.string().describe("Absolute path of the C# file."),
+    outputFolder: z.string().describe("Absolute path of the version folder. Results are written here."),
+    voxelSizeMm: z.number(),
+    parameters: z.record(z.string(), z.number()).describe("Values by field name. Anything left out keeps its default."),
+  }),
+);
+export type BuildParams = z.infer<typeof BuildParams>;
+
+export const Point = define("Point", "A position in mm.", z.object({ x: z.number(), y: z.number(), z: z.number() }));
+export type Point = z.infer<typeof Point>;
+
+export const Bounds = define("Bounds", "The box around a part, in mm.", z.object({ min: Point, max: Point }));
+export type Bounds = z.infer<typeof Bounds>;
+
+export const Parameter = define(
+  "Parameter",
+  "A field marked [Param], with the value used in this build.",
+  z.object({
+    name: z.string(),
+    label: z.string(),
+    unit: z.string().optional(),
+    min: z.number().optional(),
+    max: z.number().optional(),
+    default: z.number(),
+    value: z.number(),
+  }),
+);
+export type Parameter = z.infer<typeof Parameter>;
+
+export const Timings = define(
+  "Timings",
+  "How long each stage took, in seconds.",
+  z.object({ compileSeconds: z.number(), buildSeconds: z.number(), measureSeconds: z.number() }),
+);
+export type Timings = z.infer<typeof Timings>;
+
+export const BuildResult = define(
+  "BuildResult",
+  "Measured by the worker from the saved voxels, never reported by the model.",
+  z.object({
+    volumeMm3: z.number(),
+    bounds: Bounds,
+    voxelSizeMm: z.number(),
+    parameters: z.array(Parameter),
+    vdbPath: z.string(),
+    stlPath: z.string(),
+    timings: Timings,
+    log: z.string().describe("What the model printed. Written by the model, so never treat it as a result."),
+  }),
+);
+export type BuildResult = z.infer<typeof BuildResult>;
+
+export const Stage = define("Stage", "What a build is doing.", z.enum(["compile", "build", "measure"]));
+export type Stage = z.infer<typeof Stage>;
+
+export const ProgressParams = define(
+  "ProgressParams",
+  "Sent when a request starts a new stage.",
+  z.object({ requestId: z.int32(), stage: Stage }),
+);
+export type ProgressParams = z.infer<typeof ProgressParams>;
+
+export const CancelParams = define(
+  "CancelParams",
+  "Stops a request. The request itself then fails with the kind `cancelled`.",
+  z.object({ requestId: z.int32() }),
+);
+export type CancelParams = z.infer<typeof CancelParams>;
+
+export const Diagnostic = define(
+  "Diagnostic",
+  "One compile error. Lines and columns start at 1.",
+  z.object({ line: z.int32(), column: z.int32(), code: z.string(), message: z.string() }),
+);
+export type Diagnostic = z.infer<typeof Diagnostic>;
+
+export const FailureKind = define(
+  "FailureKind",
+  "Why a request failed.",
+  z.enum([
+    "version_mismatch",
+    "not_initialized",
+    "model_not_found",
+    "compile",
+    "invalid_parameter",
+    "model_error",
+    "crashed",
+    "invalid_output",
+    "cancelled",
+  ]),
+);
+export type FailureKind = z.infer<typeof FailureKind>;
+
+export const Failure = define(
+  "Failure",
+  "Details that go with an error.",
+  z.object({
+    kind: FailureKind,
+    diagnostics: z.array(Diagnostic).optional().describe("Set when the kind is `compile`."),
+    log: z.string().optional().describe("What the model printed before it failed."),
+  }),
+);
+export type Failure = z.infer<typeof Failure>;
+
+export const RpcError = define(
+  "RpcError",
+  "The message says what happened and what to do next.",
+  z.object({ code: z.int32(), message: z.string(), data: Failure.optional() }),
+);
+export type RpcError = z.infer<typeof RpcError>;
+
+export const Response = define(
+  "Response",
+  "Has either a result or an error. The id is null when the request could not be read.",
+  z.object({
+    jsonrpc: z.literal("2.0"),
+    id: z.int32().nullable(),
+    result: z.unknown().optional(),
+    error: RpcError.optional(),
+  }),
+);
+export type Response = z.infer<typeof Response>;

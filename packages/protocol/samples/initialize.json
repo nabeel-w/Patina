@@ -1,0 +1,13 @@
+{
+  "envelope": "Request",
+  "body": "InitializeParams",
+  "message": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "initialize",
+    "params": {
+      "protocolVersion": 1,
+      "clientVersion": "0.0.0"
+    }
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "envelope": "Response",
+  "message": {
+    "jsonrpc": "2.0",
+    "id": 2,
+    "error": {
+      "code": -32000,
+      "message": "The model crashed the build process.",
+      "data": {
+        "kind": "crashed",
+        "log": "about to divide\n"
+      }
+    }
+  }
+}

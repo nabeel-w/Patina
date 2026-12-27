@@ -1,0 +1,49 @@
+{
+  "envelope": "Response",
+  "body": "BuildResult",
+  "message": {
+    "jsonrpc": "2.0",
+    "id": 2,
+    "result": {
+      "volumeMm3": 24061.25,
+      "bounds": {
+        "min": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "max": {
+          "x": 60,
+          "y": 40,
+          "z": 60
+        }
+      },
+      "voxelSizeMm": 0.5,
+      "parameters": [
+        {
+          "name": "Plate",
+          "label": "Plate thickness",
+          "unit": "mm",
+          "min": 3,
+          "max": 10,
+          "default": 5,
+          "value": 6
+        },
+        {
+          "name": "Ribs",
+          "label": "Number of ribs",
+          "default": 2,
+          "value": 2
+        }
+      ],
+      "vdbPath": "/projects/bracket/versions/0005/part.vdb",
+      "stlPath": "/projects/bracket/versions/0005/part.stl",
+      "timings": {
+        "compileSeconds": 0.38,
+        "buildSeconds": 0.24,
+        "measureSeconds": 0.1
+      },
+      "log": "Überhang geprüft\n"
+    }
+  }
+}

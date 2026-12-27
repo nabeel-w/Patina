@@ -1,0 +1,22 @@
+{
+  "envelope": "Response",
+  "message": {
+    "jsonrpc": "2.0",
+    "id": 2,
+    "error": {
+      "code": -32000,
+      "message": "The model has 1 compile error. Fix it and build again.",
+      "data": {
+        "kind": "compile",
+        "diagnostics": [
+          {
+            "line": 14,
+            "column": 22,
+            "code": "CS1061",
+            "message": "'Voxels' does not contain a definition for 'BoolUnion'"
+          }
+        ]
+      }
+    }
+  }
+}
