@@ -289,6 +289,42 @@ public sealed class GeometryTests : IDisposable
     }
 
     [Fact]
+    public void Tells_two_thin_fins_apart()
+    {
+        using var part = Reopen(0.25f, library => Shape(library, 12, p =>
+        {
+            p = Vector3.Transform(p, Turn);
+            return InBox(p with { Z = Math.Abs(p.Z) - 1 }, 14, 14, 0.8f);
+        }));
+
+        var walls = part.FindThinWalls(1.5);
+
+        Assert.Equal(2, walls.Count);
+        Assert.All(walls, wall => Assert.InRange(wall.TypicalMm, 0.75, 0.82));
+        Assert.InRange(Assert.Single(part.FindNarrowGaps(1.5)).TypicalMm, 1.15, 1.22);
+    }
+
+    [Fact]
+    public void A_huge_limit_finds_the_whole_part_and_ends()
+    {
+        using var part = Reopen(0.5f, library => Box(library, new Vector3(6)));
+
+        Assert.InRange(Assert.Single(part.FindThinWalls(1e30)).TypicalMm, 5.9, 6.1);
+        Assert.Empty(part.FindNarrowGaps(1e30));
+    }
+
+    [Fact]
+    public void Refuses_to_look_for_thin_places_in_an_inside_out_plate()
+    {
+        using var part = Reopen(0.25f, library => new Voxels(
+            library,
+            new Implicit(p => p.X < 8 ? InBox(p, 8, 8, 8) : -InBox(p - new Vector3(14, 0, 0), 6, 6, 0.8f)),
+            new BBox3(new Vector3(-6), new Vector3(20, 6, 6))));
+
+        Assert.Contains("inside out", Assert.Throws<PartException>(() => part.FindThinWalls(1.5)).Message);
+    }
+
+    [Fact]
     public void Refuses_to_look_for_thin_places_in_a_broken_surface()
     {
         using var part = Reopen(0.5f, library => Shape(library, 8, p => p.Z));

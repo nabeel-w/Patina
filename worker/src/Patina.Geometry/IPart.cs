@@ -43,6 +43,10 @@ public sealed class PartException(string message, Exception? inner = null) : Exc
 /// <param name="NarrowMm">A tenth of the area is narrower than this, including the edges around it.</param>
 /// <param name="WideMm">Nine tenths of the area is narrower than this, including the edges around it.</param>
 /// <param name="PositionMm">A point in the middle of the wall or gap, where it is narrow.</param>
+/// <param name="MinMm">Lowest corner of the box around its middle.</param>
+/// <param name="MaxMm">Highest corner of the box around its middle.</param>
 /// <param name="AreaMm2">Of the nearly parallel faces, on both sides.</param>
 /// <param name="IsParallel">False for a blade, whose faces are 15° to 30° apart.</param>
-public sealed record ThinPlace(double TypicalMm, double NarrowMm, double WideMm, Vector3 PositionMm, double AreaMm2, bool IsParallel);
+public sealed record ThinPlace(
+    double TypicalMm, double NarrowMm, double WideMm, Vector3 PositionMm, Vector3 MinMm, Vector3 MaxMm,
+    double AreaMm2, bool IsParallel);

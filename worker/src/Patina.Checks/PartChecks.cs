@@ -15,10 +15,13 @@ public sealed record Piece(double VolumeMm3, Vector3 MinMm, Vector3 MaxMm);
 /// <param name="NarrowMm">A tenth of the area is narrower than this, including the edges around it.</param>
 /// <param name="WideMm">Nine tenths of the area is narrower than this, including the edges around it.</param>
 /// <param name="PositionMm">A point in the middle of it.</param>
+/// <param name="MinMm">Lowest corner of the box around its middle.</param>
+/// <param name="MaxMm">Highest corner of the box around its middle.</param>
 /// <param name="AreaMm2">Of the nearly parallel faces, on both sides.</param>
 /// <param name="IsParallel">False for a blade, whose faces are 15° to 30° apart.</param>
 public sealed record ThinPlace(
-    double TypicalMm, double NarrowMm, double WideMm, Vector3 PositionMm, double AreaMm2, bool IsParallel);
+    double TypicalMm, double NarrowMm, double WideMm, Vector3 PositionMm, Vector3 MinMm, Vector3 MaxMm,
+    double AreaMm2, bool IsParallel);
 
 /// <summary>
 /// Checks on the exported part. They apply only to that file: another voxel size gives another file, which needs its own
@@ -31,6 +34,9 @@ public static class PartChecks
 
     // Only for the last digit of a multiplication. Without it, a part at exactly its limit could fail.
     private const double ArithmeticRounding = 1e-9;
+
+    // PicoGK keeps the voxel size in single precision, so 0.2 mm is really 0.200000003 mm.
+    private const double VoxelSizeRounding = 1e-6;
 
     /// <summary>With fewer voxels across the limit, a thin wall can be missed. None was with this many, in our trial.</summary>
     public const double LeastVoxelsAcross = 3;
@@ -140,15 +146,11 @@ public static class PartChecks
             check, outcome, about.Count > 0 ? [about.Min(place => place.TypicalMm)] : [], "mm", explanation, method);
 
         var places = find(minMm);
-        // Looked for on its own, a very thin patch in a wall that is almost thick enough isn't averaged away.
-        var clearlyMm = minMm - WidthErrorVoxels * voxelSizeMm;
-        var clearly = places.Count > 0 && clearlyMm > 0 ? find(clearlyMm) : [];
-        if (places.Concat(clearly).Any(place =>
-            !double.IsFinite(place.NarrowMm + place.TypicalMm + place.WideMm + place.AreaMm2) || place.NarrowMm <= 0))
+        if (!places.All(IsMeasurable))
             return new(check, Outcome.Inconclusive, [], "mm", $"A {what} could not be measured. Build the part again.", method);
 
         var limit = $"the limit of {Number(minMm)} mm";
-        var too = clearly.Where(place => IsWall(place, clearlyMm)).ToList();
+        var too = places.Count > 0 ? ClearlyUnder(find, minMm - WidthErrorVoxels * voxelSizeMm, voxelSizeMm) : [];
         if (too.Count > 0)
         {
             return Result(Outcome.Fail, too,
@@ -167,7 +169,7 @@ public static class PartChecks
                 $"{Count(places.Count, "sharp edge")} narrower than {limit}, which may be where a lattice was cut: {List(places)}. " +
                 "Add a rim, blunt the edge, or ask the user whether a smaller limit is acceptable.");
         }
-        if (minMm < LeastVoxelsAcross * voxelSizeMm * (1 - ArithmeticRounding))
+        if (minMm < LeastVoxelsAcross * voxelSizeMm * (1 - VoxelSizeRounding))
         {
             return Result(Outcome.Inconclusive, [],
                 $"No {what} narrower than {limit} was found, but the voxels are too large to be sure. Use " +
@@ -175,6 +177,35 @@ public static class PartChecks
         }
         return Result(Outcome.Pass, [], $"No {what} narrower than {limit} was found.");
     }
+
+    /// <summary>
+    /// Every wall under a limit. It looks again with smaller and smaller limits, so that a thin patch in a thicker wall is
+    /// seen on its own, instead of being averaged away or making the wall look like an edge.
+    /// </summary>
+    private static List<ThinPlace> ClearlyUnder(Func<double, IReadOnlyList<ThinPlace>> find, double limitMm, double voxelSizeMm)
+    {
+        var walls = new List<ThinPlace>();
+        if (limitMm <= 0)
+            return walls;
+        var smallest = Math.Min(limitMm, LeastVoxelsAcross * voxelSizeMm);
+        for (var at = limitMm; ; at = Math.Max(at * LeastEvenness, smallest))
+        {
+            // Most of what a lower limit finds is part of a wall that is already listed. Only add it if it is much thinner.
+            walls.AddRange(find(at).Where(place => IsMeasurable(place) && IsWall(place, at)).Where(place => !walls.Any(wall =>
+                place.TypicalMm >= LeastEvenness * wall.TypicalMm && IsWithin(place.PositionMm, wall, voxelSizeMm))).ToList());
+            if (at <= smallest)
+                return walls;
+        }
+    }
+
+    private static bool IsWithin(Vector3 point, ThinPlace place, double marginMm)
+    {
+        var margin = new Vector3((float)marginMm);
+        return Vector3.Clamp(point, place.MinMm - margin, place.MaxMm + margin) == point;
+    }
+
+    private static bool IsMeasurable(ThinPlace place) =>
+        double.IsFinite(place.NarrowMm + place.TypicalMm + place.WideMm + place.AreaMm2) && place.NarrowMm > 0;
 
     // Otherwise it is an edge, or too small to tell: less than a square as wide as the place is thick.
     private static bool IsWall(ThinPlace place, double limitMm) =>

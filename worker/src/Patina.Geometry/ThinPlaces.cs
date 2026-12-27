@@ -24,6 +24,9 @@ internal sealed class ThinPlaces
 
     private const int Bins = 200;
 
+    // Middles this close together, or up to twice as far, belong to the same place. Neighbouring triangles are closer.
+    private const float CellVoxels = 2;
+
     // Distances are kept in square tiles. Those with one value, deep inside or far outside, share a tile.
     private const int TileBits = 4, TileSide = 1 << TileBits, InTile = TileSide - 1;
 
@@ -89,6 +92,8 @@ internal sealed class ThinPlaces
 
     public IReadOnlyList<ThinPlace> Find(Mesh surface, float limit, bool gaps)
     {
+        // Nothing in the part is wider than the box around it, however large the limit is.
+        limit = MathF.Min(limit, _voxel * new Vector3(_countX, _countY, _countZ).Length());
         var count = surface.nTriangleCount();
         if (_last is not { } last || last.Surface != surface || last.Gaps != gaps || last.Limit < limit)
         {
@@ -113,7 +118,7 @@ internal sealed class ThinPlaces
         {
             if (!(widths[i] < limit)) // Also when it isn't a number.
                 continue;
-            var cell = Cell(middles[i], limit);
+            var cell = Cell(middles[i], CellVoxels * _voxel);
             if (!cells.TryGetValue(cell, out var list))
                 cells[cell] = list = [];
             list.Add(i);
@@ -146,13 +151,18 @@ internal sealed class ThinPlaces
         ThinPlace Describe(List<int> group, Facing best)
         {
             var faces = group.Where(i => facings[i] == best).ToList();
-            var centre = Vector3.Zero;
+            var (centre, min, max) = (Vector3.Zero, middles[faces[0]], middles[faces[0]]);
             foreach (var i in faces)
+            {
                 centre += middles[i] / faces.Count;
+                min = Vector3.Min(min, middles[i]);
+                max = Vector3.Max(max, middles[i]);
+            }
             var typical = Share(faces, 0.5, out var area);
             var at = faces.Where(i => widths[i] <= typical + limit / Bins).DefaultIfEmpty(faces[0])
                 .MinBy(i => Vector3.DistanceSquared(middles[i], centre));
-            return new ThinPlace(typical, Share(group, 0.1, out _), Share(group, 0.9, out _), middles[at], area, best == Facing.Parallel);
+            return new ThinPlace(typical, Share(group, 0.1, out _), Share(group, 0.9, out _), middles[at], min, max, area,
+                best == Facing.Parallel);
         }
 
         // The width that this share of the area is below.

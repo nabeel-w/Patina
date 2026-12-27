@@ -9,6 +9,7 @@ public sealed class PicoGKPart : IPart
     private readonly Voxels _voxels;
     private Mesh? _surface;
     private ThinPlaces? _thin;
+    private IReadOnlyList<PartPiece>? _pieces;
 
     private PicoGKPart(Library library, Voxels voxels) => (_library, _voxels) = (library, voxels);
 
@@ -72,7 +73,9 @@ public sealed class PicoGKPart : IPart
         return double.IsFinite(sixTimes) && sixTimes > 0 ? sixTimes / 6 : throw new PartException("The part has no volume.");
     }
 
-    public IReadOnlyList<PartPiece> FindPieces()
+    public IReadOnlyList<PartPiece> FindPieces() => _pieces ??= SeparatePieces();
+
+    private IReadOnlyList<PartPiece> SeparatePieces()
     {
         if (Surface.nTriangleCount() == 0)
             throw new PartException("The part is empty.");
@@ -138,17 +141,9 @@ public sealed class PicoGKPart : IPart
     {
         if (!double.IsFinite(limitMm) || limitMm <= 0)
             throw new ArgumentOutOfRangeException(nameof(limitMm), limitMm, "A limit must be a number greater than zero.");
-        // Finding nothing must mean that there is nothing thin, so an empty or broken surface is refused.
-        var count = Surface.nTriangleCount();
-        if (count == 0)
-            throw new PartException("The part is empty.");
-        var edges = 0L;
-        for (var i = 0; i < count; i++)
-        {
-            Surface.GetTriangle(i, out var a, out var b, out var c);
-            edges = unchecked(edges + Edges(a, b, c));
-        }
-        RefuseHoles(edges);
+        // Finding nothing must mean that there is nothing thin. This refuses a surface that is empty, has holes or is inside
+        // out, where a wall would look like a gap.
+        FindPieces();
         return Thin.Find(Surface, (float)limitMm, gaps);
     }
 

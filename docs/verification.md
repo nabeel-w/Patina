@@ -98,16 +98,19 @@ We first planned to shrink the part by half the limit, grow it back, and see wha
 - Its narrowest tenth is less than 0.7 of its widest.
 - Its widest tenth reaches at least 0.7 of the limit. A tapered rib that is thin all over stops short of that, so it fails.
 
+**A thin patch in a thicker wall** would be averaged away, and a step from thick to thin looks like an edge. So the check searches again with smaller and smaller limits, down to 3 voxels, and lists a patch as well if it is less than 0.7 as thick as the wall around it.
+
 **Blades,** whose faces are 15° to 30° apart, are thin near the tip and are also inconclusive. **Slivers** with less area than a square as wide as they are thick are too small to tell a wall from an edge.
 
 We tried it on random parts that were not used to choose these numbers, at 0.25 mm and 0.5 mm voxels:
 
 | | Pass | Fail | Inconclusive |
 | --- | --- | --- | --- |
-| 240 walls, rods, webs, pins, slots and holes, more than 0.75 voxels under the limit | 0 | 240 | 0 |
-| 184 just under the limit | 0 | 8 | 176 |
-| 288 at or over the limit | 253 | 0 | 35 |
-| 34 lattices with thick enough walls, cut by a box or ball | 0 | 1 | 33 |
+| 165 walls, rods, webs, pins, slots and holes, more than 0.75 voxels under the limit | 0 | 163 | 2 |
+| 134 just under the limit | 0 | 9 | 125 |
+| 251 at or over the limit | 213 | 0 | 38 |
+| 39 lattices with thick enough walls, cut by a box or ball | 0 | 3 | 36 |
+| 20 of those lattices with a rim twice as thick as the limit | 20 | 0 | 0 |
 
 All of the parts in this table had at least 3 voxels across the limit. With 2 to 3, some features thinner than one voxel were missed, which is why such a result is never a pass.
 
@@ -116,9 +119,10 @@ All of the parts in this table had at least 3 voxels across the limit. With 2 to
 - **A wall too thin for the voxels** is missing from the part, so nothing can find it.
 - **A tiny sliver at a sharp edge** can be missed. In an earlier trial, 1 of 66 cut lattices passed.
 - **Faces more than 30° apart** count as a corner, even though the solid between them is thin near the tip.
+- **Walls less than about 4 voxels apart,** from middle to middle, can be listed as one, with one position.
 - **Widths are read slightly small** on thin rods and holes: by up to 0.4 voxels near the limit, and 0.8 far below it. On flat walls the error is almost nothing.
 
-On the 100 mm lattice above, walls took 8 s at a limit of 1 mm and 21 s at 2.5 mm, and gaps 5 s. Checking both needed up to 3.2 GB. Measured on one Windows x64 PC.
+On the 100 mm lattice above, the wall check took 5 s at a limit of 1 mm and 27 s at 2.5 mm, and the gap check 3 s. Making sure that the surface is closed and faces outwards took another 5 s, once for each part. Memory reached 3.7 GB. Measured on one Windows x64 PC.
 
 ## Level 2: formulas
 
