@@ -1,0 +1,158 @@
+using System.Collections.Concurrent;
+using System.Text.Json;
+using Patina.Geometry;
+using Patina.Protocol;
+
+namespace Patina.Worker;
+
+/// <summary>Reads one message per line and answers. Builds run side by side, so a cancel is seen while they work.</summary>
+public sealed class Server(TextReader input, TextWriter output)
+{
+    private readonly ConcurrentDictionary<int, CancellationTokenSource> _running = new();
+    private readonly Lock _writing = new();
+    private bool _initialized;
+
+    /// <summary>Returns when the core closes our input, after stopping any build.</summary>
+    public async Task Run()
+    {
+        var builds = new List<Task>();
+        while (await input.ReadLineAsync() is { } line)
+        {
+            builds.RemoveAll(build => build.IsCompleted);
+            if (!string.IsNullOrWhiteSpace(line) && Handle(line) is { } build)
+                builds.Add(build);
+        }
+        foreach (var source in _running.Values)
+            source.Cancel();
+        await Task.WhenAll(builds);
+    }
+
+    /// <summary>Returns a task only for work that continues after this message.</summary>
+    private Task? Handle(string line)
+    {
+        Request request;
+        try
+        {
+            request = JsonSerializer.Deserialize<Request>(line, Wire.Options)!;
+        }
+        catch (JsonException)
+        {
+            Fail(null, ErrorCodes.ParseError, "The message is not a valid JSON-RPC request.");
+            return null;
+        }
+        if (request is not { Jsonrpc: "2.0" })
+        {
+            Fail(request?.Id, ErrorCodes.InvalidRequest, "Only JSON-RPC 2.0 is supported.");
+            return null;
+        }
+
+        try
+        {
+            if (request.Method == Methods.Initialize)
+                Initialize(request);
+            else if (!_initialized)
+                Fail(request.Id, new BuildException(FailureKind.NotInitialized, "Send initialize before anything else.").ToError());
+            else if (request.Method == Methods.Build)
+                return StartBuild(request);
+            else if (request.Method == Methods.Cancel)
+                Cancel(Read<CancelParams>(request));
+            else
+                Fail(request.Id, ErrorCodes.MethodNotFound, $"There is no method called \"{request.Method}\".");
+        }
+        catch (JsonException error)
+        {
+            Fail(request.Id, ErrorCodes.InvalidParams, $"The parameters of \"{request.Method}\" are not valid. {error.Message}");
+        }
+        return null;
+    }
+
+    private static T Read<T>(Request request) =>
+        (request.Params ?? throw new JsonException("They are missing.")).Deserialize<T>(Wire.Options)!;
+
+    private void Initialize(Request request)
+    {
+        // Read on its own, because the other parameters may differ in another version.
+        if (request.Params is not { ValueKind: JsonValueKind.Object } parameters
+            || !parameters.TryGetProperty("protocolVersion", out var version) || !version.TryGetInt32(out var coreVersion))
+        {
+            throw new JsonException("protocolVersion is missing.");
+        }
+        if (Handshake.Check(coreVersion) is { } mismatch)
+        {
+            Fail(request.Id, mismatch);
+            return;
+        }
+        _initialized = true;
+        Reply(request.Id, new InitializeResult
+        {
+            ProtocolVersion = ProtocolVersion.Current,
+            WorkerVersion = Versions.Of(typeof(Server)),
+            DotnetVersion = Environment.Version.ToString(),
+            PicogkVersion = PicoGKPart.KernelVersion,
+        });
+    }
+
+    private Task? StartBuild(Request request)
+    {
+        var parameters = Read<BuildParams>(request);
+        var source = new CancellationTokenSource();
+        if (request.Id is not { } id || !_running.TryAdd(id, source))
+        {
+            Fail(request.Id, ErrorCodes.InvalidRequest, "A build needs an id that no other running request uses.");
+            return null;
+        }
+        return Task.Run(async () =>
+        {
+            Action answer;
+            try
+            {
+                var result = await Builder.Build(parameters, stage => Progress(id, stage), source.Token);
+                answer = () => Reply(id, result);
+            }
+            catch (OperationCanceledException)
+            {
+                answer = () => Fail(id, new BuildException(FailureKind.Cancelled, "The build was cancelled.").ToError());
+            }
+            catch (BuildException error)
+            {
+                answer = () => Fail(id, error.ToError());
+            }
+            catch (Exception error)
+            {
+                Console.Error.WriteLine(error);
+                answer = () => Fail(id, ErrorCodes.InternalError, $"Patina could not finish the build. {error.Message}");
+            }
+            _running.TryRemove(id, out _); // Before answering, so the core can use the id again.
+            answer();
+        });
+    }
+
+    private void Cancel(CancelParams parameters)
+    {
+        if (_running.TryGetValue(parameters.RequestId, out var source))
+            source.Cancel();
+    }
+
+    private void Progress(int id, Stage stage) => Write(new Request
+    {
+        Method = Methods.Progress,
+        Params = JsonSerializer.SerializeToElement(new ProgressParams { RequestId = id, Stage = stage }, Wire.Options),
+    });
+
+    private void Reply<T>(int? id, T result) =>
+        Write(new Response { Id = id, Result = JsonSerializer.SerializeToElement(result, Wire.Options) });
+
+    private void Fail(int? id, int code, string message) => Fail(id, new RpcError { Code = code, Message = message });
+
+    private void Fail(int? id, RpcError error) => Write(new Response { Id = id, Error = error });
+
+    private void Write<T>(T message)
+    {
+        var line = JsonSerializer.Serialize(message, Wire.Options);
+        lock (_writing)
+        {
+            output.WriteLine(line);
+            output.Flush();
+        }
+    }
+}

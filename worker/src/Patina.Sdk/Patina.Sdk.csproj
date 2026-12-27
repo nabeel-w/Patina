@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The only Patina code a model can reference. Everything public here is part of what models are written against. -->
+  <ItemGroup>
+    <!-- Exact version. See decision 10 in docs/decisions.md. -->
+    <PackageReference Include="PicoGK" Version="[2.4.1]" />
+  </ItemGroup>
+</Project>

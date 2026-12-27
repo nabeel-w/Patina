@@ -29,7 +29,7 @@
         "resolved": "3.119.0",
         "contentHash": "IwC9yx36lOdXVT2DjgmWHl1qkVspfj8ctd4+li8CNnvqdfaTolXCOh6TLznURcPAvzatx9K/tLOB7zT6T8EA9w=="
       },
-      "patina-worker": {
+      "patina.geometry": {
         "type": "Project",
         "dependencies": {
           "PicoGK": "[2.4.1, 2.4.1]"

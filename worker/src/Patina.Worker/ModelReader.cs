@@ -1,0 +1,123 @@
+using System.Globalization;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Patina.Sdk;
+using Diagnostic = Patina.Protocol.Diagnostic;
+
+namespace Patina.Worker;
+
+/// <summary>A [Param] field. Min and Max are infinite when there is no limit.</summary>
+public sealed record ModelParameter(
+    string Name, string Label, string? Unit, double Min, double Max, double Default, bool WholeNumber);
+
+/// <summary>
+/// Finds the design class and its parameters in the compiler's view of the code. Reading them here, instead of asking
+/// the running model, means that generated code can't misreport them.
+/// </summary>
+internal static class ModelReader
+{
+    private const string NoDesign = "PATINA001";
+    private const string SeveralDesigns = "PATINA002";
+    private const string BadDesign = "PATINA003";
+    private const string BadParameter = "PATINA004";
+
+    public static (string TypeName, IReadOnlyList<ModelParameter> Parameters) Read(
+        CSharpCompilation compilation, SyntaxTree tree, CancellationToken cancel)
+    {
+        var semantics = compilation.GetSemanticModel(tree);
+        var contract = compilation.GetTypeByMetadataName(typeof(IDesign).FullName!)!;
+        var designs = tree.GetRoot(cancel).DescendantNodes()
+            .OfType<TypeDeclarationSyntax>()
+            .Select(node => semantics.GetDeclaredSymbol(node, cancel))
+            .OfType<INamedTypeSymbol>()
+            .Distinct<INamedTypeSymbol>(SymbolEqualityComparer.Default)
+            .Where(type => type is { IsAbstract: false, TypeKind: TypeKind.Class }
+                && type.AllInterfaces.Contains(contract, SymbolEqualityComparer.Default))
+            .ToList();
+
+        if (designs.Count == 0)
+        {
+            throw ModelCompiler.Failure([ModelCompiler.At(tree.GetRoot(cancel).GetLocation(), NoDesign,
+                "The model needs a class that implements IDesign, such as \"public sealed class Bracket : IDesign\".")]);
+        }
+        if (designs.Count > 1)
+        {
+            throw ModelCompiler.Failure([ModelCompiler.At(designs[1].Locations[0], SeveralDesigns,
+                $"Only one class can implement IDesign, but both {designs[0].Name} and {designs[1].Name} do.")]);
+        }
+
+        var design = designs[0];
+        var errors = new List<Diagnostic>();
+        if (design.IsGenericType || design.ContainingType is not null
+            || !design.InstanceConstructors.Any(it => it is { Parameters.Length: 0, DeclaredAccessibility: Accessibility.Public }))
+        {
+            errors.Add(ModelCompiler.At(design.Locations[0], BadDesign,
+                $"{design.Name} must be a plain class, not nested or generic, with a public constructor that takes nothing."));
+        }
+
+        var parameters = new List<ModelParameter>();
+        foreach (var field in Fields(design))
+        {
+            var attribute = field.GetAttributes().FirstOrDefault(it => it.AttributeClass?.ToDisplayString() == typeof(ParamAttribute).FullName);
+            if (attribute is null)
+                continue;
+            if (Parameter(field, attribute, compilation, cancel, out var parameter) is { } problem)
+                errors.Add(ModelCompiler.At(field.Locations[0], BadParameter, $"{field.Name} {problem}"));
+            else
+                parameters.Add(parameter!);
+        }
+        if (errors.Count > 0)
+            throw ModelCompiler.Failure(errors);
+
+        return (design.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat), parameters);
+    }
+
+    private static IEnumerable<IFieldSymbol> Fields(INamedTypeSymbol design)
+    {
+        for (var type = design; type is { SpecialType: SpecialType.None }; type = type.BaseType)
+        {
+            foreach (var field in type.GetMembers().OfType<IFieldSymbol>())
+                yield return field;
+        }
+    }
+
+    /// <summary>Returns what is wrong with the field, or null and the parameter.</summary>
+    private static string? Parameter(
+        IFieldSymbol field, AttributeData attribute, Compilation compilation, CancellationToken cancel, out ModelParameter? parameter)
+    {
+        parameter = null;
+        if (field.DeclaredAccessibility != Accessibility.Public || field.IsStatic || field.IsReadOnly || field.IsConst)
+            return "must be public, and can't be static, readonly or const, because Patina sets it before each build.";
+        if (field.Type.SpecialType is not (SpecialType.System_Single or SpecialType.System_Double or SpecialType.System_Int32))
+            return "must be a float, double or int.";
+
+        var options = attribute.NamedArguments.ToDictionary(it => it.Key, it => it.Value.Value);
+        var min = options.GetValueOrDefault(nameof(ParamAttribute.Min)) as double? ?? double.NegativeInfinity;
+        var max = options.GetValueOrDefault(nameof(ParamAttribute.Max)) as double? ?? double.PositiveInfinity;
+        if (!(min <= max))
+            return "has a Min that is larger than its Max.";
+
+        var start = 0d;
+        if (field.DeclaringSyntaxReferences[0].GetSyntax(cancel) is VariableDeclaratorSyntax { Initializer.Value: { } value })
+        {
+            var constant = compilation.GetSemanticModel(value.SyntaxTree).GetConstantValue(value, cancel);
+            if (!constant.HasValue || !TryNumber(constant.Value, out start))
+                return "must start with a constant number, such as 5f, because Patina reads it without running the model.";
+        }
+        if (start < min || start > max)
+            return "starts outside its own Min and Max.";
+
+        parameter = new ModelParameter(
+            field.Name,
+            attribute.ConstructorArguments[0].Value as string ?? field.Name,
+            options.GetValueOrDefault(nameof(ParamAttribute.Unit)) as string,
+            min, max, start, field.Type.SpecialType == SpecialType.System_Int32);
+        return null;
+    }
+
+    // Going through text turns 1.6f into 1.6 instead of 1.600000023841858.
+    private static bool TryNumber(object? value, out double number) =>
+        double.TryParse(Convert.ToString(value, CultureInfo.InvariantCulture), CultureInfo.InvariantCulture, out number)
+        && double.IsFinite(number);
+}

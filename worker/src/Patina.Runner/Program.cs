@@ -1,0 +1,52 @@
+// Everything this process writes comes from generated code, so the worker trusts none of it. It measures the saved
+// voxels itself.
+using System.Reflection;
+using System.Text.Json;
+using Patina.Runner;
+using Patina.Sdk;
+using PicoGK;
+
+var job = Console.In.ReadLine() is { } line ? JsonSerializer.Deserialize<Job>(line) : null;
+if (job is null)
+{
+    Console.Error.WriteLine("patina-runner is started by patina-worker, and can't be used by hand.");
+    return RunnerExitCodes.BadJob;
+}
+
+// The worker keeps our input open for as long as it is alive. This stops an endless loop outliving it.
+new Thread(() =>
+{
+    while (Console.In.Read() >= 0) { }
+    Environment.Exit(RunnerExitCodes.Abandoned);
+})
+{ IsBackground = true }.Start();
+
+try
+{
+    var type = Assembly.LoadFrom(job.AssemblyPath).GetType(job.TypeName, throwOnError: true)!;
+    var design = (IDesign)Activator.CreateInstance(type)!;
+    foreach (var (name, value) in job.Parameters)
+    {
+        var field = type.GetField(name)!;
+        field.SetValue(design, Convert.ChangeType(value, field.FieldType));
+    }
+
+    using var library = new Library(job.VoxelSizeMm);
+    var part = design.Build(library) ?? throw new InvalidOperationException("Build returned null instead of a part.");
+    if (part.fVoxelSize != library.fVoxelSize)
+        throw new InvalidOperationException("Build must use the Library it is given, not create its own.");
+    part.SaveToVdbFile(job.VdbPath);
+    return 0;
+}
+catch (Exception error)
+{
+    var cause = error is TargetInvocationException { InnerException: { } inner } ? inner : error;
+    Console.Error.WriteLine($"{cause.GetType().Name}: {cause.Message}");
+    // Only the model's own lines help whoever wrote it.
+    foreach (var frame in new System.Diagnostics.StackTrace(cause, fNeedFileInfo: true).GetFrames())
+    {
+        if (frame.GetMethod() is { } method && method.Module.Assembly.Location == job.AssemblyPath)
+            Console.Error.WriteLine($"  at {method.DeclaringType?.Name}.{method.Name}, line {frame.GetFileLineNumber()}");
+    }
+    return RunnerExitCodes.ModelError;
+}

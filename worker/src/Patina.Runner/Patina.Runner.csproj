@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Runs one model and exits. This is the only program that ever loads generated code. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>patina-runner</AssemblyName>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Patina.Sdk/Patina.Sdk.csproj" />
+  </ItemGroup>
+</Project>

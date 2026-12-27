@@ -4,6 +4,6 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../src/Patina.Worker/Patina.Worker.csproj" />
+    <ProjectReference Include="../../src/Patina.Geometry/Patina.Geometry.csproj" />
   </ItemGroup>
 </Project>

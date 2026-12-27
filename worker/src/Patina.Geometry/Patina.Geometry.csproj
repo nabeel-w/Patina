@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The adapter from decision 10 in docs/decisions.md. Checks and the solver use this instead of PicoGK. -->
+  <ItemGroup>
+    <PackageReference Include="PicoGK" Version="[2.4.1]" />
+  </ItemGroup>
+</Project>
