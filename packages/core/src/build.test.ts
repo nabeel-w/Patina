@@ -102,6 +102,6 @@ test("text from a model can't control the terminal", () => {
 });
 
 test("the worker gets no keys or tokens", () => {
-  const environment = workerEnvironment({ ANTHROPIC_API_KEY: "secret", GH_TOKEN: "secret", TMPDIR: "/tmp" });
+  const environment = workerEnvironment("/dotnet", { ANTHROPIC_API_KEY: "secret", GH_TOKEN: "secret", TMPDIR: "/tmp" });
   expect(Object.keys(environment).sort()).toEqual(["DOTNET_ROOT", "TMPDIR"]);
 });
