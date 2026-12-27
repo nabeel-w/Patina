@@ -1,7 +1,7 @@
 // Writes the C# types for the messages in src/messages.ts. With --check, only reports whether they are up to date.
 import { join } from "node:path";
 import { z } from "zod";
-import { ERROR_CODES, METHODS, PROTOCOL_VERSION, registry } from "../src/messages.ts";
+import { DEFAULT_LIMITS, ERROR_CODES, METHODS, PROTOCOL_VERSION, registry } from "../src/messages.ts";
 
 const target = join(import.meta.dir, "../../../worker/src/Patina.Protocol/Messages.g.cs");
 
@@ -89,6 +89,7 @@ namespace Patina.Protocol;`;
     constants("ProtocolVersion", "int", { current: PROTOCOL_VERSION }),
     constants("Methods", "string", METHODS),
     constants("ErrorCodes", "int", ERROR_CODES),
+    constants("DefaultLimits", "int", DEFAULT_LIMITS),
     ...Object.entries(schemas).map(([id, schema]) => declare(id, schema as Schema)),
   ].join("\n\n")}\n`;
 }

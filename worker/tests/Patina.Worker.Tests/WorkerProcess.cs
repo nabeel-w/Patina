@@ -15,6 +15,9 @@ public sealed class WorkerProcess : IAsyncDisposable
 
     private WorkerProcess(Process process) => _process = process;
 
+    /// <summary>Sent with every build.</summary>
+    public Limits Limits { get; set; } = new() { TimeSeconds = DefaultLimits.TimeSeconds, MemoryMb = DefaultLimits.MemoryMb };
+
     public string OutputFolder => Path.Combine(_folder, "version");
 
     public static async Task<WorkerProcess> Start(bool initialize = true)
@@ -93,6 +96,7 @@ public sealed class WorkerProcess : IAsyncDisposable
             OutputFolder = OutputFolder,
             VoxelSizeMm = voxelSizeMm,
             Parameters = parameters.ToDictionary(it => it.Name, it => it.Value),
+            Limits = Limits,
         };
     }
 

@@ -4,6 +4,7 @@ using Patina.Sdk;
 using PicoGK;
 
 /// <summary>Two plates at a right angle, joined by a lattice-filled web.</summary>
+[MaxSize(60, 40, 60)]
 public sealed class Bracket : IDesign
 {
     [Param("Plate thickness", Unit = "mm", Min = 3, Max = 10)] public float Plate = 5f;

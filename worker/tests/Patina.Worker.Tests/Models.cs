@@ -9,6 +9,7 @@ internal static class Models
 
     /// <summary>A model whose Build method contains the given code. A plain 10 mm sphere is available as Sphere(lib).</summary>
     public static string WithBuild(string body) => $$"""
+        [MaxSize(40, 40, 40)]
         public sealed class Test : IDesign
         {
             [Param("Radius", Unit = "mm", Min = 1, Max = 20)] public float Radius = 10f;

@@ -10,7 +10,7 @@ using Diagnostic = Patina.Protocol.Diagnostic;
 namespace Patina.Worker;
 
 /// <summary>A compiled model, and what was learned from its code without running it.</summary>
-public sealed record CompiledModel(byte[] Assembly, string TypeName, IReadOnlyList<ModelParameter> Parameters);
+public sealed record CompiledModel(byte[] Assembly, string TypeName, MaxSize MaxSize, IReadOnlyList<ModelParameter> Parameters);
 
 /// <summary>Turns a model file into an assembly. Never loads or runs it.</summary>
 public static class ModelCompiler
@@ -61,8 +61,8 @@ public static class ModelCompiler
                 .Select(diagnostic => At(diagnostic.Location, diagnostic.Id, diagnostic.GetMessage()))]);
         }
 
-        var (typeName, parameters) = ModelReader.Read(compilation, model, cancel);
-        return new CompiledModel(assembly.ToArray(), typeName, parameters);
+        var (typeName, maxSize, parameters) = ModelReader.Read(compilation, model, cancel);
+        return new CompiledModel(assembly.ToArray(), typeName, maxSize, parameters);
     }
 
     private static SyntaxTree Parse(string source, CancellationToken cancel) =>

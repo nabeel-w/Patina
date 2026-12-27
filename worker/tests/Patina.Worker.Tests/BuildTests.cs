@@ -65,13 +65,15 @@ public class BuildTests
 
     [Theory]
     [InlineData("public class Test { }", "PATINA001", "IDesign")]
-    [InlineData("class A : IDesign { public Voxels Build(Library l) => null; } class B : IDesign { public Voxels Build(Library l) => null; }", "PATINA002", "Only one class")]
-    [InlineData("class A : IDesign { public A(int x) { } public Voxels Build(Library l) => null; }", "PATINA003", "constructor")]
-    [InlineData("class A : IDesign { [Param(\"X\")] public float X = MathF.Sqrt(2); public Voxels Build(Library l) => null; }", "PATINA004", "constant")]
-    [InlineData("class A : IDesign { [Param(\"X\")] public float X; public A() { X = 5; } public Voxels Build(Library l) => null; }", "PATINA004", "constant")]
-    [InlineData("class A : IDesign { [Param(\"X\")] public string X = \"\"; public Voxels Build(Library l) => null; }", "PATINA004", "float")]
-    [InlineData("class A : IDesign { [Param(\"X\", Min = 5)] public float X = 1; public Voxels Build(Library l) => null; }", "PATINA004", "outside")]
-    [InlineData("class A : IDesign { [Param(\"X\")] float X = 1; public Voxels Build(Library l) => null; }", "PATINA004", "public")]
+    [InlineData("[MaxSize(1, 1, 1)] class A : IDesign { public Voxels Build(Library l) => null; } class B : IDesign { public Voxels Build(Library l) => null; }", "PATINA002", "Only one class")]
+    [InlineData("[MaxSize(1, 1, 1)] class A : IDesign { public A(int x) { } public Voxels Build(Library l) => null; }", "PATINA003", "constructor")]
+    [InlineData("[MaxSize(1, 1, 1)] class A : IDesign { [Param(\"X\")] public float X = MathF.Sqrt(2); public Voxels Build(Library l) => null; }", "PATINA004", "constant")]
+    [InlineData("[MaxSize(1, 1, 1)] class A : IDesign { [Param(\"X\")] public float X; public A() { X = 5; } public Voxels Build(Library l) => null; }", "PATINA004", "constant")]
+    [InlineData("[MaxSize(1, 1, 1)] class A : IDesign { [Param(\"X\")] public string X = \"\"; public Voxels Build(Library l) => null; }", "PATINA004", "float")]
+    [InlineData("[MaxSize(1, 1, 1)] class A : IDesign { [Param(\"X\", Min = 5)] public float X = 1; public Voxels Build(Library l) => null; }", "PATINA004", "outside")]
+    [InlineData("[MaxSize(1, 1, 1)] class A : IDesign { [Param(\"X\")] float X = 1; public Voxels Build(Library l) => null; }", "PATINA004", "public")]
+    [InlineData("class A : IDesign { public Voxels Build(Library l) => null; }", "PATINA005", "[MaxSize(60, 40, 60)]")]
+    [InlineData("[MaxSize(10, 0, 10)] class A : IDesign { public Voxels Build(Library l) => null; }", "PATINA005", "largest box")]
     public void Models_that_break_the_rules_are_explained(string source, string code, string expected)
     {
         var error = Assert.Throws<BuildException>(() => ModelCompiler.Compile(source, TestContext.Current.CancellationToken));
@@ -96,7 +98,7 @@ public class BuildTests
     {
         var model = ModelCompiler.Compile("""
             public abstract class Base { [Param("Old")] public float Size = 1; [Param("Other")] public int Count = 2; }
-            public class Part : Base, IDesign { [Param("New")] public new float Size = 3; public Voxels Build(Library l) => null; }
+            [MaxSize(1, 1, 1)] public class Part : Base, IDesign { [Param("New")] public new float Size = 3; public Voxels Build(Library l) => null; }
             """, TestContext.Current.CancellationToken);
 
         Assert.Equal([("Size", 3.0), ("Count", 2.0)], model.Parameters.Select(it => (it.Name, it.Default)));
@@ -125,7 +127,7 @@ public class BuildTests
     }
 
     [Theory]
-    [InlineData("Console.WriteLine(\"got here\"); int[] a = []; return a[Radius > 0 ? 3 : 0] == 0 ? null : null;", FailureKind.ModelError, "line 7")]
+    [InlineData("Console.WriteLine(\"got here\"); int[] a = []; return a[Radius > 0 ? 3 : 0] == 0 ? null : null;", FailureKind.ModelError, "line 8")]
     [InlineData("return null;", FailureKind.ModelError, "returned null")]
     [InlineData("return Voxels.voxSphere(new Library(1f), Vector3.Zero, 10f);", FailureKind.ModelError, "use the Library it is given")]
     [InlineData("return new Voxels(lib);", FailureKind.InvalidOutput, "empty")]

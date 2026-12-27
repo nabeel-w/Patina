@@ -9,7 +9,7 @@ namespace Patina.Protocol;
 
 public static class ProtocolVersion
 {
-    public const int Current = 1;
+    public const int Current = 2;
 }
 
 public static class Methods
@@ -28,6 +28,12 @@ public static class ErrorCodes
     public const int InvalidParams = -32602;
     public const int InternalError = -32603;
     public const int Failed = -32000;
+}
+
+public static class DefaultLimits
+{
+    public const int TimeSeconds = 120;
+    public const int MemoryMb = 4096;
 }
 
 /// <summary>A call, or a notification when it has no id.</summary>
@@ -75,6 +81,16 @@ public sealed record InitializeResult
     public required string PicogkVersion { get; init; }
 }
 
+/// <summary>When to stop a build. Time covers the whole build. Memory covers each process it starts, in MiB.</summary>
+public sealed record Limits
+{
+    [JsonPropertyName("timeSeconds")]
+    public required double TimeSeconds { get; init; }
+
+    [JsonPropertyName("memoryMb")]
+    public required double MemoryMb { get; init; }
+}
+
 /// <summary>Compiles a model, builds it and measures the result.</summary>
 public sealed record BuildParams
 {
@@ -89,6 +105,9 @@ public sealed record BuildParams
 
     [JsonPropertyName("parameters")]
     public required IReadOnlyDictionary<string, double> Parameters { get; init; }
+
+    [JsonPropertyName("limits")]
+    public required Limits Limits { get; init; }
 }
 
 /// <summary>A position in mm.</summary>
@@ -257,6 +276,15 @@ public enum FailureKind
 
     [JsonStringEnumMemberName("invalid_output")]
     InvalidOutput,
+
+    [JsonStringEnumMemberName("too_large")]
+    TooLarge,
+
+    [JsonStringEnumMemberName("timed_out")]
+    TimedOut,
+
+    [JsonStringEnumMemberName("out_of_memory")]
+    OutOfMemory,
 
     [JsonStringEnumMemberName("cancelled")]
     Cancelled,

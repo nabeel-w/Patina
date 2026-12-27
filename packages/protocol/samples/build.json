@@ -12,6 +12,10 @@
       "parameters": {
         "Plate": 6,
         "Wall": 1.6
+      },
+      "limits": {
+        "timeSeconds": 120,
+        "memoryMb": 4096
       }
     }
   }

@@ -1,21 +1,30 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace Patina.Worker;
 
-internal sealed record ChildResult(int ExitCode, string Output, string Errors);
+internal sealed record ChildResult(int ExitCode, string Output, string Errors, bool OutOfMemory);
 
-/// <summary>Runs one of our own programs that sits next to the worker, and stops everything it started when cancelled.</summary>
-internal static class ChildProcess
+/// <summary>
+/// Runs one of our own programs that sits next to the worker. Stops it, and everything it started, when it is cancelled,
+/// uses too much memory or ends.
+/// </summary>
+internal static partial class ChildProcess
 {
     /// <summary>
     /// How long to wait for the last output after a process ends. Something it started may still hold the stream open.
     /// </summary>
     private static readonly TimeSpan LastOutput = TimeSpan.FromSeconds(1);
 
-    public static async Task<ChildResult> Run(string program, string[] arguments, string input, string folder, CancellationToken cancel)
+    /// <summary>How often memory is checked. A program can go over the limit by what it can fill in this time.</summary>
+    private static readonly TimeSpan MemoryCheck = TimeSpan.FromMilliseconds(25);
+
+    public static async Task<ChildResult> Run(
+        string program, string[] arguments, string input, string folder, double memoryMb, CancellationToken cancel)
     {
+        var memoryLimit = (long)(memoryMb * 1024 * 1024);
         cancel.ThrowIfCancellationRequested();
         var file = Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? $"{program}.exe" : program);
         var start = new ProcessStartInfo(file, arguments)
@@ -30,7 +39,7 @@ internal static class ChildProcess
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8,
         };
-        SetEnvironment(start.Environment, folder);
+        SetEnvironment(start.Environment, folder, memoryLimit);
 
         using var process = Process.Start(start)!;
         using var stop = cancel.Register(() => Kill(process));
@@ -46,20 +55,31 @@ internal static class ChildProcess
         {
             // It ended before reading its input. The exit code says why.
         }
-        await process.WaitForExitAsync(CancellationToken.None);
+        var outOfMemory = false;
+        var ended = process.WaitForExitAsync(CancellationToken.None);
+        while (await Task.WhenAny(ended, Task.Delay(MemoryCheck, CancellationToken.None)) != ended)
+        {
+            if (outOfMemory || ProcessMemory.Used(process) <= memoryLimit)
+                continue;
+            outOfMemory = true;
+            Kill(process);
+        }
+        KillGroup(process.Id); // Anything it left running.
         cancel.ThrowIfCancellationRequested();
         await Task.WhenAny(Task.WhenAll(output.Finished, errors.Finished), Task.Delay(LastOutput, CancellationToken.None));
-        return new ChildResult(process.ExitCode, output.ToString(), errors.ToString());
+        return new ChildResult(process.ExitCode, output.ToString(), errors.ToString(), outOfMemory);
     }
 
     // Starts from nothing, so that a key or token in the worker's environment can never reach generated code.
-    private static void SetEnvironment(IDictionary<string, string?> environment, string folder)
+    private static void SetEnvironment(IDictionary<string, string?> environment, string folder, long memoryLimit)
     {
         var windowsFolder = Environment.GetEnvironmentVariable("SystemRoot");
         environment.Clear();
         // The runtime we are using is in <root>/shared/Microsoft.NETCore.App/<version>.
         environment["DOTNET_ROOT"] = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(typeof(object).Assembly.Location)!, "../../.."));
         environment["DOTNET_EnableDiagnostics"] = "0"; // Otherwise .NET opens a debugging channel.
+        // Makes .NET's own memory fail cleanly. Memory used by PicoGK is only caught by watching the process.
+        environment["DOTNET_GCHeapHardLimit"] = $"0x{memoryLimit:X}";
         environment["TMPDIR"] = environment["TEMP"] = environment["TMP"] = folder;
         if (windowsFolder is not null)
             environment["SystemRoot"] = windowsFolder;
@@ -67,6 +87,7 @@ internal static class ChildProcess
 
     private static void Kill(Process process)
     {
+        KillGroup(process.Id);
         try
         {
             process.Kill(entireProcessTree: true);
@@ -81,6 +102,20 @@ internal static class ChildProcess
             Console.Error.WriteLine($"Could not stop everything a build started: {error.Message}");
         }
     }
+
+    /// <summary>
+    /// Stops the group that patina-runner creates for itself. Unlike the process tree, it still holds programs whose
+    /// parent has ended. Does nothing if there is no such group.
+    /// </summary>
+    private static void KillGroup(int id)
+    {
+        const int sigkill = 9;
+        if (!OperatingSystem.IsWindows())
+            _ = kill(-id, sigkill);
+    }
+
+    [LibraryImport("libc")]
+    private static partial int kill(int id, int signal);
 
     /// <summary>Keeps the start of a stream. The rest is read and thrown away.</summary>
     private sealed class CappedText

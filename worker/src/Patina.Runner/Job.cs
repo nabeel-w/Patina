@@ -18,4 +18,7 @@ public static class RunnerExitCodes
 
     /// <summary>The worker went away, so nobody is waiting for the result.</summary>
     public const int Abandoned = 3;
+
+    /// <summary>.NET's own memory reached the limit.</summary>
+    public const int OutOfMemory = 4;
 }

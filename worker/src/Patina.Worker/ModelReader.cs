@@ -21,8 +21,9 @@ internal static class ModelReader
     private const string SeveralDesigns = "PATINA002";
     private const string BadDesign = "PATINA003";
     private const string BadParameter = "PATINA004";
+    private const string BadSize = "PATINA005";
 
-    public static (string TypeName, IReadOnlyList<ModelParameter> Parameters) Read(
+    public static (string TypeName, MaxSize MaxSize, IReadOnlyList<ModelParameter> Parameters) Read(
         CSharpCompilation compilation, SyntaxTree tree, CancellationToken cancel)
     {
         var semantics = compilation.GetSemanticModel(tree);
@@ -56,6 +57,14 @@ internal static class ModelReader
                 $"{design.Name} must be a plain class, not nested or generic, with a public constructor that takes nothing."));
         }
 
+        var declared = design.GetAttributes().FirstOrDefault(it => it.AttributeClass?.ToDisplayString() == typeof(MaxSizeAttribute).FullName);
+        double[] sides = declared is null ? [] : [.. declared.ConstructorArguments.Select(it => it.Value as double? ?? 0)];
+        if (sides.Length != 3 || !sides.All(side => double.IsFinite(side) && side > 0))
+        {
+            errors.Add(ModelCompiler.At(design.Locations[0], BadSize,
+                $"{design.Name} must declare the largest box it can ever fill, in mm, such as \"[MaxSize(60, 40, 60)]\" above the class."));
+        }
+
         var parameters = new List<ModelParameter>();
         // A field in a base class with the same name is hidden, so only the first counts.
         foreach (var field in Fields(design).DistinctBy(it => it.Name))
@@ -71,7 +80,7 @@ internal static class ModelReader
         if (errors.Count > 0)
             throw ModelCompiler.Failure(errors);
 
-        return (design.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat), parameters);
+        return (design.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat), new MaxSize(sides[0], sides[1], sides[2]), parameters);
     }
 
     private static IEnumerable<IFieldSymbol> Fields(INamedTypeSymbol design)

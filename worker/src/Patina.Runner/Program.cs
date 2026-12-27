@@ -6,6 +6,8 @@ using Patina.Runner;
 using Patina.Sdk;
 using PicoGK;
 
+ProcessGroup.Create();
+
 var job = Console.In.ReadLine() is { } line ? JsonSerializer.Deserialize<Job>(line) : null;
 if (job is null)
 {
@@ -41,6 +43,8 @@ try
 catch (Exception error)
 {
     var cause = error is TargetInvocationException { InnerException: { } inner } ? inner : error;
+    if (cause is OutOfMemoryException)
+        return RunnerExitCodes.OutOfMemory;
     Console.Error.WriteLine($"{cause.GetType().Name}: {cause.Message}");
     // Only the model's own lines help whoever wrote it.
     foreach (var frame in new System.Diagnostics.StackTrace(cause, fNeedFileInfo: true).GetFrames())

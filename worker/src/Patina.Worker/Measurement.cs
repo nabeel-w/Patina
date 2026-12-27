@@ -17,10 +17,12 @@ internal static class Measurement
     private sealed record Reply(double VolumeMm3, Bounds? Bounds, string? Error);
 
     public static async Task<(double VolumeMm3, Bounds Bounds)> Run(
-        string vdbPath, string stlPath, float voxelSizeMm, string folder, CancellationToken cancel)
+        string vdbPath, string stlPath, float voxelSizeMm, string folder, double memoryMb, CancellationToken cancel)
     {
         var job = JsonSerializer.Serialize(new Job(vdbPath, stlPath, voxelSizeMm));
-        var result = await ChildProcess.Run("patina-worker", [Command], job, folder, cancel);
+        var result = await ChildProcess.Run("patina-worker", [Command], job, folder, memoryMb, cancel);
+        if (result.OutOfMemory)
+            throw Builder.OutOfMemory("measuring the part", memoryMb);
         // The reply is the last line, in case the native library prints something.
         var last = result.Output.TrimEnd().Split('\n')[^1];
         if (result.ExitCode != 0 || JsonSerializer.Deserialize<Reply>(last) is not { } reply)

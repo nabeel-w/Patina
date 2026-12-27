@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import type { BuildResult, Stage } from "@patina/protocol";
+import { readLimits } from "./project.ts";
 import { GeometryWorker, PatinaError } from "./worker.ts";
 
 export const BUILD_USAGE = `Usage: patina build <model.cs> [options]
@@ -106,9 +107,10 @@ export async function build(options: BuildOptions): Promise<number> {
   };
   process.on("SIGINT", interrupt).on("SIGTERM", interrupt);
   try {
-    worker = await GeometryWorker.start();
     const { modelPath, voxelSizeMm, parameters, out } = options;
-    const running = worker.build({ modelPath, outputFolder: folder, voxelSizeMm, parameters }, (stage) =>
+    const limits = readLimits(modelPath);
+    worker = await GeometryWorker.start();
+    const running = worker.build({ modelPath, outputFolder: folder, voxelSizeMm, parameters, limits }, (stage) =>
       console.error(`${STAGES[stage]}…`),
     );
     cancel = running.cancel;

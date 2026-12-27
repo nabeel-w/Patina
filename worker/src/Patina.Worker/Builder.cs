@@ -8,8 +8,41 @@ namespace Patina.Worker;
 /// <summary>Compiles a model, runs it in a new process, then measures what it saved.</summary>
 public static class Builder
 {
+    // A timer can't be set for longer than about 49 days.
+    private const double LongestSeconds = 7 * 24 * 60 * 60;
+
     public static async Task<BuildResult> Build(BuildParams request, Action<Stage> progress, CancellationToken cancel)
     {
+        var limits = request.Limits;
+        if (!(limits.TimeSeconds is > 0 and <= LongestSeconds))
+            throw new BuildException(FailureKind.InvalidParameter, "The time limit must be more than 0 s and at most 7 days.");
+        if (!(limits.MemoryMb is >= 256 and <= 1024 * 1024))
+            throw new BuildException(FailureKind.InvalidParameter, "The memory limit must be from 256 MB to 1,048,576 MB.");
+
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+        deadline.CancelAfter(TimeSpan.FromSeconds(limits.TimeSeconds));
+        try
+        {
+            return await BuildWithin(request, progress, deadline.Token);
+        }
+        catch (OperationCanceledException) when (!cancel.IsCancellationRequested)
+        {
+            throw new BuildException(FailureKind.TimedOut,
+                $"The build was stopped because it took longer than {limits.TimeSeconds} s. Look for a loop that never ends, " +
+                "use a larger voxel size, or raise the project's time limit.");
+        }
+    }
+
+    internal static BuildException OutOfMemory(string activity, double memoryMb, string? log = null) => new(FailureKind.OutOfMemory,
+        $"The build was stopped because {activity} needed more than {memoryMb} MB of memory. Use a larger voxel size, " +
+        "simplify the model, or raise the project's memory limit.")
+    {
+        Log = log,
+    };
+
+    private static async Task<BuildResult> BuildWithin(BuildParams request, Action<Stage> progress, CancellationToken cancel)
+    {
+        var memoryMb = request.Limits.MemoryMb;
         var voxelSize = (float)request.VoxelSizeMm;
         if (!float.IsFinite(voxelSize) || voxelSize <= 0)
             throw new BuildException(FailureKind.InvalidParameter, "The voxel size must be more than 0 mm. Try 0.5.");
@@ -18,6 +51,7 @@ public static class Builder
         var clock = Stopwatch.StartNew();
         var model = ModelCompiler.Compile(await ReadModel(request.ModelPath, cancel), cancel);
         var parameters = ParameterValues.Resolve(model.Parameters, request.Parameters);
+        SizeLimit.CheckVoxelCount(model.MaxSize, voxelSize, memoryMb);
         var compileSeconds = Lap(clock);
 
         // Generated code only ever writes to its own folder inside this one. Finished files are moved out of it.
@@ -31,13 +65,14 @@ public static class Builder
             var run = Directory.CreateDirectory(Path.Combine(temporary, "run")).FullName;
             var vdb = Path.Combine(run, "part.vdb");
             var log = await RunModel(
-                new Job(assembly, model.TypeName, vdb, voxelSize, parameters.ToDictionary(it => it.Name, it => it.Value)), run, cancel);
+                new Job(assembly, model.TypeName, vdb, voxelSize, parameters.ToDictionary(it => it.Name, it => it.Value)), run, memoryMb, cancel);
             var buildSeconds = Lap(clock);
 
             progress(Stage.Measure);
             var measured = Directory.CreateDirectory(Path.Combine(temporary, "measured")).FullName;
             var stl = Path.Combine(measured, "part.stl");
-            var (volume, bounds) = await Measurement.Run(vdb, stl, voxelSize, measured, cancel);
+            var (volume, bounds) = await Measurement.Run(vdb, stl, voxelSize, measured, memoryMb, cancel);
+            SizeLimit.CheckPart(model.MaxSize, bounds, voxelSize);
 
             var (vdbPath, stlPath) = Publish(vdb, stl, request.OutputFolder);
             return new BuildResult
@@ -76,9 +111,11 @@ public static class Builder
     }
 
     /// <summary>Returns what the model printed. Nothing in it is trusted.</summary>
-    private static async Task<string> RunModel(Job job, string folder, CancellationToken cancel)
+    private static async Task<string> RunModel(Job job, string folder, double memoryMb, CancellationToken cancel)
     {
-        var result = await ChildProcess.Run("patina-runner", [], JsonSerializer.Serialize(job), folder, cancel);
+        var result = await ChildProcess.Run("patina-runner", [], JsonSerializer.Serialize(job), folder, memoryMb, cancel);
+        if (result.OutOfMemory || result.ExitCode == RunnerExitCodes.OutOfMemory)
+            throw OutOfMemory("the model", memoryMb, result.Output);
         if (result.ExitCode == RunnerExitCodes.ModelError)
         {
             throw new BuildException(FailureKind.ModelError, $"The model stopped with an error.\n{result.Errors.TrimEnd()}")
