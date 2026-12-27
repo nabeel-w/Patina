@@ -6,7 +6,7 @@ This file is for agents working **on** Patina. For the design agent **inside** P
 
 ## Current state
 
-**Foundations.** The build works in every language, but there are no features yet. `packages/core`, `packages/protocol`, `worker/` and `sandbox/` are skeletons that only report their versions. `apps/`, `packages/ui` and `bench/` do not exist yet. Check that something exists before you refer to it, and update this file when you add it. Documents mostly describe **planned** work: never describe a planned feature as working. When you finish one, update "What works today" in the README.
+**Foundations.** The build works in every language, but there are no features yet. `packages/core`, `packages/protocol`, `worker/src/Patina.Worker` and `sandbox/` are skeletons that only report their versions. `worker/src/Patina.Checks` has the material list, and must not depend on PicoGK or `Patina.Worker`. `apps/`, `packages/ui` and `bench/` do not exist yet. Check that something exists before you refer to it, and update this file when you add it. Documents mostly describe **planned** work: never describe a planned feature as working. When you finish one, update "What works today" in the README.
 
 ## Read before you start
 

@@ -1,6 +1,6 @@
 # Simulation-driven design
 
-> **Status: proposed. Nothing on this page is built yet.** It is planned for milestone [M2](roadmap.md#m2-simulation). For what works today, see the [README](../README.md#what-works-today).
+> **Status: proposed. Only the [material list](#material-properties) on this page is built.** It is planned for milestone [M2](roadmap.md#m2-simulation). For what works today, see the [README](../README.md#what-works-today).
 
 Finite Element Analysis (FEA) divides a part into small elements and calculates how it responds to loads. This page plans how Patina will use FEA to improve a design, not only to approve or reject it.
 
@@ -126,22 +126,25 @@ Solvers sit behind one small interface inside the geometry worker, so one can be
 | Thermal conductivity | W/(m·K) | Temperature |
 | Thermal expansion | 1/K | Stress from temperature (M5) |
 
-A proposed format, with values left out on purpose:
+The starter list is **built**, in [materials.yaml](../worker/src/Patina.Checks/Materials/materials.yaml), but nothing uses it yet. Users add their own materials in a separate file with the same format:
 
 ```yaml
-name: AlSi10Mg
-condition: laser powder bed, stress relieved
-direction: weakest          # which test direction the values describe
-properties:
-  youngs_modulus: { value: …, unit: MPa, source: … }
-  yield_strength: { value: …, unit: MPa, source: … }
+materials:
+  - id: my-pla                # must not repeat a starter id
+    name: PLA from our printer
+    properties:
+      yield_strength:
+        value: 41             # example only
+        unit: MPa
+        condition: printed upright, 0.2 mm layers, 23 °C
+        source: own tensile test, 5 samples
 ```
 
 - **Every value needs a source and a condition.** A missing property makes the check inconclusive. Patina never guesses one.
 - **Printed parts are weaker in some directions.** M2 treats materials as the same in all directions and uses the weakest published value. Direction-dependent materials would come later.
 - **Units are converted in one place.** The solver works in mm, N and MPa, which makes its matching unit of mass the tonne. A density entered in kg/m³ must be multiplied by 10⁻¹². Mistakes here are easy to make and hard to notice, so this gets its own tests.
 
-The starter list is tracked in [#26](https://github.com/nabeel-w/Patina/issues/26).
+The starter list was added in [#26](https://github.com/nabeel-w/Patina/issues/26). It has no Poisson's ratio for AlSi10Mg, 316L, heat-treated Ti-6Al-4V, PLA or PETG, because we found no source we could trust and check. Until those are filled, simulating these materials is inconclusive unless the user supplies a value.
 
 ## Boundary conditions
 
