@@ -1,0 +1,95 @@
+# @patina/requirements
+
+Reads, validates and approves `requirements.yaml`, the contract every design is measured against ([#19](https://github.com/nabeel-w/Patina/issues/19)).
+
+There is no command or interface for this yet. The terminal app ([#39](https://github.com/nabeel-w/Patina/issues/39)) and the tools ([#31](https://github.com/nabeel-w/Patina/issues/31)) will use it.
+
+## The file
+
+```yaml
+material: alsi10mg-lpbf-stress-relieved   # an id from the material list, never its properties
+loads:
+  - name: shelf load
+    region: load_face             # a region the model names
+    force: [0, 0, -500]           # total force on the region, x, y and z
+    unit: N
+    source: 50 kg shelf, rounded up to 500 N
+supports:
+  - region: bolt_holes
+    fixed: all                    # or a list of directions, such as [x, z]
+requirements:
+  - { check: mass,            max: 120, unit: g }
+  - { check: safety_factor,   min: 2.0, load: shelf load }
+  - { check: min_wall,        min: 1.5, unit: mm }
+  - { check: overhang_angle,  min: 45,  unit: deg }
+```
+
+- A load has either `force: [x, y, z]` or `pressure: …`, and always a `unit`. A positive pressure pushes into the surface, and a negative one pulls outwards, like suction.
+- Every limit has a `unit`, except a safety factor, which is a plain number.
+- `source` is optional free text on loads, supports and requirements, saying where a value came from.
+- Regions and materials are names only. A material is referred to by its id in the [material list](../../worker/src/Patina.Checks/Materials/materials.yaml). When the model's regions or the material ids are passed in, unknown names are errors, with the closest real names suggested.
+
+### Checks
+
+| Check | Limit | Unit | Needs a load case | Can name a region |
+| --- | --- | --- | --- | --- |
+| `mass` | `min`, `max` | mass | No | No |
+| `size` | `max: [x, y, z]` | length | No | No |
+| `single_body` | none | | No | No |
+| `min_wall` | `min` | length | No | Yes |
+| `min_gap` | `min` | length | No | Yes |
+| `overhang_angle` | `min`, 0 to 90 | angle | No | No |
+| `trapped_powder` | none | | No | No |
+| `safety_factor` | `min`, at least 1 | none | Yes | No |
+| `max_stress` | `max` | stress | Yes | Yes |
+| `deflection` | `max` | length | Yes | Yes |
+| `stiffness` | `min` | stiffness | Yes | No |
+
+This is what the file accepts. **None of these checks is built yet.** See [verification](../../docs/verification.md) and [simulation](../../docs/simulation.md) for when each is planned.
+
+### Units
+
+Values are converted to Patina's working units in one place, [`units.ts`](src/units.ts), using exact factors from NIST Special Publication 811.
+
+| Dimension | Working unit | Also accepted |
+| --- | --- | --- |
+| Length | mm | µm (either way of typing µ), um, cm, m, in |
+| Mass | kg | mg, g, lb |
+| Force | N | kN, lbf |
+| Stress or pressure | MPa | Pa, kPa, N/mm^2, N/mm², GPa, bar, psi, ksi |
+| Angle | deg | rad |
+| Stiffness | N/mm | kN/mm, N/m, lbf/in |
+
+Units are case sensitive, so `Mpa` is an error that suggests `MPa`.
+
+## Errors
+
+Every mistake gives a line, a column, the problem and a suggested fix. All mistakes are reported at once, in line order.
+
+```text
+requirements.yaml:6:14: There is no check called "mas". Did you mean "mass"?
+requirements.yaml:8:29: "1.5 mm" isn't a number. Write the number and the unit separately, as in "min: 1.5, unit: mm".
+requirements.yaml:9:35: This limit can't be met: for "overhang_angle", an angle to the build plate is from 0 to 90 deg. Correct the value (in deg), or check that the unit is right.
+```
+
+Errors include unknown checks, keys, units and load cases, missing units, limits that can't be met (zero walls, a minimum above the maximum, a safety factor below 1), loads with no supports, duplicates, and YAML that doesn't parse.
+
+## Proposals and approval
+
+An agent can only **propose** a new file. Proposals are kept apart from the approved file, and only a separate **approve** step applies one.
+
+```text
+requirements.yaml               approved by the user. Only approve() writes it
+requirements-history.jsonl      one line per approval or rejection: who, when, why and what changed
+.patina/proposals/<id>.json     waiting for the user's decision
+```
+
+- Each change is described in words and marked **looser**, **stricter** or **unclear**, so a loosened limit or a smaller load stands out. A load that moves to another region or turns is unclear, because it may make the part easier to pass.
+- Approval names the hash of the proposed text the user was shown, and is refused if the proposal has changed since. It is also refused if the approved file has changed since the proposal was made, so it can't undo a newer edit.
+- Approval works out the changes again from the two files, and refuses a proposal whose stored changes don't match. A damaged proposal file gives a clear error and can still be rejected.
+
+Keeping `approve` out of the agent's reach is the job of the tools ([#31](https://github.com/nabeel-w/Patina/issues/31)). This package only makes the two steps separate.
+
+## Tested
+
+`bun test packages/requirements` covers parsing, every error above, unit conversion against NIST values, change descriptions, and the store on a temporary folder. It has not been used by any other part of Patina yet.

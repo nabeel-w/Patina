@@ -1,0 +1,874 @@
+// Reads and validates requirements.yaml. Every mistake becomes an error with a line, the problem and a suggested fix.
+import { isAlias, isMap, isScalar, isSeq, LineCounter, type Node, parseDocument, type YAMLMap } from "yaml";
+import { type CheckDefinition, checks } from "./checks.ts";
+import { didYouMean } from "./suggest.ts";
+import { type Dimension, dimensionNames, lookupUnit, unitsFor, workingUnits } from "./units.ts";
+
+export interface RequirementsError {
+  /** Line in the file, counting from 1. */
+  line: number;
+  /** Column in the file, counting from 1. */
+  column: number;
+  /** Where in the file's structure, for example `requirements[2].max`. */
+  path: string;
+  problem: string;
+  fix: string;
+}
+
+/** A number as written, and the same value in Patina's working unit (see units.ts). */
+export interface Quantity {
+  value: number;
+  /** As written. Empty for a plain number such as a safety factor. */
+  unit: string;
+  working: number;
+}
+
+export interface VectorQuantity {
+  value: Vector;
+  unit: string;
+  working: Vector;
+}
+
+export type Vector = [number, number, number];
+export type Axis = "x" | "y" | "z";
+
+interface Sourced {
+  /** Where a value came from, such as a standard or a hand calculation. Free text. */
+  source?: string;
+  /** Line in the file where the entry starts. */
+  line: number;
+}
+
+export interface ForceLoad extends Sourced {
+  name: string;
+  region: string;
+  kind: "force";
+  /** Total force on the region, in N once converted. */
+  force: VectorQuantity;
+}
+
+export interface PressureLoad extends Sourced {
+  name: string;
+  region: string;
+  kind: "pressure";
+  /** Pressure into the surface, in MPa once converted. A negative pressure pulls the surface outwards, like suction. */
+  pressure: Quantity;
+}
+
+export type Load = ForceLoad | PressureLoad;
+
+export interface Support extends Sourced {
+  region: string;
+  /** Directions in which the region can't move. */
+  fixed: Axis[];
+}
+
+export interface Requirement extends Sourced {
+  check: string;
+  min?: Quantity | VectorQuantity;
+  max?: Quantity | VectorQuantity;
+  load?: string;
+  region?: string;
+}
+
+export interface Requirements {
+  /** Id of the material the limits were set for, from the material list. Its properties live there, never here. */
+  material?: string;
+  loads: Load[];
+  supports: Support[];
+  requirements: Requirement[];
+}
+
+export interface ParseOptions {
+  /** Region names the model defines. When given, any other region is an error. */
+  regions?: Iterable<string>;
+  /** Material ids from the material list (worker/src/Patina.Checks/Materials). When given, any other material is an error. */
+  materials?: Iterable<string>;
+}
+
+export type ParseResult = { ok: true; value: Requirements } | { ok: false; errors: RequirementsError[] };
+
+const topLevelKeys = ["material", "loads", "supports", "requirements"];
+const loadKeys = ["name", "region", "force", "pressure", "unit", "source"];
+const supportKeys = ["region", "fixed", "source"];
+const requirementKeys = ["check", "min", "max", "unit", "load", "region", "source"];
+const axes: Axis[] = ["x", "y", "z"];
+const regionPattern = /^[A-Za-z][A-Za-z0-9_-]*$/;
+
+const example = [
+  "requirements:",
+  "  - { check: mass, max: 120, unit: g }",
+  "  - { check: min_wall, min: 1.5, unit: mm }",
+].join("\n");
+
+class Reader {
+  readonly errors: RequirementsError[] = [];
+  readonly lines = new LineCounter();
+
+  error(node: Node | null | undefined, fallback: Node | null | undefined, path: string, problem: string, fix: string) {
+    const offset = node?.range?.[0] ?? fallback?.range?.[0] ?? 0;
+    const { line, col } = this.lines.linePos(offset);
+    this.errors.push({ line, column: col, path, problem, fix });
+  }
+
+  /** The entries of a mapping, with unknown keys reported. */
+  entries(node: Node, path: string, known: string[], what: string): Map<string, Node | null> | undefined {
+    if (isAlias(node)) {
+      this.error(
+        node,
+        undefined,
+        path,
+        "Anchors and aliases (& and *) aren't supported.",
+        "Write the value out in full.",
+      );
+      return undefined;
+    }
+    if (!isMap(node)) {
+      this.error(
+        node,
+        undefined,
+        path,
+        `Each ${what} must be a set of "key: value" pairs.`,
+        `Write it like this: ${hint(what)}`,
+      );
+      return undefined;
+    }
+    const result = new Map<string, Node | null>();
+    for (const pair of (node as YAMLMap<Node, Node | null>).items) {
+      const key = pair.key;
+      if (!isScalar(key) || typeof key.value !== "string") {
+        this.error(key, node, path, "A key must be a plain word.", `Use one of: ${known.join(", ")}.`);
+        continue;
+      }
+      if (!known.includes(key.value)) {
+        const suggestion = didYouMean(key.value, known);
+        this.error(
+          key,
+          node,
+          `${path}.${key.value}`,
+          `"${key.value}" isn't something ${articled(what)} can have.`,
+          suggestion || `Use one of: ${known.join(", ")}.`,
+        );
+        continue;
+      }
+      result.set(key.value, pair.value ?? null);
+    }
+    return result;
+  }
+
+  list(node: Node | null | undefined, parent: Node, path: string, what: string): Node[] | undefined {
+    if (node == null || (isScalar(node) && node.value === null)) return [];
+    if (!isSeq(node)) {
+      this.error(
+        node,
+        parent,
+        path,
+        `"${path}" must be a list of ${what}s.`,
+        `Start each ${what} on a new line with "- ".`,
+      );
+      return undefined;
+    }
+    return node.items as Node[];
+  }
+
+  text(node: Node | null | undefined, parent: Node, path: string, what: string): string | undefined {
+    if (node == null || (isScalar(node) && node.value === null)) {
+      this.error(node, parent, path, `The ${what} is missing.`, `Add "${path.split(".").pop()}: …".`);
+      return undefined;
+    }
+    if (!isScalar(node) || typeof node.value !== "string" || node.value.trim() === "") {
+      this.error(node, parent, path, `The ${what} must be text.`, `Write the ${what} after the colon.`);
+      return undefined;
+    }
+    if (node.value !== node.value.trim() || node.value.includes("\n")) {
+      this.error(
+        node,
+        parent,
+        path,
+        `The ${what} has extra spaces or line breaks.`,
+        "Write it on one line, without spaces at either end.",
+      );
+      return undefined;
+    }
+    return node.value;
+  }
+
+  name(
+    node: Node | null | undefined,
+    parent: Node,
+    path: string,
+    what: "region" | "material",
+    known: Set<string> | undefined,
+  ): string | undefined {
+    if (isMap(node) || isSeq(node)) {
+      const fix =
+        what === "material"
+          ? "Refer to the material by its id in the material list, such as alsi10mg-lpbf-as-built. Its properties belong there, with their sources."
+          : "Refer to the region by the name the model gives it, such as bolt_holes.";
+      this.error(node, parent, path, `The ${what} must be a name, not a list of values.`, fix);
+      return undefined;
+    }
+    const value = this.text(node, parent, path, `${what} name`);
+    if (value === undefined) return undefined;
+    if (what === "region" && !regionPattern.test(value)) {
+      const underscored = value.replace(/\s+/g, "_");
+      this.error(
+        node,
+        parent,
+        path,
+        `"${value}" isn't a valid region name.`,
+        regionPattern.test(underscored)
+          ? `Use "${underscored}". Region names have no spaces.`
+          : "Region names start with a letter and use only letters, digits, _ and -, such as bolt_holes.",
+      );
+      return undefined;
+    }
+    if (known && !known.has(value)) {
+      const suggestion = didYouMean(value, known);
+      const listed = [...known].join(", ") || "none";
+      this.error(
+        node,
+        parent,
+        path,
+        `There is no ${what} called "${value}".`,
+        suggestion ||
+          `Use one of the ${what === "region" ? "names the model defines" : "ids in the material list"}: ${listed}.`,
+      );
+      return undefined;
+    }
+    return value;
+  }
+
+  number(node: Node | null | undefined, parent: Node, path: string): number | undefined {
+    if (isScalar(node) && typeof node.value === "number") {
+      if (Number.isFinite(node.value)) return node.value;
+      this.error(node, parent, path, `${String(node.value)} isn't a usable number.`, "Use a finite number.");
+      return undefined;
+    }
+    if (isScalar(node) && typeof node.value === "string") {
+      // A number followed by a unit that contains at least one letter or symbol, such as "1.5 mm" or "2kN".
+      const match = /^\s*(-?\d+(?:\.\d+)?(?:e-?\d+)?)\s*([^\s\d.][^\s]*)\s*$/i.exec(node.value);
+      const fix = match
+        ? `Write the number and the unit separately, as in "${path.split(".").pop()}: ${match[1]}, unit: ${match[2]}".`
+        : "Write a number, such as 1.5.";
+      this.error(node, parent, path, `"${node.value}" isn't a number.`, fix);
+      return undefined;
+    }
+    this.error(node, parent, path, "A number is missing.", "Write a number, such as 1.5.");
+    return undefined;
+  }
+
+  vector(node: Node | null | undefined, parent: Node, path: string): Vector | undefined {
+    if (!isSeq(node) || node.items.length !== 3) {
+      this.error(
+        node,
+        parent,
+        path,
+        "This needs three numbers, one each for x, y and z.",
+        'Write it as "[x, y, z]", such as [0, 0, -500].',
+      );
+      return undefined;
+    }
+    const values = (node.items as Node[]).map((item, index) => this.number(item, node, `${path}[${index}]`));
+    if (values.some((value) => value === undefined)) return undefined;
+    return values as Vector;
+  }
+}
+
+function hint(what: string): string {
+  switch (what) {
+    case "load":
+      return "{ name: shelf load, region: load_face, force: [0, 0, -500], unit: N }";
+    case "support":
+      return "{ region: bolt_holes, fixed: all }";
+    case "requirement":
+      return "{ check: mass, max: 120, unit: g }";
+    default:
+      return example;
+  }
+}
+
+function articled(what: string): string {
+  return what === "file" ? "the file" : `a ${what}`;
+}
+
+function setOf(values: Iterable<string> | undefined): Set<string> | undefined {
+  return values === undefined ? undefined : new Set(values);
+}
+
+/** Reads requirements.yaml. On success every value is checked and converted; on failure every problem found is listed. */
+export function parseRequirements(text: string, options: ParseOptions = {}): ParseResult {
+  const reader = new Reader();
+  const document = parseDocument(text, { lineCounter: reader.lines, prettyErrors: false, uniqueKeys: true });
+  for (const error of [...document.errors, ...document.warnings]) {
+    const { line, col } = reader.lines.linePos(error.pos[0]);
+    const duplicate = error.code === "DUPLICATE_KEY";
+    reader.errors.push({
+      line,
+      column: col,
+      path: "",
+      problem: duplicate
+        ? "The same key appears twice in one place."
+        : `The file isn't valid YAML: ${firstLine(error.message)}`,
+      fix: duplicate
+        ? "Keep one of them."
+        : "Check the indentation and punctuation on this line and the one before it.",
+    });
+  }
+  if (reader.errors.length > 0) return { ok: false, errors: sorted(reader.errors) };
+
+  const root = document.contents as Node | null;
+  if (root == null || (isScalar(root) && root.value === null)) {
+    reader.errors.push({
+      line: 1,
+      column: 1,
+      path: "",
+      problem: "The file is empty.",
+      fix: `Add at least one requirement, for example:\n${example}`,
+    });
+    return { ok: false, errors: reader.errors };
+  }
+
+  const top = reader.entries(root, "", topLevelKeys, "file");
+  if (!top) return { ok: false, errors: sorted(reader.errors) };
+
+  const regions = setOf(options.regions);
+  const result: Requirements = { loads: [], supports: [], requirements: [] };
+
+  if (top.has("material")) {
+    const material = reader.name(top.get("material"), root, "material", "material", setOf(options.materials));
+    if (material !== undefined) result.material = material;
+  }
+
+  // Names of every load written, including any with errors, so requirements naming them aren't reported twice.
+  const declaredLoads = new Set<string>();
+  result.loads = readLoads(reader, top.get("loads"), root, regions, declaredLoads);
+  const supportsNode = top.get("supports");
+  result.supports = readSupports(reader, supportsNode, root, regions);
+  const supportsWritten = isSeq(supportsNode) && supportsNode.items.length > 0;
+  if (declaredLoads.size > 0 && !supportsWritten) {
+    reader.error(
+      top.get("loads"),
+      root,
+      "loads",
+      "There are loads but no supports, so nothing holds the part still.",
+      'Add a "supports" list naming the regions that are held, such as { region: bolt_holes, fixed: all }.',
+    );
+  }
+
+  if (!top.has("requirements")) {
+    reader.error(
+      root,
+      undefined,
+      "requirements",
+      "There is no requirements list.",
+      `Add one, for example:\n${example}`,
+    );
+  } else {
+    result.requirements = readRequirements(reader, top.get("requirements"), root, result.loads, declaredLoads, regions);
+  }
+
+  return reader.errors.length > 0 ? { ok: false, errors: sorted(reader.errors) } : { ok: true, value: result };
+}
+
+function readLoads(
+  reader: Reader,
+  node: Node | null | undefined,
+  root: Node,
+  regions: Set<string> | undefined,
+  names: Set<string>,
+): Load[] {
+  const items = reader.list(node, root, "loads", "load");
+  if (!items) return [];
+  const loads: Load[] = [];
+  items.forEach((item, index) => {
+    const path = `loads[${index}]`;
+    const before = reader.errors.length;
+    const fields = reader.entries(item, path, loadKeys, "load");
+    // After an unknown key, the rest of this entry would only give confusing follow-on errors.
+    if (!fields || reader.errors.length > before) return;
+    const name = reader.text(fields.get("name"), item, `${path}.name`, "load name");
+    const region = reader.name(fields.get("region"), item, `${path}.region`, "region", regions);
+    const source = optionalText(reader, fields, item, path);
+    if (name !== undefined && names.has(name)) {
+      reader.error(
+        fields.get("name"),
+        item,
+        `${path}.name`,
+        `Two loads are called "${name}".`,
+        "Give each load its own name.",
+      );
+    }
+    if (name !== undefined) names.add(name);
+
+    const hasForce = fields.has("force");
+    const hasPressure = fields.has("pressure");
+    if (hasForce === hasPressure) {
+      reader.error(
+        item,
+        undefined,
+        path,
+        hasForce ? "A load can't have both a force and a pressure." : "The load has no force or pressure.",
+        hasForce
+          ? "Split it into two loads with different names."
+          : 'Add "force: [x, y, z]" with "unit: N", or "pressure: …" with "unit: MPa".',
+      );
+      return;
+    }
+    const dimension: Dimension = hasForce ? "force" : "stress";
+    const unit = readUnit(reader, fields, item, path, dimension, true);
+    const line = reader.lines.linePos(item.range?.[0] ?? 0).line;
+
+    if (hasForce) {
+      const value = reader.vector(fields.get("force"), item, `${path}.force`);
+      if (value?.every((component) => component === 0)) {
+        reader.error(
+          fields.get("force"),
+          item,
+          `${path}.force`,
+          "The force is zero.",
+          "Give the force's size and direction, or remove the load.",
+        );
+        return;
+      }
+      if (name === undefined || region === undefined || unit === undefined || value === undefined) return;
+      const factor = unit.factor;
+      const working = value.map((component) => component * factor) as Vector;
+      loads.push({
+        name,
+        region,
+        kind: "force",
+        force: { value, unit: unit.unit, working },
+        ...withSource(source),
+        line,
+      });
+      return;
+    }
+    const value = reader.number(fields.get("pressure"), item, `${path}.pressure`);
+    if (value === 0) {
+      reader.error(
+        fields.get("pressure"),
+        item,
+        `${path}.pressure`,
+        "The pressure is zero.",
+        "Give the pressure, or remove the load.",
+      );
+      return;
+    }
+    if (name === undefined || region === undefined || unit === undefined || value === undefined) return;
+    loads.push({
+      name,
+      region,
+      kind: "pressure",
+      pressure: { value, unit: unit.unit, working: value * unit.factor },
+      ...withSource(source),
+      line,
+    });
+  });
+  return loads;
+}
+
+function readSupports(
+  reader: Reader,
+  node: Node | null | undefined,
+  root: Node,
+  regions: Set<string> | undefined,
+): Support[] {
+  const items = reader.list(node, root, "supports", "support");
+  if (!items) return [];
+  const supports: Support[] = [];
+  const seen = new Set<string>();
+  items.forEach((item, index) => {
+    const path = `supports[${index}]`;
+    const before = reader.errors.length;
+    const fields = reader.entries(item, path, supportKeys, "support");
+    // After an unknown key, the rest of this entry would only give confusing follow-on errors.
+    if (!fields || reader.errors.length > before) return;
+    const region = reader.name(fields.get("region"), item, `${path}.region`, "region", regions);
+    const source = optionalText(reader, fields, item, path);
+    if (region !== undefined && seen.has(region)) {
+      reader.error(
+        fields.get("region"),
+        item,
+        `${path}.region`,
+        `The region "${region}" is supported twice.`,
+        "Combine them into one support.",
+      );
+      return;
+    }
+    if (region !== undefined) seen.add(region);
+    const fixed = readFixed(reader, fields.get("fixed"), item, `${path}.fixed`);
+    if (region === undefined || fixed === undefined) return;
+    supports.push({ region, fixed, ...withSource(source), line: reader.lines.linePos(item.range?.[0] ?? 0).line });
+  });
+  return supports;
+}
+
+function readFixed(reader: Reader, node: Node | null | undefined, parent: Node, path: string): Axis[] | undefined {
+  const fix = 'Use "fixed: all", or list the directions that can\'t move, such as "fixed: [x, z]".';
+  if (isScalar(node) && node.value === "all") return [...axes];
+  if (!isSeq(node) || node.items.length === 0) {
+    reader.error(node, parent, path, "The support doesn't say which directions are held.", fix);
+    return undefined;
+  }
+  const fixed: Axis[] = [];
+  for (const item of node.items as Node[]) {
+    const value = isScalar(item) ? item.value : undefined;
+    if (typeof value !== "string" || !axes.includes(value as Axis)) {
+      reader.error(item, node, path, `"${String(value ?? "")}" isn't a direction.`, "Use x, y or z.");
+      return undefined;
+    }
+    if (fixed.includes(value as Axis)) {
+      reader.error(item, node, path, `The direction "${value}" is listed twice.`, "List each direction once.");
+      return undefined;
+    }
+    fixed.push(value as Axis);
+  }
+  return axes.filter((axis) => fixed.includes(axis));
+}
+
+function readRequirements(
+  reader: Reader,
+  node: Node | null | undefined,
+  root: Node,
+  loads: Load[],
+  declaredLoads: Set<string>,
+  regions: Set<string> | undefined,
+): Requirement[] {
+  const items = reader.list(node, root, "requirements", "requirement");
+  if (!items) return [];
+  if (items.length === 0) {
+    reader.error(
+      node,
+      root,
+      "requirements",
+      "The requirements list is empty.",
+      `Add at least one, for example:\n${example}`,
+    );
+    return [];
+  }
+  const loadNames = loads.map((load) => load.name);
+  const result: Requirement[] = [];
+  const seen = new Set<string>();
+  items.forEach((item, index) => {
+    const path = `requirements[${index}]`;
+    const before = reader.errors.length;
+    const fields = reader.entries(item, path, requirementKeys, "requirement");
+    // After an unknown key, the rest of this entry would only give confusing follow-on errors.
+    if (!fields || reader.errors.length > before) return;
+    const checkNode = fields.get("check");
+    const check = reader.text(checkNode, item, `${path}.check`, "check name");
+    if (check === undefined) return;
+    const definition = checks[check];
+    if (!definition) {
+      const suggestion = didYouMean(check, Object.keys(checks));
+      reader.error(
+        checkNode,
+        item,
+        `${path}.check`,
+        `There is no check called "${check}".`,
+        suggestion || `Use one of: ${Object.keys(checks).join(", ")}.`,
+      );
+      return;
+    }
+    const requirement = readRequirement(
+      reader,
+      fields,
+      item,
+      path,
+      check,
+      definition,
+      loadNames,
+      declaredLoads,
+      regions,
+    );
+    if (!requirement) return;
+    const key = requirementKey(requirement);
+    if (seen.has(key)) {
+      reader.error(
+        item,
+        undefined,
+        path,
+        `The "${check}" check is listed twice${requirement.load ? ` for "${requirement.load}"` : ""}${requirement.region ? ` on "${requirement.region}"` : ""}.`,
+        "Keep one, or give each a different load or region.",
+      );
+      return;
+    }
+    seen.add(key);
+    result.push(requirement);
+  });
+  return result;
+}
+
+function readRequirement(
+  reader: Reader,
+  fields: Map<string, Node | null>,
+  item: Node,
+  path: string,
+  check: string,
+  definition: CheckDefinition,
+  loadNames: string[],
+  declaredLoads: Set<string>,
+  regions: Set<string> | undefined,
+): Requirement | undefined {
+  let valid = true;
+  const line = reader.lines.linePos(item.range?.[0] ?? 0).line;
+  const requirement: Requirement = { check, line };
+  const source = optionalText(reader, fields, item, path);
+  if (source !== undefined) requirement.source = source;
+
+  // Load case.
+  if (definition.load === "required") {
+    if (!fields.has("load")) {
+      reader.error(
+        item,
+        undefined,
+        path,
+        `The "${check}" check needs a load case.`,
+        loadNames.length > 0
+          ? `Add "load: ${loadNames[0]}"${loadNames.length > 1 ? `, or another of: ${loadNames.join(", ")}` : ""}.`
+          : 'Add a "loads" list, then name one here with "load: …".',
+      );
+      valid = false;
+    } else {
+      const load = reader.text(fields.get("load"), item, `${path}.load`, "load name");
+      if (load !== undefined && !loadNames.includes(load) && declaredLoads.has(load)) {
+        valid = false; // The load itself has errors, which are already reported.
+      } else if (load !== undefined && !loadNames.includes(load)) {
+        const suggestion = didYouMean(load, declaredLoads);
+        reader.error(
+          fields.get("load"),
+          item,
+          `${path}.load`,
+          `There is no load called "${load}".`,
+          suggestion || (loadNames.length > 0 ? `Use one of: ${loadNames.join(", ")}.` : 'Add it to the "loads" list.'),
+        );
+        valid = false;
+      } else if (load === undefined) {
+        valid = false;
+      } else {
+        requirement.load = load;
+      }
+    }
+  } else if (fields.has("load")) {
+    reader.error(
+      fields.get("load"),
+      item,
+      `${path}.load`,
+      `The "${check}" check doesn't use a load case.`,
+      'Remove "load".',
+    );
+    valid = false;
+  }
+
+  // Region.
+  if (fields.has("region")) {
+    if (!definition.region) {
+      reader.error(
+        fields.get("region"),
+        item,
+        `${path}.region`,
+        `The "${check}" check applies to the whole part.`,
+        'Remove "region".',
+      );
+      valid = false;
+    } else {
+      const region = reader.name(fields.get("region"), item, `${path}.region`, "region", regions);
+      if (region === undefined) valid = false;
+      else requirement.region = region;
+    }
+  }
+
+  // Limits.
+  const given = (["min", "max"] as const).filter((limit) => fields.has(limit));
+  if (definition.limits.length === 0) {
+    for (const key of [...given, ...(fields.has("unit") ? ["unit" as const] : [])]) {
+      reader.error(
+        fields.get(key),
+        item,
+        `${path}.${key}`,
+        `The "${check}" check passes or fails on its own and takes no limit.`,
+        `Remove "${key}".`,
+      );
+      valid = false;
+    }
+    return valid ? requirement : undefined;
+  }
+  for (const limit of given) {
+    if (!definition.limits.includes(limit)) {
+      const other = limit === "min" ? "max" : "min";
+      reader.error(
+        fields.get(limit),
+        item,
+        `${path}.${limit}`,
+        `The "${check}" check takes only a ${other === "min" ? "minimum" : "maximum"}.`,
+        `Use "${other}:" instead of "${limit}:".`,
+      );
+      valid = false;
+    }
+  }
+  if (given.length === 0) {
+    const names = definition.limits.map((limit) => `"${limit}"`).join(" or ");
+    reader.error(item, undefined, path, `The "${check}" check has no limit.`, `Add ${names}.`);
+    return undefined;
+  }
+
+  // Read the numbers before the unit, so "min: 1.5 mm" gets the more useful error.
+  let numbersValid = true;
+  const values: Partial<Record<"min" | "max", number | Vector>> = {};
+  for (const limit of given.filter((name) => definition.limits.includes(name))) {
+    const value =
+      definition.shape === "vector"
+        ? reader.vector(fields.get(limit), item, `${path}.${limit}`)
+        : reader.number(fields.get(limit), item, `${path}.${limit}`);
+    if (value === undefined) numbersValid = false;
+    else values[limit] = value;
+  }
+  if (!numbersValid) return undefined;
+
+  const dimension = definition.dimension ?? "ratio";
+  const unit = readUnit(reader, fields, item, path, dimension, false);
+  if (unit === undefined) return undefined;
+
+  const quantities: Partial<Record<"min" | "max", Quantity | VectorQuantity>> = {};
+  for (const [limit, value] of Object.entries(values) as ["min" | "max", number | Vector][]) {
+    const working = Array.isArray(value)
+      ? (value.map((component) => component * unit.factor) as Vector)
+      : value * unit.factor;
+    const components = Array.isArray(working) ? working : [working];
+    if (!components.every((component) => withinBound(component, definition))) {
+      boundError(reader, fields.get(limit), item, `${path}.${limit}`, check, definition, unit.unit);
+      valid = false;
+      continue;
+    }
+    quantities[limit] = Array.isArray(value)
+      ? { value, unit: unit.unit, working: working as Vector }
+      : { value, unit: unit.unit, working: working as number };
+  }
+  const { min, max } = quantities;
+  if (min && max && !Array.isArray(min.working) && !Array.isArray(max.working) && min.working > max.working) {
+    reader.error(
+      fields.get("min"),
+      item,
+      `${path}.min`,
+      `The minimum (${min.value}) is larger than the maximum (${max.value}), so no design can pass.`,
+      "Swap them, or correct whichever is wrong.",
+    );
+    valid = false;
+  }
+  if (min) requirement.min = min;
+  if (max) requirement.max = max;
+  return valid ? requirement : undefined;
+}
+
+function readUnit(
+  reader: Reader,
+  fields: Map<string, Node | null>,
+  item: Node,
+  path: string,
+  dimension: Dimension,
+  forLoad: boolean,
+): { unit: string; factor: number } | undefined {
+  const node = fields.get("unit");
+  if (dimension === "ratio") {
+    if (fields.has("unit")) {
+      reader.error(node, item, `${path}.unit`, "This value is a plain number and has no unit.", 'Remove "unit".');
+      return undefined;
+    }
+    return { unit: "", factor: 1 };
+  }
+  if (!fields.has("unit")) {
+    const units = unitsFor(dimension);
+    reader.error(
+      item,
+      undefined,
+      path,
+      `The unit is missing. ${forLoad ? "The load" : "The limit"} is ${dimensionNames[dimension]}.`,
+      `Add "unit: ${workingUnits[dimension]}", or another of: ${units.join(", ")}.`,
+    );
+    return undefined;
+  }
+  if (!isScalar(node) || typeof node.value !== "string") {
+    reader.error(
+      node,
+      item,
+      `${path}.unit`,
+      "The unit must be written as text, such as mm.",
+      `Use one of: ${unitsFor(dimension).join(", ")}.`,
+    );
+    return undefined;
+  }
+  const found = lookupUnit(node.value, dimension);
+  if (!found.ok) {
+    reader.error(node, item, `${path}.unit`, found.problem, found.fix);
+    return undefined;
+  }
+  return { unit: node.value, factor: found.factor };
+}
+
+function withinBound(value: number, definition: CheckDefinition): boolean {
+  const bound = definition.bound;
+  if (!bound) return true;
+  if (bound.lowest !== undefined && (value < bound.lowest || (value === bound.lowest && !bound.lowestAllowed)))
+    return false;
+  if (bound.highest !== undefined && value > bound.highest) return false;
+  return true;
+}
+
+function boundError(
+  reader: Reader,
+  node: Node | null | undefined,
+  item: Node,
+  path: string,
+  check: string,
+  definition: CheckDefinition,
+  unit: string,
+) {
+  const reason = definition.bound?.reason ?? "it is out of range";
+  reader.error(
+    node,
+    item,
+    path,
+    `This limit can't be met: for "${check}", ${reason}.`,
+    unit ? `Correct the value (in ${unit}), or check that the unit is right.` : "Correct the value.",
+  );
+}
+
+function optionalText(reader: Reader, fields: Map<string, Node | null>, item: Node, path: string): string | undefined {
+  if (!fields.has("source")) return undefined;
+  const node = fields.get("source");
+  if (!isScalar(node) || typeof node.value !== "string" || node.value.trim() === "") {
+    reader.error(
+      node,
+      item,
+      `${path}.source`,
+      "The source must be text.",
+      "Say where the value came from, or remove the line.",
+    );
+    return undefined;
+  }
+  return node.value.trim();
+}
+
+function withSource(source: string | undefined): { source?: string } {
+  return source === undefined ? {} : { source };
+}
+
+/** Identifies a requirement: one check per load case and region. */
+export function requirementKey(requirement: Pick<Requirement, "check" | "load" | "region">): string {
+  return [requirement.check, requirement.load ?? "", requirement.region ?? ""].join("\u0000");
+}
+
+function firstLine(message: string): string {
+  const line = message.split("\n")[0]?.replace(/ at line \d+, column \d+:?$/, "") ?? message;
+  return /[.?!]$/.test(line) ? line : `${line}.`;
+}
+
+function sorted(errors: RequirementsError[]): RequirementsError[] {
+  return [...errors].sort((a, b) => a.line - b.line || a.column - b.column);
+}
+
+/** Formats errors for a terminal or log, one per line, as file:line:column: problem Fix. */
+export function formatErrors(errors: RequirementsError[], file = "requirements.yaml"): string {
+  return errors.map((error) => `${file}:${error.line}:${error.column}: ${error.problem} ${error.fix}`).join("\n");
+}

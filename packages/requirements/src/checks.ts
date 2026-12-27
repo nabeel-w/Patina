@@ -1,0 +1,135 @@
+// The checks a requirements file may name, and what a valid limit looks like for each.
+//
+// This lists what the file format accepts. It does not mean the check is built: see
+// docs/verification.md and docs/simulation.md for what each check measures and when it is planned.
+import type { Dimension } from "./units.ts";
+
+export interface Bound {
+  /** Smallest sensible limit, in the working unit. */
+  lowest?: number;
+  /** Whether a limit equal to `lowest` is allowed. */
+  lowestAllowed?: boolean;
+  /** Largest sensible limit, in the working unit. */
+  highest?: number;
+  /** Why a limit outside the range can't be met, for the error message. */
+  reason: string;
+}
+
+export interface CheckDefinition {
+  /** What it measures, in plain words. */
+  description: string;
+  /** Dimension of its limits. `undefined` means the check takes no limit: it passes or fails on its own. */
+  dimension?: Dimension;
+  /** Whether a limit is a single number or one per axis (x, y, z). */
+  shape?: "number" | "vector";
+  /** Which limits may be given. */
+  limits: ("min" | "max")[];
+  /** Range every limit must fall in. */
+  bound?: Bound;
+  /** Whether the check needs a named load case, may take one, or must not have one. */
+  load: "required" | "none";
+  /** Whether the check can be limited to one named region. */
+  region: boolean;
+}
+
+const positive: Bound = { lowest: 0, lowestAllowed: false, reason: "it must be greater than zero" };
+
+export const checks: Record<string, CheckDefinition> = {
+  mass: {
+    description: "Mass of the part, from its volume and the material's density",
+    dimension: "mass",
+    shape: "number",
+    limits: ["min", "max"],
+    bound: positive,
+    load: "none",
+    region: false,
+  },
+  size: {
+    description: "Bounding box of the part, along x, y and z",
+    dimension: "length",
+    shape: "vector",
+    limits: ["max"],
+    bound: positive,
+    load: "none",
+    region: false,
+  },
+  single_body: {
+    description: "The part is one connected piece",
+    limits: [],
+    load: "none",
+    region: false,
+  },
+  min_wall: {
+    description: "Thinnest solid wall",
+    dimension: "length",
+    shape: "number",
+    limits: ["min"],
+    bound: positive,
+    load: "none",
+    region: true,
+  },
+  min_gap: {
+    description: "Narrowest gap or channel",
+    dimension: "length",
+    shape: "number",
+    limits: ["min"],
+    bound: positive,
+    load: "none",
+    region: true,
+  },
+  overhang_angle: {
+    description: "Smallest angle between a downward-facing surface and the build plate",
+    dimension: "angle",
+    shape: "number",
+    limits: ["min"],
+    bound: { lowest: 0, lowestAllowed: true, highest: 90, reason: "an angle to the build plate is from 0 to 90 deg" },
+    load: "none",
+    region: false,
+  },
+  trapped_powder: {
+    description: "No empty space is sealed inside the part",
+    limits: [],
+    load: "none",
+    region: false,
+  },
+  safety_factor: {
+    description: "Yield strength divided by the peak von Mises stress, for one load case",
+    dimension: "ratio",
+    shape: "number",
+    limits: ["min"],
+    bound: {
+      lowest: 1,
+      lowestAllowed: true,
+      reason: "a safety factor below 1 allows the part to yield under the load",
+    },
+    load: "required",
+    region: false,
+  },
+  max_stress: {
+    description: "Peak von Mises stress, for one load case",
+    dimension: "stress",
+    shape: "number",
+    limits: ["max"],
+    bound: positive,
+    load: "required",
+    region: true,
+  },
+  deflection: {
+    description: "Largest movement, overall or of one region, for one load case",
+    dimension: "length",
+    shape: "number",
+    limits: ["max"],
+    bound: positive,
+    load: "required",
+    region: true,
+  },
+  stiffness: {
+    description: "Load divided by the movement of the loaded region, for one load case",
+    dimension: "stiffness",
+    shape: "number",
+    limits: ["min"],
+    bound: positive,
+    load: "required",
+    region: false,
+  },
+};
