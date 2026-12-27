@@ -5,6 +5,15 @@ using Xunit;
 
 namespace Patina.Worker.Tests;
 
+/// <summary>
+/// For tests that use PicoGK inside the test process. They run while no other test does, because the others start worker
+/// processes. On Windows a new process inherits any file PicoGK has open at that moment, and the file can't be deleted
+/// until that process ends.
+/// </summary>
+[CollectionDefinition(DisableParallelization = true)]
+public class UsesPicoGKDirectly;
+
+[Collection(typeof(UsesPicoGKDirectly))]
 public sealed class GeometryTests : IDisposable
 {
     private readonly string _folder = Directory.CreateTempSubdirectory("patina-test-").FullName;
