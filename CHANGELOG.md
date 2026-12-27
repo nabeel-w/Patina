@@ -30,4 +30,6 @@ Use only the headings you need, in this order:
 - Messages between the core and the geometry worker, defined once and shared by TypeScript and C#. Mismatched versions are refused with a clear error (#11).
 - Every pull request is built and tested on macOS ARM64, Windows x64 and Linux x64, and reports the PicoGK version and a measured volume for each (#10).
 - Starter material list for AlSi10Mg, 316L, Ti-6Al-4V, PLA, PETG and PA12. Every value has a source and a condition, values without a trustworthy source are left out, and you can add your own (#26).
+- Structural formulas for axial, bending, bearing and hoop stress, cantilever deflection, column buckling and lattice stiffness. Each has a source and a valid range, and is inconclusive outside it (#25).
+- Geometry worker that compiles a C# model, builds it in a separate process, and measures its volume and size. Compile errors give the line, column and code, and a model that crashes does not stop the worker (#12).
 - Release workflow that builds, checksums and publishes assets when a version is tagged.

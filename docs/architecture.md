@@ -1,6 +1,6 @@
 # Architecture
 
-> **Status:** mostly planned. The repository structure exists. The parts below are skeletons or not started, unless a section says otherwise. See [what works today](../README.md#what-works-today).
+> **Status:** mostly planned. The [geometry worker](#the-geometry-worker) can build a model, without limits or a sandbox yet. The other parts below are skeletons or not started, unless a section says otherwise. See [what works today](../README.md#what-works-today).
 
 ## Overview
 
@@ -70,7 +70,27 @@ public sealed class Bracket : IDesign
 }
 ```
 
-`Box` and `Gyroid` are short helpers that Patina will supply. Models will also mark named regions, such as "bolt holes" or "load face", so that loads attach to the geometry instead of being picked by hand.
+`Box` and `Gyroid` are short helpers that Patina will supply. Until then, [the example](../examples/bracket/model/Bracket.cs) carries its own. Models will also mark named regions, such as "bolt holes" or "load face", so that loads attach to the geometry instead of being picked by hand.
+
+## The geometry worker
+
+**Built**, except for limits and the sandbox. For each build, the worker:
+
+1. **Compiles** the file. The model can use .NET, PicoGK and `Patina.Sdk`, and nothing else of ours. Reference assemblies are copied into `refs/` next to the worker.
+2. **Reads the parameters** from the compiler's view of the code, and checks names and limits. Nothing has run yet, so a model can't misreport them. This is why a parameter must start with a constant.
+3. **Runs** the model in a new `patina-runner` process, which saves the voxels to a VDB file. That process starts with an almost empty environment, so it can't see keys or tokens.
+4. **Measures** that file in a second, short-lived copy of the worker, which also writes the STL. The file comes from generated code and is read by native code, so a corrupt one could crash whatever opens it. Only our code runs in that copy, so a model can't report its own results.
+
+What a model prints is returned as a log and is never treated as a result.
+
+| Example bracket, `Plate` = 6 mm | 0.5 mm voxels | 0.25 mm voxels |
+| --- | --- | --- |
+| Compile, first build of a worker | 0.48 s | |
+| Compile, later builds | 0.02 s | 0.02 s |
+| Build | 0.09 s | 0.26 s |
+| Measure and write the STL | 0.26 s | 1.0 s |
+
+Measured on one Apple Silicon Mac, two or three builds each.
 
 ## Projects on disk
 
@@ -143,7 +163,7 @@ API keys are stored in the system keychain and never reach the geometry worker.
 
 ## How the parts communicate
 
-- The core and the geometry worker exchange JSON-RPC 2.0 messages over standard input and output, one message per line. **Defined, but not used yet.** `packages/protocol/src/messages.ts` is the only definition, and the C# types are generated from it. The first message carries a protocol version, and a mismatch is refused.
+- The core and the geometry worker exchange JSON-RPC 2.0 messages over standard input and output, one message per line. `packages/protocol/src/messages.ts` is the only definition, and the C# types are generated from it. The first message carries a protocol version, and a mismatch is refused.
 - The interfaces and the core exchange JSON-RPC messages. The desktop app starts the core as a bundled Tauri sidecar and talks to it over standard input and output, so no network port is opened.
 - The user's own agent runs as a separate program. Patina starts it, passes it the address of Patina's MCP server, and never reads its login.
 - Meshes and simulation results are written to files and loaded by path. They are too large to send as messages.
@@ -153,7 +173,7 @@ API keys are stored in the system keychain and never reach the geometry worker.
 
 - PicoGK, .NET and the core are bundled. Users should not need to install .NET.
 - The desktop interface is a static Next.js export, which Tauri requires. It therefore has no API routes or server actions, and that logic lives in the core.
-- Generated C# needs .NET's reference assemblies at run time, so the worker will probably ship as a folder rather than a single file. To confirm in the first milestone.
+- Generated C# needs .NET's reference assemblies at run time, so the worker ships as a folder rather than a single file.
 - macOS and Windows builds need code signing before a public release.
 
 ## Depending on PicoGK
