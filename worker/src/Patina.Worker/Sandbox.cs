@@ -29,7 +29,7 @@ public sealed class Sandbox(string? launcher) : ISandbox
         if (!OperatingSystem.IsMacOS())
             throw Unavailable("There is no sandbox for Windows yet. Follow https://github.com/nabeel-w/Patina/issues/62, or build on macOS.");
         if (!File.Exists(launcher))
-            throw Unavailable("The sandbox launcher is missing. Run \"bun run build\", then try again.");
+            throw Unavailable("The sandbox launcher is missing. Run \"bun run build\", or replace the Patina folder if you didn't build it yourself. Then try again.");
     }
 
     public (string Program, IReadOnlyList<string> Arguments) Wrap(

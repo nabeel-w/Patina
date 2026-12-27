@@ -19,6 +19,27 @@ import manifest from "../package.json" with { type: "json" };
 
 const root = join(import.meta.dir, "../../..");
 const windows = process.platform === "win32";
+const exe = (name: string) => (windows ? `${name}.exe` : name);
+
+/** Where the parts of Patina are. Only code can choose this, so that no setting can replace the sandbox launcher. */
+export type Installation = { program: string; sandbox: string; dotnet: string; repair: string };
+
+const checkout: Installation = {
+  program: join(root, "worker/src/Patina.Worker/bin/Release/net10.0", exe("patina-worker")),
+  sandbox: join(root, "sandbox/target/release", exe("patina-sandbox")),
+  dotnet: join(root, ".tools/dotnet"),
+  repair: 'Run "bun run setup", then "bun run build".',
+};
+
+/** The folder written by scripts/package.ts, wherever it was moved to. */
+export function packaged(folder: string): Installation {
+  return {
+    program: join(folder, "worker", exe("patina-worker")),
+    sandbox: join(folder, exe("patina-sandbox")),
+    dotnet: join(folder, "dotnet"),
+    repair: "The Patina folder is incomplete. Replace it with a new copy.",
+  };
+}
 
 /** Something the user should see. The message says what happened and what to do next. */
 export class PatinaError extends Error {
@@ -31,10 +52,10 @@ export class PatinaError extends Error {
 }
 
 /** Only what .NET needs to start, so that a key or token in our own environment never reaches the worker. */
-export function workerEnvironment(source: Record<string, string | undefined> = process.env): Record<string, string> {
+export function workerEnvironment(dotnet: string, source: Record<string, string | undefined> = process.env) {
   const allowed = ["SystemRoot", "TEMP", "TMP", "TMPDIR"];
   const kept = Object.entries(source).filter(([name, value]) => allowed.includes(name) && value !== undefined);
-  return { ...(Object.fromEntries(kept) as Record<string, string>), DOTNET_ROOT: join(root, ".tools", "dotnet") };
+  return { ...(Object.fromEntries(kept) as Record<string, string>), DOTNET_ROOT: dotnet };
 }
 
 type Waiting = { resolve: (result: unknown) => void; reject: (error: Error) => void; onStage?: (stage: Stage) => void };
@@ -45,9 +66,9 @@ export class GeometryWorker {
   #lastId = 0;
   #versions: InitializeResult | undefined;
 
-  private constructor(program: string, sandbox: string) {
+  private constructor({ program, sandbox, dotnet }: Installation) {
     this.#process = Bun.spawn([program, "--sandbox", sandbox], {
-      env: workerEnvironment(),
+      env: workerEnvironment(dotnet),
       stdio: ["pipe", "pipe", "inherit"],
       // Its own process group, so Ctrl+C reaches only us and we can stop the build in order.
       detached: !windows,
@@ -56,17 +77,12 @@ export class GeometryWorker {
     this.#listen().catch((error) => this.#stopAll(error));
   }
 
-  static async start(): Promise<GeometryWorker> {
-    const folder = join(root, "worker/src/Patina.Worker/bin/Release/net10.0");
-    const program = join(folder, windows ? "patina-worker.exe" : "patina-worker");
-    if (!existsSync(program)) {
-      throw new PatinaError({
-        message: 'The geometry worker has not been built. Run "bun run setup", then "bun run build".',
-      });
+  static async start(installation = checkout): Promise<GeometryWorker> {
+    if (!existsSync(installation.program)) {
+      throw new PatinaError({ message: `The geometry worker is missing. ${installation.repair}` });
     }
-    // The worker refuses to build if this is missing.
-    const sandbox = join(root, "sandbox/target/release/patina-sandbox");
-    const worker = new GeometryWorker(program, sandbox);
+    // If the sandbox launcher is missing, the worker starts but refuses to build.
+    const worker = new GeometryWorker(installation);
     try {
       const params = { protocolVersion: PROTOCOL_VERSION, clientVersion: manifest.version };
       worker.#versions = await worker.#ask(METHODS.initialize, params, InitializeResult).answer;

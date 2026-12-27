@@ -48,6 +48,7 @@ Use only the headings you need, in this order:
 - Models that use files, the network, other programs, threads, reflection or a viewer window are refused before they run, with the line, the call and what to do instead. The sandbox is still what provides the safety (#15).
 - Large lattices are measured about 10 times faster. A 100 mm gyroid cube with 0.25 mm voxels takes 3 seconds (#101).
 - A model whose surface has holes is refused with an explanation. Before, it gave a wrong volume and a broken STL (#101).
+- `bun run package` puts the geometry worker, .NET and the sandbox launcher in one folder that needs no .NET installation. The command and the apps are not in it yet (#16).
 - Release workflow that builds, checksums and publishes assets when a version is tagged.
 - `requirements.yaml` is read and validated, with the line and a suggested fix for each mistake, units converted in one place, and agent proposals kept apart until the user approves them (#19).
 - Ten bracket problems for the benchmark, from easy to hard, two of which can't be solved as stated. Every load, limit and material value has a source or a hand calculation (#41).
