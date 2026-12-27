@@ -37,7 +37,7 @@ public sealed class Server(TextReader input, TextWriter output)
         }
         catch (JsonException)
         {
-            Fail(null, ErrorCodes.ParseError, "The message is not a valid JSON-RPC request.");
+            Fail(null, ErrorCodes.ParseError, "The message is not a valid JSON-RPC request. Send one JSON object per line.");
             return null;
         }
         if (request is not { Jsonrpc: "2.0" })
@@ -73,9 +73,10 @@ public sealed class Server(TextReader input, TextWriter output)
     {
         // Read on its own, because the other parameters may differ in another version.
         if (request.Params is not { ValueKind: JsonValueKind.Object } parameters
-            || !parameters.TryGetProperty("protocolVersion", out var version) || !version.TryGetInt32(out var coreVersion))
+            || !parameters.TryGetProperty("protocolVersion", out var version)
+            || version.ValueKind != JsonValueKind.Number || !version.TryGetInt32(out var coreVersion))
         {
-            throw new JsonException("protocolVersion is missing.");
+            throw new JsonException("protocolVersion must be a whole number.");
         }
         if (Handshake.Check(coreVersion) is { } mismatch)
         {
@@ -120,7 +121,7 @@ public sealed class Server(TextReader input, TextWriter output)
             catch (Exception error)
             {
                 Console.Error.WriteLine(error);
-                answer = () => Fail(id, ErrorCodes.InternalError, $"Patina could not finish the build. {error.Message}");
+                answer = () => Fail(id, ErrorCodes.InternalError, $"Patina could not finish the build. {error.Message} Check that the output folder can be written to, then build again.");
             }
             _running.TryRemove(id, out _); // Before answering, so the core can use the id again.
             answer();

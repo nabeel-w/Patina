@@ -1,4 +1,5 @@
 using System.Globalization;
+using Microsoft.CodeAnalysis;
 using Patina.Protocol;
 
 namespace Patina.Worker;
@@ -24,8 +25,16 @@ internal static class ParameterValues
             throw Invalid($"{parameter.Name} is {Text(value)}{unit}, but must be at least {Text(parameter.Min)}{unit}.");
         if (value > parameter.Max)
             throw Invalid($"{parameter.Name} is {Text(value)}{unit}, but must be at most {Text(parameter.Max)}{unit}.");
-        if (parameter.WholeNumber && value != Math.Truncate(value))
+        if (parameter.Type == SpecialType.System_Int32 && value != Math.Truncate(value))
             throw Invalid($"{parameter.Name} is {Text(value)}{unit}, but must be a whole number.");
+        var largest = parameter.Type switch
+        {
+            SpecialType.System_Int32 => int.MaxValue,
+            SpecialType.System_Single => float.MaxValue,
+            _ => double.MaxValue,
+        };
+        if (!(Math.Abs(value) <= largest))
+            throw Invalid($"{parameter.Name} is {Text(value)}{unit}, which is too large. Use a smaller number.");
         return new Parameter
         {
             Name = parameter.Name,

@@ -9,7 +9,7 @@ namespace Patina.Worker;
 
 /// <summary>A [Param] field. Min and Max are infinite when there is no limit.</summary>
 public sealed record ModelParameter(
-    string Name, string Label, string? Unit, double Min, double Max, double Default, bool WholeNumber);
+    string Name, string Label, string? Unit, double Min, double Max, double Default, SpecialType Type);
 
 /// <summary>
 /// Finds the design class and its parameters in the compiler's view of the code. Reading them here, instead of asking
@@ -57,7 +57,8 @@ internal static class ModelReader
         }
 
         var parameters = new List<ModelParameter>();
-        foreach (var field in Fields(design))
+        // A field in a base class with the same name is hidden, so only the first counts.
+        foreach (var field in Fields(design).DistinctBy(it => it.Name))
         {
             var attribute = field.GetAttributes().FirstOrDefault(it => it.AttributeClass?.ToDisplayString() == typeof(ParamAttribute).FullName);
             if (attribute is null)
@@ -93,17 +94,17 @@ internal static class ModelReader
             return "must be a float, double or int.";
 
         var options = attribute.NamedArguments.ToDictionary(it => it.Key, it => it.Value.Value);
-        var min = options.GetValueOrDefault(nameof(ParamAttribute.Min)) as double? ?? double.NegativeInfinity;
-        var max = options.GetValueOrDefault(nameof(ParamAttribute.Max)) as double? ?? double.PositiveInfinity;
+        var min = Tidy(options.GetValueOrDefault(nameof(ParamAttribute.Min)) as double? ?? double.NegativeInfinity);
+        var max = Tidy(options.GetValueOrDefault(nameof(ParamAttribute.Max)) as double? ?? double.PositiveInfinity);
         if (!(min <= max))
             return "has a Min that is larger than its Max.";
 
-        var start = 0d;
-        if (field.DeclaringSyntaxReferences[0].GetSyntax(cancel) is VariableDeclaratorSyntax { Initializer.Value: { } value })
+        // Setting it in a constructor isn't enough. Patina would not see that value, and would replace it.
+        if (field.DeclaringSyntaxReferences[0].GetSyntax(cancel) is not VariableDeclaratorSyntax { Initializer.Value: { } value }
+            || compilation.GetSemanticModel(value.SyntaxTree).GetConstantValue(value, cancel) is not { HasValue: true } constant
+            || !TryNumber(constant.Value, out var start))
         {
-            var constant = compilation.GetSemanticModel(value.SyntaxTree).GetConstantValue(value, cancel);
-            if (!constant.HasValue || !TryNumber(constant.Value, out start))
-                return "must start with a constant number, such as 5f, because Patina reads it without running the model.";
+            return "must start with a constant number, such as \"= 5f\", because Patina reads it without running the model.";
         }
         if (start < min || start > max)
             return "starts outside its own Min and Max.";
@@ -112,9 +113,13 @@ internal static class ModelReader
             field.Name,
             attribute.ConstructorArguments[0].Value as string ?? field.Name,
             options.GetValueOrDefault(nameof(ParamAttribute.Unit)) as string,
-            min, max, start, field.Type.SpecialType == SpecialType.System_Int32);
+            min, max, start, field.Type.SpecialType);
         return null;
     }
+
+    // Limits are stored as double, so one written as 1.6f arrives as 1.600000023841858 and would exclude 1.6.
+    private static double Tidy(double limit) =>
+        double.IsFinite(limit) && (float)limit == limit && TryNumber((float)limit, out var tidy) ? tidy : limit;
 
     // Going through text turns 1.6f into 1.6 instead of 1.600000023841858.
     private static bool TryNumber(object? value, out double number) =>

@@ -23,6 +23,21 @@ public class ServerTests
     }
 
     [Theory]
+    [InlineData("""{"protocolVersion":"1"}""")]
+    [InlineData("""{"protocolVersion":null}""")]
+    [InlineData("""{}""")]
+    [InlineData("""[]""")]
+    public async Task An_unreadable_version_is_an_error_and_not_a_crash(string parameters)
+    {
+        await using var worker = await WorkerProcess.Start(initialize: false);
+
+        await worker.SendLine($$"""{"jsonrpc":"2.0","id":1,"method":"initialize","params":{{parameters}}}""");
+
+        Assert.Equal(ErrorCodes.InvalidParams, (await worker.Receive()).Error!.Code);
+        Assert.Equal(0, await worker.Close());
+    }
+
+    [Theory]
     [InlineData("not json", ErrorCodes.ParseError)]
     [InlineData("[]", ErrorCodes.ParseError)]
     [InlineData("null", ErrorCodes.InvalidRequest)]

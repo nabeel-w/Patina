@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Text;
 
@@ -8,8 +9,10 @@ internal sealed record ChildResult(int ExitCode, string Output, string Errors);
 /// <summary>Runs one of our own programs that sits next to the worker, and stops everything it started when cancelled.</summary>
 internal static class ChildProcess
 {
-    /// <summary>The most text kept from each stream. The rest is read and thrown away.</summary>
-    private const int MostText = 64 * 1024;
+    /// <summary>
+    /// How long to wait for the last output after a process ends. Something it started may still hold the stream open.
+    /// </summary>
+    private static readonly TimeSpan LastOutput = TimeSpan.FromSeconds(1);
 
     public static async Task<ChildResult> Run(string program, string[] arguments, string input, string folder, CancellationToken cancel)
     {
@@ -31,8 +34,8 @@ internal static class ChildProcess
 
         using var process = Process.Start(start)!;
         using var stop = cancel.Register(() => Kill(process));
-        var output = ReadCapped(process.StandardOutput);
-        var errors = ReadCapped(process.StandardError);
+        var output = new CappedText(process.StandardOutput);
+        var errors = new CappedText(process.StandardError);
         try
         {
             // Left open: the runner stops when it closes, so it can't outlive the worker.
@@ -45,7 +48,8 @@ internal static class ChildProcess
         }
         await process.WaitForExitAsync(CancellationToken.None);
         cancel.ThrowIfCancellationRequested();
-        return new ChildResult(process.ExitCode, await output, await errors);
+        await Task.WhenAny(Task.WhenAll(output.Finished, errors.Finished), Task.Delay(LastOutput, CancellationToken.None));
+        return new ChildResult(process.ExitCode, output.ToString(), errors.ToString());
     }
 
     // Starts from nothing, so that a key or token in the worker's environment can never reach generated code.
@@ -71,15 +75,46 @@ internal static class ChildProcess
         {
             // It has already ended.
         }
+        catch (Exception error) when (error is Win32Exception or AggregateException)
+        {
+            // This runs inside a cancel, where an exception would stop the whole worker.
+            Console.Error.WriteLine($"Could not stop everything a build started: {error.Message}");
+        }
     }
 
-    private static async Task<string> ReadCapped(StreamReader reader)
+    /// <summary>Keeps the start of a stream. The rest is read and thrown away.</summary>
+    private sealed class CappedText
     {
-        var kept = new StringBuilder();
-        var buffer = new char[4096];
-        int count;
-        while ((count = await reader.ReadAsync(buffer)) > 0)
-            kept.Append(buffer, 0, Math.Min(count, MostText - kept.Length));
-        return kept.ToString();
+        private const int Most = 64 * 1024;
+
+        private readonly StringBuilder _kept = new();
+
+        public CappedText(StreamReader reader) => Finished = Read(reader);
+
+        public Task Finished { get; }
+
+        public override string ToString()
+        {
+            lock (_kept)
+                return _kept.ToString();
+        }
+
+        private async Task Read(StreamReader reader)
+        {
+            var buffer = new char[4096];
+            try
+            {
+                int count;
+                while ((count = await reader.ReadAsync(buffer)) > 0)
+                {
+                    lock (_kept)
+                        _kept.Append(buffer, 0, Math.Min(count, Most - _kept.Length));
+                }
+            }
+            catch (Exception error) when (error is IOException or ObjectDisposedException or OperationCanceledException)
+            {
+                // We stopped waiting for it. What arrived before then is kept.
+            }
+        }
     }
 }

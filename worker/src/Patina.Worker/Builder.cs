@@ -39,14 +39,15 @@ public static class Builder
             var stl = Path.Combine(measured, "part.stl");
             var (volume, bounds) = await Measurement.Run(vdb, stl, voxelSize, measured, cancel);
 
+            var (vdbPath, stlPath) = Publish(vdb, stl, request.OutputFolder);
             return new BuildResult
             {
                 VolumeMm3 = volume,
                 Bounds = bounds,
                 VoxelSizeMm = request.VoxelSizeMm,
                 Parameters = parameters,
-                VdbPath = Keep(vdb, request.OutputFolder),
-                StlPath = Keep(stl, request.OutputFolder),
+                VdbPath = vdbPath,
+                StlPath = stlPath,
                 Timings = new Timings
                 {
                     CompileSeconds = compileSeconds,
@@ -86,8 +87,9 @@ public static class Builder
             };
         }
         var saved = new FileInfo(job.VdbPath);
-        // A link could make us read or publish a file from somewhere else.
-        if (result.ExitCode != 0 || !saved.Exists || saved.LinkTarget is not null)
+        // A link, or a folder replaced by a link, could make us read or publish a file from somewhere else.
+        var linked = saved.LinkTarget is not null || new DirectoryInfo(folder).LinkTarget is not null;
+        if (result.ExitCode != 0 || !saved.Exists || linked)
         {
             throw new BuildException(FailureKind.Crashed,
                 $"The model ended its process before saving a part (exit code {result.ExitCode}). " +
@@ -99,12 +101,18 @@ public static class Builder
         return result.Output;
     }
 
-    // Moving replaces whatever was there, even a link, instead of writing through it.
-    private static string Keep(string file, string folder)
+    /// <summary>
+    /// Moves the finished files into the version folder. Both old files go first, so if one is locked, the folder never
+    /// ends up with files from two different builds.
+    /// </summary>
+    private static (string Vdb, string Stl) Publish(string vdb, string stl, string folder)
     {
-        var target = Path.Combine(folder, Path.GetFileName(file));
-        File.Move(file, target, overwrite: true);
-        return target;
+        var (vdbTarget, stlTarget) = (Path.Combine(folder, "part.vdb"), Path.Combine(folder, "part.stl"));
+        File.Delete(stlTarget);
+        File.Delete(vdbTarget);
+        File.Move(vdb, vdbTarget);
+        File.Move(stl, stlTarget);
+        return (vdbTarget, stlTarget);
     }
 
     private static void Delete(string folder)

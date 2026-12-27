@@ -68,6 +68,7 @@ public class BuildTests
     [InlineData("class A : IDesign { public Voxels Build(Library l) => null; } class B : IDesign { public Voxels Build(Library l) => null; }", "PATINA002", "Only one class")]
     [InlineData("class A : IDesign { public A(int x) { } public Voxels Build(Library l) => null; }", "PATINA003", "constructor")]
     [InlineData("class A : IDesign { [Param(\"X\")] public float X = MathF.Sqrt(2); public Voxels Build(Library l) => null; }", "PATINA004", "constant")]
+    [InlineData("class A : IDesign { [Param(\"X\")] public float X; public A() { X = 5; } public Voxels Build(Library l) => null; }", "PATINA004", "constant")]
     [InlineData("class A : IDesign { [Param(\"X\")] public string X = \"\"; public Voxels Build(Library l) => null; }", "PATINA004", "float")]
     [InlineData("class A : IDesign { [Param(\"X\", Min = 5)] public float X = 1; public Voxels Build(Library l) => null; }", "PATINA004", "outside")]
     [InlineData("class A : IDesign { [Param(\"X\")] float X = 1; public Voxels Build(Library l) => null; }", "PATINA004", "public")]
@@ -78,6 +79,27 @@ public class BuildTests
         var diagnostic = Assert.Single(error.Diagnostics!);
         Assert.Equal(code, diagnostic.Code);
         Assert.Contains(expected, diagnostic.Message);
+    }
+
+    [Fact]
+    public void A_parameter_can_start_at_a_limit_written_as_a_float()
+    {
+        var model = ModelCompiler.Compile(
+            Good.Replace("Min = 1, Max = 20)] public float Radius = 10f", "Min = 1.6f, Max = 20)] public float Radius = 1.6f"),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal((1.6, 1.6), (model.Parameters[0].Min, model.Parameters[0].Default));
+    }
+
+    [Fact]
+    public void A_hidden_base_parameter_is_ignored()
+    {
+        var model = ModelCompiler.Compile("""
+            public abstract class Base { [Param("Old")] public float Size = 1; [Param("Other")] public int Count = 2; }
+            public class Part : Base, IDesign { [Param("New")] public new float Size = 3; public Voxels Build(Library l) => null; }
+            """, TestContext.Current.CancellationToken);
+
+        Assert.Equal([("Size", 3.0), ("Count", 2.0)], model.Parameters.Select(it => (it.Name, it.Default)));
     }
 
     [Fact]
@@ -151,14 +173,42 @@ public class BuildTests
         Assert.DoesNotContain("do-not-leak", result.Log);
     }
 
+    [Theory]
+    [InlineData("int", "3", 3e9)]
+    [InlineData("float", "3f", 1e300)]
+    public async Task Values_that_do_not_fit_the_field_are_refused(string type, string start, double value)
+    {
+        await using var worker = await WorkerProcess.Start();
+        var source = Good.Replace("public Voxels Build", $"[Param(\"Count\")] public {type} Count = {start};\n    public Voxels Build");
+
+        var error = await worker.FailToBuild(source, ("Count", value));
+
+        Assert.Equal(FailureKind.InvalidParameter, error.Data!.Kind);
+        Assert.Contains("too large", error.Message);
+    }
+
     [Fact]
-    public async Task A_link_in_place_of_the_part_is_refused()
+    public async Task A_program_left_running_by_a_model_does_not_block_the_build()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Uses sleep.");
+        await using var worker = await WorkerProcess.Start();
+
+        var result = await worker.Build(Models.WithBuild(
+            "System.Diagnostics.Process.Start(\"/bin/sleep\", \"20\"); Console.WriteLine(\"started\"); return Sphere(lib);"));
+
+        Assert.Contains("started", result.Log);
+        Assert.InRange(result.Timings.BuildSeconds, 0, 10);
+    }
+
+    [Theory]
+    [InlineData("System.IO.File.CreateSymbolicLink(\"part.vdb\", \"/etc/hosts\");")]
+    [InlineData("var run = Environment.CurrentDirectory; System.IO.Directory.Delete(run, true); var other = System.IO.Directory.CreateDirectory(run + \"-other\").FullName; Sphere(lib).SaveToVdbFile(other + \"/part.vdb\"); System.IO.Directory.CreateSymbolicLink(run, other);")]
+    public async Task A_link_in_place_of_the_part_is_refused(string body)
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Creating links on Windows needs extra rights.");
         await using var worker = await WorkerProcess.Start();
 
-        var error = await worker.FailToBuild(Models.WithBuild(
-            "System.IO.File.CreateSymbolicLink(\"part.vdb\", \"/etc/hosts\"); Environment.Exit(0); return null;"));
+        var error = await worker.FailToBuild(Models.WithBuild($"{body} Environment.Exit(0); return null;"));
 
         Assert.Equal(FailureKind.Crashed, error.Data!.Kind);
     }
