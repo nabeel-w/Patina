@@ -77,7 +77,7 @@ public sealed class Bracket : IDesign
 
 **Built.** It only runs models on macOS, because the other systems have no [sandbox](#running-generated-code-safely) yet. For each build, the worker:
 
-1. **Compiles** the file. The model can use .NET, PicoGK and `Patina.Sdk`, and nothing else of ours. Reference assemblies are copied into `refs/` next to the worker.
+1. **Compiles** the file. The model can use .NET, PicoGK and `Patina.Sdk`, and nothing else of ours. Reference assemblies are copied into `refs/` next to the worker. Calls that a model has no use for are [refused here](#running-generated-code-safely).
 2. **Reads the parameters** from the compiler's view of the code, and checks names and limits. Nothing has run yet, so a model can't misreport them. This is why a parameter must start with a constant.
 3. **Runs** the model in a new `patina-runner` process, which saves the voxels to a VDB file. That process starts with an almost empty environment, so it can't see keys or tokens.
 4. **Measures** that file in a second, short-lived copy of the worker, which also writes the STL. The file comes from generated code and is read by native code, so a corrupt one could crash whatever opens it. Only our code runs in that copy, so a model can't report its own results.
@@ -210,7 +210,7 @@ Patina compiles and runs code written by an AI model, on your computer. That cod
 
 1. **Separate process. Built.** Every build runs in its own process, which is stopped if it exceeds its time or memory limit.
 2. **System sandbox. Built on macOS**, with Seatbelt. No network, and write access only to one folder inside that version's folder. We plan to use Bubblewrap on Linux and AppContainer on Windows. Until then, Patina refuses to build there.
-3. **Code screening. Planned.** File, network, process and reflection APIs are rejected at compile time. This catches mistakes and gives the agent a clear error. It is **not** a security boundary.
+3. **Code screening. Built.** The compiler step allows only the [namespaces a model needs](agent.md#what-a-model-can-use). A call that touches files, the network, other programs, threads, reflection or a viewer window is refused before anything runs, and the error names the call and says what to do instead. This catches mistakes early. It is **not** a security boundary: C# has many ways to hide a call, so the sandbox is what provides the safety. The sandbox tests run with screening off, to prove that it isn't needed.
 4. **No fallback.** Where the system sandbox is unavailable, Patina refuses to run the model. It never offers to run one unprotected.
 
 ### The macOS sandbox

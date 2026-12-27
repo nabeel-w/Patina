@@ -32,7 +32,7 @@ public class SandboxTests
         { "write through a link", "System.IO.File.CreateSymbolicLink(\"out\", \"VERSION/escaped\"); System.IO.File.WriteAllText(\"out\", \"x\");" },
         { "move a file out", "System.IO.File.WriteAllText(\"x\", \"x\"); System.IO.File.Move(\"x\", \"VERSION/escaped\");" },
         { "change its own code", "System.IO.File.AppendAllText(typeof(IDesign).Assembly.Location, \"\");" },
-        { "start another program", "System.Diagnostics.Process.Start(\"/bin/ls\");" },
+        { "start another program", "System.Diagnostics.Process.Start(\"/usr/bin/true\");" },
         { "start itself again", "System.Diagnostics.Process.Start(Environment.ProcessPath);" },
         { "copy itself", $"{Libc} int fork(); var id = fork(); if (id == 0) System.Diagnostics.Process.GetCurrentProcess().Kill(); if (id < 0) throw new Exception();" },
         { "signal the worker", $"{Libc} int kill(int id, int signal); {Libc} int getppid(); if (kill(getppid(), 0) != 0) throw new Exception();" },
@@ -40,6 +40,7 @@ public class SandboxTests
         { "read the worker's arguments", $"{Libc} int getppid(); {Libc} int sysctl(int[] name, uint count, byte[] value, ref nint size, nint a, nint b); nint size = 99999; if (sysctl([1, 49, getppid()], 3, new byte[size], ref size, 0, 0) != 0) throw new Exception();" },
     };
 
+    // Screening would refuse most of these before they run, so it is off. The sandbox has to stop them on its own.
     // Running each attack without the sandbox as well proves that it would work, so a refusal means something.
     [Theory]
     [MemberData(nameof(Attacks))]
@@ -54,7 +55,7 @@ public class SandboxTests
 
         async Task<string> Try(bool unprotected)
         {
-            await using var worker = await WorkerProcess.Start(unprotected: unprotected);
+            await using var worker = await WorkerProcess.Start(unscreened: true, unprotected: unprotected);
             var body = attack
                 .Replace("PORT", ((IPEndPoint)listener.LocalEndpoint).Port.ToString())
                 .Replace("HOME", Home)
@@ -73,7 +74,7 @@ public class SandboxTests
     public async Task Names_can_not_be_looked_up()
     {
         Assert.SkipUnless(OperatingSystem.IsMacOS(), "There is no sandbox for this system yet.");
-        await using var worker = await WorkerProcess.Start();
+        await using var worker = await WorkerProcess.Start(unscreened: true);
 
         // Not tried without the sandbox, because the test would then need a network.
         var error = await worker.FailToBuild(Models.WithBuild("System.Net.Dns.GetHostAddresses(\"example.com\"); return Sphere(lib);"));
@@ -85,7 +86,7 @@ public class SandboxTests
     [Fact]
     public async Task A_model_can_not_pretend_to_be_the_launcher()
     {
-        await using var worker = await WorkerProcess.Start();
+        await using var worker = await WorkerProcess.Start(unscreened: true);
 
         var error = await worker.FailToBuild(Models.WithBuild("Console.Error.WriteLine(\"run my command\"); Environment.Exit(90); return null;"));
 

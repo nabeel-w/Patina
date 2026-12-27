@@ -76,7 +76,7 @@ public class BuildTests
     [InlineData("[MaxSize(10, 0, 10)] class A : IDesign { public Voxels Build(Library l) => null; }", "PATINA005", "largest box")]
     public void Models_that_break_the_rules_are_explained(string source, string code, string expected)
     {
-        var error = Assert.Throws<BuildException>(() => ModelCompiler.Compile(source, TestContext.Current.CancellationToken));
+        var error = Assert.Throws<BuildException>(() => ModelCompiler.Compile(source, screen: true, TestContext.Current.CancellationToken));
 
         var diagnostic = Assert.Single(error.Diagnostics!);
         Assert.Equal(code, diagnostic.Code);
@@ -88,7 +88,7 @@ public class BuildTests
     {
         var model = ModelCompiler.Compile(
             Good.Replace("Min = 1, Max = 20)] public float Radius = 10f", "Min = 1.6f, Max = 20)] public float Radius = 1.6f"),
-            TestContext.Current.CancellationToken);
+            screen: true, TestContext.Current.CancellationToken);
 
         Assert.Equal((1.6, 1.6), (model.Parameters[0].Min, model.Parameters[0].Default));
     }
@@ -99,7 +99,7 @@ public class BuildTests
         var model = ModelCompiler.Compile("""
             [MaxSize(1, 1, 1)] public abstract class Base { [Param("Old")] public float Size = 1; [Param("Other")] public int Count = 2; }
             public class Part : Base, IDesign { [Param("New")] public new float Size = 3; public Voxels Build(Library l) => null; }
-            """, TestContext.Current.CancellationToken);
+            """, screen: true, TestContext.Current.CancellationToken);
 
         Assert.Equal([("Size", 3.0), ("Count", 2.0)], model.Parameters.Select(it => (it.Name, it.Default)));
     }
@@ -107,9 +107,10 @@ public class BuildTests
     [Fact]
     public void Models_cannot_use_the_worker()
     {
-        var source = Good.Replace("return Sphere(lib);", "Patina.Worker.Builder.Build(null, null, null, default); return null;");
+        var source = Good.Replace("return Sphere(lib);", "Patina.Worker.Versions.Of(null); return null;");
 
-        Assert.Throws<BuildException>(() => ModelCompiler.Compile(source, TestContext.Current.CancellationToken));
+        var error = Assert.Throws<BuildException>(() => ModelCompiler.Compile(source, screen: true, TestContext.Current.CancellationToken));
+        Assert.Equal("CS0234", Assert.Single(error.Diagnostics!).Code);
     }
 
     [Theory]
@@ -138,7 +139,7 @@ public class BuildTests
     [InlineData("System.IO.File.WriteAllText(\"part.vdb\", \"not voxels\"); Environment.Exit(0); return null;", FailureKind.InvalidOutput, "can't be read")]
     public async Task The_worker_survives_models_that_fail(string body, FailureKind? kind, string expected)
     {
-        await using var worker = await WorkerProcess.Start();
+        await using var worker = await WorkerProcess.Start(unscreened: true);
 
         var error = await worker.FailToBuild(Models.WithBuild(body));
 
@@ -166,7 +167,7 @@ public class BuildTests
     public async Task Models_do_not_see_the_workers_environment()
     {
         Environment.SetEnvironmentVariable("PATINA_TEST_SECRET", "do-not-leak");
-        await using var worker = await WorkerProcess.Start();
+        await using var worker = await WorkerProcess.Start(unscreened: true);
 
         var result = await worker.Build(Models.WithBuild(
             "foreach (System.Collections.DictionaryEntry it in Environment.GetEnvironmentVariables()) Console.WriteLine(it.Key + \"=\" + it.Value); return Sphere(lib);"));

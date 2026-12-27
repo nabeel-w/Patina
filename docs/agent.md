@@ -54,6 +54,19 @@ PicoGK is a small, specialised library, so we expect models to invent methods th
 - **Compiler errors** returned with the closest real method names
 - **Building blocks** such as plates, bolt holes, ribs, gyroid infill and channels, so that most parts need little raw geometry code
 
+### What a model can use
+
+**Built.** Anything else is refused with the error `PATINA006`, which names the call and suggests what to do instead:
+
+| Allowed | Not allowed |
+| --- | --- |
+| `PicoGK` and `PicoGK.Shapes` | PicoGK's viewer, starting a second `Library`, and loading or saving files |
+| `System`, for example `MathF`, `Array`, `Random` and `Console.WriteLine` | `Environment`, `Activator`, `AppDomain`, `Type`, `dynamic`, and reading from `Console` |
+| `System.Numerics`, `System.Linq`, `System.Text`, `System.Globalization` and the collections | Files, network, other programs, threads, reflection and system libraries |
+| `Patina.Sdk` | The rest of Patina |
+
+This saves the agent a wasted build. The [sandbox](architecture.md#running-generated-code-safely) is what keeps the user safe.
+
 ## Connecting an AI model
 
 We expect most people to use a frontier model through a subscription they already have. Patina is designed for that first.

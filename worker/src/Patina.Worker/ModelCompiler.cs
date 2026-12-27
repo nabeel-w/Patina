@@ -38,7 +38,8 @@ public static class ModelCompiler
             .Select(path => MetadataReference.CreateFromFile(path)),
     ]);
 
-    public static CompiledModel Compile(string source, CancellationToken cancel)
+    /// <param name="screen">Only tests turn this off, to try code that <see cref="ModelScreen"/> would refuse.</param>
+    public static CompiledModel Compile(string source, bool screen, CancellationToken cancel)
     {
         var model = Parse(source, cancel);
         var compilation = CSharpCompilation.Create(
@@ -60,6 +61,9 @@ public static class ModelCompiler
                 .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
                 .Select(diagnostic => At(diagnostic.Location, diagnostic.Id, diagnostic.GetMessage()))]);
         }
+
+        if (screen && ModelScreen.Check(compilation, model, cancel) is { Count: > 0 } refused)
+            throw Failure(refused);
 
         var (typeName, maxSize, parameters) = ModelReader.Read(compilation, model, cancel);
         return new CompiledModel(assembly.ToArray(), typeName, maxSize, parameters);
