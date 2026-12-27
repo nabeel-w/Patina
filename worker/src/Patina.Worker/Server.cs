@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text;
 using System.Text.Json;
 using Patina.Geometry;
 using Patina.Protocol;
@@ -6,11 +7,22 @@ using Patina.Protocol;
 namespace Patina.Worker;
 
 /// <summary>Reads one message per line and answers. Builds run side by side, so a cancel is seen while they work.</summary>
-public sealed class Server(TextReader input, TextWriter output)
+public sealed class Server(TextReader input, TextWriter output, ISandbox sandbox)
 {
     private readonly ConcurrentDictionary<int, CancellationTokenSource> _running = new();
     private readonly Lock _writing = new();
     private bool _initialized;
+
+    /// <summary>Answers messages on standard input and output until the core closes them.</summary>
+    public static async Task Serve(ISandbox sandbox)
+    {
+        var utf8 = new UTF8Encoding(false);
+        var input = new StreamReader(Console.OpenStandardInput(), utf8);
+        var output = new StreamWriter(Console.OpenStandardOutput(), utf8) { NewLine = "\n" };
+        // Standard output carries only messages. Anything else printed by accident goes to standard error.
+        Console.SetOut(Console.Error);
+        await new Server(input, output, sandbox).Run();
+    }
 
     /// <summary>Returns when the core closes our input, after stopping any build.</summary>
     public async Task Run()
@@ -107,7 +119,7 @@ public sealed class Server(TextReader input, TextWriter output)
             Action answer;
             try
             {
-                var result = await Builder.Build(parameters, stage => Progress(id, stage), source.Token);
+                var result = await Builder.Build(sandbox, parameters, stage => Progress(id, stage), source.Token);
                 answer = () => Reply(id, result);
             }
             catch (OperationCanceledException)

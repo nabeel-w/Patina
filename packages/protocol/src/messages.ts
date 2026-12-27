@@ -168,6 +168,7 @@ export const FailureKind = define(
     "model_error",
     "crashed",
     "invalid_output",
+    "sandbox_unavailable",
     "too_large",
     "timed_out",
     "out_of_memory",

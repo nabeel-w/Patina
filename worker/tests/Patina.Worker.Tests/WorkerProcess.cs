@@ -20,10 +20,22 @@ public sealed class WorkerProcess : IAsyncDisposable
 
     public string OutputFolder => Path.Combine(_folder, "version");
 
-    public static async Task<WorkerProcess> Start(bool initialize = true)
+    /// <summary>Built by "bun run test" before these tests start.</summary>
+    public static string Launcher { get; } = Path.Combine(Models.Repository, "sandbox/target/release/patina-sandbox");
+
+    /// <summary>
+    /// The real worker with its sandbox on macOS. Other systems have no sandbox yet, so they use the unprotected worker.
+    /// Tests of what happens without a sandbox can ask for that one anywhere.
+    /// </summary>
+    public static Task<WorkerProcess> Start(bool initialize = true, bool unprotected = false) =>
+        unprotected || !OperatingSystem.IsMacOS()
+            ? Start(initialize, "patina-unprotected-worker")
+            : Start(initialize, "patina-worker", "--sandbox", Launcher);
+
+    public static async Task<WorkerProcess> Start(bool initialize, string name, params string[] arguments)
     {
-        var name = OperatingSystem.IsWindows() ? "patina-worker.exe" : "patina-worker";
-        var worker = new WorkerProcess(Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, name))
+        var file = Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? $"{name}.exe" : name);
+        var worker = new WorkerProcess(Process.Start(new ProcessStartInfo(file, arguments)
         {
             RedirectStandardInput = true,
             RedirectStandardOutput = true,

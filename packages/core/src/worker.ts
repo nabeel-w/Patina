@@ -44,8 +44,8 @@ export class GeometryWorker {
   readonly #waiting = new Map<number, Waiting>();
   #lastId = 0;
 
-  private constructor(program: string) {
-    this.#process = Bun.spawn([program], {
+  private constructor(program: string, sandbox: string) {
+    this.#process = Bun.spawn([program, "--sandbox", sandbox], {
       env: workerEnvironment(),
       stdio: ["pipe", "pipe", "inherit"],
       // Its own process group, so Ctrl+C reaches only us and we can stop the build in order.
@@ -63,7 +63,9 @@ export class GeometryWorker {
         message: 'The geometry worker has not been built. Run "bun run setup", then "bun run build".',
       });
     }
-    const worker = new GeometryWorker(program);
+    // The worker refuses to build if this is missing.
+    const sandbox = join(root, "sandbox/target/release/patina-sandbox");
+    const worker = new GeometryWorker(program, sandbox);
     try {
       const params = { protocolVersion: PROTOCOL_VERSION, clientVersion: manifest.version };
       await worker.#ask(METHODS.initialize, params, InitializeResult).answer;

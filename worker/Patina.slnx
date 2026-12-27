@@ -7,6 +7,7 @@
   <Project Path="src/Patina.Worker/Patina.Worker.csproj" />
   <Project Path="tests/Patina.Checks.Tests/Patina.Checks.Tests.csproj" />
   <Project Path="tests/Patina.Protocol.Tests/Patina.Protocol.Tests.csproj" />
+  <Project Path="tests/Patina.UnprotectedWorker/Patina.UnprotectedWorker.csproj" />
   <Project Path="tests/Patina.Worker.Tests/Patina.Worker.Tests.csproj" />
   <Project Path="tools/Patina.PlatformReport/Patina.PlatformReport.csproj" />
 </Solution>

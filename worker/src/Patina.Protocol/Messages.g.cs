@@ -277,6 +277,9 @@ public enum FailureKind
     [JsonStringEnumMemberName("invalid_output")]
     InvalidOutput,
 
+    [JsonStringEnumMemberName("sandbox_unavailable")]
+    SandboxUnavailable,
+
     [JsonStringEnumMemberName("too_large")]
     TooLarge,
 

@@ -1,48 +1,68 @@
 //! Starts a program inside the operating system's sandbox.
 //!
-//! No sandbox exists yet, so this refuses to run anything. It must never fall
-//! back to running a program without protection.
+//! `patina-sandbox --read <path> --write <folder> -- <program> [arguments]`
+//!
+//! The program can read what `--read` names, write what `--write` names, and do almost nothing else. If the sandbox can't
+//! be used, this refuses. It must never fall back to running a program without protection.
 
+#[cfg(target_os = "macos")]
+mod macos;
+
+use std::ffi::OsString;
+use std::path::PathBuf;
 use std::process::ExitCode;
 
+/// The program was not started. The geometry worker looks for this code.
+const REFUSED: u8 = 90;
+
+#[derive(Debug, Default, PartialEq)]
+struct Request {
+    readable: Vec<PathBuf>,
+    writable: Vec<PathBuf>,
+    program: PathBuf,
+    arguments: Vec<OsString>,
+}
+
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    match respond(&args) {
-        Ok(message) => {
-            println!("{message}");
-            ExitCode::SUCCESS
-        }
-        Err(message) => {
-            eprintln!("{message}");
-            ExitCode::from(2)
-        }
+    let arguments: Vec<OsString> = std::env::args_os().skip(1).collect();
+    if arguments == ["--version"] {
+        println!("patina-sandbox {}", env!("CARGO_PKG_VERSION"));
+        return ExitCode::SUCCESS;
     }
+    // On success this never returns, because the program replaces this one.
+    let problem = match parse(arguments) {
+        Ok(request) => run(&request),
+        Err(message) => message,
+    };
+    eprintln!("Refusing to run without a sandbox. {problem}");
+    ExitCode::from(REFUSED)
 }
 
-fn respond(args: &[String]) -> Result<String, String> {
-    match args {
-        [flag] if flag == "--version" => {
-            Ok(format!("patina-sandbox {}", env!("CARGO_PKG_VERSION")))
-        }
-        _ => Err("Refusing to run: the sandbox is not built yet. Only --version works.".into()),
+fn parse(arguments: Vec<OsString>) -> Result<Request, String> {
+    let mut request = Request::default();
+    let mut arguments = arguments.into_iter();
+    while let Some(argument) = arguments.next() {
+        let paths = match argument.to_str() {
+            Some("--read") => &mut request.readable,
+            Some("--write") => &mut request.writable,
+            Some("--") => {
+                request.program = arguments.next().ok_or("No program was given.")?.into();
+                request.arguments = arguments.collect();
+                return Ok(request);
+            }
+            _ => return Err(format!("Unknown option {argument:?}.")),
+        };
+        paths.push(arguments.next().ok_or("An option has no path.")?.into());
     }
+    Err("No program was given after \"--\".".into())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+#[cfg(target_os = "macos")]
+fn run(request: &Request) -> String {
+    macos::run(request)
+}
 
-    #[test]
-    fn prints_its_version() {
-        assert_eq!(
-            respond(&["--version".into()]).unwrap(),
-            "patina-sandbox 0.0.0"
-        );
-    }
-
-    #[test]
-    fn refuses_to_run_programs_unprotected() {
-        assert!(respond(&["/bin/ls".into()]).is_err());
-        assert!(respond(&[]).is_err());
-    }
+#[cfg(not(target_os = "macos"))]
+fn run(_: &Request) -> String {
+    "There is no sandbox for this system yet. Linux is issue #61 and Windows is issue #62.".into()
 }

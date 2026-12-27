@@ -17,7 +17,7 @@ internal sealed class StoppedException(string log, CancellationToken cancel) : O
 /// Runs one of our own programs that sits next to the worker. Stops it, and everything it started, when it is cancelled,
 /// uses too much memory or ends.
 /// </summary>
-internal static partial class ChildProcess
+internal sealed partial class ChildProcess(ISandbox sandbox, double memoryMb)
 {
     /// <summary>
     /// How long to wait for the last output after a process ends. Something it started may still hold the stream open.
@@ -28,13 +28,23 @@ internal static partial class ChildProcess
     /// Less often on Linux, where each check has to look at every process.</summary>
     private static readonly TimeSpan MemoryCheck = TimeSpan.FromMilliseconds(OperatingSystem.IsLinux() ? 100 : 25);
 
-    public static async Task<ChildResult> Run(
-        string program, string[] arguments, string input, string folder, double memoryMb, CancellationToken cancel)
+    // The runtime we are using is in <root>/shared/Microsoft.NETCore.App/<version>.
+    private static readonly string DotnetRoot =
+        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(typeof(object).Assembly.Location)!, "../../.."));
+
+    /// <summary>What every program needs to read: .NET, and our own files beside the worker.</summary>
+    private static readonly string[] AlwaysReadable =
+        [Path.Combine(DotnetRoot, "host"), Path.Combine(DotnetRoot, "shared", "Microsoft.NETCore.App"), AppContext.BaseDirectory];
+
+    /// <summary>The program can read the given paths and write only to the folder, which is also where it starts.</summary>
+    public async Task<ChildResult> Run(
+        string program, string[] arguments, string input, string folder, string[] readable, CancellationToken cancel)
     {
         var memoryLimit = (long)(memoryMb * 1024 * 1024);
         cancel.ThrowIfCancellationRequested();
         var file = Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? $"{program}.exe" : program);
-        var start = new ProcessStartInfo(file, arguments)
+        var (wrapper, wrapped) = sandbox.Wrap(file, arguments, [.. AlwaysReadable, .. readable], folder);
+        var start = new ProcessStartInfo(wrapper, wrapped)
         {
             WorkingDirectory = folder,
             UseShellExecute = false,
@@ -48,7 +58,7 @@ internal static partial class ChildProcess
         };
         SetEnvironment(start.Environment, folder, memoryLimit);
 
-        using var process = Process.Start(start)!;
+        using var process = Start(start);
         using var stop = cancel.Register(() => Kill(process));
         var output = new CappedText(process.StandardOutput);
         var errors = new CappedText(process.StandardError);
@@ -73,6 +83,9 @@ internal static partial class ChildProcess
         }
         KillGroup(process.Id); // Anything it left running.
         await Task.WhenAny(Task.WhenAll(output.Finished, errors.Finished), Task.Delay(LastOutput, CancellationToken.None));
+        // The program itself could end with the same code, but then the build has failed as well.
+        if (process.ExitCode == Sandbox.Refused)
+            throw Sandbox.Unavailable(errors.ToString().Trim());
         if (cancel.IsCancellationRequested)
             throw new StoppedException(output.ToString() + errors, cancel);
         return new ChildResult(process.ExitCode, output.ToString(), errors.ToString(), outOfMemory);
@@ -83,14 +96,25 @@ internal static partial class ChildProcess
     {
         var windowsFolder = Environment.GetEnvironmentVariable("SystemRoot");
         environment.Clear();
-        // The runtime we are using is in <root>/shared/Microsoft.NETCore.App/<version>.
-        environment["DOTNET_ROOT"] = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(typeof(object).Assembly.Location)!, "../../.."));
+        environment["DOTNET_ROOT"] = DotnetRoot;
         environment["DOTNET_EnableDiagnostics"] = "0"; // Otherwise .NET opens a debugging channel.
         // Makes .NET's own memory fail cleanly. Memory used by PicoGK is only caught by watching the process.
         environment["DOTNET_GCHeapHardLimit"] = $"0x{memoryLimit:X}";
         environment["TMPDIR"] = environment["TEMP"] = environment["TMP"] = folder;
         if (windowsFolder is not null)
             environment["SystemRoot"] = windowsFolder;
+    }
+
+    private static Process Start(ProcessStartInfo start)
+    {
+        try
+        {
+            return Process.Start(start)!;
+        }
+        catch (Win32Exception error)
+        {
+            throw Sandbox.Unavailable($"The sandbox launcher could not be started: {error.Message}. Run \"bun run build\", then try again.");
+        }
     }
 
     private static void Kill(Process process)

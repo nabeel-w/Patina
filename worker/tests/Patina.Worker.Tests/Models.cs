@@ -4,8 +4,9 @@ namespace Patina.Worker.Tests;
 
 internal static class Models
 {
-    public static string Bracket { get; } = File.ReadAllText(
-        Path.Combine(Path.GetDirectoryName(ThisFile())!, "../../../examples/bracket/model/Bracket.cs"));
+    public static string Repository { get; } = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(ThisFile())!, "../../.."));
+
+    public static string Bracket { get; } = File.ReadAllText(Path.Combine(Repository, "examples/bracket/model/Bracket.cs"));
 
     /// <summary>A model whose Build method contains the given code. A plain 10 mm sphere is available as Sphere(lib).</summary>
     public static string WithBuild(string body) => $$"""
