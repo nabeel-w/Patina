@@ -25,14 +25,14 @@ Pick a task whose blockers are closed, and comment on it before you start.
 
 ## Setting up
 
-You need [Bun](https://bun.sh) 1.4.4 or later and Node 22 or later. macOS also needs the Xcode command line tools, and Linux needs a C compiler.
+You need [Bun](https://bun.sh) 1.4.4 or later and Node 22 or later. macOS also needs the Xcode command line tools, Linux needs a C compiler, and Windows needs the Visual Studio C++ build tools.
 
 ```sh
 bun run setup   # installs .NET, Rust and packages inside this folder
 bun run test
 ```
 
-Everything goes into `.tools`, so deleting the folder removes it all. Setup has only been tried on macOS and Linux so far.
+Everything goes into `.tools`, so deleting the folder removes it all. Every pull request runs setup, checks, tests and a build on macOS ARM64, Windows x64 and Linux x64.
 
 ## Making a change
 

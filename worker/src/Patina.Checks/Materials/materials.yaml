@@ -1,0 +1,240 @@
+# Patina's starter materials.
+#
+# Rules for this file:
+# - Every value is copied from its source, in the source's unit. Nothing is estimated or converted.
+# - Every value was measured on printed material, unless its condition says otherwise.
+# - Where a source gives several directions, strength and stiffness use the weakest.
+# - A property without a trustworthy source is left out, and a check that needs it is inconclusive.
+#
+# Your own materials use the same format, in your own file. Ids must not repeat.
+
+materials:
+  - id: alsi10mg-lpbf-as-built
+    name: "AlSi10Mg, laser powder bed fusion, as built"
+    properties:
+      density:
+        value: 2.67
+        unit: g/cm3
+        condition: "As built, EOS M 290, weighed in air and water to ISO 3369"
+        source: "EOS Aluminium AlSi10Mg FlexLine data sheet (German), CR507 v01, 12.2017, page 3"
+        url: https://cdn.techpilot.com/public/132713/documents/4b7c1a54-6356-48a4-9cda-7a02f7f11853/alsi10mg_9011-0024_m290_material_data_sheet_12-17_de.pdf
+      youngs_modulus:
+        value: 68
+        unit: GPa
+        condition: "As built, along Z, ±2 GPa, Renishaw AM250, machined, ASTM E8, ambient temperature"
+        source: "Renishaw AlSi10Mg-0403 data sheet, H-5800-1061-01-B, 07.2015, page 2"
+        url: https://www.renishaw.com/media/pdf/en/0c48b4800c17480393f17ceaacb4ecdb.pdf
+      yield_strength:
+        value: 206
+        unit: MPa
+        condition: "As built, along Z, ±6 MPa, Renishaw AM250, machined, ASTM E8, ambient temperature"
+        source: "Renishaw AlSi10Mg-0403 data sheet, H-5800-1061-01-B, 07.2015, page 2"
+        url: https://www.renishaw.com/media/pdf/en/0c48b4800c17480393f17ceaacb4ecdb.pdf
+      thermal_conductivity:
+        value: 124
+        unit: W/(m K)
+        condition: "As built, room temperature, ±2, calculated by the authors from measured electrical conductivity"
+        source: "Scientific Reports 11 (2021), \"Unravelling the multi-scale structure-property relationship of laser powder bed fusion processed and heat-treated AlSi10Mg\", Table 2"
+        url: https://doi.org/10.1038/s41598-021-85047-2
+
+  - id: alsi10mg-lpbf-stress-relieved
+    name: "AlSi10Mg, laser powder bed fusion, stress relieved"
+    properties:
+      density:
+        value: 2.67
+        unit: g/cm3
+        condition: "Measured as built, before stress relief, EOS M 290, weighed in air and water to ISO 3369"
+        source: "EOS Aluminium AlSi10Mg FlexLine data sheet (German), CR507 v01, 12.2017, page 3"
+        url: https://cdn.techpilot.com/public/132713/documents/4b7c1a54-6356-48a4-9cda-7a02f7f11853/alsi10mg_9011-0024_m290_material_data_sheet_12-17_de.pdf
+      youngs_modulus:
+        value: 66
+        unit: GPa
+        condition: "Stress relieved at 300 °C for 2 h, along Z, ±3 GPa, Renishaw AM250, machined, ASTM E8, ambient temperature"
+        source: "Renishaw AlSi10Mg-0403 data sheet, H-5800-1061-01-B, 07.2015, page 2"
+        url: https://www.renishaw.com/media/pdf/en/0c48b4800c17480393f17ceaacb4ecdb.pdf
+      yield_strength:
+        value: 174
+        unit: MPa
+        condition: "Stress relieved at 300 °C for 2 h, along Z, ±4 MPa, Renishaw AM250, machined, ASTM E8, ambient temperature"
+        source: "Renishaw AlSi10Mg-0403 data sheet, H-5800-1061-01-B, 07.2015, page 2"
+        url: https://www.renishaw.com/media/pdf/en/0c48b4800c17480393f17ceaacb4ecdb.pdf
+      thermal_conductivity:
+        value: 168
+        unit: W/(m K)
+        condition: "Stress relieved at 270 °C for 2 h, room temperature, ±4, calculated by the authors from measured electrical conductivity"
+        source: "Scientific Reports 11 (2021), \"Unravelling the multi-scale structure-property relationship of laser powder bed fusion processed and heat-treated AlSi10Mg\", Table 2"
+        url: https://doi.org/10.1038/s41598-021-85047-2
+
+  - id: 316l-lpbf-as-built
+    name: "316L stainless steel, laser powder bed fusion, as built"
+    properties:
+      density:
+        value: 7.97
+        unit: g/cm3
+        condition: "As built, average of 45 samples, ISO 3369. The source gives this as a lower bound (≥ 7.97)"
+        source: "EOS StainlessSteel 316L data sheet, section \"EOS M 290 | 20 µm\""
+        url: https://www.eos.info/05-datasheet-images/Assets_MDS_Metal/EOS_StainlessSteel_316l/material_datasheet_eos_stainlesssteel_316l_en_web.pdf
+      youngs_modulus:
+        value: 180
+        unit: GPa
+        condition: "As built, along Z, typical value, EOSINT M 280, ISO 6892 / ASTM E8M, room temperature"
+        source: "EOS StainlessSteel 316L material data sheet, HHE / 05.2014, page 4"
+        url: https://pro.sculpteo.com/media/imagecontent/EOSStainlessSteel316L%20copy.pdf
+      yield_strength:
+        value: 480
+        unit: MPa
+        condition: "As built, along Z, average of 363 samples, ISO 6892-1"
+        source: "EOS StainlessSteel 316L data sheet, section \"EOS M 290 | 20 µm\""
+        url: https://www.eos.info/05-datasheet-images/Assets_MDS_Metal/EOS_StainlessSteel_316l/material_datasheet_eos_stainlesssteel_316l_en_web.pdf
+      thermal_conductivity:
+        value: 14.1
+        unit: W/(m K)
+        condition: "As built, ±0.8, porosity below 1%, flash diffusivity with specific heat taken from literature"
+        source: "Simmons et al., \"Local Thermal Conductivity Mapping of Selective Laser Melted 316L Stainless Steel\", Solid Freeform Fabrication Symposium 2018, conclusion"
+        url: https://utw10945.utweb.utexas.edu/sites/default/files/2018/140%20LocalThermalConductivityMappingofSelectiveLa.pdf
+
+  - id: ti-6al-4v-lpbf-as-built
+    name: "Ti-6Al-4V, laser powder bed fusion, as built"
+    properties:
+      density:
+        value: 4.41
+        unit: g/cm3
+        condition: "Parts built with standard parameters, about 100% dense"
+        source: "EOS Titanium Ti64 400W material data sheet, 07.2022, page 3"
+        url: https://www.eos.info/05-datasheet-images/Assets_MDS_Metal/EOS_Titanium_Ti64/Material_DataSheet_EOS_Titanium_Ti64_EOSM290_EOSM300-4_EOSM400_EOSM400-4_en.pdf
+      youngs_modulus:
+        value: 110
+        unit: GPa
+        condition: "As built, along Z, typical, ±15 GPa, ISO 6892-1, room temperature"
+        source: "EOS Titanium Ti64 400W material data sheet, 07.2022, page 4"
+        url: https://www.eos.info/05-datasheet-images/Assets_MDS_Metal/EOS_Titanium_Ti64/Material_DataSheet_EOS_Titanium_Ti64_EOSM290_EOSM300-4_EOSM400_EOSM400-4_en.pdf
+      poissons_ratio:
+        value: 0.311
+        unit: none
+        condition: "As built, loaded along Z (ν31), not stress relieved, ±0.005, ultrasonic"
+        source: "Materials 15 (2022) 638, \"Measurement of the Anisotropic Dynamic Elastic Constants of Additive Manufactured and Wrought Ti6Al4V Alloys\", SLM column"
+        url: https://doi.org/10.3390/ma15020638
+      yield_strength:
+        value: 1120
+        unit: MPa
+        condition: "As built, along Z, typical, ±80 MPa, ISO 6892-1, room temperature"
+        source: "EOS Titanium Ti64 400W material data sheet, 07.2022, page 4"
+        url: https://www.eos.info/05-datasheet-images/Assets_MDS_Metal/EOS_Titanium_Ti64/Material_DataSheet_EOS_Titanium_Ti64_EOSM290_EOSM300-4_EOSM400_EOSM400-4_en.pdf
+      thermal_conductivity:
+        value: 5.5
+        unit: W/(m K)
+        condition: "As built, one face polished, room temperature, average of the densest samples, ISO 22007-2"
+        source: "Frontiers in Mechanical Engineering 8 (2022) 830104, bulk Ti-6Al-4V samples"
+        url: https://doi.org/10.3389/fmech.2022.830104
+
+  - id: ti-6al-4v-lpbf-heat-treated
+    name: "Ti-6Al-4V, laser powder bed fusion, heat treated"
+    properties:
+      density:
+        value: 4.41
+        unit: g/cm3
+        condition: "Parts built with standard parameters, about 100% dense, heat treatment not stated"
+        source: "EOS Titanium Ti64 400W material data sheet, 07.2022, page 3"
+        url: https://www.eos.info/05-datasheet-images/Assets_MDS_Metal/EOS_Titanium_Ti64/Material_DataSheet_EOS_Titanium_Ti64_EOSM290_EOSM300-4_EOSM400_EOSM400-4_en.pdf
+      youngs_modulus:
+        value: 110
+        unit: GPa
+        condition: "800 °C for 4 h in argon, along Z, typical, ±15 GPa, ISO 6892-1, room temperature"
+        source: "EOS Titanium Ti64 400W material data sheet, 07.2022, page 4"
+        url: https://www.eos.info/05-datasheet-images/Assets_MDS_Metal/EOS_Titanium_Ti64/Material_DataSheet_EOS_Titanium_Ti64_EOSM290_EOSM300-4_EOSM400_EOSM400-4_en.pdf
+      yield_strength:
+        value: 860
+        unit: MPa
+        condition: "800 °C for 4 h in argon, along Z, stated minimum (typical is 1000 ± 60 MPa), ISO 6892-1, room temperature"
+        source: "EOS Titanium Ti64 400W material data sheet, 07.2022, page 4"
+        url: https://www.eos.info/05-datasheet-images/Assets_MDS_Metal/EOS_Titanium_Ti64/Material_DataSheet_EOS_Titanium_Ti64_EOSM290_EOSM300-4_EOSM400_EOSM400-4_en.pdf
+
+  - id: pla-fdm
+    name: "PLA, filament printed"
+    properties:
+      density:
+        value: 1.24
+        unit: g/cm3
+        condition: "Solid filament material, ISO 1183. A print with gaps or sparse infill weighs less"
+        source: "Prusament PLA technical data sheet, version 1.0, 20-09-2018, page 2"
+        url: https://cdn.shopify.com/s/files/1/1745/6181/files/PRUSA_PLA_TechSheet_ENG.pdf
+      youngs_modulus:
+        value: 2.2
+        unit: GPa
+        condition: "Printed flat, 100% infill, 0.2 mm layers, Original Prusa i3 MK3, ISO 527-1, ±0.1 GPa"
+        source: "Prusament PLA technical data sheet, version 1.0, 20-09-2018, page 2"
+        url: https://cdn.shopify.com/s/files/1/1745/6181/files/PRUSA_PLA_TechSheet_ENG.pdf
+      yield_strength:
+        value: 37.6
+        unit: MPa
+        condition: "Printed upright, along Z, 100% infill, 0.2 mm layers, Original Prusa i3 MK3, ISO 527-1, ±4.0 MPa"
+        source: "Prusament PLA technical data sheet, version 1.0, 20-09-2018, page 2"
+        url: https://cdn.shopify.com/s/files/1/1745/6181/files/PRUSA_PLA_TechSheet_ENG.pdf
+      thermal_conductivity:
+        value: 0.182
+        unit: W/(m K)
+        condition: "100% infill, 22 °C, ±0.006, ASTM E1530, direction not stated"
+        source: "Materials 18 (2025) 3950, \"Experimental Investigation of Thermal Conductivity of Selected 3D-Printed Materials\", Table 5"
+        url: https://doi.org/10.3390/ma18173950
+
+  - id: petg-fdm
+    name: "PETG, filament printed"
+    properties:
+      density:
+        value: 1.27
+        unit: g/cm3
+        condition: "Solid filament material, ISO 1183. A print with gaps or sparse infill weighs less"
+        source: "Prusament PETG technical data sheet, page 2"
+        url: https://cdn.shopify.com/s/files/1/1745/6181/files/PETG_TechSheet_ENG.pdf
+      youngs_modulus:
+        value: 1.4
+        unit: GPa
+        condition: "Printed upright, along Z, 100% infill, 0.2 mm layers, Original Prusa i3 MK3, ISO 527-1, ±0.1 GPa"
+        source: "Prusament PETG technical data sheet, page 2"
+        url: https://cdn.shopify.com/s/files/1/1745/6181/files/PETG_TechSheet_ENG.pdf
+      yield_strength:
+        value: 30
+        unit: MPa
+        condition: "Printed upright, along Z, 100% infill, 0.2 mm layers, Original Prusa i3 MK3, ISO 527-1, ±5 MPa"
+        source: "Prusament PETG technical data sheet, page 2"
+        url: https://cdn.shopify.com/s/files/1/1745/6181/files/PETG_TechSheet_ENG.pdf
+      thermal_conductivity:
+        value: 0.198
+        unit: W/(m K)
+        condition: "100% infill, 22 °C, ±0.006, ASTM E1530, direction not stated"
+        source: "Materials 18 (2025) 3950, \"Experimental Investigation of Thermal Conductivity of Selected 3D-Printed Materials\", Table 5"
+        url: https://doi.org/10.3390/ma18173950
+
+  - id: pa12-sls
+    name: "PA12, laser sintered"
+    properties:
+      density:
+        value: 0.93
+        unit: g/cm3
+        condition: "Laser-sintered part, EOS PA 2200, EOS method"
+        source: "EOS PA 2200 material data sheet, AHO / 01.09, page 1"
+        url: https://epfl.ch/schools/sti/ateliers/wp-content/uploads/2019/07/sls_PA2200_EOS-1.pdf
+      youngs_modulus:
+        value: 1411.1
+        unit: MPa
+        condition: "Pulled along Z (specimen ZY), 3.2 mm thick, neat PA12 on a Formlabs Fuse 1, ±27.9 MPa. Specimens 0.8 mm thick gave 1252.5 MPa"
+        source: "Polymers 16 (2024) 2241, \"Influence of Build Orientation and Part Thickness on Tensile Properties of Polyamide 12 Parts Manufactured by Selective Laser Sintering\", Table 1"
+        url: https://doi.org/10.3390/polym16162241
+      poissons_ratio:
+        value: 0.463
+        unit: none
+        condition: "Pulled along Z (specimen ZY), 3.2 mm thick, neat PA12 on a Formlabs Fuse 1, ±0.013. Specimens 0.8 mm thick gave 0.408"
+        source: "Polymers 16 (2024) 2241, \"Influence of Build Orientation and Part Thickness on Tensile Properties of Polyamide 12 Parts Manufactured by Selective Laser Sintering\", Table 5"
+        url: https://doi.org/10.3390/polym16162241
+      yield_strength:
+        value: 21.4
+        unit: MPa
+        condition: "Pulled along Z (specimen ZY), 3.2 mm thick, neat PA12 on a Formlabs Fuse 1, 0.2% offset, ±0.4 MPa. Specimens 0.8 mm thick gave 16.4 MPa"
+        source: "Polymers 16 (2024) 2241, \"Influence of Build Orientation and Part Thickness on Tensile Properties of Polyamide 12 Parts Manufactured by Selective Laser Sintering\", Table 2"
+        url: https://doi.org/10.3390/polym16162241
+      thermal_conductivity:
+        value: 0.144
+        unit: W/(m K)
+        condition: "Across the sintered layers, EOS PA 2200, DIN 52616"
+        source: "EOS PA 2200 product information, AHO / 03.10, page 1"
+        url: https://www.sculpteo.com/media/imagecontent/PA2200_Product_information_03-10_en.pdf
