@@ -33,4 +33,5 @@ Use only the headings you need, in this order:
 - Preview images of a part from any angle, with section cuts and failed areas marked. They need no window or display (#28).
 - Structural formulas for axial, bending, bearing and hoop stress, cantilever deflection, column buckling and lattice stiffness. Each has a source and a valid range, and is inconclusive outside it (#25).
 - Geometry worker that compiles a C# model, builds it in a separate process, and measures its volume and size. Compile errors give the line, column and code, and a model that crashes does not stop the worker (#12).
+- `patina build <model.cs>` writes an STL and prints the volume, size and time. Set the voxel size with `--voxel`, parameters with `--param` and the file with `--out` (#17).
 - Release workflow that builds, checksums and publishes assets when a version is tagged.

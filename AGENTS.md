@@ -6,7 +6,7 @@ This file is for agents working **on** Patina. For the design agent **inside** P
 
 ## Current state
 
-**Foundations.** The geometry worker can compile and build a model, but there is no command to start it yet, and **nothing is limited or sandboxed**, so only build models you trust. `packages/protocol` defines the messages between the core and the worker. `worker/src/Patina.Worker` compiles, `Patina.Runner` is the separate process that runs generated code, `Patina.Sdk` is the only Patina code a model can reference, and `Patina.Geometry` is the only place outside those that uses PicoGK. `packages/core` and `sandbox/` are skeletons that only report their versions. `worker/src/Patina.Checks` has the material list and the structural formulas, and must not depend on PicoGK or `Patina.Worker`. `worker/src/Patina.Preview` draws PNG images from an STL in plain C#. Nothing calls it yet, and it must not depend on PicoGK or a graphics library. `apps/`, `packages/ui` and `bench/` do not exist yet. Check that something exists before you refer to it, and update this file when you add it. Documents mostly describe **planned** work: never describe a planned feature as working. When you finish one, update "What works today" in the README.
+**Foundations.** `patina build` turns a model into a measured STL, but **nothing is limited or sandboxed**, so only build models you trust. The command and the client for the worker are in `packages/core`. `packages/protocol` defines the messages between the core and the worker. `worker/src/Patina.Worker` compiles, `Patina.Runner` is the separate process that runs generated code, `Patina.Sdk` is the only Patina code a model can reference, and `Patina.Geometry` is the only place outside those that uses PicoGK. `sandbox/` is a skeleton that only reports its version. `worker/src/Patina.Checks` has the material list and the structural formulas, and must not depend on PicoGK or `Patina.Worker`. `worker/src/Patina.Preview` draws PNG images from an STL in plain C#. Nothing calls it yet, and it must not depend on PicoGK or a graphics library. `apps/`, `packages/ui` and `bench/` do not exist yet. Check that something exists before you refer to it, and update this file when you add it. Documents mostly describe **planned** work: never describe a planned feature as working. When you finish one, update "What works today" in the README.
 
 ## Read before you start
 
@@ -51,6 +51,7 @@ bun run check     # formatting, lint, types, changelog and links
 bun run test      # every test
 bun run build     # release builds
 bun run format    # fix formatting
+bun run patina build examples/bracket/model/Bracket.cs   # needs "bun run build" first
 bun run generate  # rewrite the C# message types after changing packages/protocol
 ```
 

@@ -12,6 +12,7 @@
     "apps/*"
   ],
   "scripts": {
+    "patina": "bun packages/core/src/cli.ts",
     "setup": "bun scripts/setup.ts",
     "build": "bun scripts/dev.ts build",
     "check": "bun scripts/dev.ts check",

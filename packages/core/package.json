@@ -8,6 +8,7 @@
     "patina": "./src/cli.ts"
   },
   "dependencies": {
-    "@patina/protocol": "workspace:*"
+    "@patina/protocol": "workspace:*",
+    "zod": "4.6.7"
   }
 }
