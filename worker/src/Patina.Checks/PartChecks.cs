@@ -81,8 +81,11 @@ public static class PartChecks
     {
         var method = $"Count of separate outer surfaces in the exported part, built with {Number(voxelSizeMm)} mm voxels. " +
             "Parts that only touch at a point or an edge count as separate.";
+        CheckResult Inconclusive(string why) => new("single_body", Outcome.Inconclusive, [], "", why, method);
         if (pieces.Count == 0)
-            return new("single_body", Outcome.Inconclusive, [], "", "No piece of the part could be found. Build it again.", method);
+            return Inconclusive("No piece of the part could be found. Build it again.");
+        if (!pieces.All(IsMeasurable))
+            return Inconclusive("Some of the part's surface can't be measured, so its pieces can't be counted. Build it again.");
         if (pieces.Count == 1)
             return new("single_body", Outcome.Pass, [1], "", "The part is one connected piece.", method);
 
@@ -94,6 +97,9 @@ public static class PartChecks
             $"{string.Join("; ", loose)}{(more > 0 ? $"; and {more} more" : "")}.";
         return new("single_body", Outcome.Fail, [pieces.Count], "", explanation, method);
     }
+
+    private static bool IsMeasurable(Piece piece) =>
+        double.IsFinite(piece.VolumeMm3) && piece.VolumeMm3 > 0 && Centre(piece).All(double.IsFinite);
 
     private static double[] Centre(Piece piece)
     {

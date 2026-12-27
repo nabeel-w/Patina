@@ -12,7 +12,8 @@ public interface IPart : IDisposable
 
     /// <summary>
     /// The connected pieces, largest first. A sealed void is not a piece, but something loose inside one is. Throws
-    /// <see cref="PartException"/> if the part is empty or its surface has holes.
+    /// <see cref="PartException"/> if the part is empty, or its surface has holes or is inside out. The last of these also
+    /// makes <see cref="Measure"/> read too low, so don't trust either result if this throws.
     /// </summary>
     IReadOnlyList<PartPiece> FindPieces();
 

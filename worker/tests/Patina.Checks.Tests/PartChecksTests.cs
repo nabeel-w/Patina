@@ -124,6 +124,20 @@ public class PartChecksTests
         Assert.Equal(Outcome.Inconclusive, PartChecks.SingleBody([], 0.5).Outcome);
     }
 
+    [Theory]
+    [InlineData(double.NaN, 1)]
+    [InlineData(0, 1)]
+    [InlineData(-5, 1)]
+    [InlineData(double.PositiveInfinity, 1)]
+    [InlineData(1000, float.NaN)]
+    public void A_piece_that_makes_no_sense_is_inconclusive(double volumeMm3, float x)
+    {
+        var piece = new Piece(volumeMm3, new(-5), new(x, 5, 5));
+
+        Assert.Equal(Outcome.Inconclusive, PartChecks.SingleBody([piece], 0.5).Outcome);
+        Assert.Equal(Outcome.Inconclusive, PartChecks.SingleBody([Cube(1000, 0), piece], 0.5).Outcome);
+    }
+
     [Fact]
     public void Loose_pieces_fail_however_small_and_are_located()
     {

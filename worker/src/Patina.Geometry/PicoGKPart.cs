@@ -111,12 +111,24 @@ public sealed class PicoGKPart : IPart
                 Vector3.Min(min, Vector3.Min(a, Vector3.Min(b, c))),
                 Vector3.Max(max, Vector3.Max(a, Vector3.Max(b, c))));
         }
+
+        if (surfaces.Values.Any(it => !double.IsFinite(it.SixTimes)))
+            throw new PartException("The part has no volume.");
+        // PicoGK can leave a few triangles squeezed into one point where curved surfaces meet. There is nothing inside them.
         // The surface of a void faces inwards, so its volume is negative.
-        return [.. surfaces.Values
-            .Where(it => !(it.SixTimes < 0))
+        var pieces = surfaces.Values
+            .Where(it => it.SixTimes >= 0 && it.Min != it.Max)
             .Select(it => new PartPiece(it.SixTimes / 6, it.Min, it.Max))
-            .OrderByDescending(it => it.VolumeMm3)];
+            .OrderByDescending(it => it.VolumeMm3)
+            .ToList();
+        // Leaving out something that isn't a void would hide a loose piece.
+        if (surfaces.Values.Any(it => it.SixTimes < 0 && !pieces.Any(piece => Encloses(piece, it.Min, it.Max))))
+            throw new PartException("Part of the surface is inside out, so its pieces can't be told apart.");
+        return pieces;
     }
+
+    private static bool Encloses(PartPiece piece, Vector3 min, Vector3 max) =>
+        Vector3.Min(piece.MinMm, min) == piece.MinMm && Vector3.Max(piece.MaxMm, max) == piece.MaxMm;
 
     // In double precision, because the rounding of millions of triangles adds up. In single precision, a 100 mm lattice
     // came out up to 15 mm³ different depending on the point.

@@ -41,9 +41,11 @@ A feature that is too thin for the voxels is missing from the STL and from its m
 | --- | --- | --- |
 | Mass | It is within the limits. Only rounding in the arithmetic is allowed for, one part in a billion | The material isn't in the list or has no density, or there is no volume |
 | Size | No axis is more than 0.01 mm over its limit, which allows for rounding. The part is never turned to make it fit | There is no size |
-| Single body | There is exactly one piece. Every loose piece fails, however small, and is listed with its volume and position | No piece is found |
+| Single body | There is exactly one piece. Every loose piece fails, however small, and is listed with its volume and position | No piece is found, or one can't be measured |
 
 A piece is one connected outer surface. A sealed void isn't a piece, but something loose inside one is. Two pieces joined only at a point or along an edge count as separate. Finding the pieces of the lattice below took 4 s.
+
+A part whose surface is partly inside out is refused, because a loose piece could then look like a void. This is found by comparing boxes, so a deliberately damaged file whose loose piece sits inside the box of another could still get through.
 
 ### How volume is measured
 

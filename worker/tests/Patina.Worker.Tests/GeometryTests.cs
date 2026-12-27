@@ -120,6 +120,37 @@ public sealed class GeometryTests : IDisposable
             Assert.InRange(piece.VolumeMm3 / (Sphere * cubed), 0.98, 1.01);
     }
 
+    // Where the ball meets the socket, PicoGK leaves a few triangles squeezed into one point, with nothing inside them.
+    [Theory]
+    [InlineData(0.5f)]
+    [InlineData(0.25f)]
+    public void Triangles_squeezed_into_a_point_are_not_a_piece(float voxelSizeMm)
+    {
+        using var part = Reopen(voxelSizeMm, library =>
+        {
+            var socket = Hollow(library);
+            socket.BoolSubtract(Box(library, new Vector3(30, 30, 10), new Vector3(0, 0, 8)));
+            socket.BoolAdd(Voxels.voxSphere(library, new Vector3(4, 0, 0), 2));
+            return socket;
+        });
+
+        var piece = Assert.Single(part.FindPieces());
+        Assert.Equal(part.Measure().VolumeMm3, piece.VolumeMm3, 6);
+    }
+
+    // An inside-out sphere next to the part, as a damaged or hostile file could hold.
+    [Fact]
+    public void Refuses_a_void_that_is_outside_the_part()
+    {
+        using var part = Reopen(0.5f, library =>
+        {
+            return new Voxels(library, new Implicit(p => p.X < 15 ? p.Length() - 10 : 5 - (p - new Vector3(30, 0, 0)).Length()),
+                new BBox3(new Vector3(-12), new Vector3(42, 12, 12)));
+        });
+
+        Assert.Contains("inside out", Assert.Throws<PartException>(() => part.FindPieces()).Message);
+    }
+
     [Fact]
     public void Finds_where_a_tiny_fragment_is()
     {
