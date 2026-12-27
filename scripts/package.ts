@@ -1,7 +1,7 @@
 // Puts the geometry worker, .NET and the sandbox launcher in one folder that runs without .NET installed.
 // Needs "bun run build" first. The command and the apps are not included yet.
 import { cp, exists, mkdir, readdir, rm } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { env, root, run, tools, windows } from "./tools.ts";
 
 const TARGETS: Record<string, { name: string; natives: string[] }> = {
@@ -31,14 +31,23 @@ async function copy(from: string, ...to: string[]) {
   await cp(from, destination, { recursive: true });
 }
 
-// The worker, without debug files and without PicoGK for other systems.
-for (const entry of await readdir(built)) {
-  if (entry !== "runtimes" && !entry.endsWith(".pdb")) await copy(join(built, entry), "worker", entry);
+// Only what the two programs say they use. The build folder may still hold files from an older build.
+type Dependencies = { runtime?: Record<string, object>; runtimeTargets?: Record<string, { rid: string }> };
+const versions: Record<string, string> = {};
+const wanted = new Set(["refs"]);
+for (const program of ["patina-worker", "patina-runner"]) {
+  for (const file of [exe(program), `${program}.deps.json`, `${program}.runtimeconfig.json`]) wanted.add(file);
+  const { targets } = await Bun.file(join(built, `${program}.deps.json`)).json();
+  for (const [id, uses] of Object.entries(Object.values(targets)[0] as Record<string, Dependencies>)) {
+    const [library = "", version = ""] = id.split("/");
+    versions[library] = version;
+    for (const file of Object.keys(uses.runtime ?? {})) wanted.add(basename(file));
+    for (const [file, { rid }] of Object.entries(uses.runtimeTargets ?? {})) {
+      if (target.natives.includes(rid)) wanted.add(file);
+    }
+  }
 }
-for (const native of target.natives) {
-  const from = join(built, "runtimes", native);
-  if (await exists(from)) await copy(from, "worker", "runtimes", native);
-}
+for (const file of wanted) await copy(join(built, file), "worker", file);
 
 // Exactly the .NET that the worker runs on. ".tools" may hold older ones as well.
 const dotnet = join(tools, "dotnet");
@@ -53,14 +62,22 @@ await copy(launcher, exe("patina-sandbox"));
 await copy(join(root, "LICENSE"), "LICENSE");
 await copy(join(root, "scripts/third-party.md"), "licences", "README.md");
 for (const file of ["LICENSE.txt", "ThirdPartyNotices.txt"]) await copy(join(dotnet, file), "licences", "dotnet", file);
-const packages = join(tools, "nuget");
-const [skia] = await readdir(join(packages, "skiasharp.nativeassets.macos"));
+/** A file from exactly the version of a C# package that the worker uses. */
+const fromPackage = (library: string, file: string) =>
+  join(tools, "nuget", library.toLowerCase(), versions[library] ?? "missing", file);
 for (const file of ["LICENSE.txt", "THIRD-PARTY-NOTICES.txt"]) {
-  await copy(join(packages, "skiasharp.nativeassets.macos", skia ?? "", file), "licences", "skiasharp", file);
+  await copy(fromPackage("SkiaSharp.NativeAssets.macOS", file), "licences", "skiasharp", file);
 }
-const [roslyn] = await readdir(join(packages, "microsoft.codeanalysis.csharp"));
 const notices = "ThirdPartyNotices.rtf";
-await copy(join(packages, "microsoft.codeanalysis.csharp", roslyn ?? "", notices), "licences", "roslyn", notices);
+await copy(fromPackage("Microsoft.CodeAnalysis.CSharp", notices), "licences", "roslyn", notices);
+const rustc = Bun.which("rustc", { PATH: join(tools, "cargo", "bin") }) ?? "rustc";
+const rust = (
+  await Bun.$`${rustc} --print sysroot`
+    .cwd(root)
+    .env(env as Record<string, string>)
+    .text()
+).trim();
+await copy(join(rust, "share/doc/rust/COPYRIGHT-library.html"), "licences", "rust", "COPYRIGHT-library.html");
 
 // Names without a folder, because some versions of tar read "C:" as another computer.
 const archive = `${name}.tar.gz`;

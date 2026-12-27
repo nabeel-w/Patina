@@ -22,12 +22,13 @@ const windows = process.platform === "win32";
 const exe = (name: string) => (windows ? `${name}.exe` : name);
 
 /** Where the parts of Patina are. Only code can choose this, so that no setting can replace the sandbox launcher. */
-export type Installation = { program: string; sandbox: string; dotnet: string };
+export type Installation = { program: string; sandbox: string; dotnet: string; repair: string };
 
 const checkout: Installation = {
   program: join(root, "worker/src/Patina.Worker/bin/Release/net10.0", exe("patina-worker")),
   sandbox: join(root, "sandbox/target/release", exe("patina-sandbox")),
   dotnet: join(root, ".tools/dotnet"),
+  repair: 'Run "bun run setup", then "bun run build".',
 };
 
 /** The folder written by scripts/package.ts, wherever it was moved to. */
@@ -36,6 +37,7 @@ export function packaged(folder: string): Installation {
     program: join(folder, "worker", exe("patina-worker")),
     sandbox: join(folder, exe("patina-sandbox")),
     dotnet: join(folder, "dotnet"),
+    repair: "The Patina folder is incomplete. Replace it with a new copy.",
   };
 }
 
@@ -77,9 +79,7 @@ export class GeometryWorker {
 
   static async start(installation = checkout): Promise<GeometryWorker> {
     if (!existsSync(installation.program)) {
-      throw new PatinaError({
-        message: 'The geometry worker has not been built. Run "bun run setup", then "bun run build".',
-      });
+      throw new PatinaError({ message: `The geometry worker is missing. ${installation.repair}` });
     }
     // If the sandbox launcher is missing, the worker starts but refuses to build.
     const worker = new GeometryWorker(installation);

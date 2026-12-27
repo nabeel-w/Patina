@@ -9,6 +9,8 @@ import { GeometryWorker, type Installation, packaged } from "./worker.ts";
 const root = join(import.meta.dir, "../../..");
 const mac = process.platform === "darwin";
 const names: Record<string, string> = { darwin: "macos-arm64", win32: "windows-x64", linux: "linux-x64" };
+// Copying 138 MB and starting .NET for the first time can be slow. Bun allows 5 seconds by default.
+const patience = 180_000;
 const limits = { timeSeconds: 120, memoryMb: 4096 };
 let temporary: string;
 let folder: string;
@@ -20,7 +22,7 @@ beforeAll(async () => {
   output = join(temporary, "version");
   await mkdir(output);
   await cp(join(root, "dist", `patina-${names[process.platform]}`), folder, { recursive: true });
-});
+}, patience);
 afterAll(() => rm(temporary, { recursive: true, force: true }));
 
 async function build(installation: Installation, modelPath: string) {
@@ -43,25 +45,41 @@ async function unprotected(): Promise<Installation> {
   return { ...installation, program: installation.program.replace("patina-worker", name) };
 }
 
-// The sandbox lets a build read only this folder and macOS itself, so it can't be using any other .NET.
-test.if(mac)("compiles and builds the bracket in the sandbox", async () => {
-  const result = await build(packaged(folder), join(root, "examples/bracket/model/Bracket.cs"));
+test.if(mac)(
+  "compiles and builds the bracket in the sandbox",
+  async () => {
+    const result = await build(packaged(folder), join(root, "examples/bracket/model/Bracket.cs"));
 
-  expect(result.volumeMm3).toBeGreaterThan(40_000);
-  expect(existsSync(result.stlPath)).toBe(true);
+    expect(result.volumeMm3).toBeGreaterThan(40_000);
+    expect(existsSync(result.stlPath)).toBe(true);
+  },
+  patience,
+);
+
+test.skipIf(mac)(
+  "refuses to build without a sandbox",
+  async () => {
+    const result = build(packaged(folder), join(root, "examples/bracket/model/Bracket.cs"));
+
+    await expect(result).rejects.toThrow("nothing was run");
+  },
+  patience,
+);
+
+test("says what to do when the folder is incomplete", async () => {
+  const start = GeometryWorker.start(packaged(join(temporary, "nowhere")));
+
+  await expect(start).rejects.toThrow("Replace it with a new copy");
 });
 
-test.skipIf(mac)("refuses to build without a sandbox", async () => {
-  const result = build(packaged(folder), join(root, "examples/bracket/model/Bracket.cs"));
-
-  await expect(result).rejects.toThrow("nothing was run");
-});
-
-test("uses only the packaged .NET and PicoGK", async () => {
-  const model = join(temporary, "Where.cs");
-  await Bun.write(
-    model,
-    `[MaxSize(20, 20, 20)] public class Where : IDesign {
+// This is the only test of where .NET comes from. The sandbox allows whichever .NET the worker itself runs on.
+test(
+  "uses only the packaged .NET and PicoGK",
+  async () => {
+    const model = join(temporary, "Where.cs");
+    await Bun.write(
+      model,
+      `[MaxSize(20, 20, 20)] public class Where : IDesign {
       public Voxels Build(Library lib) {
         Console.WriteLine(typeof(object).Assembly.Location + "\\n" + typeof(Library).Assembly.Location);
         // Also shows native files, but on macOS only the program itself.
@@ -69,11 +87,15 @@ test("uses only the packaged .NET and PicoGK", async () => {
         return Voxels.voxSphere(lib, Vector3.Zero, 5);
       }
     }`,
-  );
+    );
 
-  const { log } = await build(await unprotected(), model);
+    const { log } = await build(await unprotected(), model);
 
-  const loaded = log.split(/\r?\n/).filter((path) => /coreclr|System\.Private\.CoreLib|hostfxr|picogk|tbb/i.test(path));
-  expect(loaded.length).toBeGreaterThanOrEqual(mac ? 2 : 5);
-  for (const path of loaded) expect(path.toLowerCase()).toStartWith(folder.toLowerCase());
-});
+    const loaded = log
+      .split(/\r?\n/)
+      .filter((path) => /coreclr|System\.Private\.CoreLib|hostfxr|picogk|tbb/i.test(path));
+    expect(loaded.length).toBeGreaterThanOrEqual(mac ? 2 : 5);
+    for (const path of loaded) expect(path.toLowerCase()).toStartWith(folder.toLowerCase());
+  },
+  patience,
+);

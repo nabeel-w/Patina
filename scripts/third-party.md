@@ -11,5 +11,6 @@ Patina itself is licensed under Apache-2.0. See `LICENSE` in the folder above.
 | oneTBB, next to the PicoGK runtime | Apache-2.0 | [Source code](https://github.com/uxlfoundation/oneTBB) |
 | GLFW, inside the PicoGK runtime | zlib | [Source code](https://github.com/glfw/glfw) |
 | SkiaSharp and Skia | MIT and BSD | `skiasharp/` |
+| Rust standard library, inside the sandbox launcher | MIT or Apache-2.0 | `rust/` |
 
 The PicoGK package doesn't list what its runtime includes. The rows for OpenVDB, oneTBB and GLFW come from looking inside the file, so there may be more.

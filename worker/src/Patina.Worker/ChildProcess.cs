@@ -117,7 +117,7 @@ internal sealed partial class ChildProcess(ISandbox sandbox, double memoryMb)
         }
         catch (Win32Exception error)
         {
-            throw Sandbox.Unavailable($"The sandbox launcher could not be started: {error.Message}. Run \"bun run build\", then try again.");
+            throw Sandbox.Unavailable($"The sandbox launcher could not be started: {error.Message}. Run \"bun run build\", or replace the Patina folder if you didn't build it yourself. Then try again.");
         }
     }
 

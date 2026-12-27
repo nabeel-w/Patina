@@ -255,13 +255,13 @@ API keys are stored in the system keychain and never reach the geometry worker.
 - Generated C# needs .NET's reference assemblies at run time, so the worker ships as a folder rather than a single file.
 - macOS and Windows builds need code signing before a public release.
 
-`bun run package` writes `dist/patina-<system>/`, which holds the worker, the .NET runtime it was tested with, the sandbox launcher and the licences. It has the same layout as a source checkout, so the sandbox rules are the same. The folder can be moved anywhere. The core chooses which copy to start in code. There is deliberately no setting for it, because that could be used to replace the sandbox launcher.
+`bun run package` writes `dist/patina-<system>/`, which holds the worker, the .NET runtime it was tested with, the sandbox launcher and the licences. The worker's own folder and the .NET folder look the same inside as in a source checkout, so the sandbox rules don't change. The folder can be moved anywhere. `patina build` still always uses the source checkout. The apps will choose the packaged copy in code, and there is deliberately no setting for it, because that could be used to replace the sandbox launcher.
 
 | System | To download | Unpacked | Also needs |
 | --- | --- | --- | --- |
-| macOS ARM64 | 50 MB | 135 MB | macOS 15 or later |
-| Linux x64 | SIZE_LINUX | glibc 2.34 or later, and `libstdc++` |
-| Windows x64 | SIZE_WINDOWS | The Microsoft Visual C++ runtime, which a new computer may not have |
+| macOS ARM64 | 50 MB | 138 MB | macOS 15 or later |
+| Linux x64 | not measured | not measured | glibc 2.34 or later, and `libstdc++` |
+| Windows x64 | not measured | not measured | The Microsoft Visual C++ runtime, which a new computer may not have |
 
 The macOS and Linux needs are what PicoGK's files ask for. The tests copy the folder elsewhere, and check that .NET and PicoGK are loaded from it. They run on GitHub's computers, which have many tools installed, so **no package has been tried on a truly clean computer yet**.
 
