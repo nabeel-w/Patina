@@ -32,13 +32,13 @@ async function patina(...args: string[]) {
 test("saves two versions, goes back to the first and rebuilds it exactly", async () => {
   const model = await Bun.file(join(folder, "model/Bracket.cs")).text();
   expect((await patina("save", "--voxel", "1", "--note", "first")).code).toBe(0);
-  await Bun.write(join(folder, "model/Bracket.cs"), model.replace("60, 40, Plate", "70, 40, Plate"));
+  await Bun.write(join(folder, "model/Bracket.cs"), model.replace("60, 40, Plate", "50, 40, Plate"));
   expect((await patina("save", "--voxel", "1", "--param", "Plate=6")).code).toBe(0);
 
   const { output } = await patina("compare", "1", "2");
   expect(output).toContain("Model         changed");
   expect(output).toContain("Plate: 5 → 6");
-  expect(output).toContain("60.0 × 40.0 × 60.0 mm → 70.0 × 40.0 × 60.0 mm");
+  expect(output).toContain("60.0 × 40.0 × 60.0 mm → 50.0 × 40.0 × 60.0 mm");
 
   expect((await patina("restore", "1")).code).toBe(0);
   expect(await Bun.file(join(folder, "model/Bracket.cs")).text()).toBe(model);
