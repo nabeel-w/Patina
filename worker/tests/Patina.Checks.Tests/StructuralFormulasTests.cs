@@ -128,9 +128,27 @@ public class StructuralFormulasTests
         Assert.False(Bar(moment: 41_000, length: 100).IsInconclusive);
         Inconclusive("too short", Bar(moment: 41_000, length: 99));
         Inconclusive("above the yield strength", Bar(moment: 42_000, length: 100));
-        Inconclusive("larger than the depth", BendingStress(1000, 11, 833.3, 100, 10, 250));
 
         static Estimate Bar(double moment, double length) => BendingStress(moment, 5, 10_000 / 12.0, length, 10, 250);
+    }
+
+    // A distance that is too small would give a stress that is too low, and one equal to the depth usually means
+    // that half of the depth was entered as the depth.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(4.99)]
+    [InlineData(10)]
+    [InlineData(11)]
+    public void Beam_formulas_refuse_a_surface_distance_that_does_not_fit_the_depth(double distance)
+    {
+        Inconclusive("half of the section's depth", BendingStress(1000, distance, 833.3, 100, 10, 250));
+        Inconclusive("half of the section's depth", CantileverDeflection(1, 100, 200_000, 833.3, distance, 10, 250));
+    }
+
+    [Fact]
+    public void Axial_stress_refuses_an_area_that_does_not_fit_the_width()
+    {
+        Inconclusive("too large to fit", AxialStress(1000, 101, widthMm: 10, distanceMm: 50));
     }
 
     [Fact]

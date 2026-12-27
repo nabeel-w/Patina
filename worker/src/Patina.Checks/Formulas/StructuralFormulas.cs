@@ -12,6 +12,9 @@ public static class StructuralFormulas
     private const double MaxDeflectionRatio = 0.1;
     private const double MinRadiusToThickness = 10;
 
+    // Lets through dimensions that were rounded before they were entered.
+    private const double Rounding = 0.001;
+
     private const string Textbook =
         "Lord, Richardson, Davison and Dillard, Strength of Materials, Virginia Tech (LibreTexts)";
 
@@ -95,6 +98,11 @@ public static class StructuralFormulas
         if (Problem(
             Load("force", forceN), Size("area", areaMm2), Size("width", widthMm), Load("distance", distanceMm)
             ) is { } problem) return Estimate.Inconclusive(formula, problem);
+        if (areaMm2 > widthMm * widthMm * (1 + Rounding))
+        {
+            return Estimate.Inconclusive(
+                formula, "The area is too large to fit inside the largest width of the section. Check both.");
+        }
         if (distanceMm < widthMm)
         {
             return Estimate.Inconclusive(formula, Invariant(
@@ -261,8 +269,11 @@ public static class StructuralFormulas
     private static string? BeamProblem(
         double surfaceDistanceMm, double lengthMm, double depthMm, double stressMPa, double yieldStrengthMPa)
     {
-        if (surfaceDistanceMm > depthMm)
-            return "The distance to the surface is larger than the depth of the section. Check both.";
+        // The neutral axis is inside the section, so its furthest surface is between half the depth and the depth away.
+        if (surfaceDistanceMm < depthMm / 2 * (1 - Rounding) || surfaceDistanceMm >= depthMm)
+        {
+            return "The distance to the furthest surface must be at least half of the section's depth, and less than all of it. Check both.";
+        }
         if (lengthMm < MinSlenderness * depthMm)
         {
             return Invariant(
