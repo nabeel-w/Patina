@@ -47,6 +47,7 @@ Patina closes that loop. You state what the part must do, the agent writes a Pic
 | Project structure, automated checks and release workflow | **Built** |
 | Geometry worker: compile a C# model, build it in its own process, measure it and write an STL | **Built**, but there is no command for it yet, and it is not sandboxed |
 | Running PicoGK without a window, on macOS, Windows and Linux | **Built**, as a test only |
+| Preview images from any angle, with section cuts and failed areas marked | **Built**, but nothing calls it yet |
 | Starter material list, with a source for every value | **Built**, not yet used by any check |
 | Structural formulas, tested against published examples | **Built**, not yet used by any check |
 | Requirements, design loop, checks and AI connections | Planned, [M1](docs/roadmap.md#m1-design-loop) |
