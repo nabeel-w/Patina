@@ -78,6 +78,7 @@ Confirmed by running PicoGK 2.4.1 on Apple Silicon:
 
 Confirmed on Windows x64 with PicoGK 2.4.1:
 
+- Bounds that cut through an implicit shape's solid material can leave holes in the surface. Make them larger, or intersect the shape with a solid.
 - An implicit shape whose value changes about 7 times faster than the distance to its surface gives a surface with holes. At 5 times it was still closed.
 - `CalculateProperties` took over 30 s on a part with 30 million triangles. Patina measures the surface instead, in 3 s.
 

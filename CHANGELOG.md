@@ -23,7 +23,7 @@ Use only the headings you need, in this order:
 ### Check results
 
 - The volume of a part with a sealed void no longer counts the void as solid. A 10 mm radius sphere with a 6 mm radius void measured 27% too high (#101).
-- Volume is now measured on the exported surface, so other parts measure slightly lower, by 0.1% to 0.6% for a sphere, cube or 2 mm plate at 0.5 mm voxels, and by up to about 4% for parts or walls only a few voxels thick. Versions saved earlier are reported as different when rebuilt (#101).
+- Volume is now measured on the exported surface, so other parts measure slightly lower, by 0.1% to 0.6% for a sphere, cube or 2 mm plate at 0.5 mm voxels, and by up to about 4% for parts or walls only a few voxels thick. `patina rebuild` says so for versions saved earlier (#101).
 
 ### Added
 

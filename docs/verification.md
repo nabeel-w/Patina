@@ -53,7 +53,10 @@ Adding up voxels is the most accurate when a model gives true distances, but not
 
 Halving the voxel size cuts the error to about a quarter. The error is largest where a part has a lot of edge for its volume, so small, thin and lattice parts need finer voxels. These solid shapes line up with the voxels, which is the worst case we found. The gyroid's exact volume was worked out from 64 million sample points. A mass limit that is met by less than this error isn't certain, and the mass check has to allow for that.
 
-**A surface with holes is refused,** because it has no volume. PicoGK makes one when a shape function changes much faster than the distance to the surface, at 7 times in our trial but not at 5.
+**A surface with holes is refused,** because it has no volume. PicoGK makes one in two cases:
+
+- **The bounds given to `Voxels` cut through solid material.** Make them larger than the shape, or intersect it with a solid.
+- **A shape function changes much faster than the distance to the surface.** In our trial this happened at 7 times, but not at 5.
 
 Measured with PicoGK 2.4.1 on one Windows x64 PC. The tests repeat most of these shapes on every platform.
 

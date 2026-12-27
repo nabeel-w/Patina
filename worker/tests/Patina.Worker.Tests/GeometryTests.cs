@@ -75,11 +75,15 @@ public sealed class GeometryTests : IDisposable
         Assert.InRange((part.Measure().VolumeMm3 / exactMm3 - 1) * 100, -percent, percent);
     }
 
-    // The holes are the same on every side, so their areas cancel out. Only the edges show them.
-    [Fact]
-    public void Refuses_a_surface_with_holes()
+    // The holes in the steep sphere are the same on every side, so their areas cancel out. Only the edges show them.
+    [Theory]
+    [InlineData("steep")]
+    [InlineData("cut by its bounds")]
+    public void Refuses_a_surface_with_holes(string shape)
     {
-        using var part = Reopen(0.5f, library => Shape(library, 12, p => (p.Length() - 10) * 10));
+        using var part = Reopen(0.5f, library => shape == "steep"
+            ? Shape(library, 12, p => (p.Length() - 10) * 10)
+            : Shape(library, 8, p => p.Z));
 
         var error = Assert.Throws<PartException>(() => part.Measure());
         Assert.Contains("has holes", error.Message);

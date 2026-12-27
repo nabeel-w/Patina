@@ -162,13 +162,11 @@ export async function runVersionCommand(command: Command, args: string[]): Promi
         const { differences, voxelsReplaced } = await interruptible((signal) =>
           project.rebuild(first, (params) => runBuild(params, signal)),
         );
-        if (!differences.length) {
-          console.log(`Version ${first} was rebuilt, and is identical.`);
-          if (voxelsReplaced) console.log("Its saved voxels were missing or damaged, and have been replaced.");
-          return 0;
-        }
-        console.error([`Version ${first} did not come out the same.`, ...differences.map(oneLine)].join("\n"));
-        return 1;
+        if (differences.length)
+          console.error([`Version ${first} did not come out the same.`, ...differences.map(oneLine)].join("\n"));
+        else console.log(`Version ${first} was rebuilt, and is identical.`);
+        if (voxelsReplaced) console.log("Its saved voxels were missing or damaged, and have been replaced.");
+        return differences.length ? 1 : 0;
       }
     }
   } catch (error) {

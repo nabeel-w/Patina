@@ -346,8 +346,8 @@ export class ProjectVersions {
   }
 
   /**
-   * Builds a version again and compares it with what was saved. A version cloned from Git has no voxels, so an exact
-   * rebuild also puts back voxels that are missing or damaged.
+   * Builds a version again and compares it with what was saved. A version cloned from Git has no voxels, so a
+   * rebuild that gives the same part also puts back voxels that are missing or damaged.
    */
   async rebuild(number: number, build: RunBuild): Promise<Rebuilt> {
     await this.#refuseLinks();
@@ -358,8 +358,11 @@ export class ProjectVersions {
       const differences: string[] = [];
       if ((await sha256OfFile(result.stlPath)) !== saved.surfaceSha256) differences.push("The surface is different.");
       if ((await hashOfVoxels(result.vdbPath)) !== saved.voxelsSha256) differences.push("The voxels are different.");
-      if (result.volumeMm3 !== saved.volumeMm3)
-        differences.push(`The volume is ${result.volumeMm3} mm³ instead of ${saved.volumeMm3} mm³.`);
+      const samePart = !differences.length;
+      if (result.volumeMm3 !== saved.volumeMm3) {
+        const reason = samePart ? " The part itself is the same, so Patina now measures volume in another way." : "";
+        differences.push(`The volume is ${result.volumeMm3} mm³ instead of ${saved.volumeMm3} mm³.${reason}`);
+      }
       if (differences.length) {
         for (const [name, now, before] of [
           ["PicoGK", versions.picogkVersion, saved.picogkVersion],
@@ -368,8 +371,8 @@ export class ProjectVersions {
           ["The platform", `${process.platform}-${process.arch}`, saved.platform],
         ])
           if (now !== before) differences.push(`${name} is ${now}. The version was saved with ${before}.`);
-        return { differences, voxelsReplaced: false };
       }
+      if (!samePart) return { differences, voxelsReplaced: false };
       const voxels = join(version.folder, "part.vdb");
       if (existsSync(voxels) && (await hashOfVoxels(voxels)) === saved.voxelsSha256)
         return { differences, voxelsReplaced: false };

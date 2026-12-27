@@ -68,8 +68,9 @@ public sealed class PicoGKPart : IPart
         if (edges != 0)
         {
             throw new PartException(
-                "The part's surface has holes, so its volume can't be measured. This happens when a shape function changes " +
-                "too quickly. It should return roughly the distance to the surface in mm.");
+                "The part's surface has holes, so its volume can't be measured. Either the bounds given to Voxels cut through " +
+                "solid material, or a shape function changes too quickly. Make the bounds larger than the shape, or intersect " +
+                "it with a solid. A shape function should return roughly the distance to the surface in mm.");
         }
         // Only a damaged or inside-out part gets here.
         return double.IsFinite(sixTimes) && sixTimes > 0 ? sixTimes / 6 : throw new PartException("The part has no volume.");
