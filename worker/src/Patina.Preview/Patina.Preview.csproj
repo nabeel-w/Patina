@@ -1,3 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- Plain C# on purpose: no PicoGK and no graphics library, so it can't need a window, a display or a graphics card. -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="Patina.Preview.Tests" />
+  </ItemGroup>
 </Project>

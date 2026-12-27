@@ -198,6 +198,8 @@ public static class PreviewRenderer
     {
         var light = Vector3.Normalize(-camera.Forward + 0.7f * camera.Up - 0.5f * camera.Right);
         var colours = new Vector3[frame.Corner.Length];
+        // At least two pixels, or an area smaller than the gap between samples would be missed and reported as hidden.
+        var smallest = 2 * Oversampling * camera.MmPerSample;
         for (var sample = 0; sample < colours.Length; sample++)
         {
             var i = frame.Corner[sample];
@@ -224,7 +226,7 @@ public static class PreviewRenderer
             var marked = false;
             for (var h = 0; h < highlights.Count; h++)
             {
-                if (Vector3.Distance(point, highlights[h].CentreMm) <= highlights[h].RadiusMm)
+                if (Vector3.Distance(point, highlights[h].CentreMm) <= Math.Max(highlights[h].RadiusMm, smallest))
                     marked = visible[h] = true;
             }
             // Stripes, so that it doesn't depend on seeing red.
@@ -258,28 +260,37 @@ public static class PreviewRenderer
     /// <summary>Draws a ring and a cross around a failed area. The ring is dashed when the area is hidden.</summary>
     private static void Mark(byte[] rgb, Camera camera, PreviewOptions options, Highlight highlight, bool visible)
     {
-        const double crossArm = 5;
+        const double arm = 5;
+        const double space = arm + 4;
         var projected = camera.Project(highlight.CentreMm);
         var (centreX, centreY) = (projected.X / Oversampling, projected.Y / Oversampling);
         var ring = Math.Max(highlight.RadiusMm / camera.MmPerSample / Oversampling, 6) + 4;
-        var crossX = centreX + ring * Math.Sqrt(0.5) + crossArm + 4;
-        var crossY = centreY - ring * Math.Sqrt(0.5) - crossArm - 4;
+        Stroke(rgb, options, centreX, centreY, ring, (dx, dy) =>
+            !visible && (int)Math.Floor((Math.Atan2(dy, dx) + Math.PI) / (Math.PI / 12)) % 2 == 1
+                ? double.MaxValue
+                : Math.Abs(Math.Sqrt(dx * dx + dy * dy) - ring));
 
-        var reach = ring + 2 * crossArm + 8;
-        var (left, right) = Range(centreX, reach, options.WidthPx);
-        var (top, bottom) = Range(centreY, reach, options.HeightPx);
+        // The part always fits in the picture, so a centre outside it is nowhere near the part.
+        if (centreX < 0 || centreX > options.WidthPx || centreY < 0 || centreY > options.HeightPx)
+            return;
+        // Up and to the right of the ring, but never outside the picture.
+        var crossX = Math.Min(centreX + ring * Math.Sqrt(0.5) + space, options.WidthPx - space);
+        var crossY = Math.Max(centreY - ring * Math.Sqrt(0.5) - space, space);
+        Stroke(rgb, options, crossX, crossY, arm, (dx, dy) =>
+            Math.Max(Math.Abs(dx), Math.Abs(dy)) <= arm ? Math.Abs(Math.Abs(dx) - Math.Abs(dy)) * Math.Sqrt(0.5) : double.MaxValue);
+    }
+
+    /// <summary>Draws a line wherever the distance to it is small, with a dark edge to keep it clear on a bright part.</summary>
+    private static void Stroke(
+        byte[] rgb, PreviewOptions options, double centreX, double centreY, double reach, Func<double, double, double> distanceTo)
+    {
+        var (left, right) = Range(centreX, reach + 3, options.WidthPx);
+        var (top, bottom) = Range(centreY, reach + 3, options.HeightPx);
         for (var y = top; y <= bottom; y++)
         {
             for (var x = left; x <= right; x++)
             {
-                var (dx, dy) = (x + 0.5 - centreX, y + 0.5 - centreY);
-                var fromRing = Math.Abs(Math.Sqrt(dx * dx + dy * dy) - ring);
-                if (!visible && (int)Math.Floor((Math.Atan2(dy, dx) + Math.PI) / (Math.PI / 12)) % 2 == 1)
-                    fromRing = double.MaxValue;
-                var (cx, cy) = (Math.Abs(x + 0.5 - crossX), Math.Abs(y + 0.5 - crossY));
-                var fromCross = Math.Max(cx, cy) <= crossArm ? Math.Abs(cx - cy) * Math.Sqrt(0.5) : double.MaxValue;
-                var distance = Math.Min(fromRing, fromCross);
-                // The dark edge keeps the line clear against a bright part.
+                var distance = distanceTo(x + 0.5 - centreX, y + 0.5 - centreY);
                 if (distance <= 2.2)
                     Set(rgb, options.WidthPx, x, y, distance <= 1.2 ? Crimson : Soot);
             }

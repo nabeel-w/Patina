@@ -9,12 +9,16 @@ internal static class StlFile
     private const int HeaderBytes = 84;
     private const int TriangleBytes = 50;
 
+    /// <summary>Lets a new build replace the file while we read this one.</summary>
+    internal static FileStream Open(string path) =>
+        new(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, bufferSize: 1 << 20);
+
     /// <summary>Three corners for each triangle.</summary>
     public static Vector3[] Read(string path)
     {
         try
         {
-            using var file = new BufferedStream(File.OpenRead(path), 1 << 20);
+            using var file = Open(path);
             Span<byte> header = stackalloc byte[HeaderBytes];
             file.ReadExactly(header);
             var count = BinaryPrimitives.ReadUInt32LittleEndian(header[80..]);

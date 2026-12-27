@@ -149,6 +149,53 @@ public sealed class PreviewRendererTests : IDisposable
         Assert.Contains(Picture.Background, middle);
     }
 
+    // Far smaller than a pixel, and placed so that it falls between the points that are drawn.
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(0.031, 0.017)]
+    [InlineData(-7.77, 3.33)]
+    public void A_tiny_failed_area_in_plain_view_is_visible(float x, float z)
+    {
+        var (image, picture) = Render(Block(new(-20), new(20)), new()
+        {
+            View = View.Front,
+            Highlights = [new(new(x, -20, z), 1e-4)],
+        });
+
+        Assert.Equal([true], image.HighlightsVisible);
+        Assert.True(picture.Count(it => it == Picture.Failed) > 50);
+    }
+
+    // At this corner the usual place for the cross, up and to the right of the ring, is outside the picture.
+    [Fact]
+    public void The_cross_stays_inside_the_picture()
+    {
+        var (_, picture) = Render(Block(new(-20), new(20)), new()
+        {
+            View = View.Front,
+            WidthPx = 600,
+            HeightPx = 600,
+            Highlights = [new(new(20, 0, 20), 3)],
+        });
+
+        // The middle and both ends of each arm of a cross centred 9 pixels from the top and right.
+        Assert.All([(591, 9), (587, 5), (595, 13), (594, 5), (587, 12)],
+            it => Assert.Equal(Picture.Failed, picture[it.Item1, it.Item2]));
+    }
+
+    // Windows refuses to delete a file that is open, unless whoever opened it allowed that.
+    [Fact]
+    public void Reading_a_part_does_not_stop_a_new_build_replacing_it()
+    {
+        var stl = Stl(Block(Min, Max));
+        using var reading = StlFile.Open(stl);
+
+        File.Delete(stl);
+        File.Move(Stl(Block(Min, Max)), stl);
+
+        Assert.True(File.Exists(stl));
+    }
+
     [Fact]
     public void A_hidden_area_is_reported_until_a_cut_shows_it()
     {

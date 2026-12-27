@@ -36,7 +36,7 @@ public enum Axis { X, Y, Z }
 /// <summary>A flat cut across an axis. The side nearer the viewer is removed.</summary>
 public sealed record Section(Axis Axis, double PositionMm);
 
-/// <summary>An area to mark as failed.</summary>
+/// <summary>An area to mark as failed. A very small one is drawn at least two pixels in radius, so that it can be seen.</summary>
 public sealed record Highlight(Vector3 CentreMm, double RadiusMm);
 
 /// <param name="Png">The image file.</param>
