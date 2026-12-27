@@ -47,7 +47,7 @@ The same tools are offered over MCP, which is how Claude Code uses them.
 
 ## Helping models write PicoGK code
 
-PicoGK is a small, specialised library, so we expect models to invent methods that don't exist. Four defences:
+PicoGK is a small, specialised library, so we expect models to invent methods that don't exist. Four defences. The first two, and the name suggestions, are built in [packages/reference](../packages/reference/README.md); passing compiler errors through them is not:
 
 - **A compact API reference** generated from the installed PicoGK package, so it always matches the version in use
 - **Working examples** for common patterns, each compiled in our own tests

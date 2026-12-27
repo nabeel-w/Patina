@@ -49,6 +49,7 @@ Patina closes that loop. You state what the part must do, the agent writes a Pic
 | Saving versions, and listing, comparing, restoring and rebuilding them | **Built**, as [commands](docs/architecture.md#versions) |
 | Running PicoGK without a window, on macOS, Windows and Linux | **Built**, as a test only |
 | Preview images from any angle, with section cuts and failed areas marked | **Built**, but nothing calls it yet |
+| Searchable PicoGK reference for agents, with compiled examples | **Built**, as a library with tests. No tool uses it yet |
 | Starter material list, with a source for every value | **Built**, not yet used by any check |
 | Structural formulas, tested against published examples | **Built**, not yet used by any check |
 | Reading, validating and approving `requirements.yaml` | **Built**, as a library with tests. No command or interface uses it yet |

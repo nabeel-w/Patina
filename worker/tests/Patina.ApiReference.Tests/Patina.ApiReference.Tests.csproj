@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <CopyDocumentationFilesFromPackages>true</CopyDocumentationFilesFromPackages>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" Version="4.0.4" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../tools/Patina.ApiReference/Patina.ApiReference.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The examples in the reference are compiled here, so one that doesn't compile fails the build. -->
+    <Compile Include="../../../packages/reference/examples/*.cs" Link="Examples/%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

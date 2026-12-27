@@ -28,6 +28,10 @@
         "zod": "4.6.7",
       },
     },
+    "packages/reference": {
+      "name": "@patina/reference",
+      "version": "0.0.0",
+    },
     "packages/requirements": {
       "name": "@patina/requirements",
       "version": "0.0.0",
@@ -62,6 +66,8 @@
     "@patina/core": ["@patina/core@workspace:packages/core"],
 
     "@patina/protocol": ["@patina/protocol@workspace:packages/protocol"],
+
+    "@patina/reference": ["@patina/reference@workspace:packages/reference"],
 
     "@patina/requirements": ["@patina/requirements@workspace:packages/requirements"],
 
