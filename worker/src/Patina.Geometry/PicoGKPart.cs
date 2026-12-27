@@ -1,3 +1,4 @@
+using System.Numerics;
 using PicoGK;
 
 namespace Patina.Geometry;
@@ -36,17 +37,49 @@ public sealed class PicoGKPart : IPart
 
     public float VoxelSizeMm => _voxels.fVoxelSize;
 
-    // The surface gives an accurate box. Voxels.CalculateProperties can include stray voxels outside the part.
+    // Everything is measured on the surface that goes into the STL. Voxels.CalculateProperties is slow, counts a sealed
+    // void as solid, and can include stray voxels outside the part. See "How volume is measured" in docs/verification.md.
     private Mesh Surface => _surface ??= _voxels.mshAsMesh();
 
     public PartSize Measure()
     {
-        _voxels.CalculateProperties(out var volume, out _);
-        if (!float.IsFinite(volume) || volume <= 0 || Surface.nTriangleCount() == 0)
+        if (Surface.nTriangleCount() == 0)
             throw new PartException("The part is empty.");
         var bounds = Surface.oBoundingBox();
-        return new PartSize(volume, bounds.vecMin, bounds.vecMax);
+        return new PartSize(SurfaceVolume(bounds.vecCenter()), bounds.vecMin, bounds.vecMax);
     }
+
+    /// <summary>
+    /// Adds up the volume between each triangle and one point, which is negative where the triangle faces that point. In a
+    /// closed surface everything outside cancels out. The point is near the part, to keep rounding errors small.
+    /// </summary>
+    private double SurfaceVolume(Vector3 point)
+    {
+        var sixTimes = 0.0;
+        var edges = 0L;
+        var count = Surface.nTriangleCount();
+        for (var i = 0; i < count; i++)
+        {
+            Surface.GetTriangle(i, out var a, out var b, out var c);
+            sixTimes += Vector3.Dot(a - point, Vector3.Cross(b - point, c - point));
+            long hashA = a.GetHashCode(), hashB = b.GetHashCode(), hashC = c.GetHashCode();
+            edges = unchecked(edges + Edge(hashA, hashB) + Edge(hashB, hashC) + Edge(hashC, hashA));
+        }
+        if (edges != 0)
+        {
+            throw new PartException(
+                "The part's surface has holes, so its volume can't be measured. This happens when a shape function changes " +
+                "too quickly. It should return roughly the distance to the surface in mm.");
+        }
+        // Only a damaged or inside-out part gets here.
+        return double.IsFinite(sixTimes) && sixTimes > 0 ? sixTimes / 6 : throw new PartException("The part has no volume.");
+    }
+
+    /// <summary>
+    /// A number for an edge that changes sign with its direction. Neighbouring triangles use their shared edge in opposite
+    /// directions, so the sum over a closed surface is exactly zero.
+    /// </summary>
+    private static long Edge(long from, long to) => unchecked(from * to * (from - to));
 
     public void SaveStl(string path) => Surface.SaveToStlFile(path, Mesh.EStlUnit.MM);
 
