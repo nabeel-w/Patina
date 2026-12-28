@@ -346,6 +346,16 @@ API keys are stored in the system keychain and never reach the geometry worker.
 
 The three are made at the same time. The [cache workflow](../.github/workflows/cache.yml) keeps the compiled Rust parts of the app on `main`, so a release doesn't compile them again.
 
+### Updates
+
+**Built** ([#65](https://github.com/nabeel-w/Patina/issues/65)), and not used yet, because nothing is released. [Installing](installing.md#updating-and-removing) says what the person sees, and row 42 in [decisions](decisions.md) why.
+
+- **The list.** After signing, `release.yml` writes `latest.json` with `scripts/latest.mjs`: the version, its notes, each file's signature, and what every release so far says under "Check results" in the changelog. The window reads it from GitHub's newest release that isn't a pre-release.
+- **The check.** `updates.rs` in the window's shell uses Tauri's updater, with the key in `minisign.pub`. It requires the version in the signature's signed comment, so an old release can't be passed off as a new one. The list itself isn't signed: someone who could change it at GitHub could change the notes, but not install anything of theirs.
+- **The page can only ask.** It can't name an address or a file, and only the version that was shown can be installed. The core has no part in it, so an agent can't start an update through Patina.
+- **Installing.** The shell stops the core and the panels first. macOS swaps the app for the one in `.app.tar.gz`, and Windows runs the new installer. On Linux the package is only saved.
+- **Tests.** The shell's tests refuse a changed file, another key, an older release under a newer number, and a signature without a version. `scripts/try-update.ts` lets a real copy update itself, on CI for macOS and Windows, when something that updates depend on changes.
+
 ### The worker's folder
 
 `bun run package` writes `dist/patina-<system>/`, which holds the worker, the .NET runtime it was tested with, the sandbox launcher and the licences. The worker's own folder and the .NET folder look the same inside as in a source checkout, so the sandbox rules don't change. The folder can be moved anywhere. In a source checkout, `patina` always uses the checkout's own worker.

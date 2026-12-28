@@ -6,6 +6,7 @@
 import { copyFile, cp, mkdir, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { rustTarget } from "../apps/desktop/scripts/sidecar.ts";
+import { bundleApp, desktop } from "./bundle.ts";
 import { writeLicences } from "./licences.ts";
 import { env, root, run } from "./tools.ts";
 
@@ -21,8 +22,6 @@ const version = process.argv[2] ?? "0.0.0";
 if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(version))
   throw new Error(`"${version}" isn't a version. Use one such as 0.1.0 or 0.1.0-beta.1.`);
 
-const desktop = join(root, "apps/desktop");
-const shell = join(desktop, "src-tauri");
 const metafile = join(root, "dist/command.json");
 const release = join(root, "dist/release");
 env.NEXT_TELEMETRY_DISABLED = "1";
@@ -72,22 +71,10 @@ for (const file of ["bun.md", "lgpl-2.0-javascriptcore.txt", "lgpl-2.1-tinycc.tx
   await copyFile(join(root, "scripts/licences", file), join(licences, file));
 await copyFile(join(root, "packages/core/assets/DejaVu-LICENSE.txt"), join(licences, "dejavu.txt"));
 
-// Everything in the folder goes beside the app: in Resources on macOS, /usr/lib/patina-cad on Linux, and the program's
-// own folder on Windows. "installationFor" in packages/core/src/worker.ts looks in exactly these places.
-const files = await readdir(packaged, { withFileTypes: true });
-const resources = Object.fromEntries(
-  files.map((it) => {
-    const end = it.isDirectory() ? "/" : "";
-    return [`${relative(shell, join(packaged, it.name)).replaceAll("\\", "/")}${end}`, `${it.name}${end}`];
-  }),
-);
-const bundles = join(shell, "target/release/bundle", kind.bundle === "app" ? "macos" : kind.bundle);
-await rm(bundles, { recursive: true, force: true }); // An older version's installer may still be there.
-// The pages are built already.
-const config = { version, build: { beforeBuildCommand: "" }, bundle: { resources } };
-await timed("Building the app", () =>
-  run(["bun", "x", "tauri", "build", "--ci", "--bundles", kind.bundle, "--config", JSON.stringify(config)], desktop),
-);
+let bundles = "";
+await timed("Building the app", async () => {
+  bundles = await bundleApp(version, kind.bundle, packaged);
+});
 
 const installer = join(release, `patina-cad-${version}-${kind.name}.${kind.extension}`);
 if (kind.bundle === "app") {
@@ -100,6 +87,12 @@ if (kind.bundle === "app") {
   await symlink("/Applications", join(image, "Applications"));
   await timed("Making the disk image", () =>
     run(["hdiutil", "create", "-volname", "Patina", "-srcfolder", image, "-format", "ULFO", "-ov", installer]),
+  );
+  // What an installed copy replaces itself with (#65). Without COPYFILE_DISABLE, macOS adds files of its own, which
+  // break the app's signature.
+  const archive = installer.replace(/\.dmg$/, ".app.tar.gz");
+  await timed("Making the update", () =>
+    run(["env", "COPYFILE_DISABLE=1", "tar", "-czf", archive, "-C", bundles, "Patina.app"]),
   );
   await rm(image, { recursive: true, force: true });
 } else {

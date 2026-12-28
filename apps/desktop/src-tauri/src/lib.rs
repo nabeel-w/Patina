@@ -4,6 +4,7 @@
 mod approval;
 mod core;
 mod terminal;
+mod updates;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -372,6 +373,63 @@ fn terminal_close(state: State<'_, App>, id: u64) -> Result<(), String> {
 
 const BAD_STATE: &str = "Patina is in a bad state. Close it and open it again.";
 
+/// The version of this copy, for the settings.
+#[tauri::command]
+fn app_version(app: AppHandle) -> String {
+    app.package_info().version.to_string()
+}
+
+/// Asks GitHub whether there is a newer release. The page calls this only when the person wants it.
+#[tauri::command]
+async fn update_check(app: AppHandle) -> Result<Option<updates::Offer>, String> {
+    updates::check(&app, &app.state::<updates::Shown>()).await
+}
+
+/// Installs the update that was shown, when the person presses Install (#65). On macOS and Windows, Patina then starts
+/// again. On Linux it only saves the package, and returns where, because installing needs the person's password, which
+/// Patina shouldn't ask for.
+#[tauri::command]
+async fn update_install(app: AppHandle, version: String) -> Result<String, String> {
+    let program =
+        std::env::current_exe().map_err(|error| format!("Patina can't find itself. {error}"))?;
+    updates::can_install_at(&program)?;
+    let (update, bytes) = updates::download(&app, &app.state::<updates::Shown>(), &version).await?;
+    if cfg!(target_os = "linux") {
+        let path = updates::keep_package(&updates::downloads(&app)?, &version, &bytes)?;
+        return Ok(path.to_string_lossy().into_owned());
+    }
+    let project = stop_everything(&app.state::<App>())?;
+    let installed = program
+        .parent()
+        .filter(|_| cfg!(windows))
+        .map_or(Ok(()), |folder| {
+            updates::wait_until_unused(folder, std::time::Duration::from_secs(5))
+        })
+        // On Windows this ends Patina, and the installer starts it again.
+        .and_then(|()| {
+            update
+                .install(bytes)
+                .map_err(|error| format!("Patina couldn't install the update. {error}"))
+        });
+    if let Err(problem) = installed {
+        if let Some(project) = project {
+            open_core(&app, &app.state::<App>(), project)?;
+        }
+        return Err(problem);
+    }
+    app.restart()
+}
+
+/// Stops the core and the panels, so that nothing uses the files that are replaced. Returns the project that was open.
+fn stop_everything(state: &App) -> Result<Option<String>, String> {
+    state.1.lock().map_err(|_| BAD_STATE)?.close_all();
+    let mut open = state.0.lock().map_err(|_| BAD_STATE)?;
+    if let Some(core) = open.core.take() {
+        core.stop();
+    }
+    Ok(open.project.clone())
+}
+
 /// The folder given when Patina was started, as in `patina-desktop ~/parts/bracket` or `--project <folder>`.
 fn folder_from(args: &[String]) -> Option<String> {
     match args {
@@ -383,7 +441,9 @@ fn folder_from(args: &[String]) -> Option<String> {
 
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(App(Mutex::default(), Arc::default()))
+        .manage(updates::Shown::default())
         .setup(|app| {
             let args: Vec<String> = std::env::args().skip(1).collect();
             if let Some(folder) =
@@ -404,7 +464,10 @@ pub fn run() {
             terminal_open,
             terminal_write,
             terminal_resize,
-            terminal_close
+            terminal_close,
+            app_version,
+            update_check,
+            update_install
         ])
         .run(tauri::generate_context!())
         .expect("Patina's window couldn't open");
