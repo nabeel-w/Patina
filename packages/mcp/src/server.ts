@@ -4,7 +4,15 @@ import { randomUUID } from "node:crypto";
 import { type CallToolResult, McpServer, type ServerContext } from "@modelcontextprotocol/server";
 import { VERSION } from "@patina/protocol";
 import { examplesFor, format, reference, search } from "@patina/reference";
-import { FINE_VOXEL_MM, formatErrors, hashText, parseRequirements, RequirementsStore } from "@patina/requirements";
+import {
+  FINE_VOXEL_MM,
+  formatErrors,
+  hashText,
+  isNeverDecided,
+  isSimulated,
+  parseRequirements,
+  RequirementsStore,
+} from "@patina/requirements";
 import { z } from "zod";
 import exampleBracket from "../../../examples/bracket/model/Bracket.cs" with { type: "text" };
 import materialList from "../../../worker/src/Patina.Checks/Materials/materials.yaml";
@@ -99,6 +107,8 @@ export type CheckResult = {
   outcome: "pass" | "fail" | "inconclusive" | "not_checked";
   values: number[];
   voxelSizeMm: number;
+  /** What about the design leaves a simulated result open. Missing if Patina couldn't tell. */
+  because?: "close" | "bends" | undefined;
 };
 
 /** Why Patina didn't build with a smaller voxel size that a check asked for. */
@@ -855,8 +865,19 @@ function blamedSavedValues(message: string, saved: ParameterValues, overrides: P
  * Each explanation says what would settle its result. This adds what to do about smaller voxels, which Patina has
  * already tried, and offers a finer check only once, so that the agent isn't sent round with ever smaller ones.
  */
-function nextWhenInconclusive(stopped: Stopped | undefined, askedMm: number): string {
-  const start = "Next: do what the explanation of each inconclusive result says.";
+/** What an agent could otherwise try for ever: a real screw hole is always held somewhere. */
+const SIMULATED =
+  "For a simulated one, use smaller voxels only if its explanation names a size. If its highest stress stays at the edge of a support or beside a corner after one change, stop there and tell the user that Patina can't confirm it.";
+
+function nextWhenInconclusive(
+  stopped: Stopped | undefined,
+  askedMm: number,
+  simulated: "none" | "some" | "all",
+): string {
+  const start = `Next: do what the explanation of each inconclusive result says.${simulated === "none" ? "" : ` ${SIMULATED}`}`;
+  if (!stopped && simulated === "all") return `${start} Don't check again until something has changed.`;
+  if (!stopped && simulated === "some")
+    return `${start} Smaller voxels wouldn't settle the others, so don't check again until something has changed.`;
   if (!stopped) return `${start} Smaller voxels wouldn't settle it, so don't check again until something has changed.`;
   const size = `voxelSizeMm ${stopped.voxelSizeMm}`;
   const close = "If something is close to its limit, change the model so that it clearly meets it.";
@@ -875,6 +896,14 @@ function nextWhenInconclusive(stopped: Stopped | undefined, askedMm: number): st
     case "failed":
       return `${start} ${close} Otherwise, correct what went wrong with ${size}, as described above. Ask the user before you change a limit in patina.yaml.`;
   }
+}
+
+/** How many of the inconclusive results that can be settled come from a simulation. */
+function simulatedAmong({ results = [] }: Checked): "none" | "some" | "all" {
+  const unsure = results
+    .filter((it) => it.outcome === "inconclusive" && !isNeverDecided(it.requirement.check))
+    .map((it) => isSimulated(it.requirement.check));
+  return !unsure.includes(true) ? "none" : unsure.includes(false) ? "some" : "all";
 }
 
 function describeCheck(result: Checked, askedMm: number, command: string): CallToolResult {
@@ -928,7 +957,7 @@ function describeCheck(result: Checked, askedMm: number, command: string): CallT
     lines.push(
       `Next: change the model or parameters to fix what failed, using the numbers above, then check again.${unchecked}`,
     );
-  else if (unsure) lines.push(`${nextWhenInconclusive(result.stopped, askedMm)}${unchecked}`);
+  else if (unsure) lines.push(`${nextWhenInconclusive(result.stopped, askedMm, simulatedAmong(result))}${unchecked}`);
   else if (unconfirmed)
     lines.push(
       `Next: tell the user that Patina can't confirm ${unconfirmed} yet, whatever the part is like, and what the results above say. They need another way to confirm it. Don't change the model or the voxel size only to settle this: nothing can yet.${has("not_checked") ? " Also tell the user which requirements Patina can't check yet." : ""}`,

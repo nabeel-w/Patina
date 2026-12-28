@@ -21,11 +21,11 @@ bun run patina bench compare 2026-12-28-1530-qwen3 2026-12-29-0900-qwen3
 | Measure | Meaning |
 | --- | --- |
 | **Solved** | Every requirement passed, by the [same rule as a saved version](../docs/verification.md) |
-| **Passed every check Patina has** | Every requirement that Patina can decide passed. The report lists the ones it can't decide yet, which includes everything it simulates. This isn't solved |
+| **Passed every check Patina has** | Every requirement that Patina could decide passed. The report lists the ones it couldn't, such as a simulated stress that is highest beside a held screw hole. This isn't solved |
 | **False passes** | Of the parts that passed, those that failed when Patina built them again with voxels half the size, and any "solution" of a problem that can't be solved |
 | **Checks, time, tokens, cost** | For one try as a median, or in total. Something that nobody reported is "not reported", never 0 |
 
-**Solved is 0 for every model for now.** All ten problems ask for a safety factor, and Patina's simulation can't pass anything yet. The report lists anything else that couldn't be decided. Until then, "passed every check Patina has" is the number to compare.
+**Expect few solved problems for now.** All ten ask for a safety factor, and Patina can [often not decide it](../docs/verification.md#when-a-simulation-passes-or-fails), because the stress is highest at the edge of a held screw hole. "Passed every check Patina has" then says more about a model. Runs from before [#218](https://github.com/nabeel-w/Patina/issues/218) can't be compared with later ones, because no simulated check could pass or fail then.
 
 - **Two problems can't be solved as stated.** They are counted apart, and the right result there is that they aren't solved.
 - **The finer build isn't an independent analysis.** It uses the same checks, so it finds passes that depended on the voxel size, not mistakes in a check. When it is inconclusive or runs out of time or memory, the pass is "not confirmed".

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { parse as parseYaml } from "yaml";
-import { FLAT_STRIP_DEFAULTS } from "./checks.ts";
+import { FLAT_STRIP_DEFAULTS, SIMULATION_SPARE } from "./checks.ts";
 import { formatErrors, parseRequirements, type Requirements, type RequirementsError } from "./parse.ts";
 
 const valid = `# The example from docs/architecture.md, with units written out.
@@ -125,6 +125,11 @@ requirements:
     const [wall] = parsed("requirements:\n  - { check: min_wall, min: 1, unit: mm }\n").requirements;
     expect(wall).not.toHaveProperty("stripMm");
     expect(wall).not.toHaveProperty("bridgeMm");
+  });
+
+  test("a simulated number needs as much to spare as the worker asks for", async () => {
+    const file = new URL("../../../worker/src/Patina.Checks/SimulationChecks.cs", import.meta.url);
+    expect(/double Spare = ([\d.]+);/.exec(await Bun.file(file).text())?.[1]).toBe(`${SIMULATION_SPARE}`);
   });
 
   test("the default widths are the ones that printing.yaml has a source for", async () => {

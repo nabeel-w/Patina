@@ -22,6 +22,7 @@ Use only the headings you need, in this order:
 
 ### Check results
 
+- `safety_factor`, `max_stress`, `deflection` and `stiffness` can now pass or fail. Before, they were always inconclusive. The limit has to be met or missed with 10% to spare, and the simulation has to be [trusted](docs/verification.md#when-a-simulation-passes-or-fails) there, so a stress beside a sharp inside corner or a held screw hole stays inconclusive. `max_temperature` still can't pass or fail (#218).
 - `min_wall` and `min_gap` can be limited to one named region, such as a thicker wall behind a load face. The result names the region and its area. These requirements were listed as "Not checked" before (#170).
 - The volume of a part with a sealed void no longer counts the void as solid. A 10 mm radius sphere with a 6 mm radius void measured 27% too high (#101).
 - Volume is now measured on the exported surface, so other parts measure slightly lower, by 0.1% to 0.6% for a sphere, cube or 2 mm plate at 0.5 mm voxels, and by up to about 4% for parts or walls only a few voxels thick. `patina rebuild` says so for versions saved earlier (#101).
@@ -34,7 +35,7 @@ Use only the headings you need, in this order:
 - `requirements.yaml` can say where heat goes in and out, with a `heat` list of regions kept at a temperature, heated, or cooled by air or a liquid, and a `max_temperature` check. `patina check` and `patina save` simulate it and give the highest temperature, always as inconclusive for now, and the desktop app can colour the part by the temperature (#57).
 - `patina export` writes a saved version as 3MF, VDB or STL. A 3MF states its unit, and 3MF and VDB files carry the version, its verdict and each result (#67).
 - `patina save` keeps the stress and movement of each load in a VDB file, and how it was solved in `results.json`. `check` tells agents where the stress and the movement are highest, near which region, and what changed since the version saved last (#88).
-- The errors of the stress and heat solvers on problems with an exact answer are published in the [simulation document](docs/simulation.md#validation-cases), and CI fails if they change. Simulated checks still can't pass a part (#47).
+- The errors of the stress and heat solvers on problems with an exact answer are published in the [simulation document](docs/simulation.md#validation-cases), and CI fails if they change (#47).
 - A first desktop app, built from source: a window that runs Patina's core beside it over standard input and output, with no network port, and starts it again if it stops. It shows the requirements with each result's method, voxel size and source, the changes waiting for review, and the versions, in Patina's colours. Edited limits wait in the review like an agent's, and approving stays in `patina review` (#50, #51, #54).
 - The desktop app shows the part in 3D, simplified so that large parts stay quick, with the standard views and a section cut. A failed or doubtful result can show where on the part its problem is (#52).
 - The desktop app can colour the part by the simulated stress under each load, on the Inferno scale, with the value under the pointer and grey where the stress can't be trusted. The range can be locked to compare versions (#57).
@@ -107,7 +108,7 @@ Use only the headings you need, in this order:
 - `patina bench` gives an AI model ten bracket problems with nobody at the keyboard, saves every try, and reports what passed, false passes, checks, time and cost. `patina bench compare` puts two runs side by side. It works with local models, your own API key, Codex, and Claude Code with an API key, on macOS (#40).
 - A stress solver that works directly on voxels, as a library with tests. It takes loads and supports from `requirements.yaml`, on the regions that the model marks. No command uses it yet (#42, #43).
 - A solver for steady heat conduction on the same voxels, as a library with tests: temperatures, heat flow and convection at a surface. No command uses it yet (#45).
-- `patina check` simulates requirements for a safety factor, stress, movement or stiffness, and shows the numbers and where they are. They are always inconclusive for now, because Patina hasn't shown yet how far off its simulation can be (#44).
+- `patina check` simulates requirements for a safety factor, stress, movement or stiffness, and shows the numbers and where they are (#44).
 - Every simulation runs at two voxel sizes. The result says so if they differ by more than 10%, or if the highest stress is beside a tight inside corner or at the edge of a support, where it can't be trusted (#46).
 - A Poisson's ratio for 316L stainless steel in the material list (#44).
 

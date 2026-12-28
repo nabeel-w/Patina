@@ -1,6 +1,6 @@
 // What read_docs tells an agent about requirements.yaml (#144). The checks and units come from the code that reads the
 // file, so they can't fall behind it.
-import { checks, FLAT_STRIP_DEFAULTS, isSimulated, unitsFor } from "@patina/requirements";
+import { checks, FLAT_STRIP_DEFAULTS, isNeverDecided, isSimulated, unitsFor } from "@patina/requirements";
 
 /** The checks that the worker runs. A test compares this with RequirementChecks.cs. */
 export const BUILT_CHECKS = [
@@ -80,9 +80,12 @@ export function requirementsGuide(materials: string[]): string {
     "Checks that Patina runs:",
     ...BUILT_CHECKS.filter((name) => !isSimulated(name)).map(describeCheck),
     "",
-    'Checks that Patina simulates. They give a number, but are always "Inconclusive" for now, because its',
-    "simulation is still being tested. Include the ones that the user needs anyway:",
-    ...BUILT_CHECKS.filter(isSimulated).map(describeCheck),
+    'Checks that Patina simulates. They pass or fail only with 10% to spare, and are "Inconclusive" where the',
+    "simulation can't be trusted, such as a stress beside a sharp inside corner or at the edge of a support:",
+    ...BUILT_CHECKS.filter((name) => isSimulated(name) && !isNeverDecided(name)).map(describeCheck),
+    "",
+    'Patina simulates this one too, but it is always "Inconclusive" for now. Include it if the user needs it:',
+    ...BUILT_CHECKS.filter(isNeverDecided).map(describeCheck),
     "",
     `- material is one of: ${materials.join(", ")}.`,
     "- size is along the model's own x, y and z, so model the part the same way round.",

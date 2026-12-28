@@ -26,7 +26,7 @@ if (!(Number.isInteger(share) && Number.isInteger(shares) && share >= 1 && share
 const mine = solvable.filter((_, index) => index % shares === share - 1);
 
 test.if(process.platform === "darwin").each(mine.map((it) => [it.id]))(
-  "the known design for %s passes every check that Patina has",
+  "the known design for %s fails nothing, and passes every check that isn't simulated",
   async (id) => {
     const project = join(folder, id);
     await mkdir(join(project, "model"), { recursive: true });
@@ -38,8 +38,10 @@ test.if(process.platform === "darwin").each(mine.map((it) => [it.id]))(
       (params) => runBuild(params, signal, () => {}),
     );
     const notPassed = checks.filter((it) => it.outcome !== "pass");
-    // Strength and movement are worked out by hand, in notes.md, until a simulated check can pass.
+    // Strength and movement are also worked out by hand, in notes.md, because a simulated check can't always decide.
     const byHand = ["safety_factor", "deflection"];
+    for (const it of checks.filter(({ requirement }) => byHand.includes(requirement.check)))
+      console.log(`${id}, ${it.requirement.check}: ${it.outcome}. ${it.explanation}`);
     const unexpected = notPassed.filter(
       (it) => it.outcome !== "inconclusive" || !byHand.includes(it.requirement.check),
     );

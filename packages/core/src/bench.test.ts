@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FoundAgent } from "@patina/acp";
 import { type Model, memorySecrets, openTools, type Reply } from "@patina/agent";
-import { loadProblems, type Problem, RunStore, type Task } from "@patina/bench";
+import { isUnchecked, loadProblems, type Problem, RunStore, type Task } from "@patina/bench";
 import type { Core } from "@patina/mcp";
 import type { BuildParams, RequirementResult } from "@patina/protocol";
 import { hashText, RequirementsStore } from "@patina/requirements";
@@ -189,13 +189,18 @@ describe("Patina's judgement", () => {
     expect(confirm([{ outcome: "pass" } as RequirementResult], [], 0.1).outcome).toBe("not_confirmed");
   });
 
-  test("a simulated check that can't pass yet doesn't hide what the others say", async () => {
+  test("a simulated check that couldn't decide doesn't hide what the others say", async () => {
     const simulated = standInBuild((check) => (check === "safety_factor" ? "inconclusive" : "pass"));
     expect(await judgeWith(simulated)(shelf, await project(), join(folder, "a"), signal())).toMatchObject({
       passed: false,
       passedChecked: true,
       confirmation: { outcome: "confirmed" },
     });
+    // Unless it says that the design has to settle it, such as a number too close to its limit.
+    expect(isUnchecked({ outcome: "inconclusive", requirement: { check: "safety_factor" } })).toBe(true);
+    expect(isUnchecked({ outcome: "inconclusive", because: "close", requirement: { check: "safety_factor" } })).toBe(
+      false,
+    );
     const unsure = standInBuild((check) => (check === "mass" ? "inconclusive" : outcomeOf(check)));
     expect(await judgeWith(unsure)(shelf, await project(), join(folder, "b"), signal())).toMatchObject({
       passedChecked: false,

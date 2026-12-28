@@ -89,6 +89,18 @@ test("requirements without a check are listed as not checked", async () => {
   ]);
 });
 
+test("a simulated pass still says what it doesn't cover", async () => {
+  await approve(
+    "material: ti-6al-4v-lpbf-as-built\nrequirements:\n  - { check: size, max: [70, 50, 70], unit: mm }\n" +
+      "  - { check: deflection, max: 1, unit: mm, load: shelf }\n" +
+      "loads:\n  - { name: shelf, region: top, force: [0, 0, -30], unit: N }\nsupports:\n  - { region: root, fixed: all }\n",
+  );
+  await check("pass");
+  const [size, deflection] = (await readProject(folder)).requirements;
+  expect(size).not.toHaveProperty("detail");
+  expect(deflection).toMatchObject({ mark: "pass", detail: "What was found." });
+});
+
 test("the latest check shows each value beside its limit, and what its voxel size is worth", async () => {
   await approve(FILE);
   await check("fail");

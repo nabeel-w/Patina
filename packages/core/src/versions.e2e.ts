@@ -100,7 +100,7 @@ onMac(
     expect(passed.output).toContain("The only requirement passed.");
     expect(passed.code).toBe(0);
 
-    // A safety factor is simulated, and always inconclusive for now.
+    // The highest stress is at the edge of a held screw hole, where a simulation can't be trusted.
     const shelf = (region: string) =>
       `${mass}  - { check: size, max: [60, 40, 50], unit: mm }\n  - { check: safety_factor, min: 2, load: shelf }\n` +
       `loads:\n  - { name: shelf, region: ${region}, force: [0, 0, -30], unit: N }\nsupports:\n  - { region: bolt_holes, fixed: all }\n`;
@@ -257,7 +257,7 @@ onMac(
 
     expect((await patina("save", "--project", project, "--voxel", "1")).code).toBe(0);
     const { checks, simulations } = await Bun.file(join(project, "versions/0001/results.json")).json();
-    expect(checks).toMatchObject([{ outcome: "inconclusive", unit: "mm" }]);
+    expect(checks).toMatchObject([{ outcome: "pass", unit: "mm" }]);
     expect(simulations).toMatchObject([
       { load: "pull", voxelSizeMm: 1, comparedWithMm: 2, movementMm: { region: "tip" }, file: "load-1.vdb" },
     ]);

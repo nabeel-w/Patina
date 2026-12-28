@@ -400,9 +400,26 @@ PicoGK's voxels can be used directly as simulation elements, which removes the m
 
 **Version 1:** linear elastic stress and steady heat conduction. The solver treats each voxel as an eight-node brick and solves iteratively without storing the full matrix, which saves memory. We start on the CPU, inside the worker, and move to the GPU only if measurements show we need to.
 
-**Partly built:** `patina check` simulates strength and movement, always as inconclusive for now. The solver interface, materials, loads and the way results guide the next design are described in [simulation](simulation.md).
+**Partly built:** `patina check` simulates strength and movement, which can pass or fail, and temperature, which is always inconclusive for now. The solver interface, materials, loads and the way results guide the next design are described in [simulation](simulation.md).
 
 **Later:** coupled heat and stress, buckling, vibration, and fluid flow.
+
+### When a simulation passes or fails
+
+**Built** for `safety_factor`, `max_stress`, `deflection` and `stiffness` ([#218](https://github.com/nabeel-w/Patina/issues/218)). All of these have to be true, or the result is inconclusive and says why:
+
+| Rule | Why |
+| --- | --- |
+| The limit is met, or missed, with 10% to spare. A stress of 91 MPa doesn't pass a limit of 100, because 10% more would be over it | Trusted stresses were at most 6% off [known answers](simulation.md#validation-cases) |
+| Two voxel sizes agree within 10% | [Too few voxels](simulation.md#when-a-number-cant-be-trusted) make a stress read too low |
+| The highest stress isn't beside a sharp inside corner or at the edge of what a support holds | It never settles there, and was up to [20% too low](simulation.md#compared-with-calculix) |
+| The part moves by at most 10% of its longest side | The simulation assumes small movements. For a strip held at one end, the exact theory (Bisshopp and Drucker, *Large deflection of cantilever beams*, 1945) then moves 1% less, and 10% less at a third of its length |
+| **For a pass only:** the highest stress anywhere on the part, sharp places included, is at least 20% below the yield strength | The simulation assumes that the part springs back. Past that it moves further than the number says. It is 20% because that is how far too low it was beside a held hole. A material without a yield strength never passes |
+| **For a fail only:** the part moves by at most a quarter of its thinnest wall | A thin plate held all round gets stiffer as it moves. At a quarter of its thickness it moves 3% less than the simulation says, or 9% if its edge can turn, and at its whole thickness 24% or 41%. We solved von Kármán's equations for a round plate to find this. Such a part might still meet its limit |
+
+**A pass says nothing about** how printed material varies, buckling, repeated loads or impact. The 10% covers only the simulation. For the rest, ask for a larger safety factor. A notch or a hole only a few voxels wide can also hide a higher stress than the one read, which can bend a small spot for good but hardly changes how far the part moves.
+
+Patina doesn't build a part again with smaller voxels only for a simulation, because that takes at least 8 times as many. The result says which size to try.
 
 ### Limits to be honest about
 

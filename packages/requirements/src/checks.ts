@@ -50,11 +50,16 @@ export interface CheckDefinition {
 export const FLAT_STRIP_DEFAULTS = { stripMm: 0.5, bridgeMm: 2 };
 
 /**
- * Whether the worker simulates this check. For now such a result is always inconclusive, whatever the part is like, because
- * which of them may pass isn't decided yet.
+ * Whether the worker simulates this check. Such a result is often inconclusive for good reasons, such as a stress that is highest
+ * beside a sharp corner. docs/verification.md says when one can pass or fail.
  */
-export const isSimulated = (check: string): boolean =>
-  checks[check]?.load === "required" || checks[check]?.heat === true;
+export const isSimulated = (check: string): boolean => checks[check]?.load === "required" || isNeverDecided(check);
+
+/** How many times worse a simulated number may be and still pass. A copy of Spare in SimulationChecks.cs, which a test compares. */
+export const SIMULATION_SPARE = 1.1;
+
+/** Whether Patina simulates this check, but can't pass or fail it yet, whatever the part is like. */
+export const isNeverDecided = (check: string): boolean => checks[check]?.heat === true;
 
 const positive: Bound = { lowest: 0, lowestAllowed: false, reason: "it must be greater than zero" };
 

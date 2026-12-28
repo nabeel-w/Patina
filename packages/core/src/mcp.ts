@@ -8,7 +8,7 @@ import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { type Core, createServer, type DrawnPart, type Stopped, serveStdio } from "@patina/mcp";
 import type { BuildResult } from "@patina/protocol";
-import { isSimulated, RequirementsStore } from "@patina/requirements";
+import { isNeverDecided, RequirementsStore } from "@patina/requirements";
 import { z } from "zod";
 import { explain, runBuild, UsageError } from "./build.ts";
 import { KeptTemperature, keptTemperature } from "./kept-fields.ts";
@@ -302,7 +302,7 @@ export function projectCore(
           stopped,
           outcomes: result.checks.map((it) => it.outcome),
           unconfirmed: result.checks
-            .filter((it) => it.outcome === "inconclusive" && isSimulated(it.requirement.check))
+            .filter((it) => it.outcome === "inconclusive" && isNeverDecided(it.requirement.check))
             .map((it) => it.requirement.check),
           results: result.checks,
           requirementsSha256: result.requirementsSha256,

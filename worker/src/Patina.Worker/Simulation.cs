@@ -46,6 +46,7 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
 
     private readonly CancellationTokenSource _deadline = limits is null ? new() : new(limits.Time > TimeSpan.Zero ? limits.Time : TimeSpan.Zero);
     private (string Load, SolvedLoad? Solved, SolverException? Failed)? _last;
+    private (StressReader Of, StressPeak? Peak)? _highest;
     private (VoxelGrid Fine, VoxelGrid Coarse, Vector3 OriginMm)? _solid;
     private SharpPlaces? _sharp;
     private IReadOnlyList<SurfaceRegion>? _regions;
@@ -130,6 +131,7 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
         {
             SaveFields();
             _last = null; // So that its memory can be freed first.
+            _highest = null;
             try
             {
                 _last = (loadName, SolveNew(requirements, loadName, material), null);
@@ -185,6 +187,14 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
         }
     }
 
+    /// <summary>The highest stress on the whole surface, sharp places included. Null if it couldn't be read anywhere.</summary>
+    public StressPeak? HighestStress(SolvedLoad solved)
+    {
+        if (_highest?.Of != solved.Fine)
+            _highest = (solved.Fine, solved.Fine.Peak(Surface, Deadline));
+        return _highest.Value.Peak;
+    }
+
     public const string OutOfTime = "The simulation was stopped to stay within the time limit. Use larger voxels, or raise time_seconds in patina.yaml.";
 
     private SimulationRun Run(string loadName) => new()
@@ -208,6 +218,7 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
             var surface = Surface;
             var stress = fine.Read(surface, Deadline);
             var rough = coarse?.Read(surface, Deadline);
+            _highest = (fine, StressReader.Peak(surface, stress));
             _fields[loadName] = StressField.Of(stress, rough, i => sharp.IsSharp(surface[i].MiddleMm));
             var moved = fine.Movement();
             var movedMm = coarse is null
@@ -322,6 +333,7 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
             // What a load left behind is no longer needed, and the heat needs the memory.
             SaveFields();
             _last = null;
+            _highest = null;
             try
             {
                 _heat = (SolveHeatNew(requirements, conductivity), null);
