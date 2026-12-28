@@ -18,7 +18,7 @@ public class LoadCaseTests
         // On the left half of the top of a block of 8 × 4 × 2 mm, so its middle is at (2, 2, 2).
         var part = Block(8, 4, 2, size);
         var problem = Create(part, new RegionLoad("push", "top left", new Triple(3, -4, -50), null),
-            Flat("top left", new(0, 0, 2), new(4, 0, 0), new(0, 4, 0)), BottomOf(8, 4));
+            Parts.Flat("top left", new(0, 0, 2), new(4, 0, 0), new(0, 4, 0)), BottomOf(8, 4));
 
         var (force, moment) = Total(problem);
         Near(new Triple(3, -4, -50), force);
@@ -40,7 +40,7 @@ public class LoadCaseTests
         var part = Parts.Part((int)(12 / size), (int)(6 / size), (int)(6 / size), size, (x, _, z) =>
             Math.Pow(((x + 0.5) * size) - 6, 2) + Math.Pow((z + 0.5) * size, 2) < 25);
         var problem = Create(part, new RegionLoad("squeeze", "curve", null, pressure), Curve(200),
-            Flat("bottom", new(3, 0, 0), new(0, 6, 0), new(6, 0, 0))); // Away from the ends of the curve.
+            Parts.Flat("bottom", new(3, 0, 0), new(0, 6, 0), new(6, 0, 0))); // Away from the ends of the curve.
 
         var (force, _) = Total(problem);
         Near(new Triple(0, 0, -pressure * 60), force, pressure: true);
@@ -53,7 +53,7 @@ public class LoadCaseTests
     {
         var part = Block(8, 4, 2, 0.5);
         var problem = Create(part, new RegionLoad("push", "top", new Triple(0, 0, -1), null),
-            [Flat("top", new(0, 0, 2), new(8, 0, 0), new(0, 4, 0)), BottomOf(8, 4)], [new RegionSupport("bottom", true, false, true)]);
+            [Parts.Flat("top", new(0, 0, 2), new(8, 0, 0), new(0, 4, 0)), BottomOf(8, 4)], [new RegionSupport("bottom", true, false, true)]);
 
         Assert.Equal(17 * 9, problem.Supports.Count);
         Assert.All(problem.Supports, it => Assert.Equal((0, 0.0, null, 0.0), (it.Node.Z, it.XMm, it.YMm, it.ZMm)));
@@ -64,7 +64,7 @@ public class LoadCaseTests
     {
         var part = Block(4, 4, 4, 1);
         var problem = Create(part, new RegionLoad("push", "top", new Triple(0, 0, -1), null),
-            [Flat("top", new(0, 0, 4), new(4, 0, 0), new(0, 4, 0)), BottomOf(4, 4), Flat("left", new(0, 0, 0), new(0, 0, 4), new(0, 4, 0))],
+            [Parts.Flat("top", new(0, 0, 4), new(4, 0, 0), new(0, 4, 0)), BottomOf(4, 4), Parts.Flat("left", new(0, 0, 0), new(0, 0, 4), new(0, 4, 0))],
             [new RegionSupport("bottom", false, false, true), new RegionSupport("left", true, false, false)]);
 
         Assert.Equal(new NodeSupport(new Node(0, 2, 0), 0, null, 0), problem.Supports.Single(it => it.Node == new Node(0, 2, 0)));
@@ -77,7 +77,7 @@ public class LoadCaseTests
     {
         var part = Block(10, 3, 4, 0.5);
         var problem = Create(part, new RegionLoad("pull", "right", new Triple(600, 0, 0), null),
-            [Flat("right", new(10, 0, 0), new(0, 3, 0), new(0, 0, 4)), Flat("left", new(0, 0, 0), new(0, 0, 4), new(0, 3, 0))],
+            [Parts.Flat("right", new(10, 0, 0), new(0, 3, 0), new(0, 0, 4)), Parts.Flat("left", new(0, 0, 0), new(0, 0, 4), new(0, 3, 0))],
             [new RegionSupport("left", true, true, true)]);
         var solution = new VoxelStressSolver().Solve(problem, cancel: TestContext.Current.CancellationToken);
 
@@ -93,8 +93,8 @@ public class LoadCaseTests
         // The plate is there, but not the pin on it that holds a share of the region.
         SurfaceRegion Top(float pin) => new("top",
         [
-            .. Flat("", new(0, 0, 2), new(8, 0, 0), new(0, 4, 0)).Patches,
-            .. Flat("", new(3, 1, 6), new(pin, 0, 0), new(0, 1, 0)).Patches,
+            .. Parts.Flat("", new(0, 0, 2), new(8, 0, 0), new(0, 4, 0)).Patches,
+            .. Parts.Flat("", new(3, 1, 6), new(pin, 0, 0), new(0, 1, 0)).Patches,
         ]);
         var part = Block(8, 4, 2, 0.5);
         foreach (var load in new[] { new RegionLoad("push", "top", new Triple(0, 0, -33), null), new("push", "top", null, 1) })
@@ -107,7 +107,7 @@ public class LoadCaseTests
     public void What_can_not_be_placed_is_refused_with_the_reason()
     {
         var part = Block(8, 4, 2, 0.5);
-        var top = Flat("top", new(0, 0, 2), new(8, 0, 0), new(0, 4, 0));
+        var top = Parts.Flat("top", new(0, 0, 2), new(8, 0, 0), new(0, 4, 0));
         var push = new RegionLoad("push", "top", new Triple(0, 0, -1), null);
         Assert.Contains("doesn't mark the region top", Refused(part, push, [BottomOf(8, 4)], [Bottom]));
         Assert.Contains("doesn't mark the region bottom", Refused(part, push, [top], [Bottom]));
@@ -146,7 +146,7 @@ public class LoadCaseTests
         {
             var part = Parts.Box((int)(20 / size), (int)(4 / size), (int)(2 / size), size);
             return Create(part, new RegionLoad("push", "strip", new Triple(0, 0, -10), null),
-                [Flat("strip", new(0, 0, 2), new(width, 0, 0), new(0, 4, 0)), Flat("left", new(0, 0, 0), new(0, 0, 2), new(0, 4, 0))], [held]);
+                [Parts.Flat("strip", new(0, 0, 2), new(width, 0, 0), new(0, 4, 0)), Parts.Flat("left", new(0, 0, 0), new(0, 0, 2), new(0, 4, 0))], [held]);
         }
 
         Assert.Contains("50% of the load \"push\"", Assert.Throws<SolverException>(() => Strip(1, 1)).Message);
@@ -160,7 +160,7 @@ public class LoadCaseTests
         // The loaded sheet was at z = 1.6 to 2.4 and faces a block that starts at z = 3. No voxel stands for the sheet.
         var part = Parts.Part(8, 4, 8, 1, (_, _, z) => z >= 3);
         var problem = Refused(part, new RegionLoad("push", "sheet", new Triple(0, 0, -10), null),
-            [Flat("sheet", new(0, 0, 2.4f), new(8, 0, 0), new(0, 4, 0)), Flat("top", new(0, 0, 8), new(8, 0, 0), new(0, 4, 0))],
+            [Parts.Flat("sheet", new(0, 0, 2.4f), new(8, 0, 0), new(0, 4, 0)), Parts.Flat("top", new(0, 0, 8), new(8, 0, 0), new(0, 4, 0))],
             [new RegionSupport("top", true, true, true)]);
         Assert.StartsWith("100% of the region sheet, for the load \"push\", is too thin or too small", problem);
     }
@@ -169,27 +169,15 @@ public class LoadCaseTests
     public void A_pressure_counts_the_strip_that_a_region_leaves_out_along_its_edges()
     {
         // 6 × 2 mm in the middle of a face, and 1.4 voxels all around it.
-        var inner = Flat("top", new(1, 1, 2), new(6, 0, 0), new(0, 2, 0)) with { RimMm = 16 };
+        var inner = Parts.Flat("top", new(1, 1, 2), new(6, 0, 0), new(0, 2, 0)) with { RimMm = 16 };
         var part = Parts.Box(8, 4, 2);
         Assert.Equal(-3 * (12 + (16 * 1.4)), Create(part, new RegionLoad("press", "top", null, 3), inner, BottomOf(8, 4)).Forces.Sum(it => it.ZN), 1e-4);
         // A force is what was asked for either way.
         Assert.Equal(-3, Create(part, new RegionLoad("push", "top", new Triple(0, 0, -3), null), inner, BottomOf(8, 4)).Forces.Sum(it => it.ZN), 1e-9);
     }
 
-    private static SurfaceRegion Flat(string name, Vector3 corner, Vector3 first, Vector3 second)
-    {
-        var (a, b) = ((int)MathF.Ceiling(first.Length() * 10), (int)MathF.Ceiling(second.Length() * 10));
-        var area = Vector3.Cross(first, second) / (a * b);
-        return new SurfaceRegion(name,
-        [
-            .. from i in Enumerable.Range(0, a)
-               from j in Enumerable.Range(0, b)
-               select new SurfacePatch(corner + (first * ((i + 0.5f) / a)) + (second * ((j + 0.5f) / b)), area),
-        ]);
-    }
-
     /// <summary>The underside of a part that is that long and wide.</summary>
-    private static SurfaceRegion BottomOf(float x, float y) => Flat("bottom", new(0, 0, 0), new(0, y, 0), new(x, 0, 0));
+    private static SurfaceRegion BottomOf(float x, float y) => Parts.Flat("bottom", new(0, 0, 0), new(0, y, 0), new(x, 0, 0));
 
     /// <summary>The upper half of a rod along y, of radius 5 around (6, 0), in flat strips whose ends lie on the circle.</summary>
     private static SurfaceRegion Curve(int strips)

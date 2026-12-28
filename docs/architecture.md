@@ -225,7 +225,7 @@ Each result records the PicoGK version, voxel size, solver version and a hash of
 
 ## Simulation (being built)
 
-The [stress solver](simulation.md#the-stress-solver) exists, in `Patina.Solver`, and so do [loads and supports](simulation.md#boundary-conditions). No check uses them yet.
+The [stress solver](simulation.md#the-stress-solver) and the [heat solver](simulation.md#the-heat-solver) exist, in `Patina.Solver`, and so do [loads and supports](simulation.md#boundary-conditions). No check uses them yet.
 
 FEA runs in the geometry worker, next to the voxels it needs. Generated code never runs in the same process as the solver.
 

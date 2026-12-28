@@ -1,6 +1,6 @@
 # Simulation-driven design
 
-> **Status: being built, for milestone [M2](roadmap.md#m2-simulation). The [material list](#material-properties), the [stress solver](#the-stress-solver) and [loads and supports](#boundary-conditions) are built, but no command uses the solver yet.** The rest of this page is a plan. For what works today, see the [README](../README.md#what-works-today).
+> **Status: being built, for milestone [M2](roadmap.md#m2-simulation). The [material list](#material-properties), the [stress solver](#the-stress-solver), the [heat solver](#the-heat-solver) and [loads and supports](#boundary-conditions) are built, but no command uses a solver yet.** The rest of this page is a plan. For what works today, see the [README](../README.md#what-works-today).
 
 Finite Element Analysis (FEA) divides a part into small elements and calculates how it responds to loads. This page plans how Patina will use FEA to improve a design, not only to approve or reject it.
 
@@ -135,6 +135,25 @@ Measured on Windows with 16 threads, on an L-shaped bracket of 60 × 30 × 60 mm
 
 These are single runs, and the memory is the estimate for the solver alone. [#49](https://github.com/nabeel-w/Patina/issues/49) measures all three systems.
 
+### The heat solver
+
+**Built**, in the same library ([#45](https://github.com/nabeel-w/Patina/issues/45)). No command uses it yet, and `requirements.yaml` can't describe temperatures or heat yet. It finds the temperatures in a part once they no longer change.
+
+- **It shares the voxels, the steps and the refusals of the stress solver.** Each voxel is a plain eight-node brick, which is enough here.
+- **Three things can happen at a region:** it is kept at a temperature, heat flows into it, or a fluid flows past it (convection). Surfaces that aren't named let no heat through.
+- **Something has to set the temperature** of every connected piece: a given temperature, or a fluid. Pieces that touch only along an edge count as separate, because the heat through such a joint would depend on the size of the voxels.
+- **It leaves out** radiation, air inside the part, a conductivity that changes with temperature or direction, and the time it takes to warm up.
+
+How it compares with the formulas:
+
+| Case | Difference |
+| --- | --- |
+| Heat through a flat wall, with a limit of 1% | Less than 0.0001% |
+| A thick pipe, heated inside and cooled by a fluid outside, 0.125 to 1 mm voxels | At most 0.7% |
+| A cooling fin, at 4 voxels through its thickness | Less than 0.5% |
+
+On the bracket above, on Windows with 16 threads, it took 0.1 s at 1 mm, 0.5 s at 0.5 mm and 3.5 s at 0.25 mm, with 101 MB of memory for the last. These are single runs.
+
 ## Material properties
 
 | Property | Unit | Needed for |
@@ -185,7 +204,7 @@ Loads and supports attach to [**named regions**](architecture.md#named-regions) 
 | Pressure | Fluid on a wall | Along the smooth surface normal | M2 |
 | Gravity or acceleration | Part's own weight | From density | M2 |
 | Fixed temperature | Cooled face | Set value | M2 |
-| Heat flow, convection | Heated face, air cooling | Across the region | M2 |
+| Heat flow, convection | Heated face, air cooling | Across the region by area | M2 |
 | Bolt preload, contact | Clamped joint | Needs a more advanced solver | Not planned |
 
 Checks before every run:
