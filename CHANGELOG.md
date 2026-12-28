@@ -27,6 +27,7 @@ Use only the headings you need, in this order:
 
 ### Added
 
+- The errors of the stress and heat solvers on problems with an exact answer are published in the [simulation document](docs/simulation.md#validation-cases), and CI fails if they change. Simulated checks still can't pass a part (#47).
 - A first desktop app, built from source: a window that runs Patina's core beside it over standard input and output, with no network port, and starts it again if it stops. It shows the requirements with each result's method, voxel size and source, the changes waiting for review, and the versions, in Patina's colours. Edited limits wait in the review like an agent's, and approving stays in `patina review` (#50, #51, #54).
 - The terminal app opens on the Patina logo, shows the model's Markdown formatted, lists every command in a searchable Ctrl+K menu with hints for slash commands, brings back earlier messages with Up, and shows which tool is running (#171, #174, #175, #176).
 - `patina chat` with no `--model` lets you pick a local model, a cloud model for each key, or your ChatGPT plan from a list, and `/model` changes the model during a conversation. The next conversation starts with the model you picked last (#172).

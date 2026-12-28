@@ -62,7 +62,7 @@ The agent is best at changing the design's shape, such as adding a rib. Numerica
 
 Mass, wall thickness and printability come from [level 1 checks](verification.md#level-1-geometry-and-printability). Every refinement is judged on all requirements, so fixing stress by doubling the mass still fails.
 
-**The first four are built** ([#44](https://github.com/nabeel-w/Patina/issues/44)), and always **inconclusive** for now. `patina check` gives the number, the place and the load, but nothing has shown yet how far off they can be. That needs the [validation cases](https://github.com/nabeel-w/Patina/issues/47).
+**The first four are built** ([#44](https://github.com/nabeel-w/Patina/issues/44)), and always **inconclusive** for now. `patina check` gives the number, the place and the load, and the [validation cases](#validation-cases) show how far off it can be. Which results may pass isn't decided yet.
 
 There is no number at all if:
 
@@ -150,6 +150,50 @@ The [example bracket](architecture.md#a-patina-model) has a volume of about 39,6
 | 0.25 mm | about 2.5 million | 6.4 |
 
 Halving the voxel size gives eight times as many elements. Under our own rule of [at least four voxels across a wall](verification.md#limits-to-be-honest-about), the coarse run could not give a trusted lattice stress for this part. It would only guide the search. Solver time and memory will be measured in [#49](https://github.com/nabeel-w/Patina/issues/49).
+
+## Validation cases
+
+**Built** ([#47](https://github.com/nabeel-w/Patina/issues/47)). These are problems with an exact answer. The error allowed in each was set [before the first result](decisions.md), and is never raised. Tests in CI solve every row on macOS, Linux and Windows, and fail if a result is no longer the one published here.
+
+| Case | Voxels | Off by | Two sizes differ by | Limit |
+| --- | --- | --- | --- | --- |
+| Patch test, stress | 4 along each side | Under 0.0001% | | 0.01% |
+| Patch test, stress | 8 | Under 0.0001% | | 0.01% |
+| Cantilever, movement | 2 through its depth | −0.4% | | 5% |
+| Cantilever, movement | 4 | −0.3% | | 5% |
+| Cantilever, movement | 8 | −0.2% | | 5% |
+| Cantilever, stress | 2 through its depth | −0.4% | | 5% |
+| Cantilever, stress | 4 | −0.2% | | 5% |
+| Cantilever, stress | 8 | −0.1% | | 5% |
+| Plate with a hole, highest stress | 8 across the hole | −37.5% | 26.8% | 10% |
+| Plate with a hole, highest stress | 16 | −14.7% | 26.7% | 10% |
+| Plate with a hole, highest stress | 32 | −6.2% | 9.1% | 10% |
+| Plate with a hole, highest stress | 64 | −1.9% | 4.3% | 10% |
+| Thick cylinder, highest stress | 8 through the wall | −7.5% | 22.9% | 10% |
+| Thick cylinder, highest stress | 16 | +1.7% | 9.1% | 10% |
+| Thick cylinder, highest stress | 32 | +2.9% | 1.2% | 10% |
+| Thick cylinder, highest stress | 64 | +6.4% | 3.3% | 10% |
+| Flat wall, temperature | 4 through the wall | Under 0.0001% | | 1% |
+| Flat wall, temperature | 16 | Under 0.0001% | | 1% |
+
+- **Two sizes** are these voxels and voxels twice the size. Over 10% apart, Patina [doesn't trust the stress](#when-a-number-cant-be-trusted), so the limit for a highest stress applies to the rows where they agree. **With 16 voxels or fewer across a hole, the stress is more than 10% too low.** Such a result is inconclusive.
+- **The highest stress in the cylinder doesn't get closer with smaller voxels.** The average around its inside does, from 12% too low to 1.5% too low. But the steps of the voxels scatter it by about 2%, and the highest is the top of that scatter. From 64 to 128 voxels through the wall it stayed 4% to 6.5% too high, which is the safe side.
+- **No shape lies exactly on the voxels,** apart from the flat ones, because that would flatter it.
+
+What each is compared with:
+
+- **Patch test:** Hooke's law, in a block that is stretched and sheared evenly.
+- **Cantilever:** beam theory, for a beam 20 times as long as it is deep.
+- **Plate with a hole:** three times the pull, for a small hole in a large plate (Kirsch, 1898). The plate is cut off at three times the radius, and pushed there as the rest of it would.
+- **Thick cylinder:** Lamé's formulas, with an outer radius twice the inner one.
+- **Flat wall:** a straight line of temperatures.
+
+Two more go from a PicoGK model through the whole worker, at 0.5 mm voxels:
+
+| Part | Voxels | Off by | Two sizes agree | Compared with |
+| --- | --- | --- | --- | --- |
+| Plate, 90 × 72 × 2 mm with a 24 mm hole | 48 across the hole | +3.0% | Yes | *Peterson's Stress Concentration Factors*, chart 4.1 |
+| Pipe, 40 mm long with radii of 8 and 16 mm | 16 through the wall | +4.1% | No, so it is inconclusive | Lamé's formulas |
 
 ## Choosing a solver
 

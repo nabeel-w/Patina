@@ -97,7 +97,7 @@ public sealed class SimulationChecksTests
             SimulationChecks.Deflection(On(), found, 1),
         ];
         Assert.All(results, it => Assert.Equal(Outcome.Inconclusive, it.Outcome));
-        Assert.All(results, it => Assert.Contains("hasn't yet shown how far off", it.Explanation));
+        Assert.All(results, it => Assert.Contains("simulation is still being tested", it.Explanation));
         Assert.All(results, it => Assert.Equal(!agree, it.Explanation.Contains("Use 0.25 mm voxels or smaller")));
         Assert.All(results, it => Assert.Equal(!agree, it.Explanation.Contains("with 1 mm voxels it is")));
     }
