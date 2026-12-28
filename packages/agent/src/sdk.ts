@@ -1,5 +1,5 @@
 // What every AI SDK adapter shares: the loop's messages and tools in the SDK's form, and its reply in the loop's.
-import { generateText, jsonSchema, type LanguageModel, type ModelMessage, tool } from "ai";
+import { jsonSchema, type LanguageModel, type ModelMessage, streamText, tool } from "ai";
 import type { Message, Model, Reply, ToolSpec, Usage } from "./model.ts";
 
 /** What a provider adds to a reply, such as the cost that OpenRouter reports. */
@@ -51,6 +51,10 @@ export function toTools(specs: ToolSpec[]) {
   );
 }
 
+/** About four characters to a token. Images aren't sent, so they don't count. */
+const roughTokens = (...parts: unknown[]) =>
+  Math.ceil(JSON.stringify(parts, (key, value) => (key === "images" ? undefined : value)).length / 4);
+
 export type SdkModelOptions = {
   /** Such as "anthropic/claude-sonnet-5-6", for the session record. Never a key. */
   name: string;
@@ -60,15 +64,16 @@ export type SdkModelOptions = {
   /** What one reply cost in US dollars, or undefined when Patina can't tell. */
   costOf?: (usage: Usage, metadata: ProviderMetadata | undefined) => number | undefined;
   /** Options for the provider, such as asking OpenRouter for the cost. */
-  providerOptions?: Parameters<typeof generateText>[0]["providerOptions"];
+  providerOptions?: Parameters<typeof streamText>[0]["providerOptions"];
 };
 
+/** A model through the AI SDK. Each reply is streamed, so that its words can be shown as they arrive. */
 export function sdkModel(options: SdkModelOptions): Model {
   return {
     name: options.name,
-    async generate({ system, messages, tools, signal }): Promise<Reply> {
-      const request = () =>
-        generateText({
+    async generate({ system, messages, tools, signal, onText }): Promise<Reply> {
+      const request = async () => {
+        const reply = streamText({
           model: options.languageModel,
           system,
           messages: toModelMessages(messages),
@@ -76,7 +81,23 @@ export function sdkModel(options: SdkModelOptions): Model {
           abortSignal: signal,
           maxRetries: 1,
           ...(options.providerOptions ? { providerOptions: options.providerOptions } : {}),
+          // Errors come through the stream below. Without this, the SDK also prints them over the screen.
+          onError: () => {},
         });
+        for await (const part of reply.fullStream) {
+          if (part.type === "text-delta") onText?.(part.text);
+          else if (part.type === "error") throw part.error;
+          else if (part.type === "abort") throw signal.reason ?? new Error("The request was stopped.");
+        }
+        const [text, toolCalls, finishReason, usage, providerMetadata] = await Promise.all([
+          reply.text,
+          reply.toolCalls,
+          reply.finishReason,
+          reply.usage,
+          reply.providerMetadata,
+        ]);
+        return { text, toolCalls, finishReason, usage, providerMetadata };
+      };
       let result: Awaited<ReturnType<typeof request>>;
       try {
         result = await request();
@@ -84,11 +105,17 @@ export function sdkModel(options: SdkModelOptions): Model {
         if (signal.aborted) throw error;
         throw new Error(options.describeError(error));
       }
+      // Some servers don't count tokens in a stream. A rough count keeps the token limit working.
       const usage: Usage = {
-        inputTokens: result.usage.inputTokens ?? 0,
-        outputTokens: result.usage.outputTokens ?? 0,
+        inputTokens: result.usage.inputTokens ?? roughTokens(system, messages, tools),
+        outputTokens:
+          result.usage.outputTokens ??
+          roughTokens(
+            result.text,
+            result.toolCalls.map((it) => it.input),
+          ),
       };
-      const costUsd = options.costOf?.(usage, result.providerMetadata);
+      const costUsd = options.costOf?.(usage, result.providerMetadata as ProviderMetadata | undefined);
       return {
         text: result.text,
         toolCalls: result.toolCalls.map((call) => {

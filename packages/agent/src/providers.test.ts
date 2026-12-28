@@ -17,15 +17,19 @@ import { KeychainError, keychain, memorySecrets } from "./secrets.ts";
 const KEY = "sk-test-0123456789abcdef";
 type Seen = { url: string; headers: Headers; body: string };
 
+/** Server-sent events, as a provider streams a reply. */
+const events = (...items: { event?: string; data: unknown }[]) =>
+  `${items.map((it) => `${it.event ? `event: ${it.event}\n` : ""}data: ${typeof it.data === "string" ? it.data : JSON.stringify(it.data)}\n\n`).join("")}`;
+
 /** A stand-in for fetch that records each request and answers with the given status and body. */
-function standIn(status: number, body: unknown) {
+function standIn(status: number, body: unknown, type = "application/json") {
   const seen: Seen[] = [];
   const fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const request = input instanceof Request ? input : new Request(input.toString(), init);
     seen.push({ url: request.url, headers: request.headers, body: await request.text() });
     return new Response(typeof body === "string" ? body : JSON.stringify(body), {
       status,
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": type },
     });
   }) as typeof globalThis.fetch;
   return { fetch, seen };
@@ -158,15 +162,38 @@ describe("models", () => {
     });
 
   test("Anthropic's replies are priced from the list", async () => {
-    const { fetch, seen } = standIn(200, {
-      id: "msg_1",
-      type: "message",
-      role: "assistant",
-      model: "claude-sonnet-5-6",
-      content: [{ type: "text", text: "Hello." }],
-      stop_reason: "end_turn",
-      usage: { input_tokens: 10_000, output_tokens: 2_000 },
-    });
+    const stream = events(
+      {
+        event: "message_start",
+        data: {
+          type: "message_start",
+          message: {
+            id: "msg_1",
+            type: "message",
+            role: "assistant",
+            model: "claude-sonnet-5-6",
+            content: [],
+            stop_reason: null,
+            usage: { input_tokens: 10_000, output_tokens: 0 },
+          },
+        },
+      },
+      {
+        event: "content_block_start",
+        data: { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+      },
+      {
+        event: "content_block_delta",
+        data: { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "Hello." } },
+      },
+      { event: "content_block_stop", data: { type: "content_block_stop", index: 0 } },
+      {
+        event: "message_delta",
+        data: { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 2_000 } },
+      },
+      { event: "message_stop", data: { type: "message_stop" } },
+    );
+    const { fetch, seen } = standIn(200, stream, "text/event-stream");
     const model = cloudModel({
       provider: "anthropic",
       model: "claude-sonnet-5-6",
@@ -181,14 +208,19 @@ describe("models", () => {
   });
 
   test("OpenRouter is asked for the cost and reports it", async () => {
-    const { fetch, seen } = standIn(200, {
-      id: "1",
-      object: "chat.completion",
-      created: 0,
-      model: "anthropic/claude-sonnet-5-6",
-      choices: [{ index: 0, message: { role: "assistant", content: "Hi." }, finish_reason: "stop" }],
-      usage: { prompt_tokens: 12, completion_tokens: 3, total_tokens: 15, cost: 0.0123 },
-    });
+    const chunk = (rest: object) => ({ id: "1", object: "chat.completion.chunk", created: 0, model: "m", ...rest });
+    const stream = events(
+      { data: chunk({ choices: [{ index: 0, delta: { role: "assistant", content: "Hi." }, finish_reason: null }] }) },
+      { data: chunk({ choices: [{ index: 0, delta: {}, finish_reason: "stop" }] }) },
+      {
+        data: chunk({
+          choices: [],
+          usage: { prompt_tokens: 12, completion_tokens: 3, total_tokens: 15, cost: 0.0123 },
+        }),
+      },
+      { data: "[DONE]" },
+    );
+    const { fetch, seen } = standIn(200, stream, "text/event-stream");
     const model = cloudModel({
       provider: "openrouter",
       model: "anthropic/claude-sonnet-5-6",

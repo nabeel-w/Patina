@@ -142,13 +142,25 @@ export function describeFailure(provider: ProviderName, error: unknown, credenti
   return `Patina couldn't reach ${label}. Check your internet connection. It said: ${why}`;
 }
 
-/** OpenRouter puts what a request cost in its usage, when asked to. */
+/** OpenRouter puts what a request cost in its usage, when asked to. A stream has it in the last chunk. */
+const costIn = (body: unknown) => {
+  const cost = (body as { usage?: { cost?: unknown } } | undefined)?.usage?.cost;
+  return typeof cost === "number" && Number.isFinite(cost) && cost >= 0 ? cost : undefined;
+};
 const openRouterCost = {
   extractMetadata: async ({ parsedBody }: { parsedBody: unknown }) => {
-    const cost = (parsedBody as { usage?: { cost?: unknown } } | undefined)?.usage?.cost;
-    return typeof cost === "number" && Number.isFinite(cost) && cost >= 0 ? { openrouter: { cost } } : undefined;
+    const cost = costIn(parsedBody);
+    return cost === undefined ? undefined : { openrouter: { cost } };
   },
-  createStreamExtractor: () => ({ processChunk: () => {}, buildMetadata: () => undefined }),
+  createStreamExtractor: () => {
+    let cost: number | undefined;
+    return {
+      processChunk: (chunk: unknown) => {
+        cost = costIn(chunk) ?? cost;
+      },
+      buildMetadata: () => (cost === undefined ? undefined : { openrouter: { cost } }),
+    };
+  },
 };
 
 export type CloudModelOptions = {
@@ -205,6 +217,7 @@ export function cloudModel(options: CloudModelOptions): Model {
           name: "openrouter",
           baseURL: options.baseURL ?? ADDRESSES.openrouter,
           apiKey: credentials.apiKey,
+          includeUsage: true,
           metadataExtractor: openRouterCost,
           ...(options.fetch ? { fetch: options.fetch } : {}),
         })(model),

@@ -33,6 +33,8 @@ export type Request = {
   /** Empty when the model must answer in words only. */
   tools: ToolSpec[];
   signal: AbortSignal;
+  /** Gets the reply's words as they arrive. They are for showing only: `Reply` is what counts and is kept. */
+  onText?: (words: string) => void;
 };
 
 export type Reply = {

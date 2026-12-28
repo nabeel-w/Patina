@@ -11,7 +11,7 @@ export const OLLAMA_URL = "http://localhost:11434/v1";
 
 export function localModel(options: { model: string; baseURL?: string }): Model {
   const baseURL = options.baseURL ?? OLLAMA_URL;
-  const provider = createOpenAICompatible({ name: "local", baseURL });
+  const provider = createOpenAICompatible({ name: "local", baseURL, includeUsage: true });
   return sdkModel({
     name: `local/${options.model}`,
     languageModel: provider(options.model),
