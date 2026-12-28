@@ -369,6 +369,18 @@ public sealed class PicoGKPart : IPrintablePart, ISolidPart
 
     public void SaveStl(string path) => Surface.SaveToStlFile(path, Mesh.EStlUnit.MM);
 
+    /// <summary>Saves the voxels again, with text beside them that other programs can read. The voxels stay as they are.</summary>
+    public void SaveVdb(string path, IReadOnlyDictionary<string, string> notes)
+    {
+        var metadata = _voxels.oMetaData();
+        foreach (var (name, text) in notes)
+            metadata.SetValue(name, text);
+        _voxels.SaveToVdbFile(path);
+    }
+
+    /// <summary>The text saved beside the voxels under this name, or null.</summary>
+    public string? NoteOf(string name) => _voxels.oMetaData().bGetValueAt(name, out string text) ? text : null;
+
     public void Dispose()
     {
         _surface?.Dispose();

@@ -487,11 +487,11 @@ test("a rebuild says what came out differently, and puts missing voxels back whe
   ]);
   expect(existsSync(at("versions/0001/part.vdb"))).toBe(false);
 
-  expect(await project.rebuild(1, build)).toEqual({ differences: [], voxelsReplaced: true });
+  expect(await project.rebuild(1, build)).toEqual({ differences: [], replaced: ["voxels"] });
   expect(read("versions/0001/part.vdb")).toBe("voxels");
-  expect(await project.rebuild(1, build)).toEqual({ differences: [], voxelsReplaced: false });
+  expect(await project.rebuild(1, build)).toEqual({ differences: [], replaced: [] });
   await write("versions/0001/part.vdb", "vox");
-  expect(await project.rebuild(1, build)).toEqual({ differences: [], voxelsReplaced: true });
+  expect(await project.rebuild(1, build)).toEqual({ differences: [], replaced: ["voxels"] });
   expect(read("versions/0001/part.vdb")).toBe("voxels");
   expect(readdirSync(at("versions"))).toEqual(["0001"]);
 });
@@ -507,7 +507,7 @@ test("a rebuild with the same surface but other voxels is not identical", async 
 
   expect(await project.rebuild(1, other)).toEqual({
     differences: ["The voxels are different."],
-    voxelsReplaced: false,
+    replaced: [],
   });
   expect(existsSync(at("versions/0001/part.vdb"))).toBe(false);
 });
@@ -524,7 +524,7 @@ test("the same part with another volume still gets its voxels back", async () =>
     differences: [
       "The volume is 599 mm³ instead of 600 mm³. The part itself is the same, so Patina now measures volume in another way.",
     ],
-    voxelsReplaced: true,
+    replaced: ["voxels"],
   });
   expect(read("versions/0001/part.vdb")).toBe("voxels");
 });
@@ -624,5 +624,5 @@ test("versions survive Git, including its line ending conversion", async () => {
 
   expect(version).toMatchObject({ number: 1, hasVoxels: false });
   expect(await copy.restore(1)).toEqual({ requirementsDiffer: false });
-  expect(await copy.rebuild(1, build)).toEqual({ differences: [], voxelsReplaced: true });
+  expect(await copy.rebuild(1, build)).toEqual({ differences: [], replaced: ["voxels", "surface"] });
 });

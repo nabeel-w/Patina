@@ -6,7 +6,7 @@
 import { z } from "zod";
 
 /** Both sides must use the same version. `initialize` checks it. */
-export const PROTOCOL_VERSION = 10;
+export const PROTOCOL_VERSION = 11;
 
 /** Checks have no method of their own. They run as part of a build, on the same part that it saves. */
 export const METHODS = {
@@ -16,6 +16,7 @@ export const METHODS = {
   cancel: "cancel",
   estimate: "estimate",
   render: "render",
+  annotate: "annotate",
 } as const;
 
 /** The first five are set by JSON-RPC. `failed` covers everything Patina reports, with the reason in `data.kind`. */
@@ -355,6 +356,22 @@ export const RenderResult = define(
   z.object({ images: z.array(RenderImage) }),
 );
 export type RenderResult = z.infer<typeof RenderResult>;
+
+export const AnnotateParams = define(
+  "AnnotateParams",
+  "Copies a part's voxels to a new file with text stored beside them, such as which version it is. Runs no model code.",
+  z.object({
+    vdbPath: z.string().describe("Absolute path of a voxel file that a build saved."),
+    outputFolder: z.string().describe("Absolute path of a folder for the new file."),
+    voxelSizeMm: z.number().describe("The size that the file was saved with."),
+    notes: z.record(z.string(), z.string()).describe("Text by name, such as `patina_version`."),
+    limits: Limits,
+  }),
+);
+export type AnnotateParams = z.infer<typeof AnnotateParams>;
+
+export const AnnotateResult = define("AnnotateResult", "The new voxel file.", z.object({ vdbPath: z.string() }));
+export type AnnotateResult = z.infer<typeof AnnotateResult>;
 
 export const Stage = define("Stage", "What a build is doing.", z.enum(["compile", "build", "measure"]));
 export type Stage = z.infer<typeof Stage>;

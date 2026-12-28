@@ -30,6 +30,9 @@ test.each([
   ["save", ["--wrong"], "--wrong"],
   ["check", ["1"], "no version numbers"],
   ["check", ["--note", "x"], "has no option --note"],
+  ["export", [], "one version number"],
+  ["export", ["1", "--format", "step"], "3mf, vdb, stl"],
+  ["rebuild", ["1", "--out", "x.stl"], "has no option --out"],
   ["versions", ["--project", "/no/such/folder"], "There is no folder"],
 ] as const)("refuses patina %s %p", (command, args, reason) => {
   expect(() => parseVersionCommand(command, [...args])).toThrow(UsageError);
