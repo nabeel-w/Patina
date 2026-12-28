@@ -239,11 +239,17 @@ export async function openModel(options: ChatOptions, secrets: Secrets): Promise
 }
 
 /** Tokens, and the estimated cost where Patina can tell it, such as "1,200 tokens and about $0.012 so far". */
-export function spentSoFar(usage: { inputTokens: number; outputTokens: number; costUsd?: number }, provider: string) {
+export function spentSoFar(
+  usage: { inputTokens: number; outputTokens: number; costUsd?: number },
+  provider: string,
+  costUnknown = false,
+) {
   const tokens = `${(usage.inputTokens + usage.outputTokens).toLocaleString("en-GB")} tokens`;
   if (provider === "local") return `${tokens} so far`;
-  return usage.costUsd === undefined
-    ? `${tokens} so far, at a cost Patina can't estimate for this model`
+  if (usage.costUsd === undefined) return `${tokens} so far, at a cost Patina can't estimate for this model`;
+  // Some replies had no cost that Patina could tell, so the sum is only part of the whole.
+  return costUnknown
+    ? `${tokens} and at least ${dollars(usage.costUsd)} so far`
     : `${tokens} and about ${dollars(usage.costUsd)} so far`;
 }
 
@@ -354,7 +360,7 @@ export async function runChat(args: string[], deps: ChatDeps = terminal): Promis
         running = undefined;
         if (stop.kind !== "answered") deps.write(`\n[Patina] ${printable(stop.message)}\n`);
         deps.write(
-          `  (${spentSoFar(agent.usage, options.provider)} in this conversation, number ${agent.sessionId})\n`,
+          `  (${spentSoFar(agent.usage, options.provider, agent.costUnknown)} in this conversation, number ${agent.sessionId})\n`,
         );
       }
     } finally {

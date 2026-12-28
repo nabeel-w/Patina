@@ -6,6 +6,7 @@ import { createAnthropic } from "@ai-sdk/anthropic";
 import { createGateway } from "@ai-sdk/gateway";
 import { createOpenAI } from "@ai-sdk/openai";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
+import { RetryError } from "ai";
 import { AwsClient } from "aws4fetch";
 import type { Model } from "./model.ts";
 import { costAt, priceOf } from "./prices.ts";
@@ -20,6 +21,17 @@ export const isProvider = (name: string | undefined): name is ProviderName =>
 type Field = { name: string; label: string; secret: boolean; check?: (value: string) => string | undefined };
 
 const REGION = /^[a-z]{2}(-[a-z]+)+-\d{1,2}$/;
+/** Regions outside AWS's standard partition use other domains, which Patina doesn't reach yet. */
+const OTHER_PARTITIONS = ["cn-", "us-iso", "eu-isoe-", "eusc-"];
+
+/** Each provider's own address. Always given, so that no environment variable can send a key somewhere else. */
+export const ADDRESSES = {
+  anthropic: "https://api.anthropic.com/v1",
+  openai: "https://api.openai.com/v1",
+  openrouter: "https://openrouter.ai/api/v1",
+  gateway: "https://ai-gateway.vercel.sh/v4/ai",
+  bedrock: (region: string) => `https://bedrock-runtime.${region}.amazonaws.com`,
+} as const;
 
 export const PROVIDERS: Record<ProviderName, { label: string; fields: Field[]; example: string }> = {
   anthropic: {
@@ -38,7 +50,11 @@ export const PROVIDERS: Record<ProviderName, { label: string; fields: Field[]; e
         label: "AWS region, such as us-east-1",
         secret: false,
         check: (value) =>
-          REGION.test(value) ? undefined : `"${value}" isn't an AWS region. Regions look like us-east-1.`,
+          !REGION.test(value)
+            ? `"${value}" isn't an AWS region. Regions look like us-east-1.`
+            : OTHER_PARTITIONS.some((prefix) => value.startsWith(prefix))
+              ? `Patina reaches only AWS's standard regions so far, not ${value}.`
+              : undefined,
       },
     ],
     example: "anthropic.claude-sonnet-5-6",
@@ -103,17 +119,25 @@ type Fetch = typeof globalThis.fetch;
 /** Words for a failed request, with no part of a key in them. */
 export function describeFailure(provider: ProviderName, error: unknown, credentials: Credentials): string {
   const { label } = PROVIDERS[provider];
+  // After its retry, the AI SDK wraps the last error, which holds the status.
+  const last = RetryError.isInstance(error) ? error.lastError : error;
   const status =
-    error && typeof error === "object" && "statusCode" in error
-      ? Number((error as { statusCode: unknown }).statusCode)
+    last && typeof last === "object" && "statusCode" in last
+      ? Number((last as { statusCode: unknown }).statusCode)
       : undefined;
-  const why = redact(error instanceof Error ? error.message : String(error), secretValues(credentials));
-  if (status === 401 || status === 403)
+  const why = redact(last instanceof Error ? last.message : String(last), secretValues(credentials));
+  // Bedrock answers 403 to a key it doesn't know, and every provider answers 401.
+  const unknownKey = status === 401 || (status === 403 && provider === "bedrock" && !/AccessDenied/i.test(why));
+  if (unknownKey)
     return `${label} refused the key (HTTP ${status}). Check that it was copied whole and is still active, then add it again with "patina keys set ${provider}". It said: ${why}`;
+  if (status === 403)
+    return `${label} refused the request (HTTP 403). The key may not be allowed to use this model. It said: ${why}`;
   if (status === 429)
     return `${label} is limiting requests for this key (HTTP 429). Wait a little, or check your plan's limits. It said: ${why}`;
   if (status === 404)
     return `${label} doesn't know that model (HTTP 404). Check the name, such as "${PROVIDERS[provider].example}". It said: ${why}`;
+  if (status && status >= 500)
+    return `${label} had a problem of its own (HTTP ${status}). Try again in a little while. It said: ${why}`;
   if (status) return `${label} answered HTTP ${status}. It said: ${why}`;
   return `Patina couldn't reach ${label}. Check your internet connection. It said: ${why}`;
 }
@@ -138,10 +162,9 @@ export type CloudModelOptions = {
 
 export function cloudModel(options: CloudModelOptions): Model {
   const { provider, model, credentials } = options;
-  const extra = {
-    ...(options.fetch ? { fetch: options.fetch } : {}),
-    ...(options.baseURL ? { baseURL: options.baseURL } : {}),
-  };
+  const fetch = options.fetch ? { fetch: options.fetch } : {};
+  // Always the provider's own address, unless a test gives another.
+  const at = (address: string) => ({ ...fetch, baseURL: options.baseURL ?? address });
   const price = priceOf(provider, model);
   const listed = price ? (usage: Parameters<typeof costAt>[1]) => costAt(price, usage) : () => undefined;
   const common = {
@@ -152,13 +175,13 @@ export function cloudModel(options: CloudModelOptions): Model {
     case "anthropic":
       return sdkModel({
         ...common,
-        languageModel: createAnthropic({ apiKey: credentials.apiKey, ...extra })(model),
+        languageModel: createAnthropic({ apiKey: credentials.apiKey, ...at(ADDRESSES.anthropic) })(model),
         costOf: listed,
       });
     case "openai":
       return sdkModel({
         ...common,
-        languageModel: createOpenAI({ apiKey: credentials.apiKey, ...extra })(model),
+        languageModel: createOpenAI({ apiKey: credentials.apiKey, ...at(ADDRESSES.openai) })(model),
         costOf: listed,
         // Patina keeps the conversation itself, so OpenAI needn't store it.
         providerOptions: { openai: { store: false } },
@@ -170,7 +193,9 @@ export function cloudModel(options: CloudModelOptions): Model {
           region: credentials.region,
           accessKeyId: credentials.accessKeyId,
           secretAccessKey: credentials.secretAccessKey,
-          ...extra,
+          // An empty key stops the SDK from taking AWS_BEARER_TOKEN_BEDROCK from the environment instead.
+          apiKey: "",
+          ...at(ADDRESSES.bedrock(credentials.region ?? "")),
         })(model),
       });
     case "openrouter":
@@ -178,7 +203,7 @@ export function cloudModel(options: CloudModelOptions): Model {
         ...common,
         languageModel: createOpenAICompatible({
           name: "openrouter",
-          baseURL: options.baseURL ?? "https://openrouter.ai/api/v1",
+          baseURL: options.baseURL ?? ADDRESSES.openrouter,
           apiKey: credentials.apiKey,
           metadataExtractor: openRouterCost,
           ...(options.fetch ? { fetch: options.fetch } : {}),
@@ -192,8 +217,13 @@ export function cloudModel(options: CloudModelOptions): Model {
     case "gateway":
       return sdkModel({
         ...common,
-        languageModel: createGateway({ apiKey: credentials.apiKey, ...extra })(model),
-        costOf: listed,
+        languageModel: createGateway({ apiKey: credentials.apiKey, ...at(ADDRESSES.gateway) })(model),
+        // The gateway can report what a request cost. Without that, it charges the providers' list prices.
+        costOf: (usage, metadata) => {
+          const reported = metadata?.gateway?.cost;
+          const cost = typeof reported === "string" || typeof reported === "number" ? Number(reported) : Number.NaN;
+          return Number.isFinite(cost) && cost >= 0 ? cost : listed(usage);
+        },
       });
   }
 }
@@ -202,11 +232,20 @@ export function cloudModel(options: CloudModelOptions): Model {
 export const canEstimateCost = (provider: ProviderName, model: string) =>
   provider === "openrouter" || priceOf(provider, model) !== undefined;
 
-export type ConnectionTest = { ok: true; detail: string } | { ok: false; message: string };
+/** `warning` is set when the key was accepted but Patina couldn't confirm everything with it. */
+export type ConnectionTest = { ok: true; detail: string; warning?: string } | { ok: false; message: string };
 
 async function answer(provider: ProviderName, response: Response, credentials: Credentials): Promise<ConnectionTest> {
-  if (response.ok) return { ok: true, detail: `${PROVIDERS[provider].label} accepted the key.` };
+  const { label } = PROVIDERS[provider];
+  if (response.ok) return { ok: true, detail: `${label} accepted the key.` };
   const body = (await response.text().catch(() => "")).slice(0, 300);
+  // A key can be allowed to use models but not to list them, which is what the test asks.
+  if (response.status === 403 && (provider !== "bedrock" || /AccessDenied/i.test(body)))
+    return {
+      ok: true,
+      detail: `${label} knows the key.`,
+      warning: `It wouldn't list models with this key (HTTP 403), which is how Patina tests a key, so Patina couldn't confirm that the key can use a model. If a conversation fails, check the key's permissions.`,
+    };
   const error = Object.assign(new Error(body || response.statusText), { statusCode: response.status });
   return { ok: false, message: describeFailure(provider, error, credentials) };
 }
@@ -224,7 +263,7 @@ export async function testConnection(
       case "anthropic":
         return answer(
           provider,
-          await fetch("https://api.anthropic.com/v1/models", {
+          await fetch(`${ADDRESSES.anthropic}/models`, {
             headers: { "x-api-key": credentials.apiKey ?? "", "anthropic-version": "2023-06-01" },
           }),
           credentials,
@@ -232,7 +271,7 @@ export async function testConnection(
       case "openai":
         return answer(
           provider,
-          await fetch("https://api.openai.com/v1/models", {
+          await fetch(`${ADDRESSES.openai}/models`, {
             headers: { authorization: `Bearer ${credentials.apiKey}` },
           }),
           credentials,
@@ -240,13 +279,13 @@ export async function testConnection(
       case "openrouter":
         return answer(
           provider,
-          await fetch("https://openrouter.ai/api/v1/key", {
+          await fetch(`${ADDRESSES.openrouter}/key`, {
             headers: { authorization: `Bearer ${credentials.apiKey}` },
           }),
           credentials,
         );
       case "gateway":
-        await createGateway({ apiKey: credentials.apiKey, fetch }).getCredits();
+        await createGateway({ apiKey: credentials.apiKey, fetch, baseURL: ADDRESSES.gateway }).getCredits();
         return { ok: true, detail: "Vercel AI Gateway accepted the key." };
       case "bedrock": {
         const aws = new AwsClient({

@@ -414,12 +414,28 @@ describe("the loop", () => {
     await agent.close();
   });
 
+  test("a resumed conversation remembers what it cost, and what the last reply cost", async () => {
+    const first = scripted([priced("1", [], 0.6)]);
+    const { agent } = await start(first, fakeCore([]));
+    await agent.send("Go", live());
+    const id = agent.sessionId;
+    await agent.close();
+    store.close();
+    const again = scripted([priced("2", [], 0.6)]);
+    const resumed = await start(again, fakeCore([]), { costUsd: 1 }, id);
+    const stop = await resumed.agent.send("More", live());
+    expect(stop).toMatchObject({ kind: "cost" });
+    expect(stop.kind !== "answered" && stop.message).toContain(`patina chat --resume ${id} --max-cost`);
+    expect(again.requests).toHaveLength(0);
+    await resumed.agent.close();
+  });
+
   test("with a cost limit, a reply whose cost is unknown stops the loop rather than guessing", async () => {
     const model = scripted([priced("1", [call("read_docs", { query: "offset" })], undefined)]);
     const { agent } = await start(model, fakeCore([]), { costUsd: 5 });
     const stop = await agent.send("Go", live());
     expect(stop).toMatchObject({ kind: "cost" });
-    expect(stop.kind !== "answered" && stop.message).toContain("couldn't tell what the last reply cost");
+    expect(stop.kind !== "answered" && stop.message).toContain("couldn't tell what a reply in this conversation cost");
     expect(model.requests).toHaveLength(1);
     await agent.close();
   });
@@ -429,6 +445,7 @@ describe("the loop", () => {
     const { agent } = await start(model, fakeCore([]));
     expect(await agent.send("Go", live())).toEqual({ kind: "answered" });
     expect(agent.usage.costUsd).toBeUndefined();
+    expect(agent.costUnknown).toBe(true);
     await agent.close();
   });
 

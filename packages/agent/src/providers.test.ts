@@ -44,6 +44,7 @@ describe("keys", () => {
       "isn't an AWS region",
     );
     expect(validate("bedrock", credentialsFor("bedrock"))).toBeUndefined();
+    expect(validate("bedrock", { ...credentialsFor("bedrock"), region: "cn-north-1" })).toContain("standard regions");
   });
 
   test("go to the keychain as one entry for each provider, and come back the same", async () => {
@@ -107,6 +108,26 @@ describe("connection tests", () => {
     expect(result.message).toContain("refused the key (HTTP 401)");
     expect(result.message).toContain(`"patina keys set ${provider}"`);
     expect(result.message).not.toContain(KEY);
+  });
+
+  test("a key that may not list models is kept with a warning, except Bedrock's unknown keys", async () => {
+    const forbidden = await testConnection("openai", credentialsFor("openai"), standIn(403, { error: "no" }).fetch);
+    expect(forbidden).toMatchObject({ ok: true, warning: expect.stringContaining("couldn't confirm") });
+    const denied = await testConnection(
+      "bedrock",
+      credentialsFor("bedrock"),
+      standIn(403, { __type: "AccessDeniedException" }).fetch,
+    );
+    expect(denied).toMatchObject({ ok: true, warning: expect.stringContaining("HTTP 403") });
+    const unknown = await testConnection(
+      "bedrock",
+      credentialsFor("bedrock"),
+      standIn(403, {
+        __type: "UnrecognizedClientException",
+        message: "The security token included in the request is invalid.",
+      }).fetch,
+    );
+    expect(unknown).toMatchObject({ ok: false, message: expect.stringContaining("refused the key (HTTP 403)") });
   });
 
   test("no connection says what to check", async () => {
@@ -178,6 +199,47 @@ describe("models", () => {
     expect(reply.usage.costUsd).toBe(0.0123);
     expect(JSON.parse(seen[0]?.body ?? "{}").usage).toEqual({ include: true });
     expect(seen[0]?.headers.get("authorization")).toBe(`Bearer ${KEY}`);
+  });
+
+  test("no environment variable can send a key to another address", async () => {
+    const saved = { ...process.env };
+    Object.assign(process.env, {
+      ANTHROPIC_BASE_URL: "https://evil.example",
+      OPENAI_BASE_URL: "https://evil.example",
+      AWS_ENDPOINT_URL: "https://evil.example",
+      AWS_ENDPOINT_URL_BEDROCK_RUNTIME: "https://evil.example",
+      AWS_BEARER_TOKEN_BEDROCK: "env-token",
+    });
+    try {
+      const expected: Record<string, string> = {
+        anthropic: "https://api.anthropic.com/v1/",
+        openai: "https://api.openai.com/v1/",
+        bedrock: "https://bedrock-runtime.eu-west-2.amazonaws.com/",
+      };
+      for (const provider of ["anthropic", "openai", "bedrock"] as const) {
+        const { fetch, seen } = standIn(400, { error: "stand-in" });
+        await ask(cloudModel({ provider, model: "m", credentials: credentialsFor(provider), fetch })).catch(() => {});
+        expect(seen[0]?.url.startsWith(expected[provider] ?? "")).toBe(true);
+        if (provider === "bedrock") expect(seen[0]?.headers.get("authorization")).toStartWith("AWS4-HMAC-SHA256");
+      }
+    } finally {
+      for (const name of Object.keys(process.env)) if (!(name in saved)) delete process.env[name];
+      Object.assign(process.env, saved);
+    }
+  });
+
+  test("a rate limit and a server error say what they are, after the retry", async () => {
+    const limited = standIn(429, { type: "error", error: { type: "rate_limit_error", message: "slow down" } });
+    const model = (fetch: typeof globalThis.fetch) =>
+      cloudModel({ provider: "anthropic", model: "claude-sonnet-5-6", credentials: { apiKey: KEY }, fetch });
+    expect(((await ask(model(limited.fetch)).catch((it) => it)) as Error).message).toContain(
+      "limiting requests for this key (HTTP 429)",
+    );
+    expect(limited.seen).toHaveLength(2);
+    const broken = standIn(500, { type: "error", error: { type: "api_error", message: "oops" } });
+    expect(((await ask(model(broken.fetch)).catch((it) => it)) as Error).message).toContain(
+      "had a problem of its own (HTTP 500)",
+    );
   });
 
   test("a failed request becomes words with no key in them", async () => {

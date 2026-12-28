@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { PassThrough } from "node:stream";
 import { memorySecrets } from "@patina/agent";
 import { UsageError } from "./build.ts";
-import { parseKeys, runKeys, terminalAsk } from "./keys.ts";
+import { Cancelled, parseKeys, runKeys, terminalAsk } from "./keys.ts";
 
 const KEY = "sk-ant-test-0123456789";
 
@@ -93,6 +93,46 @@ describe("patina keys", () => {
     expect((await keys(["remove", "gateway"], [], 200, secrets)).shown).toContain("Took the Vercel AI Gateway key out");
     expect(secrets.entries.size).toBe(0);
     expect((await keys(["remove", "gateway"], [], 200, secrets)).shown).toContain("There was no Vercel AI Gateway key");
+  });
+
+  test("a key that can't list models is kept, with a warning that says so", async () => {
+    const { code, shown, secrets } = await keys(["set", "anthropic"], [KEY], 403);
+    expect(code).toBe(0);
+    expect(shown).toContain("! Warning: It wouldn't list models with this key (HTTP 403)");
+    expect(secrets.entries.has("key:anthropic")).toBe(true);
+  });
+
+  test("at a terminal, a hidden key ignores arrow keys, takes back a deleted letter, and keeps what was pasted after it", async () => {
+    const stream = new PassThrough();
+    let raw = false;
+    const input = Object.assign(stream, {
+      isTTY: true,
+      get isRaw() {
+        return raw;
+      },
+      setRawMode(on: boolean) {
+        raw = on;
+        return stream;
+      },
+    }) as unknown as NodeJS.ReadStream;
+    let shown = "";
+    const output = {
+      write: (text: string) => {
+        shown += text;
+        return true;
+      },
+    } as unknown as NodeJS.WriteStream;
+    const ask = terminalAsk(input, output);
+    const first = ask("id: ", true);
+    stream.write("AKIA\u001b[Dx\u007fEXAMPLE\rsecret\r");
+    expect(await first).toBe("AKIAEXAMPLE");
+    expect(raw).toBe(false);
+    expect(await ask("secret: ", true)).toBe("secret");
+    expect(shown).not.toContain("AKIA");
+    const third = ask("again: ", true);
+    stream.write("ab\u0003");
+    await expect(third).rejects.toBeInstanceOf(Cancelled);
+    expect(raw).toBe(false);
   });
 
   test("piped answers are read a line at a time, so a key can come from another command", async () => {

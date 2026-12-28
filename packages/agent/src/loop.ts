@@ -86,10 +86,6 @@ export class Agent {
   #state: SessionState;
   #checked: Checked | BuildFailed | undefined;
   #running = false;
-  /** What the last reply cost, to judge whether another fits under the cost limit. */
-  #lastCostUsd = 0;
-  /** A reply came back whose cost Patina couldn't tell. */
-  #unpriced = false;
   #tools!: Tools;
 
   private constructor(
@@ -126,6 +122,11 @@ export class Agent {
 
   get usage(): Usage {
     return this.#state.usage;
+  }
+
+  /** True when some reply's cost couldn't be told, so the cost shown is only part of the whole. */
+  get costUnknown(): boolean {
+    return this.#state.costUnknown === true;
   }
 
   async close() {
@@ -168,17 +169,18 @@ export class Agent {
         };
       const max = this.limits.costUsd;
       if (max === undefined) return undefined;
-      if (this.#unpriced)
+      const goOn = `End the conversation with /exit, then carry on with a higher limit: patina chat --resume ${this.sessionId} --max-cost <dollars>, with the same --provider and --model.`;
+      if (this.#state.costUnknown)
         return {
           kind: "cost",
-          message: `Patina couldn't tell what the last reply cost, so it stopped to keep to your limit of ${dollars(max)}.`,
+          message: `Patina couldn't tell what a reply in this conversation cost, so it stopped to keep to your limit of ${dollars(max)}.`,
         };
       // The next reply costs at least about as much as the last, because the conversation only grows.
       const spent = this.#state.usage.costUsd ?? 0;
-      if (spent + this.#lastCostUsd > max)
+      if (spent + (this.#state.lastCostUsd ?? 0) > max)
         return {
           kind: "cost",
-          message: `Another reply would likely take this conversation past its limit of ${dollars(max)}. It has cost about ${dollars(spent)} so far. Raise the limit with --max-cost to go on.`,
+          message: `Another reply would likely take this conversation past its limit of ${dollars(max)}. It has cost about ${dollars(spent)} so far. ${goOn}`,
         };
       return undefined;
     };
@@ -193,9 +195,12 @@ export class Agent {
         tools: this.#tools.specs,
         signal,
       });
-      this.#state = { ...this.#state, usage: sum(this.#state.usage, reply.usage) };
-      if (reply.usage.costUsd === undefined) this.#unpriced = true;
-      else this.#lastCostUsd = reply.usage.costUsd;
+      const cost = reply.usage.costUsd;
+      this.#state = {
+        ...this.#state,
+        usage: sum(this.#state.usage, reply.usage),
+        ...(cost === undefined ? { costUnknown: true } : { lastCostUsd: cost }),
+      };
       emit({ type: "usage", total: this.#state.usage });
       add({ role: "assistant", text: reply.text, toolCalls: withTools ? reply.toolCalls : [] });
       // Kept at once, with the tokens it cost. A crash before its tools finish is repaired when the session resumes.

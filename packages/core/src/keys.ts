@@ -118,6 +118,7 @@ export async function runKeys(args: string[], deps?: Partial<KeysDeps>): Promise
     }
     await saveCredentials(options.secrets, provider, credentials);
     say(`✓ ${tested.detail} It is kept in this computer's keychain.`);
+    if (tested.warning) say(`! Warning: ${tested.warning}`);
     return 0;
   } catch (error) {
     say(`✗ ${printable(error instanceof Error ? error.message : String(error))}`);
@@ -128,75 +129,104 @@ export async function runKeys(args: string[], deps?: Partial<KeysDeps>): Promise
 function report(say: (line: string) => void, tested: Awaited<ReturnType<typeof testConnection>>): number {
   if (tested.ok) {
     say(`✓ ${tested.detail}`);
+    if (tested.warning) say(`! Warning: ${tested.warning}`);
     return 0;
   }
   say(`✗ ${printable(tested.message)}`);
   return 1;
 }
 
+/** How long an escape sequence at the start of the text is: ESC [ … final letter, ESC O and one more, or ESC and one. */
+function escapeLength(text: string): number {
+  if (text[1] === "[") {
+    for (let index = 2; index < text.length; index++) {
+      const code = text.charCodeAt(index);
+      if (code >= 0x40 && code <= 0x7e) return index + 1;
+    }
+    return text.length;
+  }
+  if (text[1] === "O") return Math.min(3, text.length);
+  return Math.min(2, text.length);
+}
+
+/** Ctrl-C at a question. Nothing is kept. */
+export class Cancelled extends Error {
+  constructor() {
+    super("Stopped, as you asked. Nothing was kept.");
+  }
+}
+
 /**
  * Reads answers from the terminal. A hidden answer is read with the terminal's echo off, so the key never shows on
- * screen. Piped input is read a line at a time, so that a key can come from a password manager's command.
+ * screen. Piped input is read a line at a time, so that a key can come from a password manager's command. Text
+ * pasted with line breaks in it answers the next questions in turn.
  */
 export function terminalAsk(
   input: NodeJS.ReadStream = process.stdin,
   output: NodeJS.WriteStream = process.stderr,
 ): Ask {
-  const lines: string[] = [];
   let buffered = "";
   let ended = false;
-  let waiting: (() => void) | undefined;
+  let wake: (() => void) | undefined;
   const onData = (chunk: Buffer | string) => {
     buffered += chunk.toString();
-    const parts = buffered.split(/\r?\n/);
-    buffered = parts.pop() ?? "";
-    lines.push(...parts);
-    waiting?.();
+    wake?.();
   };
   const onEnd = () => {
     ended = true;
-    if (buffered) lines.push(buffered);
-    buffered = "";
-    waiting?.();
+    wake?.();
+  };
+  const restore = () => {
+    if (input.isTTY) input.setRawMode(false);
   };
   return async (question, hidden) => {
     output.write(question);
-    if (input.isTTY && hidden) return readHidden(input, output);
+    const raw = Boolean(input.isTTY && hidden);
     if (!input.listenerCount("data")) {
       input.on("data", onData);
       input.once("end", onEnd);
     }
+    if (raw) {
+      input.setRawMode(true);
+      // A raw terminal must be put back however the process ends.
+      process.once("exit", restore);
+    }
     input.resume();
-    while (!lines.length && !ended) await new Promise<void>((done) => (waiting = done));
-    waiting = undefined;
-    const line = lines.shift();
-    if (!lines.length) input.pause();
-    if (hidden && line !== undefined) output.write("\n");
-    return line;
-  };
-}
-
-function readHidden(input: NodeJS.ReadStream, output: NodeJS.WriteStream): Promise<string | undefined> {
-  return new Promise((done) => {
-    let typed = "";
-    input.setRawMode(true);
-    input.resume();
-    const finish = (value: string | undefined) => {
-      input.off("data", onData);
-      input.setRawMode(false);
-      input.pause();
-      output.write("\n");
-      done(value);
-    };
-    const onData = (chunk: Buffer) => {
-      for (const character of chunk.toString()) {
-        if (character === "\r" || character === "\n") return finish(typed);
-        // Ctrl-C and Ctrl-D end without keeping anything.
-        if (character === "\u0003" || character === "\u0004") return finish(undefined);
-        if (character === "\u007f" || character === "\b") typed = typed.slice(0, -1);
-        else if (character >= " ") typed += character;
+    try {
+      let typed = "";
+      for (;;) {
+        // In a raw terminal, keys arrive one by one and are handled here. Piped text is taken a line at a time.
+        while (buffered) {
+          const character = buffered[0] ?? "";
+          if (raw && character === "\u001b") {
+            // An escape sequence, such as an arrow key, is a key press, not part of the answer.
+            buffered = buffered.slice(escapeLength(buffered));
+            continue;
+          }
+          buffered = buffered.slice(character.length);
+          if (character === "\n" || character === "\r") {
+            if (character === "\r" && buffered.startsWith("\n")) buffered = buffered.slice(1);
+            if (hidden) output.write("\n");
+            return typed;
+          }
+          if (raw && character === "\u0003") throw new Cancelled();
+          if (raw && character === "\u0004") return undefined;
+          if (raw && (character === "\u007f" || character === "\b")) typed = typed.slice(0, -1);
+          else if (!raw || character >= " ") typed += character;
+        }
+        if (ended) {
+          if (hidden && typed) output.write("\n");
+          return typed || undefined;
+        }
+        await new Promise<void>((done) => (wake = done));
+        wake = undefined;
       }
-    };
-    input.on("data", onData);
-  });
+    } finally {
+      if (raw) {
+        restore();
+        process.off("exit", restore);
+      }
+      input.pause();
+    }
+  };
 }
