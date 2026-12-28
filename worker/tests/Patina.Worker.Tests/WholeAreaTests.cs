@@ -90,6 +90,64 @@ public sealed class WholeAreaTests : IDisposable
         Near(Math.PI * 8 * 3, wall, 0.12);
     }
 
+    [Theory]
+    [InlineData(0.36f, 0f)] // It falls away at 20°.
+    [InlineData(0.18f, 0f)] // 10°.
+    [InlineData(1f, 0f)]
+    [InlineData(0f, 0.25f)] // A ledge half a voxel lower.
+    [InlineData(0f, 0.6f)] // 1.2 voxels.
+    [InlineData(0f, 2f)]
+    public void A_strip_whose_sides_fall_away_or_step_down(float slope, float step) =>
+        // A ledge of over a voxel is a clear edge, as on a flat face.
+        Near(5 * 30, Strip(slope, step), step > 0.5f ? 0.01 : HalfAVoxelAtEachEnd(5, 0.5));
+
+    [Fact]
+    public void The_same_strip_anywhere_on_the_voxel_grid()
+    {
+        // The mark's last triangles may lean already, and a small ledge may look like a slope. Too much is the safe side.
+        foreach (var up in (float[])[0, 0.12f, 0.25f, 0.38f])
+            foreach (var aside in (float[])[0, 0.2f])
+                foreach (var (slope, step) in ((float, float)[])[(0, 0.12f), (0, 0.25f), (0, 0.4f), (0, 0.6f), (0.36f, 0)])
+                {
+                    var off = (Strip(slope, step, up, aside) / (5 * 30)) - 1;
+                    Assert.True(off is > -0.06 and < 0.25, $"{off * 100:0.0}% off with a slope of {slope}, a step of {step}, {up} up and {aside} aside");
+                }
+    }
+
+    [Fact]
+    public void A_ledge_is_not_part_of_the_face_above_it() => Near(5 * 30, Strip(0, 0.4f, 0.25f, 0.2f), HalfAVoxelAtEachEnd(5, 0.5));
+
+    // The top is 5 mm wide. Its long sides fall away or step down.
+    private double Strip(float slope, float step, float up = 0, float aside = 0)
+    {
+        float Shaped(Vector3 p)
+        {
+            var beside = MathF.Abs(p.X - 14.5f - aside) - 2.5f;
+            var above = p.Z - 10 - up;
+            var top = step > 0 ? MathF.Min(MathF.Max(above, beside), above + step) : MathF.Max(above, (above + (beside * slope)) / MathF.Sqrt(1 + (slope * slope)));
+            return MathF.Max(top, MathF.Max(-p.Z, MathF.Max(MathF.Abs(p.X - 14.5f) - 12, MathF.Abs(p.Y - 15) - 15)));
+        }
+        var strip = new Plate(new(12 + aside, 0, 0), new(17 + aside, 30, 10 + up));
+        return Area(0.5f, lib => Shape(lib, Shaped), (_, lib) => strip.Face(lib, Vector3.UnitZ), Vector3.UnitZ);
+    }
+
+    [Fact]
+    public void Half_of_a_small_pin()
+    {
+        // 6 voxels in radius. The mark ends where the pin goes on.
+        var pin = new BoltHole(new(15, 0, 15), Vector3.UnitY, 6, 30);
+        Voxels Mark(Voxels part, Library lib) => Shape(lib, p => MathF.Max(MathF.Abs(new Vector2(p.X - 15, p.Z - 15).Length() - 3) - 1, MathF.Max(15 - p.Z, MathF.Abs(p.Y - 15) - 14.5f)));
+        Near(Math.PI * 3 * 30, Area(0.5f, pin.Build, Mark), 0.05);
+    }
+
+    [Fact]
+    public void A_hole_that_is_narrow_and_shallow()
+    {
+        var plate = new Plate(new(0, 0, 0), new(30, 30, 2.5f));
+        var hole = new BoltHole(new(15.13f, 15.13f, 0), Vector3.UnitZ, 1.5f, 2.5f);
+        Near(Math.PI * 1.5 * 2.5, Area(0.5f, lib => Less(plate.Build(lib), hole.Build(lib)), (_, lib) => hole.Wall(lib)), HalfAVoxelAtEachEnd(2.5, 0.5));
+    }
+
     private static readonly Plate Block = new(new(0, 0, 0), new(30, 30, 5));
 
     private static Voxels Plate(Library lib) => Block.Build(lib);
@@ -107,6 +165,9 @@ public sealed class WholeAreaTests : IDisposable
     }
 
     private static Voxels Shape(Library lib, Func<Vector3, float> distance) => new(lib, new Implicit(distance), new BBox3(new(-3), new(33)));
+
+    // The surface doesn't show just where a face ends, so this much is allowed where nothing smaller can be expected.
+    private static double HalfAVoxelAtEachEnd(double widthMm, double voxelMm) => voxelMm / widthMm;
 
     private static void Near(double expected, double found, double limit) =>
         Assert.True(Math.Abs(found - expected) <= expected * limit, $"{found:0.00} mm² instead of {expected:0.00}, {((found / expected) - 1) * 100:0.0}%");

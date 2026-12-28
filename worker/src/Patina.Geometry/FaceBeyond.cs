@@ -19,7 +19,7 @@ internal static class FaceBeyond
     private const float Bevel = 1.25f;
     private const float Leaning = 0.29f;
 
-    // The middles of a bevel's triangles are closer than this, down the slope. A chamfer goes on.
+    // The middles of a bevel's triangles are closer than this, down the slope. A chamfer goes on, just as flat.
     private const float Chamfer = 1.5f;
 
     // cos 18°: what faces just the same way.
@@ -31,8 +31,13 @@ internal static class FaceBeyond
     // cos 60°: what faces the same way as a marked patch.
     private const float SameWay = 0.5f;
 
-    // cos 30°, for the face that goes on.
-    private const float SameFace = 0.87f;
+    // How far a place on the same face may be above or below the mark. A ledge is further.
+    private const float Level = 0.5f;
+
+    // A flat face goes on only if it is just as flat: cos 6°, and this far above or below. When in doubt the face ends, because
+    // too much pressure is safer than too little.
+    private const float Flat = 0.995f;
+    private const float FlatLevel = 0.15f;
 
     /// <param name="marked">The patches of one region.</param>
     /// <param name="surface">The whole surface of the part, from the same triangles.</param>
@@ -40,9 +45,9 @@ internal static class FaceBeyond
     public static Vector3[] Add(
         IReadOnlyList<(Vector3 MiddleMm, Vector3 AreaMm2)> marked, IReadOnlyList<(Vector3 MiddleMm, Vector3 AreaMm2)> surface, float voxelMm, CancellationToken cancel)
     {
-        var region = new Places(marked, voxelMm, _ => true);
+        var region = new Places(marked, voxelMm, _ => true, cancel);
         var (min, max) = region.Box(GoesOn + 1);
-        var part = new Places(surface, voxelMm, it => Vector3.Clamp(it, min, max) == it);
+        var part = new Places(surface, voxelMm, it => Vector3.Clamp(it, min, max) == it, cancel);
         var isMarked = marked.Select(it => it.MiddleMm).ToHashSet();
         var extra = new double[marked.Count];
         var used = new List<Vector3>();
@@ -62,7 +67,7 @@ internal static class FaceBeyond
                 isAlone = Vector3.Dot(area, facing) > Same * area.Length();
                 var beside = region.Within(marked[seed].MiddleMm, Around).Where(it => Vector3.Dot(region.Facing(it), facing) > SameWay).ToArray();
                 var mean = Vector3.Normalize(beside.Aggregate(Vector3.Zero, (sum, it) => sum + marked[it].AreaMm2));
-                if (!Continues(marked[seed].MiddleMm, middle, mean) || IsChamfer(middle, Vector3.Normalize(area), mean))
+                if (!IsStrip(marked[seed].MiddleMm, middle, Vector3.Normalize(area), mean) || IsChamfer(marked[seed].MiddleMm, middle, Vector3.Normalize(area), mean))
                     continue;
                 var all = beside.Sum(it => marked[it].AreaMm2.Length());
                 foreach (var it in beside)
@@ -79,32 +84,64 @@ internal static class FaceBeyond
             {
                 var away = Vector3.Distance(marked[it].MiddleMm, middle) / voxelMm;
                 var facing = region.Facing(it);
-                if (away < least && Vector3.Dot(area, facing) > Leaning * area.Length() && !used.Exists(other => Vector3.Dot(other, facing) > SameWay))
+                if (away < least && Vector3.Dot(area, facing) > Leaning * area.Length() && used.TrueForAll(other => IsBetween(area, other, facing)))
                     (best, least) = (it, away);
             }
             return best;
         }
 
-        // Whether a leaning patch goes on down the slope, further than a bevel would.
-        bool IsChamfer(Vector3 middle, Vector3 leaning, Vector3 facing)
+        // Whether a leaning patch goes on down the slope, further than a bevel would. A small ledge looks like a slope too, but ends sooner.
+        bool IsChamfer(Vector3 from, Vector3 middle, Vector3 leaning, Vector3 facing)
         {
             if (Vector3.Dot(leaning, facing) > Same)
                 return false;
             var down = Vector3.Normalize((leaning * Vector3.Dot(leaning, facing)) - facing);
-            return part.Within(middle + (down * Chamfer * voxelMm), 0.75f).Any(it => Vector3.Dot(part.Facing(it), leaning) > Same);
+            return part.Within(middle + (down * Chamfer * voxelMm), 0.75f).Any(it =>
+                Vector3.Dot(part.Facing(it), leaning) > Flat && Vector3.Dot(from - surface[it].MiddleMm, facing) > Bevel * voxelMm);
         }
 
+        // Whether a patch lies between two faces that meet at an edge. The wall of a small hole faces many ways too, but its rim doesn't.
+        static bool IsBetween(Vector3 area, Vector3 first, Vector3 second) => Vector3.Dot(first, second) <= SameWay
+            && MathF.Abs(Vector3.Dot(area, Vector3.Normalize(Vector3.Cross(first, second)))) < 0.2f * area.Length();
+
         // Whether a place is on the face that a marked patch is on, where that face is about to end.
-        bool Continues(Vector3 from, Vector3 to, Vector3 facing)
+        bool IsStrip(Vector3 from, Vector3 to, Vector3 leaning, Vector3 facing)
         {
             var deep = Vector3.Dot(to - from, facing);
             var along = to - from - (facing * deep);
-            if (MathF.Abs(deep) > Bevel * voxelMm || along == Vector3.Zero)
+            if (MathF.Abs(deep) > (Vector3.Dot(leaning, facing) > Same ? Level : Bevel) * voxelMm || along == Vector3.Zero)
                 return false;
-            var further = from + (Vector3.Normalize(along) * GoesOn * voxelMm);
-            return !part.Within(further, 1).Any(it => Vector3.Dot(part.Facing(it), facing) > SameFace);
+            var way = Vector3.Normalize(along);
+            // The last patches of a mark can lean already, so look from further back.
+            if (Back(from, facing, way) is not { } near)
+                return true;
+            if (IsThere(near.Place + (near.Way * (Around + GoesOn) * voxelMm), near.Facing, Flat, FlatLevel))
+                return false;
+            // A round face goes on along the same circle.
+            if (Back(near.Place, near.Facing, near.Way) is not { } far)
+                return true;
+            var turn = (near.Turn + far.Turn) / 2;
+            if (MathF.Abs(turn) < 0.02f)
+                return true;
+            var (sin, cos) = MathF.SinCos(turn * GoesOn);
+            return !IsThere(from + (((way * sin) - (facing * (1 - cos))) / turn * voxelMm), (facing * cos) + (way * sin), Same, Level);
         }
+
+        // How much the mark turns for each voxel, going back from its end, and where that leads.
+        (Vector3 Place, Vector3 Facing, Vector3 Way, float Turn)? Back(Vector3 place, Vector3 facing, Vector3 way)
+        {
+            var back = region.Within(place - (way * Around * voxelMm), 1).Where(it => Vector3.Dot(region.Facing(it), facing) > SameWay).ToArray();
+            if (back.Length == 0)
+                return null;
+            var before = Vector3.Normalize(back.Aggregate(Vector3.Zero, (sum, it) => sum + region.Facing(it)));
+            var middle = back.Aggregate(Vector3.Zero, (sum, it) => sum + marked[it].MiddleMm) / back.Length;
+            return (middle, before, Vector3.Normalize(way - (before * Vector3.Dot(way, before))), MathF.Atan2(-Vector3.Dot(before, way), Vector3.Dot(before, facing)) / Around);
+        }
+
+        bool IsThere(Vector3 place, Vector3 facing, float alike, float level) => part.Within(place, 1).Any(it =>
+            Vector3.Dot(part.Facing(it), facing) > alike && MathF.Abs(Vector3.Dot(surface[it].MiddleMm - place, facing)) < level * voxelMm);
     }
+
 
     /// <summary>Finds patches by where they are. It leaves out those without an area.</summary>
     private sealed class Places
@@ -113,11 +150,12 @@ internal static class FaceBeyond
         private readonly Dictionary<(int, int, int), List<int>> _cells = [];
         private readonly float _voxelMm;
 
-        public Places(IReadOnlyList<(Vector3 MiddleMm, Vector3 AreaMm2)> patches, float voxelMm, Func<Vector3, bool> isWanted)
+        public Places(IReadOnlyList<(Vector3 MiddleMm, Vector3 AreaMm2)> patches, float voxelMm, Func<Vector3, bool> isWanted, CancellationToken cancel)
         {
             (_patches, _voxelMm) = (patches, voxelMm);
             for (var i = 0; i < patches.Count; i++)
             {
+                cancel.ThrowIfCancellationRequested();
                 if (patches[i].AreaMm2 == Vector3.Zero || !isWanted(patches[i].MiddleMm))
                     continue;
                 All.Add(i);

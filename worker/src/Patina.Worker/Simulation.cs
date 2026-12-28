@@ -41,6 +41,7 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
     private SharpPlaces? _sharp;
     private IReadOnlyList<SurfaceRegion>? _regions;
     private IReadOnlyList<RegionSurface>? _marked;
+    private readonly Dictionary<string, SurfacePatch[]> _whole = [];
     private IReadOnlyList<SurfacePatch>? _surface;
     private (string? Why, bool IsKnown) _tooFine;
 
@@ -71,9 +72,14 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
     private IReadOnlyList<RegionSurface> Marked => _marked ??= regionsPath is null ? [] : part.FindRegionSurfaces(regionsPath);
 
     /// <summary>The regions, with the whole face for the one that a pressure pushes on. Finding that takes a while on a large part.</summary>
-    private IEnumerable<SurfaceRegion> WithWhole(string name) => Regions.Zip(Marked, (region, marked) => region.Name != name
-        ? region
-        : region with { Whole = [.. region.Patches.Zip(part.FindWholeAreas(marked, Deadline), (it, whole) => it with { AreaMm2 = whole })] });
+    private IEnumerable<SurfaceRegion> WithWhole(string name) => Regions.Zip(Marked, (region, marked) =>
+    {
+        if (region.Name != name)
+            return region;
+        if (!_whole.TryGetValue(name, out var whole))
+            _whole[name] = whole = [.. region.Patches.Zip(part.FindWholeAreas(marked, Deadline), (it, area) => it with { AreaMm2 = area })];
+        return region with { Whole = whole };
+    });
 
     /// <summary>Where a stress could keep growing with smaller voxels, for any load.</summary>
     public SharpPlaces Sharp(Requirements requirements) => _sharp ??= new SharpPlaces(
