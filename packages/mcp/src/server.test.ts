@@ -152,6 +152,21 @@ async function addModel(text = MODEL, file = "Bracket.cs") {
   await writeFile(join(project, "model", file), text);
 }
 
+/** Makes the next build run until `finish` is called. Wait for `started` first, because until then `finish` does nothing. */
+function holdBuild() {
+  let start = () => {};
+  let end = () => {};
+  const started = new Promise<void>((resolve) => {
+    start = resolve;
+  });
+  core.next = () =>
+    new Promise((resolve) => {
+      end = () => resolve(built);
+      start();
+    });
+  return { started, finish: () => end() };
+}
+
 const readModel = (file = "Bracket.cs") => readFile(join(project, "model", file), "utf8");
 
 describe("the tool list", () => {
@@ -783,13 +798,9 @@ describe("build", () => {
   });
 
   test("refuses a second build while one is running, and allows one after", async () => {
-    let finish = () => {};
-    core.next = () =>
-      new Promise((resolve) => {
-        finish = () => resolve(built);
-      });
+    const { started, finish } = holdBuild();
     const first = call("build");
-    await Bun.sleep(10);
+    await started;
     const second = await call("build");
     expect(second.isError).toBe(true);
     expect(second.text).toContain("Another build is still running");
@@ -1281,13 +1292,9 @@ describe("check", () => {
   });
 
   test("shares the one-build-at-a-time rule with build", async () => {
-    let finish = () => {};
-    core.next = () =>
-      new Promise((resolve) => {
-        finish = () => resolve(built);
-      });
+    const { started, finish } = holdBuild();
     const first = call("build");
-    await Bun.sleep(10);
+    await started;
     const second = await call("check");
     expect(second.text).toContain("Another build is still running");
     finish();
