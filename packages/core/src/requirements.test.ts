@@ -78,6 +78,13 @@ test("the worker is told how many holes there must be, and in mm", () => {
   expect(asked?.max?.[0]).toBeCloseTo(4.3, 9);
 });
 
+test("the worker is always told which flat strips are allowed, also when the file doesn't say", () => {
+  const asked = (widths: string) =>
+    requirementsFrom(`requirements:\n  - { check: overhang_angle, min: 45, unit: deg${widths} }\n`, "a")?.list[0];
+  expect(asked("")).toMatchObject({ min: [45], stripMm: 0.5, bridgeMm: 2 });
+  expect(asked(", strip_mm: 0.3, bridge_mm: 1")).toMatchObject({ stripMm: 0.3, bridgeMm: 1 });
+});
+
 test("a missing, extra or different result is noticed", () => {
   const asked = { list: [{ check: "mass", max: [1] }, { check: "single_body" }] };
   const [mass, body] = asked.list.map((it) => result("pass", it)) as [RequirementResult, RequirementResult];
@@ -114,6 +121,8 @@ test("shows an icon, a word, the limit and the reason", () => {
     result("not_checked", { check: "safety_factor", min: [2], load: "shelf load" }),
     result("pass", { check: "single_body" }),
     result("fail", { check: "through_holes", count: 4, min: [3.9], max: [4.3] }),
+    result("pass", { check: "overhang_angle", min: [45], stripMm: 0.5, bridgeMm: 2 }),
+    result("pass", { check: "overhang_angle", min: [45], stripMm: 0, bridgeMm: 0 }),
   ]);
   expect(text.split("\n").filter((_, line) => line % 2 === 0)).toEqual([
     "✓ Pass          mass: at most 120 g",
@@ -122,6 +131,8 @@ test("shows an icon, a word, the limit and the reason", () => {
     '– Not checked   safety_factor: at least 2, under "shelf load"',
     "✓ Pass          single_body",
     "✕ Fail          through_holes: at least 4, from 3.9 mm to 4.3 mm",
+    "✓ Pass          overhang_angle: at least 45 deg, flat strips up to 0.5 mm wide, bridges up to 2 mm wide",
+    "✓ Pass          overhang_angle: at least 45 deg, no flat strips, no bridges",
   ]);
   expect(text).toContain("\n                What was found.\n");
 });

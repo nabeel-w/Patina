@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   approveProposal,
+  type Change,
   diffRequirements,
   hashText,
   type Proposal,
@@ -121,10 +122,33 @@ material: alsi10mg-lpbf-as-built
         kind: "added",
         section: "requirements",
         item: "overhang_angle",
-        description: "Requirement added: overhang_angle, minimum 45 deg",
+        description:
+          "Requirement added: overhang_angle, minimum 45 deg, flat strips up to 0.5 mm wide, bridges up to 2 mm wide",
         direction: "stricter",
       },
     ]);
+  });
+
+  test.each([
+    ["", ", strip_mm: 1", ["allowed flat strips changed from up to 0.5 mm wide to up to 1 mm wide"], "looser"],
+    ["", ", bridge_mm: 1", ["allowed bridges changed from up to 2 mm wide to up to 1 mm wide"], "stricter"],
+    [", bridge_mm: 1", "", ["allowed bridges changed from up to 1 mm wide to up to 2 mm wide"], "looser"],
+    [
+      ", strip_mm: 0",
+      "",
+      [
+        "allowed flat strips changed from not allowed to up to 0.5 mm wide",
+        "allowed bridges changed from not allowed to up to 2 mm wide",
+      ],
+      "looser",
+    ],
+    ["", ", strip_mm: 0.5, bridge_mm: 2", [], ""], // The defaults, written out.
+  ])("wider flat strips are looser: '%s' to '%s'", (before, after, texts, direction) => {
+    const file = (widths: string) =>
+      `requirements:\n  - { check: overhang_angle, min: 45, unit: deg${widths} }\nnot_covered: []\n`;
+    const changes = diffRequirements(read(file(before)), read(file(after)));
+    expect(changes.map((it) => it.description)).toEqual(texts.map((text) => `overhang_angle: ${text}`));
+    for (const change of changes) expect(change.direction).toBe(direction as Change["direction"]);
   });
 
   test("a limit added to or removed from a requirement", () => {

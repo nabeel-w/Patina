@@ -1,9 +1,18 @@
 // What read_docs tells an agent about requirements.yaml (#144). The checks and units come from the code that reads the
 // file, so they can't fall behind it.
-import { checks, unitsFor } from "@patina/requirements";
+import { checks, FLAT_STRIP_DEFAULTS, unitsFor } from "@patina/requirements";
 
 /** The checks that the worker runs. A test compares this with RequirementChecks.cs. */
-export const BUILT_CHECKS = ["mass", "size", "single_body", "min_wall", "min_gap", "through_holes"];
+export const BUILT_CHECKS = [
+  "mass",
+  "size",
+  "single_body",
+  "min_wall",
+  "min_gap",
+  "through_holes",
+  "overhang_angle",
+  "trapped_powder",
+];
 
 /** Also in packages/core/src/claude-skill.md. Tests read both with the real parser. */
 export const REQUIREMENTS_EXAMPLE = `material: alsi10mg-lpbf-as-built
@@ -22,6 +31,8 @@ requirements:
   - { check: single_body }
   - { check: min_wall, min: 2, unit: mm }
   - { check: through_holes, count: 2, min: 4.4, max: 4.7, unit: mm }
+  - { check: overhang_angle, min: 45, unit: deg }
+  - { check: trapped_powder }
   - { check: safety_factor, min: 2, load: shelf }
 not_covered:
   - The two screw holes are 24 mm apart
@@ -42,6 +53,7 @@ function describeCheck(name: string): string {
     const units = check.dimension ? unitsFor(check.dimension) : [];
     takes.push(units.length ? `unit (${units.join(", ")})` : "no unit");
   } else takes.push("no limit");
+  if (check.flatStrips) takes.push("strip_mm (optional)", "bridge_mm (optional)");
   if (check.load === "required") takes.push("load");
   const built = BUILT_CHECKS.includes(name);
   if (check.region && !built) takes.push("region (optional)");
@@ -70,6 +82,11 @@ export function requirementsGuide(materials: string[]): string {
     "  size, such as 4.4 to 4.7 for 4.5 mm. The sizes of two lines can't overlap. It doesn't check where the holes",
     "  are, or blind holes, threads and slots, so list those under not_covered. A hole needs a straight wall of at",
     "  least 8 voxels, so 2 mm at 0.25 mm voxels.",
+    "- overhang_angle is for parts printed without supports, and trapped_powder for parts printed in a bed of powder.",
+    "  The build plate is under the model's lowest z, so model the part the way up it is printed. 0 deg is a level ceiling and 90 an upright wall. A round",
+    "  hole on its side has a level ceiling, so make it a teardrop. For a limit of 45 deg, give it sides of at least 50.",
+    `- strip_mm and bridge_mm are how wide a flat strip may still be, in mm: ${FLAT_STRIP_DEFAULTS.stripMm} if something holds it up, and ${FLAT_STRIP_DEFAULTS.bridgeMm}`,
+    "  if it is held up on two opposite sides. Leave them out unless the user asks for other widths. Wider is looser.",
     "- not_covered lists what the user needs that no check above looks at, one short line each: where the holes are,",
     "  mounting faces, clearances, looks. A part can pass every check without them. Write [] if there is nothing.",
     "  check repeats the list every time, so that nobody forgets it.",

@@ -1,6 +1,6 @@
 // Reads and validates requirements.yaml. Every mistake becomes an error with a line, the problem and a suggested fix.
 import { isAlias, isMap, isScalar, isSeq, LineCounter, type Node, parseDocument, type YAMLMap } from "yaml";
-import { type CheckDefinition, checks } from "./checks.ts";
+import { type CheckDefinition, checks, FLAT_STRIP_DEFAULTS } from "./checks.ts";
 import { didYouMean } from "./suggest.ts";
 import { type Dimension, dimensionNames, lookupUnit, unitsFor, workingUnits } from "./units.ts";
 
@@ -69,6 +69,10 @@ export interface Requirement extends Sourced {
   count?: number;
   min?: Quantity | VectorQuantity;
   max?: Quantity | VectorQuantity;
+  /** Flat strips up to this wide pass, in mm. Always set for a check that allows them, from the file or the default. */
+  stripMm?: number;
+  /** The same for strips held up on two opposite sides. 0 if `stripMm` is, because the check then allows none. */
+  bridgeMm?: number;
   load?: string;
   region?: string;
 }
@@ -98,12 +102,13 @@ export type ParseResult = { ok: true; value: Requirements } | { ok: false; error
 const topLevelKeys = ["material", "loads", "supports", "requirements", "not_covered"];
 const loadKeys = ["name", "region", "force", "pressure", "unit", "source"];
 const supportKeys = ["region", "fixed", "source"];
-const requirementKeys = ["check", "count", "min", "max", "unit", "load", "region", "source"];
+const requirementKeys = ["check", "count", "min", "max", "unit", "strip_mm", "bridge_mm", "load", "region", "source"];
 const axes: Axis[] = ["x", "y", "z"];
 const regionPattern = /^[A-Za-z][A-Za-z0-9_-]*$/;
 
 // More than a part could sensibly need, so that a slip of the keyboard is noticed.
 const MOST_COUNTED = 1000;
+const WIDEST_STRIP_MM = 100;
 
 const example = [
   "requirements:",
@@ -769,6 +774,49 @@ function readRequirement(
     valid = false;
   }
 
+  // Flat strips.
+  if (definition.flatStrips) {
+    const strip = readWidth(reader, fields, item, path, "strip_mm");
+    const bridge = readWidth(reader, fields, item, path, "bridge_mm");
+    if (strip === undefined || bridge === undefined) valid = false;
+    else {
+      requirement.stripMm = strip ?? FLAT_STRIP_DEFAULTS.stripMm;
+      // A bridge is a flat strip too, so one as wide as an allowed strip passes anyway.
+      requirement.bridgeMm =
+        bridge ?? (requirement.stripMm === 0 ? 0 : Math.max(FLAT_STRIP_DEFAULTS.bridgeMm, requirement.stripMm));
+      if (requirement.stripMm === 0 && requirement.bridgeMm > 0) {
+        reader.error(
+          fields.get("bridge_mm"),
+          item,
+          `${path}.bridge_mm`,
+          'With "strip_mm: 0" no flat strips are allowed, so no bridges are either.',
+          'Remove "bridge_mm", or give a "strip_mm" over 0.',
+        );
+        valid = false;
+      } else if (requirement.bridgeMm < requirement.stripMm) {
+        reader.error(
+          fields.get("bridge_mm"),
+          item,
+          `${path}.bridge_mm`,
+          `Bridges are flat strips too, and those pass up to ${requirement.stripMm} mm${strip === null ? " by default" : ""}, so bridges can't be limited to ${requirement.bridgeMm} mm.`,
+          `Use at least "bridge_mm: ${requirement.stripMm}", or a smaller "strip_mm". "strip_mm: 0" allows neither.`,
+        );
+        valid = false;
+      }
+    }
+  } else {
+    for (const key of ["strip_mm", "bridge_mm"].filter((name) => fields.has(name))) {
+      reader.error(
+        fields.get(key),
+        item,
+        `${path}.${key}`,
+        `The "${check}" check has nothing to do with flat strips.`,
+        `Remove "${key}".`,
+      );
+      valid = false;
+    }
+  }
+
   // Limits.
   const given = (["min", "max"] as const).filter((limit) => fields.has(limit));
   if (definition.limits.length === 0) {
@@ -839,7 +887,10 @@ function readRequirement(
       : value * unit.factor;
     const components = Array.isArray(working) ? working : [working];
     if (!components.every((component) => withinBound(component, definition))) {
-      boundError(reader, fields.get(limit), item, `${path}.${limit}`, check, definition, unit.unit);
+      const tooLow = components.every(
+        (component) => component <= (definition.bound?.lowest ?? Number.NEGATIVE_INFINITY),
+      );
+      boundError(reader, fields.get(limit), item, `${path}.${limit}`, check, definition, unit.unit, tooLow);
       valid = false;
       continue;
     }
@@ -871,6 +922,40 @@ function readRequirement(
   if (min) requirement.min = min;
   if (max) requirement.max = max;
   return valid ? requirement : undefined;
+}
+
+/** A width in mm that the file may leave out. `null` if it does, and undefined if it is wrong. */
+function readWidth(
+  reader: Reader,
+  fields: Map<string, Node | null>,
+  item: Node,
+  path: string,
+  key: "strip_mm" | "bridge_mm",
+): number | null | undefined {
+  if (!fields.has(key)) return null;
+  const node = fields.get(key);
+  // The usual advice would be to give the unit separately, but that one is for the angle.
+  if (isScalar(node) && typeof node.value === "string") {
+    reader.error(
+      node,
+      item,
+      `${path}.${key}`,
+      `"${node.value}" isn't a plain number.`,
+      `Write only the number, such as "${key}: 0.5". It is always in mm.`,
+    );
+    return undefined;
+  }
+  const width = reader.number(node, item, `${path}.${key}`);
+  if (width === undefined) return undefined;
+  if (width >= 0 && width <= WIDEST_STRIP_MM) return width === 0 ? 0 : width; // Never -0, which JSON would change.
+  reader.error(
+    node,
+    item,
+    `${path}.${key}`,
+    `A flat strip can't be ${width} mm wide.`,
+    `Use a number from 0, which allows none, to ${WIDEST_STRIP_MM}.`,
+  );
+  return undefined;
 }
 
 function readUnit(
@@ -936,13 +1021,17 @@ function boundError(
   check: string,
   definition: CheckDefinition,
   unit: string,
+  tooLow: boolean,
 ) {
   const reason = definition.bound?.reason ?? "it is out of range";
+  const useless = tooLow && definition.bound?.uselessBelow;
   reader.error(
     node,
     item,
     path,
-    `This limit can't be met: for "${check}", ${reason}.`,
+    useless
+      ? `This limit checks nothing: for "${check}", ${useless}.`
+      : `This limit can't be met: for "${check}", ${reason}.`,
     unit ? `Correct the value (in ${unit}), or check that the unit is right.` : "Correct the value.",
   );
 }

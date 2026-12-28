@@ -29,6 +29,7 @@
 | 23 | The fine voxel size is 0.25 mm. A version passes only when every approved requirement passes at that size or finer, and this is recorded in its results | Chosen by the maintainer. It is the finest size the documents measure, and the example bracket built in 1.0 s at it. Coarser sizes are for quick looks. See [passing a version](verification.md#passing-a-version) (#31) |
 | 24 | OpenTUI stays at 0.8.0 for now | It is the last version under MIT alone. Later ones include FFmpeg, under LGPL-2.1, for video that Patina doesn't use. Chosen by the maintainer (#38) |
 | 25 | The through hole check asks for at least a number of holes within a range of diameters that the user gives | Patina doesn't assume a tolerance, because we couldn't confirm the values in the current ISO 2768. "At least" is enough to notice a lost hole. Positions aren't checked. See [through holes](verification.md#through-holes) (#145) |
+| 26 | Flat strips up to 0.5 mm wide, and bridges up to 2 mm, are allowed unless `requirements.yaml` says otherwise. An agent can only propose other widths, and wider is shown as looser. The part is built along z | Chosen by the maintainer. The default widths are advice for metal, and are used for every material because we have no source for plastic. The model can be turned instead of the build direction. See [overhangs](verification.md#overhangs) (#135) |
 
 ## Proposed
 

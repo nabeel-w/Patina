@@ -193,7 +193,7 @@ describe("patina chat", () => {
     expect(code).toBe(0);
     expect(shown).toContain("agent> Checking at the fine size.");
     expect(shown).toContain("  … check\n  ✓ check");
-    expect(shown).toContain("[Patina] Every requirement passed at 0.25 mm voxels or finer.");
+    expect(shown).toContain("[Patina] Every requirement passed at 0.25 mm voxels.");
     expect(shown).toContain("tokens so far in this conversation, number 1");
   });
 
