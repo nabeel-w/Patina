@@ -9,7 +9,7 @@ folder="$1"
 public="$(cd "$(dirname "$2")" && pwd)/$(basename "$2")"
 version="$3"
 if [ -z "${MINISIGN_SECRET_KEY:-}" ]; then
-  echo "::error::There is no signing key. CONTRIBUTING.md says how a maintainer makes one."
+  echo "::error::There is no signing key. The maintainer has it, and keeps it in this repository's \"release\" environment on GitHub."
   exit 1
 fi
 

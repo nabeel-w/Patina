@@ -77,6 +77,17 @@ Patina closes that loop. You state what the part must do, the agent writes a Pic
 | Refining designs from simulation results | **Built**, for the built-in agent and over MCP. The user can [hold the places in place](docs/simulation.md#holding-a-region-in-place) that carry loads and supports, and Patina keeps the best design so far. Nobody has measured yet whether it [solves more problems](bench/README.md#what-the-simulation-is-worth) ([#89](https://github.com/nabeel-w/Patina/issues/89)) |
 | Desktop app | Planned, [M3](docs/roadmap.md#m3-desktop-app) |
 
+## Install
+
+[Installing](docs/installing.md) covers macOS, Windows and Linux. There is nothing to download yet, so until the first release, [build from source](#try-it).
+
+> [!NOTE]
+> **Check each download with [minisign](https://jedisct1.github.io/minisign/) before you open it.** Every release file has a `.minisig` beside it, signed with this key, which is also in [minisign.pub](minisign.pub):
+>
+> ```sh
+> minisign -V -P RWRZHoTHdwqcSR1K5RGcfGt2vtaRuPGt0HLBjYxrhSdRSKJP6QCWMe57 -m <the file you downloaded>
+> ```
+
 ## Try it
 
 You need [Bun](https://bun.sh) 1.4.4 or later, Node 22 or later, and a C compiler. [Contributing](CONTRIBUTING.md#setting-up) says which one for each system.

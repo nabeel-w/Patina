@@ -51,7 +51,7 @@ jobs:
           echo "installer=$version" >> "$GITHUB_OUTPUT"
       - name: Stop now if nobody has made a signing key
         if: github.event_name == 'push'
-        run: test -f minisign.pub || { echo "::error::minisign.pub is missing. CONTRIBUTING.md says how a maintainer makes the signing key."; exit 1; }
+        run: test -f minisign.pub || { echo "::error::minisign.pub, the public half of the signing key, is missing."; exit 1; }
       - run: node --test scripts/*.test.mjs
       - run: node scripts/changelog.mjs check
       - name: Get release notes from the changelog

@@ -17,7 +17,7 @@ The files are called `patina-cad`, because other projects already use the name P
 
 ## Check the download first
 
-Every file is signed with [minisign](https://jedisct1.github.io/minisign/). The signature shows that a file comes from Patina's maintainer and hasn't changed. Get the file, the `.minisig` beside it, and `minisign.pub` from the top of this repository, which is added before the first release. Then:
+Every file is signed with [minisign](https://jedisct1.github.io/minisign/). The signature shows that a file comes from Patina's maintainer and hasn't changed. Get the file, the `.minisig` beside it, and `minisign.pub` from the top of this repository. Then:
 
 ```sh
 minisign -V -p minisign.pub -m patina-cad-<version>-macos-arm64.dmg
