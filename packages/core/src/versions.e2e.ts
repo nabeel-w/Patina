@@ -143,12 +143,17 @@ onMac(
   async () => {
     const project = join(temporary, "teardrop");
     await Bun.write(join(project, "model/Teardrop.cs"), TEARDROP);
-    await approve(project, "requirements:\n  - { check: overhang_angle, min: 45, unit: deg }\n");
+    // The wall limit alone would ask for 0.333 mm, from where two rebuilds don't reach 0.1 mm.
+    await approve(
+      project,
+      "requirements:\n  - { check: overhang_angle, min: 45, unit: deg }\n  - { check: min_wall, min: 1, unit: mm }\n",
+    );
 
     const { output, errors, code } = await patina("check", "--project", project);
     expect(errors).toContain("Building again with 0.2 mm voxels");
     expect(errors).toContain("Building again with 0.1 mm voxels");
     expect(output).toContain("This is about the part built with 0.1 mm voxels");
+    expect(output).toContain("All 2 requirements passed.");
     expect(code).toBe(0);
   },
   90_000,
