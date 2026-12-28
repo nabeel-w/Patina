@@ -1,0 +1,5 @@
+@import "tailwindcss";
+@import "@patina/ui/theme.css";
+
+/* Tailwind finds the classes that the shared components use there. */
+@source "../../../../packages/ui/src";

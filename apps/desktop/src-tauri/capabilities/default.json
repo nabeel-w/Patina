@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "What Patina's window may do: listen for the core's events and call the four commands in src/lib.rs. Nothing else, so the page can't run programs, read files or reach the network.",
+  "windows": ["main"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+}

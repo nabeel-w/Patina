@@ -3,8 +3,14 @@
 
 /** Which colour a label gets. The label itself always says the same in words, with an icon. */
 export type Mark = "pass" | "fail" | "doubt" | "none";
-/** `version` is set on a row of the versions, so that the person can open it. */
-export type Row = { mark: Mark; label: string; text: string; detail?: string; version?: number };
+/** How a result was found: its method, voxel size and where its limit came from (#54). */
+export type ResultFacts = { method: string; voxelSizeMm: number; source?: string };
+
+/**
+ * `version` is set on a row of the versions, so that the person can open it. `facts` is set on a requirement's row that
+ * has a result. The terminal app doesn't show them yet. The desktop app does.
+ */
+export type Row = { mark: Mark; label: string; text: string; detail?: string; version?: number; facts?: ResultFacts };
 
 /** One saved version, in the core's words: its results and what changed from the one before (#177). */
 export type VersionDetail = { title: string; text: string };
