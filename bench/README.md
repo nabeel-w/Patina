@@ -40,7 +40,7 @@ bun run patina bench compare 2026-12-28-1530-qwen3 2026-12-29-0900-qwen3
 
 - **Without the simulation, a check takes less time,** so the agent can fit in more of them. That is part of what is compared.
 - **Patina's own agent then never stops because everything passed,** since those checks stay open. It stops at its other limits.
-- **Nobody has done this with a real model yet,** so we don't know the answer ([#89](https://github.com/nabeel-w/Patina/issues/89)).
+- **Nobody has done this with a real model yet,** so we don't know the answer ([#232](https://github.com/nabeel-w/Patina/issues/232)).
 - The problems don't [hold their regions in place](../docs/simulation.md#holding-a-region-in-place), because each agent chooses where its part sits. An agent could therefore pass by marking a larger or a closer place for a load. Look at the regions of a part that passed.
 
 ## How a try works
