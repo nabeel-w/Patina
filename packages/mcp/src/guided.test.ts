@@ -1,0 +1,182 @@
+import { expect, test } from "bun:test";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  bracketPieces,
+  codeFor,
+  describePieces,
+  extentOf,
+  GUIDED_EXAMPLE,
+  type Piece,
+  piecesIn,
+  putBracket,
+  putPiece,
+  readPieces,
+  removePiece,
+} from "./guided.ts";
+
+const wall: Piece = { block: "plate", name: "wall", from: [5, 30, 60], to: [0, 0, 0], cornerRadius: 3 };
+const shelf: Piece = {
+  block: "plate",
+  name: "shelf",
+  from: [4, 0, 54],
+  to: [60, 30, 60],
+  region: "shelf_face",
+  face: "+z",
+};
+const wedge: Piece = {
+  block: "rib",
+  name: "wedge",
+  at: [5, 15, 54],
+  first: "+x",
+  firstLength: 40,
+  second: "-z",
+  secondLength: 40,
+  thickness: 30,
+};
+const screw: Piece = {
+  block: "hole",
+  name: "screw",
+  at: [0, 15, 7],
+  along: "+x",
+  diameter: 4.5,
+  length: 5,
+  region: "wall_holes",
+};
+const newProject = () => mkdtemp(join(tmpdir(), "patina-guided-"));
+
+test("pieces become a model with the solids first, so that nothing fills a hole", () => {
+  const code = codeFor([wall, screw, shelf]);
+  expect(code).toContain("new Plate(new Vector3(0f, 0f, 0f), new Vector3(5f, 30f, 60f)) { CornerRadius = 3f }");
+  expect(code).toContain('Regions.Mark("shelf_face", piece2.Face(lib, Vector3.UnitZ));');
+  expect(code.indexOf("BoolSubtract")).toBeGreaterThan(code.lastIndexOf("BoolAdd"));
+  // On its side, so it gets a pointed top. An upright hole can't have one.
+  expect(code).toContain("Vector3.UnitX, 4.5f, 5f) { Teardrop = true, TeardropAngle = 60 }");
+  expect(codeFor([wall, { ...screw, along: "-z" }])).toContain("-Vector3.UnitZ, 4.5f, 5f);");
+  // The box the part may fill, with a little to spare.
+  expect(code).toContain("[MaxSize(62, 32, 62)]");
+});
+
+test("a part needs something solid before it can have a hole", () => {
+  expect(() => codeFor([screw])).toThrow("at least one solid piece");
+});
+
+test("the pieces are read back from the file, unless someone edited it", () => {
+  const code = codeFor([wall, shelf, wedge, screw]);
+  expect(piecesIn(code)).toEqual([wall, shelf, wedge, screw]);
+  expect(piecesIn(code.replaceAll("\n", "\r\n"))).toEqual([wall, shelf, wedge, screw]);
+  expect(piecesIn(code.replace("4.5f", "5f"))).toBeUndefined();
+  expect(piecesIn("public class Bracket {}")).toBeUndefined();
+  // The line is a project's text, so it can say anything.
+  expect(piecesIn(code.replace('"name":"wall"', '"name":"x\\"); Evil(\\""'))).toBeUndefined();
+});
+
+test("a rib's box and a post's box are where the block puts them", () => {
+  expect(extentOf(wedge)).toEqual({ min: [5, 0, 14], max: [45, 30, 54] });
+  const post: Piece = { block: "post", name: "p", at: [0, 0, 5], along: "-z", diameter: 8, length: 10 };
+  expect(extentOf(post)).toEqual({ min: [-4, -4, -5], max: [4, 4, 5] });
+});
+
+test("putting a piece again replaces it, and removing one leaves the others", async () => {
+  const project = await newProject();
+  await putPiece(project, wall);
+  await putPiece(project, shelf);
+  const thicker: Piece = { ...shelf, from: [4, 0, 50] };
+  expect(await putPiece(project, thicker)).toEqual([wall, thicker]);
+  expect((await readPieces(project)).pieces).toEqual([wall, thicker]);
+  expect(await removePiece(project, "wall")).toEqual([thicker]);
+  expect(removePiece(project, "shelf")).rejects.toThrow("only solid piece");
+  expect(removePiece(project, "roof")).rejects.toThrow("There are: shelf.");
+});
+
+test("a model written as C# is never changed", async () => {
+  const project = await newProject();
+  await putPiece(project, wall);
+  const path = join(project, "model", "Part.cs");
+  const edited = `${await readFile(path, "utf8")}// mine\n`;
+  await writeFile(path, edited);
+  expect(putPiece(project, shelf)).rejects.toThrow("without --guided");
+  expect(await readFile(path, "utf8")).toBe(edited);
+});
+
+test("a piece that can't work is refused with what to change", async () => {
+  const project = await newProject();
+  const refused = (piece: Piece) => expect(putPiece(project, piece)).rejects;
+  await refused({ ...wall, to: [5, 0, 0] }).toThrow("has no thickness");
+  await refused({ ...wedge, second: "-x" }).toThrow("square to each other");
+  const { face: _, ...faceless } = shelf as Extract<Piece, { block: "plate" }>;
+  await refused(faceless).toThrow("Say which face");
+  expect((await readPieces(project)).pieces).toEqual([]);
+});
+
+test("the list says what to correct before a build", () => {
+  const good = describePieces([wall, shelf, wedge, screw], ["shelf_face", "wall_holes"]).join("\n");
+  expect(good).toContain("Its size is about 60 × 30 × 60 mm.");
+  expect(good).not.toContain("To correct first");
+  const bad = describePieces(
+    [wall, { ...shelf, from: [6, 0, 54] } as Piece, { ...screw, at: [0, 80, 7] } as Piece],
+    ["shelf_face", "load_face"],
+  ).join("\n");
+  expect(bad).toContain("shelf doesn't overlap the rest");
+  expect(bad).toContain("screw doesn't touch any solid piece");
+  expect(bad).toContain("the region load_face");
+});
+
+test("a step that changes nothing, or adds nothing, is said so", async () => {
+  const project = await newProject();
+  await putPiece(project, wall);
+  expect(putPiece(project, { ...wall })).rejects.toThrow("Nothing changed");
+  const block: Piece = { block: "plate", name: "block", from: [0, 0, 0], to: [60, 30, 60] };
+  expect(describePieces([block, wall], []).join("\n")).toContain("wall is completely inside block");
+  // Two that are the same are named once.
+  const same = describePieces([block, { ...block, name: "again" }], []).join("\n");
+  expect(same.match(/completely inside/g)).toHaveLength(1);
+  expect(same).toContain("- block: plate, size 60 × 30 × 60");
+});
+
+test("a bracket becomes pieces, with the screws where there is room", async () => {
+  const { pieces, notes } = bracketPieces(GUIDED_EXAMPLE);
+  expect(notes).toEqual([]);
+  expect(describePieces(pieces, ["load", "screws"]).join("\n")).not.toContain("To correct first");
+  expect(pieces.filter((it) => it.block === "hole")).toHaveLength(4);
+  // The screws are beside the arm, which is in the middle.
+  for (const piece of pieces)
+    if (piece.block === "hole") expect(Math.abs(piece.at[1] - 25)).toBeGreaterThanOrEqual(13 + 2.5);
+});
+
+test("a bracket with a narrow wall plate has its screws above and below the arm", () => {
+  const narrow = { ...GUIDED_EXAMPLE, reach: 24, width: 20, armWidth: 20, armTop: 55, screws: 2 as const };
+  const holes = bracketPieces(narrow).pieces.flatMap((it) => (it.block === "hole" ? [it.at] : []));
+  expect(holes).toEqual([
+    [0, 10, 7.5],
+    [0, 10, 71.25],
+  ]);
+});
+
+test("a bracket that can't work is refused with sizes that would", () => {
+  expect(() => bracketPieces({ ...GUIDED_EXAMPLE, armWidth: 50 })).toThrow("Make armWidth at most 34");
+  expect(() => bracketPieces({ ...GUIDED_EXAMPLE, reach: 5 })).toThrow("The arm needs room");
+  // A wall plate too low for screws, with an arm that is narrow enough. From a real model's try.
+  const low = { ...GUIDED_EXAMPLE, reach: 100, width: 25, height: 6, armThickness: 4, armWidth: 11, screwDiameter: 4 };
+  for (const screws of [2, 4] as const) {
+    const refused = () => bracketPieces({ ...low, screws });
+    expect(refused).toThrow("Make height at least 20, or screwDiameter smaller.");
+    expect(refused).not.toThrow(/armWidth|armTop/);
+  }
+  expect(bracketPieces({ ...low, height: 20 }).pieces.filter((it) => it.block === "hole")).toHaveLength(4);
+  expect(() => bracketPieces({ ...GUIDED_EXAMPLE, armWidth: 60 })).toThrow("can't be more than width");
+  // 41 mm out from the wall plate, and only 36 mm of it under the arm.
+  expect(bracketPieces({ ...GUIDED_EXAMPLE, height: 40 }).notes.join()).toContain("only 41.28° to the ground");
+  expect(bracketPieces({ ...GUIDED_EXAMPLE, slope: false }).notes.join()).toContain("hangs in the air");
+});
+
+test("a new bracket replaces the old one, and keeps what was added to it", async () => {
+  const project = await newProject();
+  await putBracket(project, GUIDED_EXAMPLE);
+  const lip: Piece = { block: "plate", name: "lip", from: [42, 12, 78], to: [45, 38, 88] };
+  await putPiece(project, lip);
+  const { pieces } = await putBracket(project, { ...GUIDED_EXAMPLE, screws: 2, slope: false });
+  expect(pieces.map((it) => it.name)).toEqual(["wall", "arm", "screw_1", "screw_2", "lip"]);
+  expect(putBracket(project, { ...GUIDED_EXAMPLE, screws: 2, slope: false })).rejects.toThrow("Nothing changed");
+});

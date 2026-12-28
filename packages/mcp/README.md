@@ -47,6 +47,25 @@ A successful reply ends with a suggested next step, and a refusal says what went
 
 `estimate` and `render` use the geometry worker's `estimate` and `render` messages. Neither runs model code, so unlike `build` they work on every system. The `LatticeStiffness` formula isn't offered, because it needs a calibration that isn't a plain number. `check` builds the model and runs the checks against the approved `requirements.yaml`, through `check` on `ProjectVersions` in `packages/core`, the same as `patina check`. Saving a version is done by the user with `patina save`.
 
+## The guided mode
+
+For small local models ([#68](https://github.com/nabeel-w/Patina/issues/68)), used by `patina chat --guided` and `patina bench --guided`. `patina mcp` doesn't offer it. [guided.ts](src/guided.ts) holds the blocks.
+
+| Tool | What it does |
+| --- | --- |
+| `put_bracket` | Makes a whole wall bracket from its sizes: wall, arm, slope and 2 or 4 screw holes. Patina places everything |
+| `put_plate`, `put_post`, `put_rib`, `put_lattice`, `put_gyroid`, `put_cut`, `put_hole` | Adds one named piece, or replaces it |
+| `remove_piece` | Takes a piece away |
+| `requirements_format` | Explains how `requirements.yaml` is written |
+
+`read_project`, `propose_requirements`, `check` and `restore_best` stay, with shorter descriptions. The others aren't offered.
+
+- **Code writes the C#,** from inputs that are checked first. The pieces are kept as JSON in a comment in the model. A model that was edited by hand is never changed.
+- **Each reply lists the pieces with their corners,** and says what to correct, such as a hole that meets nothing.
+- **After a failed `check`, code says which size would help,** from the worker's numbers. That is advice, and never changes a result.
+
+`packages/core/src/guided.e2e.ts` builds every kind of block with the real worker on macOS and Windows.
+
 ## Rules the tools enforce
 
 - They write only inside the project folder: `model/`, `params.json`, `.patina/proposals/`, `.patina/last-build.stl` and `.patina/last-build.json`. They refuse to read or write those, or `requirements.yaml`, through a link. Like `patina build`, a build also reads `patina.yaml` from the project or a folder above it, for its limits.

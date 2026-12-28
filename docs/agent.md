@@ -278,11 +278,32 @@ bun run patina keys remove anthropic
 
 Tried on Windows 11 in December 2026 with `qwen3:4b`, a 2.5 GB model, on a graphics card with 8 GB. It proposed the right requirements on its first try. In a test with the example bracket, where it could change only the parameters, it brought the mass from 109 g to 87 g, under a limit of 95 g, in 5 minutes. Both limits that were tried stopped it. Its advice after a stop was partly wrong, such as thicker walls to save mass.
 
-Not tested yet: any real API key or cloud model, and building C# that a real model wrote. Smaller models may not manage that at all, which is what the guided mode below is for.
+Not tested yet: any real API key or cloud model, and building C# that a real model wrote. Smaller models may not manage that at all, which is what the [guided mode](#local-models) is for.
 
 ### Local models
 
-Smaller models will struggle to write geometry code from scratch. For them, a **guided mode** lets the model pick a building block and set its parameters. The target is a laptop with 16 GB of memory. This comes after everything else.
+**Built**, as a backup. A subscription to a large model gives much better parts. The target is a laptop with 16 GB of memory.
+
+Small models struggle to write geometry code. In the **guided mode** the model picks building blocks and sets their sizes, and Patina writes the C#:
+
+```sh
+ollama pull qwen3:8b
+OLLAMA_CONTEXT_LENGTH=16384 ollama serve                        # or set it where you start Ollama
+bun run patina chat --model qwen3:8b --guided --thinking none --project /path/to/project
+bun run patina chat --model <name> --url http://127.0.0.1:8080/v1 --guided   # another OpenAI-compatible server
+```
+
+- **The blocks** are a whole wall bracket, plates, posts, ribs, lattices, gyroids, cuts and holes. The model gives sizes and positions in millimetres. A size that can't work is refused, with one that would.
+- **The same rules hold.** The same code builds in the same sandbox and decides every result, and only you approve requirements. The advice after a failed check, such as "make the arm narrower", comes from the measured numbers, and changes no result.
+- **It has fewer tools.** The model can't write C#, look things up, estimate or draw pictures there. It can't make a shape that the blocks can't make.
+- **It doesn't touch a model written by hand.** Patina keeps the pieces in a comment in the model it writes. If you edit that file, the guided mode no longer changes it.
+- **`--thinking none`, `low`, `medium` or `high`** is passed to the server as `reasoning_effort`. Not every model follows it: `qwen3:8b` does, and `qwen3:4b` went on thinking.
+- **Any agent stops after the same error four times in a row,** because small models often repeat one.
+- **Tried with** Ollama 0.40.26 and with llama.cpp's `llama-server` b13759, which needs `--jinja` for tools. Other compatible servers haven't been tried.
+- **A long conversation can fill the context.** Ollama then drops its start without a word, and `llama-server` stops with an error. 16,384 tokens and `qwen3:8b` took 7 GB of memory. Give it more if your computer has room.
+- The desktop app's agent panel can't start the guided mode yet. Use a terminal.
+
+[The benchmark](../bench/README.md#result-in-the-guided-mode) shows what to expect from it.
 
 ## Cost and privacy
 

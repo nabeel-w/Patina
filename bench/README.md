@@ -2,7 +2,7 @@
 
 `patina bench` gives an AI model the design problems in [problems](problems/README.md), with nobody at the keyboard, and reports what Patina measured. It shows whether a change to the instructions, the tools or the model helps.
 
-**Status:** built, and tested with stand-ins for the models. One problem runs with the real geometry worker in CI, on macOS and Windows. **Nobody has run it with a real model yet, so there are no solve rates.** It needs macOS or Windows, because [building does](../docs/architecture.md). On Linux it says so and starts nothing.
+**Status:** built, and tested with stand-ins for the models. One problem runs with the real geometry worker in CI, on macOS and Windows. **One small local model has been measured, [in the guided mode](#result-in-the-guided-mode), and solved none of the eight problems that can be solved.** No cloud model has been measured yet. It needs macOS or Windows, because [building does](../docs/architecture.md). On Linux it says so and starts nothing.
 
 ```sh
 bun run patina bench --model qwen3 --problem 01                 # a local model, one problem
@@ -75,6 +75,33 @@ So the solve rate for a Claude plan, which the [roadmap](../docs/roadmap.md) ask
 - **Claude Code** runs with `--bare`, which never reads a login, with an empty settings folder and without its own tools. It gets the same instructions as `patina connect claude` gives.
 
 Tried by hand on Windows with Claude Code 2.1.358 and a pretend API on the same computer: it used only Patina's tools, stopped at its budget, said what it had cost when it was stopped half way, and refused to start without a key. On macOS, real Codex 0.180.0 with a pretend model wrote a part through the benchmark, which was then judged. Codex hasn't been run by the benchmark with a real model yet. We don't know whether it waits long enough for a check that takes minutes.
+
+## Result in the guided mode
+
+`qwen3:8b`, a 5 GB model, in Ollama 0.40.26 on a MacBook with an Apple M5 and 16 GB of memory, on 29 December 2026. One try at each problem, with `--guided --thinking none --minutes 12` and a context of 16,384 tokens, at commit `747e80b`:
+
+| Problem | Result | What was left open or went wrong |
+| --- | --- | --- |
+| 01 Shelf bracket | – Passed every check Patina has | Strength: no sourced Poisson's ratio for PLA |
+| 02 Coat hook | ✕ Not solved | A wall exactly at the limit, so its thickness and the strength stayed inconclusive |
+| 03 Camera arm | – Passed every check Patina has | Strength and movement: the simulated numbers can't be trusted. The safety factor read 1.98, and 2 is asked for |
+| 04 Pipe hanger | ✕ Not solved | A wall exactly at the limit |
+| 05 Motor mount | – Passed every check Patina has | Strength and movement: no sourced Poisson's ratio for this aluminium |
+| 06 Shelf bracket, titanium | – Passed every check Patina has | Strength: no sourced Poisson's ratio for this titanium |
+| 07 Drone arm | ✕ Not solved | Walls exactly at the limit |
+| 08 Grab handle | ✕ Not solved | Never marked the second mount, and ran out of time |
+| 09 Rigid PLA arm, can't be solved | Not solved, which is right | Strength and movement: no sourced Poisson's ratio for PLA |
+| 10 Under-desk hook, can't be solved | Not solved, which is right | Made no part. It repeated the same refused bracket |
+
+**Solved: 0 of 8. Passed every check Patina has: 4 of 8.** A finer build overturned none of those passes. A try took 2.8 minutes as a median.
+
+- **The four passes say nothing about strength.** They mean that size, weight, walls, overhangs and holes are right. Three of the problems use a material that Patina can't simulate, so no model could solve those three today.
+- **This flatters the model.** The guided mode was improved while we looked at problems 01, 02 and 03, and its ready-made bracket suits the shelf-like ones.
+- **Don't expect more than simple brackets.** On the grab handle, which isn't one, the conversation outgrew the context, and Ollama dropped its start.
+- **After the run we corrected the message that misled the model in problem 10,** and how the tools describe a position to the model. The ten problems weren't run again.
+- **One try says little,** and we haven't compared it with the same model writing C# itself.
+
+**On another server:** the same model file on llama.cpp's `llama-server` b13759, after those corrections. Problem 01 gave the same result, in 51 seconds. Problem 05 passed the 16,384 tokens of context after eight checks, and the server ended it with an error.
 
 ## Measuring the reviewer
 

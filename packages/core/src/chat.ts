@@ -30,6 +30,8 @@ import {
   type ProviderName,
   type Secrets,
   SessionStore,
+  THINKING,
+  type Thinking,
   USING_PLAN,
   type Usage,
   WELCOME,
@@ -42,9 +44,12 @@ import { review } from "./review.ts";
 import { hasSandbox, NO_SANDBOX } from "./sandbox.ts";
 import { appFor, parseColours } from "./watch.ts";
 
-export const CHAT_USAGE = `       patina chat [--model <name>] [--url <server>] [--project <folder>] [--resume [<session>]]
+export const CHAT_USAGE = `       patina chat [--model <name>] [--url <server>] [--guided] [--thinking <level>] [--project <folder>] [--resume [<session>]]
                                        Design a part with Patina's own agent, using a local model such as one from Ollama.
-                                       Without --model, the full-screen app lists the models to pick from
+                                       Without --model, the full-screen app lists the models to pick from.
+                                       With --guided, the model puts building blocks together instead of writing C#,
+                                       which suits small models. --thinking is none, low, medium or high, for models
+                                       that can change it: less is quicker
        patina chat --provider <provider> --model <name> [--max-cost <dollars>] [--project <folder>] [--resume [<session>]]
                                        The same with a cloud model and your own key, kept with "patina keys set"
                                        At a terminal this fills the screen. Add --plain for lines of text only, or
@@ -72,6 +77,10 @@ export type ChatOptions = {
   colours: Colours | undefined;
   /** Whether the requirements and versions show beside the conversation. The desktop app shows its own. */
   panels?: boolean;
+  /** Whether the model puts building blocks together, instead of writing C# (#68). */
+  guided?: boolean;
+  /** How long a local model may think. Undefined for its own default. */
+  thinking?: Thinking | undefined;
 };
 
 /** What to say when no model is named and there is no list to pick one from. */
@@ -103,6 +112,8 @@ export function parseChat(args: string[], { modelOptional = false } = {}): ChatO
         plain: { type: "boolean", default: false },
         colours: { type: "string" },
         "no-panels": { type: "boolean", default: false },
+        guided: { type: "boolean", default: false },
+        thinking: { type: "string" },
       },
     });
   try {
@@ -142,6 +153,10 @@ export function parseChat(args: string[], { modelOptional = false } = {}): ChatO
   const address = URL.canParse(url) ? new URL(url) : undefined;
   if (address?.username || address?.password)
     throw new UsageError("--url can't hold a user name or password, because Patina shows the address and saves it.");
+  const thinking = THINKING.find((it) => it === values.thinking);
+  if (values.thinking !== undefined && !thinking)
+    throw new UsageError(`--thinking is one of ${THINKING.join(", ")}, not "${values.thinking}".`);
+  if (thinking && provider !== "local") throw new UsageError("--thinking is only for a local model.");
   let maxCost: number | undefined;
   const cost = values["max-cost"];
   if (cost !== undefined) {
@@ -171,6 +186,8 @@ export function parseChat(args: string[], { modelOptional = false } = {}): ChatO
     plain: values.plain,
     colours: parseColours(values.colours),
     panels: !values["no-panels"],
+    guided: values.guided,
+    thinking,
   };
 }
 
@@ -293,12 +310,13 @@ function show(write: (text: string) => void) {
 
 /** The model to talk to. A cloud model's key comes from the keychain, and stays in this process. */
 export async function openModel(
-  options: Pick<ChatOptions, "model" | "provider" | "url">,
+  options: Pick<ChatOptions, "model" | "provider" | "url" | "thinking">,
   secrets: Secrets,
   fetch: typeof globalThis.fetch = globalThis.fetch,
 ): Promise<OpenedModel> {
   const model = options.model ?? "";
-  if (options.provider === "local") return { model: localModel({ model, baseURL: options.url }) };
+  if (options.provider === "local")
+    return { model: localModel({ model, baseURL: options.url, thinking: options.thinking }) };
   if (options.provider === "chatgpt") {
     const account = await loadChatGptAccount(secrets);
     if (!account) throw new Error(`You aren't signed in to ChatGPT here. ${BUTTON} with "patina chatgpt sign-in".`);
@@ -536,6 +554,7 @@ async function runInApp(
           model: using.opened.model,
           store,
           design: () => designNow(options.project),
+          guided: options.guided ?? false,
           onEvent,
           ...limits,
           ...(id === undefined ? {} : { sessionId: id }),
@@ -597,6 +616,7 @@ export async function runChat(args: string[], deps: ChatDeps = terminal): Promis
         model,
         store,
         design: () => designNow(options.project),
+        guided: options.guided ?? false,
         onEvent: show(deps.write),
         ...limits,
         ...(sessionId === undefined ? {} : { sessionId }),
