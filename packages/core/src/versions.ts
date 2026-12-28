@@ -11,6 +11,7 @@ import {
   type BuildResult,
   type InitializeResult,
   Parameter,
+  Region,
   RequirementResult,
   type Requirements,
 } from "@patina/protocol";
@@ -18,6 +19,7 @@ import { RequirementsStore } from "@patina/requirements";
 import { z } from "zod";
 import { readLimits } from "./project.ts";
 import { buildUntilSure, type Refine, Untrusted } from "./refine.ts";
+import { compareRegions, type RegionChange } from "./regions.ts";
 import { answersAll, notCoveredBy, requirementsFrom, verdictOf } from "./requirements.ts";
 import { PatinaError } from "./worker.ts";
 
@@ -46,6 +48,8 @@ const Results = z.object({
   parameters: z.array(Parameter),
   volumeMm3: z.number(),
   bounds: Bounds,
+  /** What the model marked, as Patina measured it. Missing in versions saved before it did. */
+  regions: z.array(Region).optional(),
   /** Of the STL. The same inputs give exactly the same surface, so this shows whether a rebuild matches. */
   surfaceSha256: Sha256,
   /** Of part.vdb, without the random identifier inside it. */
@@ -344,6 +348,7 @@ export class ProjectVersions {
           parameters: result.parameters,
           volumeMm3: result.volumeMm3,
           bounds: result.bounds,
+          regions: result.regions,
           surfaceSha256: await sha256OfFile(result.stlPath),
           voxelsSha256: await hashOfVoxels(result.vdbPath),
           checks: result.checks,
@@ -537,6 +542,8 @@ export class ProjectVersions {
         const reason = samePart ? " The part itself is the same, so Patina now measures volume in another way." : "";
         differences.push(`The volume is ${result.volumeMm3} mm³ instead of ${saved.volumeMm3} mm³.${reason}`);
       }
+      if (saved.regions && JSON.stringify(result.regions) !== JSON.stringify(saved.regions))
+        differences.push("The regions that the model marks are different.");
       if (differences.length) {
         for (const [name, now, before] of [
           ["PicoGK", versions.picogkVersion, saved.picogkVersion],
@@ -708,6 +715,8 @@ export type Comparison = {
   parameters: { name: string; from: number | undefined; to: number | undefined }[];
   volumeMm3: { from: number; to: number };
   sizeMm: { from: number[]; to: number[] };
+  /** Undefined if a version was saved before Patina measured regions. */
+  regions: RegionChange[] | undefined;
   /** Why the measured numbers can't be compared fairly. Empty when they can. */
   notComparable: string[];
 };
@@ -730,6 +739,7 @@ export function compareVersions(from: SavedVersion, to: SavedVersion): Compariso
       .filter((it) => it.from !== it.to),
     volumeMm3: { from: a.volumeMm3, to: b.volumeMm3 },
     sizeMm: { from: sizeOf(a.bounds), to: sizeOf(b.bounds) },
+    regions: compareRegions(a.regions, b.regions),
     notComparable: settings.filter(([, x, y]) => x !== y).map(([name, x, y]) => `${name}: ${x} and ${y}`),
   };
 }

@@ -39,6 +39,7 @@ const fakeCore = (): Core => ({
       outcomes: ["pass"],
       results: [{ requirement: { check: "mass", max: [0.1] }, outcome: "pass", values: [0.09], voxelSizeMm }],
       notCovered: undefined,
+      regions: [],
       log: "",
     };
   },

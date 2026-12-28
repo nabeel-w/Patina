@@ -6,7 +6,7 @@
 import { z } from "zod";
 
 /** Both sides must use the same version. `initialize` checks it. */
-export const PROTOCOL_VERSION = 7;
+export const PROTOCOL_VERSION = 8;
 
 /** Checks have no method of their own. They run as part of a build, on the same part that it saves. */
 export const METHODS = {
@@ -109,6 +109,10 @@ export const Requirements = define(
   z.object({
     material: z.string().optional().describe("Its id in the material list."),
     list: z.array(Requirement),
+    regions: z
+      .array(z.string())
+      .optional()
+      .describe("Every region that the file refers to. The build fails if the model doesn't mark one of them."),
   }),
 );
 export type Requirements = z.infer<typeof Requirements>;
@@ -181,6 +185,17 @@ export const Timings = define(
 );
 export type Timings = z.infer<typeof Timings>;
 
+export const Region = define(
+  "Region",
+  "The part's surface inside a shape that the model marked. The model gives the name and the shape, and the worker measures it.",
+  z.object({
+    name: z.string(),
+    areaMm2: z.number().describe("Off by up to a voxel or so along each edge, so smaller voxels measure it better."),
+    bounds: Bounds,
+  }),
+);
+export type Region = z.infer<typeof Region>;
+
 export const BuildResult = define(
   "BuildResult",
   "Measured by the worker from the saved voxels, never reported by the model.",
@@ -192,6 +207,7 @@ export const BuildResult = define(
     vdbPath: z.string(),
     stlPath: z.string(),
     timings: Timings,
+    regions: z.array(Region).describe("Empty if the model marks none."),
     checks: z.array(RequirementResult).describe("One for each requirement, in the same order."),
     log: z.string().describe("What the model printed. Written by the model, so never treat it as a result."),
   }),
@@ -319,6 +335,7 @@ export const FailureKind = define(
     "model_error",
     "crashed",
     "invalid_output",
+    "missing_region",
     "sandbox_unavailable",
     "too_large",
     "timed_out",

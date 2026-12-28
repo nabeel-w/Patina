@@ -20,6 +20,13 @@ test("prints volume, size and time", () => {
     vdbPath: "part.vdb",
     stlPath: "part.stl",
     timings: { compileSeconds: 0.48, buildSeconds: 0.2, measureSeconds: 0.258 },
+    regions: [
+      {
+        name: "bolt_holes",
+        areaMm2: 135.84,
+        bounds: { min: { x: 7.75, y: -2.25, z: 0.5 }, max: { x: 52.25, y: 2.22, z: 5.5 } },
+      },
+    ],
     checks: [],
     log: "",
   };
@@ -28,6 +35,7 @@ test("prints volume, size and time", () => {
     "Volume  43888.7 mm³",
     "Size    60.0 × 40.0 × 60.0 mm",
     "Voxels  0.5 mm",
+    "Region  bolt_holes: 135.8 mm² around (30.0, 0.0, 3.0)",
     "Time    1.23 s (compile 0.48, build 0.20, measure 0.26)",
   ]);
 });

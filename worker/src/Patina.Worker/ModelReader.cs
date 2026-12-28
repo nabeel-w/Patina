@@ -22,6 +22,7 @@ internal static class ModelReader
     private const string BadDesign = "PATINA003";
     private const string BadParameter = "PATINA004";
     private const string BadSize = "PATINA005";
+    private const string LostRegions = "PATINA007";
 
     public static (string TypeName, MaxSize MaxSize, IReadOnlyList<ModelParameter> Parameters) Read(
         CSharpCompilation compilation, SyntaxTree tree, CancellationToken cancel)
@@ -77,10 +78,30 @@ internal static class ModelReader
             else
                 parameters.Add(parameter!);
         }
+        if (MarksLostRegions(design, contract, tree, semantics, cancel) is { } lost)
+        {
+            errors.Add(ModelCompiler.At(lost, LostRegions,
+                $"Patina can't see these regions, because they aren't in the property that it reads. Write \"public Regions Regions {{ get; }} = new();\" in {design.Name}, and mark every region with that."));
+        }
         if (errors.Count > 0)
             throw ModelCompiler.Failure(errors);
 
         return (design.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat), new MaxSize(sides[0], sides[1], sides[2]), parameters);
+    }
+
+    /// <summary>
+    /// Where the model makes Regions without implementing IDesign.Regions, or null. A field instead of a property compiles,
+    /// but the interface then says that there are none.
+    /// </summary>
+    private static Location? MarksLostRegions(
+        INamedTypeSymbol design, INamedTypeSymbol contract, SyntaxTree tree, SemanticModel semantics, CancellationToken cancel)
+    {
+        var property = contract.GetMembers(nameof(IDesign.Regions)).Single();
+        var implemented = design.FindImplementationForInterfaceMember(property);
+        if (implemented is not null && !SymbolEqualityComparer.Default.Equals(implemented.ContainingType, contract))
+            return null;
+        return tree.GetRoot(cancel).DescendantNodes().OfType<BaseObjectCreationExpressionSyntax>()
+            .FirstOrDefault(it => semantics.GetTypeInfo(it, cancel).Type?.ToDisplayString() == typeof(Regions).FullName)?.GetLocation();
     }
 
     private static IEnumerable<IFieldSymbol> Fields(INamedTypeSymbol design)

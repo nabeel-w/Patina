@@ -45,7 +45,8 @@
             "stripMm": 0.5,
             "bridgeMm": 2
           }
-        ]
+        ],
+        "regions": ["shelf_face", "bolt_holes"]
       }
     }
   }

@@ -81,12 +81,12 @@ These methods exist in PicoGK 2.4.1. Using them for simulation is untested. LEAP
 
 ### Size of the problem
 
-The [example bracket](architecture.md#a-patina-model) has a volume of about 40,700 mm³:
+The [example bracket](architecture.md#a-patina-model) has a volume of about 39,600 mm³:
 
 | Voxel size | Elements | Voxels across a 1.6 mm lattice wall |
 | --- | --- | --- |
-| 0.5 mm | about 326,000 | 3.2 |
-| 0.25 mm | about 2.6 million | 6.4 |
+| 0.5 mm | about 317,000 | 3.2 |
+| 0.25 mm | about 2.5 million | 6.4 |
 
 Halving the voxel size gives eight times as many elements. Under our own rule of [at least four voxels across a wall](verification.md#limits-to-be-honest-about), the coarse run could not give a trusted lattice stress for this part. It would only guide the search. Solver time and memory will be measured in [#49](https://github.com/nabeel-w/Patina/issues/49).
 
@@ -148,7 +148,7 @@ The starter list was added in [#26](https://github.com/nabeel-w/Patina/issues/26
 
 ## Boundary conditions
 
-Loads and supports attach to **named regions** in the model, so they follow the geometry as it changes. They are written in `requirements.yaml` and approved by the user.
+Loads and supports will attach to [**named regions**](architecture.md#named-regions) in the model, which are built, so they follow the geometry as it changes. They are written in `requirements.yaml` and approved by the user.
 
 | Type | Example | Applied as | Planned for |
 | --- | --- | --- | --- |

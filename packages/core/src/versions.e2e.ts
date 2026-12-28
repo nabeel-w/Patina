@@ -44,7 +44,7 @@ async function approve(project: string, text: string) {
 }
 
 test.skipIf(process.platform === "darwin")("saves nothing without a sandbox", async () => {
-  const { errors, code } = await patina("save", "--voxel", "1");
+  const { errors, code } = await patina("save", "--voxel", "0.5");
 
   expect(code).toBe(1);
   expect(errors).toContain("nothing was run");
@@ -55,13 +55,14 @@ onMac(
   "saves two versions, goes back to the first and rebuilds it exactly",
   async () => {
     const model = await Bun.file(join(folder, "model/Bracket.cs")).text();
-    expect((await patina("save", "--voxel", "1", "--note", "first")).code).toBe(0);
+    expect((await patina("save", "--voxel", "0.5", "--note", "first")).code).toBe(0);
     await Bun.write(join(folder, "model/Bracket.cs"), model.replace("60, 40, Plate", "50, 40, Plate"));
-    expect((await patina("save", "--voxel", "1", "--param", "Plate=6")).code).toBe(0);
+    expect((await patina("save", "--voxel", "0.5", "--param", "Plate=6")).code).toBe(0);
 
     const { output } = await patina("compare", "1", "2");
     expect(output).toContain("Model         changed");
     expect(output).toContain("Plate: 5 → 6");
+    expect(output).toMatch(/Region {8}load_face: [\d.]+ mm² → [\d.]+ mm² \(-/);
     expect(output).toContain("60.0 × 40.0 × 60.0 mm → 50.0 × 40.0 × 60.0 mm");
 
     expect((await patina("restore", "1")).code).toBe(0);
@@ -82,29 +83,38 @@ onMac(
   async () => {
     const mass = "material: alsi10mg-lpbf-as-built\nrequirements:\n  - { check: mass, max: 120, unit: g }\n";
     await approve(folder, mass);
-    const passed = await patina("check", "--voxel", "1");
+    const passed = await patina("check", "--voxel", "0.5");
     expect(passed.output).toContain("✓ Pass          mass: at most 120 g");
     expect(passed.output).toContain("The only requirement passed.");
     expect(passed.code).toBe(0);
 
     // Patina has no check for a safety factor yet.
-    const shelf =
-      "loads:\n  - { name: shelf, region: face, force: [0, 0, -30], unit: N }\nsupports:\n  - { region: holes, fixed: all }\n";
-    await approve(
-      folder,
-      `${mass}  - { check: size, max: [60, 40, 50], unit: mm }\n  - { check: safety_factor, min: 2, load: shelf }\n${shelf}`,
-    );
-    const mixed = await patina("check", "--voxel", "1");
+    const shelf = (region: string) =>
+      `${mass}  - { check: size, max: [60, 40, 50], unit: mm }\n  - { check: safety_factor, min: 2, load: shelf }\n` +
+      `loads:\n  - { name: shelf, region: ${region}, force: [0, 0, -30], unit: N }\nsupports:\n  - { region: bolt_holes, fixed: all }\n`;
+    // The model marks load_face, so a load on anything else would act on nothing.
+    await approve(folder, shelf("shelf_top"));
+    for (const command of ["check", "save"]) {
+      const lost = await patina(command, "--voxel", "0.5");
+      expect(lost.errors).toContain('refers to the region "shelf_top", which the model doesn\'t mark');
+      expect(lost.errors).toContain('marks only the regions "bolt_holes", "load_face"');
+      expect(lost.code).toBe(1);
+    }
+
+    await approve(folder, shelf("load_face"));
+    const mixed = await patina("check", "--voxel", "0.5");
     expect(mixed.output).toContain("1 of 3 requirements passed: 1 failed, 1 not checked.");
+    expect(mixed.output).toMatch(/Region {2}bolt_holes: [\d.]+ mm² around \(2\.5, 20\.0, /);
     expect(mixed.code).toBe(1);
 
-    const saved = await patina("save", "--voxel", "1");
+    const saved = await patina("save", "--voxel", "0.5");
     expect(saved.output).toContain("1 of 3 requirements passed");
     expect(saved.output).toContain("Not passed. It didn't pass.");
     expect(saved.code).toBe(0);
-    const { checks } = await Bun.file(join(folder, "versions/0003/results.json")).json();
+    const { checks, regions } = await Bun.file(join(folder, "versions/0003/results.json")).json();
+    expect(regions.map((it: { name: string }) => it.name)).toEqual(["bolt_holes", "load_face"]);
     expect(checks.map((it: { outcome: string }) => it.outcome)).toEqual(["pass", "fail", "not_checked"]);
-    expect(checks[0]).toMatchObject({ unit: "kg", voxelSizeMm: 1, method: expect.stringContaining("AlSi10Mg") });
+    expect(checks[0]).toMatchObject({ unit: "kg", voxelSizeMm: 0.5, method: expect.stringContaining("AlSi10Mg") });
     await rm(join(folder, "requirements.yaml"));
     await rm(join(folder, "requirements-history.jsonl"));
   },
@@ -160,7 +170,7 @@ onMac(
   async () => {
     await Bun.write(join(folder, "params.json"), '{ "Plate": 6, "Cell": 12 }');
 
-    const { output, errors, code } = await patina("build", "model/Bracket.cs", "--voxel", "1", "--param", "Plate=8");
+    const { output, errors, code } = await patina("build", "model/Bracket.cs", "--voxel", "0.5", "--param", "Plate=8");
 
     expect(errors).toContain("Using params.json from the project: Plate=8 Cell=12");
     expect(output).toContain("Volume");

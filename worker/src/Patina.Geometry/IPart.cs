@@ -55,6 +55,12 @@ public interface IPrintablePart : IPart
     IReadOnlyList<PartPiece> FindSealedVoids();
 }
 
+/// <summary>
+/// A named place that the model marked: the part's surface inside a shape. It is measured here, and only the name and the shape
+/// come from the model. The area is off by up to a voxel or so along each edge: low at the ends of a face, and high where something stands on it.
+/// </summary>
+public sealed record PartRegion(string Name, double AreaMm2, Vector3 MinMm, Vector3 MaxMm);
+
 public sealed record PartSize(double VolumeMm3, Vector3 MinMm, Vector3 MaxMm);
 
 /// <summary>One connected piece. Its volume is everything inside its outer surface, including sealed voids.</summary>

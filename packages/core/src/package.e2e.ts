@@ -50,7 +50,9 @@ test.if(mac)(
   async () => {
     const result = await build(packaged(folder), join(root, "examples/bracket/model/Bracket.cs"));
 
-    expect(result.volumeMm3).toBeGreaterThan(40_000);
+    expect(result.volumeMm3).toBeGreaterThan(39_000);
+    expect(result.volumeMm3).toBeLessThan(40_000);
+    expect(result.regions.map((it) => it.name)).toEqual(["bolt_holes", "load_face"]);
     expect(existsSync(result.stlPath)).toBe(true);
   },
   patience,

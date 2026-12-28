@@ -60,6 +60,7 @@ const build =
         vdbPath,
         stlPath,
         timings: { compileSeconds: 0, buildSeconds: 0, measureSeconds: 0 },
+        regions: [],
         checks,
         log: "",
       },

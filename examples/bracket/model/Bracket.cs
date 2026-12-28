@@ -1,52 +1,40 @@
-using System;
 using System.Numerics;
 using Patina.Sdk;
 using PicoGK;
 
-/// <summary>Two plates at a right angle, joined by a lattice-filled web.</summary>
+/// <summary>A shelf and a wall plate at a right angle, joined by a lattice-filled web. Two screws hold it.</summary>
 [MaxSize(60, 40, 60)]
 public sealed class Bracket : IDesign
 {
     [Param("Plate thickness", Unit = "mm", Min = 3, Max = 10)] public float Plate = 5f;
-    [Param("Gyroid cell", Unit = "mm", Min = 5, Max = 20)] public float Cell = 10f;
-    [Param("Gyroid wall", Unit = "mm", Min = 1, Max = 4)] public float Wall = 1.6f;
+    [Param("Screw hole", Unit = "mm", Min = 3, Max = 8)] public float Hole = 4.5f;
+    [Param("Gyroid cell", Unit = "mm", Min = 8, Max = 20)] public float Cell = 10f;
+    [Param("Gyroid wall", Unit = "mm", Min = 1.5, Max = 2.8)] public float Wall = 1.6f;
+
+    // Every value above works with 0.5 mm voxels. A gyroid needs walls of 3 voxels, and of at most 0.35 of a cell.
+
+    // The names that requirements.yaml uses for loads and supports.
+    public Regions Regions { get; } = new();
 
     public Voxels Build(Library lib)
     {
-        var part = Box(lib, new(0, 0, 0), new(60, 40, Plate));      // base plate
-        part.BoolAdd(Box(lib, new(0, 0, 0), new(Plate, 40, 60)));   // upright plate
+        var shelf = new Plate(new(0, 0, 0), new(60, 40, Plate));
+        var wallPlate = new Plate(new(0, 0, 0), new(Plate, 40, 60));
+        var part = shelf.Build(lib);
+        part.BoolAdd(wallPlate.Build(lib));
 
-        // Lattice-filled web. It starts 1 mm inside the plates, because shapes that only touch stay separate pieces.
-        var web = Box(lib, new(Plate - 1, 0, Plate - 1), new(35, 40, 35));
-        web.IntersectImplicit(new Gyroid(Cell, Wall));
-        part.BoolAdd(web);
+        // It starts 1 mm inside the plates, because shapes that only touch stay separate pieces.
+        var web = new Plate(new(Plate - 1, 0, Plate - 1), new(35, 40, 35));
+        part.BoolAdd(new GyroidInfill(Cell, Wall).Fill(web.Build(lib)));
+
+        foreach (var y in new[] { 10f, 30f })
+        {
+            // On its side, a round hole has a level ceiling. A teardrop prints without supports.
+            var hole = new BoltHole(new(0, y, 48), Vector3.UnitX, Hole, Plate) { Teardrop = true };
+            part.BoolSubtract(hole.Build(lib));
+            Regions.Mark("bolt_holes", hole.Wall(lib));
+        }
+        Regions.Mark("load_face", shelf.Face(lib, Vector3.UnitZ));
         return part;
-    }
-
-    // Patina will supply Box and Gyroid as building blocks later. Until then, the example carries its own.
-    private static Voxels Box(Library lib, Vector3 min, Vector3 max) =>
-        new(lib, new BoxShape(min, max), new BBox3(min, max));
-
-    private sealed class BoxShape(Vector3 min, Vector3 max) : IImplicit
-    {
-        private readonly Vector3 _centre = (min + max) / 2;
-        private readonly Vector3 _half = (max - min) / 2;
-
-        public float fSignedDistance(in Vector3 p)
-        {
-            var q = Vector3.Abs(p - _centre) - _half;
-            return Vector3.Max(q, Vector3.Zero).Length() + MathF.Min(MathF.Max(q.X, MathF.Max(q.Y, q.Z)), 0);
-        }
-    }
-
-    private sealed class Gyroid(float cell, float wall) : IImplicit
-    {
-        public float fSignedDistance(in Vector3 p)
-        {
-            var s = p * (2 * MathF.PI / cell);
-            var value = MathF.Sin(s.X) * MathF.Cos(s.Y) + MathF.Sin(s.Y) * MathF.Cos(s.Z) + MathF.Sin(s.Z) * MathF.Cos(s.X);
-            // Dividing by the usual slope turns the value into an approximate distance in mm.
-            return MathF.Abs(value) * cell / (2 * MathF.PI * 1.5f) - wall / 2;
-        }
     }
 }

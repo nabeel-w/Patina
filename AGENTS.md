@@ -10,7 +10,7 @@ This file is for agents working **on** Patina. For the design agent **inside** P
 
 `packages/core` also saves, lists, compares, restores and rebuilds versions of a project, in `versions.ts`. `worker/src/Patina.Checks` also has the mass, size, single body, minimum wall, minimum gap, overhang and trapped powder checks, in `PartChecks.cs`, and the through hole check, in `HoleChecks.cs`. `RequirementChecks.cs` in `Patina.Worker` runs them during a build, on the same part that is saved, for `patina check` and `patina save`. A check that isn't listed there is reported as `not_checked`. The limits for metal printing in `Printing/` aren't used there: the core has a copy of the two default widths, in `packages/requirements/src/checks.ts`, and a test compares them.
 
-`Patina.Sdk` has the first building block for models, `GyroidBlock`.
+`Patina.Sdk` has the building blocks for models, such as `Plate` and `BoltHole`, and `Regions`, with which a model names places on the part. The runner saves the regions as shapes, and `PicoGKPart.FindRegions` measures them. They come from generated code, so `RegionFile.cs` trusts nothing in them. `RegionProblems.cs` stops a build whose requirements name a region that isn't marked. When a block changes, update `packages/mcp/src/blocks-guide.ts`, which a test compares with the C# code.
 
 ## Read before you start
 

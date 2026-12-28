@@ -46,8 +46,12 @@ public sealed class GyroidBlock(Vector3 min, Vector3 max, float cell, float wall
         return new Voxels(lib, shape, new BBox3(min - new Vector3(cell), max + new Vector3(cell)));
     }
 
-    private const float MostWall = 0.35f;
-    private const float LeastVoxelsAcross = 3;
+    /// <summary>One face of the rim, with its drain holes left out, to mark as a region.</summary>
+    /// <param name="direction">Where the face looks, along one axis: Vector3.UnitZ for the top, -Vector3.UnitZ for the bottom.</param>
+    public Voxels Face(Library lib, Vector3 direction) => Solid.Face(lib, "a gyroid block", min, max, direction);
+
+    private const float MostWall = GyroidSurface.MostWall;
+    private const float LeastVoxelsAcross = Solid.LeastVoxelsAcross;
 
     private static float RealCell(float length, float cell) => 2 * length / MathF.Round(2 * length / cell);
 
@@ -56,7 +60,8 @@ public sealed class GyroidBlock(Vector3 min, Vector3 max, float cell, float wall
         // Blocks whose channels were open lost 4% of their open space at most.
         private const double MostFilled = 0.1;
 
-        private readonly Vector3 _centre, _half, _halfInside, _start, _turns;
+        private readonly Vector3 _centre, _half, _halfInside;
+        private readonly GyroidSurface _gyroid;
         private readonly float _wall, _voxel;
         private readonly int _axis;
         private readonly List<(Vector3 At, float Radius)> _holes = [];
@@ -67,11 +72,10 @@ public sealed class GyroidBlock(Vector3 min, Vector3 max, float cell, float wall
 
         public Shape(Vector3 min, Vector3 max, Vector3 inside, float cell, float wall, float rim, float drain, int axis, float voxel)
         {
-            (_centre, _half, _halfInside, _start) = ((min + max) / 2, (max - min) / 2, inside / 2, min + new Vector3(rim));
+            (_centre, _half, _halfInside) = ((min + max) / 2, (max - min) / 2, inside / 2);
             (_wall, _voxel, _axis) = (wall, voxel, axis);
             // Whole half cells, so that every face meets the gyroid in the same way.
-            float Turns(float length) => 2 * MathF.PI / RealCell(length, cell);
-            _turns = new Vector3(Turns(inside.X), Turns(inside.Y), Turns(inside.Z));
+            _gyroid = new GyroidSurface(min + new Vector3(rim), new Vector3(RealCell(inside.X, cell), RealCell(inside.Y, cell), RealCell(inside.Z, cell)));
             foreach (var end in (int[])[-1, 1])
             {
                 foreach (var channel in (int[])[-1, 1])
@@ -175,7 +179,7 @@ public sealed class GyroidBlock(Vector3 min, Vector3 max, float cell, float wall
 
         private float Distance(Vector3 p)
         {
-            var solid = MathF.Max(Box(p, _half), MathF.Min(MathF.Abs(Gyroid(p)) - (_wall / 2), -Box(p, _halfInside)));
+            var solid = MathF.Max(Box(p, _half), MathF.Min(MathF.Abs(_gyroid.Distance(p)) - (_wall / 2), -Box(p, _halfInside)));
             foreach (var (at, radius) in _holes)
             {
                 var away = p - at;
@@ -191,27 +195,6 @@ public sealed class GyroidBlock(Vector3 min, Vector3 max, float cell, float wall
         {
             var q = Vector3.Abs(p - _centre) - half;
             return Vector3.Max(q, Vector3.Zero).Length() + MathF.Min(MathF.Max(q.X, MathF.Max(q.Y, q.Z)), 0);
-        }
-
-        /// <summary>The distance to the middle of the wall, in mm. Positive in one channel and negative in the other.</summary>
-        private float Gyroid(Vector3 p)
-        {
-            var (value, slope) = Wave(p);
-            // The slope changes on the way to the wall, so use the average of both ends. With the slope here alone, a 1 mm wall
-            // with a 4 mm cell came out 0.83 mm thick. The slope is zero in the middle of a channel, far from any wall.
-            var least = _turns.LengthSquared() / 12;
-            var (_, atWall) = Wave(p - (slope * (value / MathF.Max(slope.LengthSquared(), least))));
-            return 2 * value / MathF.Max(slope.Length() + atWall.Length(), 2 * MathF.Sqrt(least));
-        }
-
-        private (float Value, Vector3 Slope) Wave(Vector3 p)
-        {
-            var s = (p - _start) * _turns;
-            var (sinX, cosX) = MathF.SinCos(s.X);
-            var (sinY, cosY) = MathF.SinCos(s.Y);
-            var (sinZ, cosZ) = MathF.SinCos(s.Z);
-            return ((sinX * cosY) + (sinY * cosZ) + (sinZ * cosX),
-                new Vector3((cosX * cosY) - (sinZ * sinX), (cosY * cosZ) - (sinX * sinY), (cosZ * cosX) - (sinY * sinZ)) * _turns);
         }
 
         /// <summary>Where a channel is wide enough just inside the rim, or widest if it is too narrow everywhere.</summary>
@@ -231,7 +214,7 @@ public sealed class GyroidBlock(Vector3 min, Vector3 max, float cell, float wall
                         p[_axis] += end * (_halfInside[_axis] - depth);
                         p[across] += a;
                         p[up] += b;
-                        room = MathF.Min(room, (channel * Gyroid(p)) - (_wall / 2));
+                        room = MathF.Min(room, (channel * _gyroid.Distance(p)) - (_wall / 2));
                     }
                     // Enough rim is left between this hole and the last one on the same face.
                     if (_holes.Count % 2 == 1)

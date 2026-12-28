@@ -54,6 +54,7 @@ const building =
         vdbPath,
         stlPath,
         timings: { compileSeconds: 0, buildSeconds: 0, measureSeconds: 0 },
+        regions: [],
         checks: (asked?.list ?? []).map((requirement) => ({ ...result(outcome, voxelSizeMm), requirement })),
         log: "",
       },
