@@ -22,8 +22,7 @@
         "object-src": "'none'",
         "frame-src": "'none'",
         "form-action": "'none'"
-      },
-      "freezePrototype": true
+      }
     }
   },
   "bundle": {

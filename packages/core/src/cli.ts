@@ -5,6 +5,7 @@ import { BUILD_USAGE, build, parseBuild, UsageError } from "./build.ts";
 import { CHAT_USAGE, runChat } from "./chat.ts";
 import { CHATGPT_USAGE, isChatGptCommand, runChatGpt } from "./chatgpt.ts";
 import { CONNECT_USAGE, isConnectCommand, runConnectCommand } from "./connect.ts";
+import { EXAMPLE_USAGE, runExample } from "./example.ts";
 import { versions } from "./index.ts";
 import { isKeysCommand, KEYS_USAGE, runKeys } from "./keys.ts";
 import { MCP_USAGE, serveMcp } from "./mcp.ts";
@@ -37,6 +38,8 @@ ${CHATGPT_USAGE}
 
 ${MCP_USAGE}
 
+${EXAMPLE_USAGE}
+
        patina --version
 
 Exit codes: 0 success, 1 it failed, 2 the command is wrong`;
@@ -56,6 +59,7 @@ export async function run([command, ...rest]: string[]): Promise<number> {
     if (command === "watch") return await runWatch(rest);
     if (command === "mcp") return await serveMcp(rest);
     if (command === "serve") return await runServe(rest);
+    if (command === "example") return await runExample(rest);
     if (command === "--version" && !rest.length) {
       console.log(`patina ${versions.patina} (protocol ${versions.protocol})`);
       return 0;

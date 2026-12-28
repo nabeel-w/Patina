@@ -166,7 +166,7 @@ It shows the requirements with the latest results, and the saved versions, and l
 
 ### Connecting your own Claude Code
 
-**Built**, as commands. Opening Claude Code in a panel comes with the desktop app.
+**Built**, as commands, and as a panel in the desktop app, which runs the person's own Claude Code in a terminal after connecting it the same way. Patina never sees its sign-in, and its own shell and file tools run outside Patina's sandbox, under its own permissions.
 
 ```sh
 bun run patina connect claude --project /path/to/project

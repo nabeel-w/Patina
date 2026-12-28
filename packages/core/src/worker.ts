@@ -76,6 +76,12 @@ function checkoutAt(folder: string): Installation {
   };
 }
 
+/** Whether this is Patina compiled into one program, as the desktop app's core is, rather than run from its source. */
+export function isCompiled(): boolean {
+  // Bun's own folder for a compiled program's files: /$bunfs on macOS and Linux, B:\~BUN on Windows.
+  return import.meta.dir.startsWith("/$bunfs") || import.meta.dir.includes("~BUN");
+}
+
 /** Set by "bun run sidecar" in a checkout, as the checkout's folder. A release build leaves it out. */
 declare const PATINA_BUILT_FROM: string | undefined;
 
@@ -84,9 +90,7 @@ declare const PATINA_BUILT_FROM: string | undefined;
  * found from the program instead.
  */
 function installed(): Installation {
-  // Bun's own folder for a compiled program's files: /$bunfs on macOS and Linux, B:\~BUN on Windows.
-  const compiled = import.meta.dir.startsWith("/$bunfs") || import.meta.dir.includes("~BUN");
-  if (!compiled) return checkout;
+  if (!isCompiled()) return checkout;
   const builtFrom = typeof PATINA_BUILT_FROM === "string" ? PATINA_BUILT_FROM : undefined;
   return installationFor(process.execPath, builtFrom) ?? checkout;
 }

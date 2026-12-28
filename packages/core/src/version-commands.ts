@@ -5,6 +5,7 @@ import { parseArgs } from "node:util";
 import type { Region } from "@patina/protocol";
 import { explain, interruptible, parseNumber, parseParameters, printable, runBuild, UsageError } from "./build.ts";
 import { describeVerdict, exportPath, exportVersion, FORMATS, verdictOfVersion } from "./export.ts";
+import { readStartVoxel } from "./project.ts";
 import { describeRegionChange, describeRegions } from "./regions.ts";
 import { allPassed, describeNotCovered, describeResults, notCoveredBy, summarise } from "./requirements.ts";
 import { approvalOf, type Comparison, compareVersions, ProjectVersions, type SavedVersion } from "./versions.ts";
@@ -127,7 +128,7 @@ export function parseVersionCommand(command: Command, args: string[]) {
   });
   const project = resolve(values.project);
   if (!existsSync(project)) throw new UsageError(`There is no folder at ${project}.`);
-  const voxelSizeMm = parseNumber(values.voxel ?? "0.5", "--voxel");
+  const voxelSizeMm = values.voxel === undefined ? readStartVoxel(project) : parseNumber(values.voxel, "--voxel");
   if (voxelSizeMm <= 0) throw new UsageError("--voxel must be more than 0.");
   const format = FORMATS.find((it) => it === (values.format ?? "3mf").toLowerCase());
   if (!format) throw new UsageError(`--format must be ${FORMATS.join(", ")}, not "${values.format}".`);
