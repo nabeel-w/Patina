@@ -81,8 +81,8 @@ public sealed class PicoGKPart : IPrintablePart
 
     public IReadOnlyList<PartPiece> FindSealedVoids() => Surfaces.Voids;
 
-    // Rounding leaves sealed bubbles and slivers with less volume than a voxel, often at the peak of a hole. The last of these
-    // has the corners of their triangles.
+    // Rounding leaves sealed bubbles and slivers with less volume than a voxel, often at the peak of a hole, and
+    // triangles squeezed into one point. The last of these has the corners of both.
     private (IReadOnlyList<PartPiece> Pieces, IReadOnlyList<PartPiece> Voids, IReadOnlySet<int> Rounding) Surfaces =>
         _surfaces ??= SeparateSurfaces();
 
@@ -147,7 +147,10 @@ public sealed class PicoGKPart : IPrintablePart
         if (voids.Any(it => !pieces.Any(piece => Encloses(piece, it.MinMm, it.MaxMm))))
             throw new PartException("Part of the surface is inside out, so its pieces can't be told apart.");
         var voxel = Math.Pow(VoxelSizeMm, 3);
-        var small = surfaces.Where(it => it.Value.SixTimes < 0 && -it.Value.SixTimes / 6 < voxel).Select(it => it.Key).ToHashSet();
+        var small = surfaces
+            .Where(it => it.Value.Min == it.Value.Max || (it.Value.SixTimes < 0 && -it.Value.SixTimes / 6 < voxel))
+            .Select(it => it.Key)
+            .ToHashSet();
         var rounding = small.Count == 0 ? [] : Enumerable.Range(0, points.Length).Where(it => small.Contains(Last(it))).ToHashSet();
         return (pieces, voids, rounding);
     }

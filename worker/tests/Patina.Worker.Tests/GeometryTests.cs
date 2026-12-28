@@ -383,6 +383,21 @@ public sealed class GeometryTests : IDisposable
         Assert.True(double.IsInfinity(tip.ReachMm));
     }
 
+    // The peak is a narrow strip that climbs 7 mm, but the sides hold it up all the way.
+    [Fact]
+    public void The_peak_of_a_climbing_teardrop_channel_is_held_up_along_its_sides()
+    {
+        using var part = Reopen(0.1f, library => Shape(library, 8, p =>
+        {
+            var along = Vector3.Transform(p, Quaternion.CreateFromAxisAngle(Vector3.UnitX, -30 * MathF.PI / 180));
+            var (x, z) = (Math.Abs(along.X), along.Z);
+            var channel = Math.Min(new Vector2(x, z).Length() - 1, Math.Max((x * 0.866f) + (z * 0.5f) - 1, -z));
+            return Math.Max(InBox(p, 5, 12, 12), -channel);
+        }));
+
+        Assert.All(part.FindOverhangs(45, Vector3.UnitZ), it => Assert.InRange(it.ReachMm, 0, 0.3));
+    }
+
     // Both stick out 0.3 mm from a post, with an underside that slopes at 25°, either down to the tip or down to the post.
     [Theory]
     [InlineData(-1, true)]

@@ -10,8 +10,8 @@ namespace Patina.Geometry;
 internal sealed class Overhangs(DistanceField field)
 {
     // To hold up the edge of a patch, there must be solid beside it that goes on downwards, either straight down as under a
-    // shelf, or outwards at the limit as beside the peak of a teardrop hole. It must go on past the lowest point of the
-    // patch, because the tip of something that hangs in mid-air is also below the edge of its own patch, but ends there.
+    // shelf, or outwards at the limit as beside the peak of a teardrop hole. What hangs in
+    // mid-air can seem to hold up its own patch, so that is looked for separately.
     // The solid must also reach there from above the edge without a gap, or a separate wall close by would count.
     // Comparing heights along the surface is fooled by its roughness.
     private const float AsideVoxels = 1.5f;
@@ -93,16 +93,9 @@ internal sealed class Overhangs(DistanceField field)
         List<int> Neighbours(int point) => near.TryGetValue(point, out var list) ? list : near[point] = [];
 
         var toEdge = Nearest(edge, near, points);
-        var lowest = new Dictionary<int, float>();
-        foreach (var point in next.Keys.ToList())
-        {
-            var height = Vector3.Dot(points[point], up);
-            var patch = Last(point);
-            lowest[patch] = lowest.TryGetValue(patch, out var least) ? MathF.Min(least, height) : height;
-        }
         var outwards = 1 / MathF.Tan(limitDegrees * MathF.PI / 180);
         var toSupport = Nearest(
-            edge.Where(corner => IsHeldUp(points[corner], up, last.Plate, lowest[Last(corner)], outwards)), near, points);
+            edge.Where(corner => IsHeldUp(points[corner], up, last.Plate, outwards)), near, points);
 
         // Patches near a point that starts in mid-air, and those points that aren't near any.
         var hanging = new HashSet<int>();
@@ -293,12 +286,11 @@ internal sealed class Overhangs(DistanceField field)
         return starts;
     }
 
-    private bool IsHeldUp(Vector3 at, Vector3 up, float plate, float lowest, float outwards)
+    private bool IsHeldUp(Vector3 at, Vector3 up, float plate, float outwards)
     {
         var side = Vector3.Normalize(Vector3.Cross(up, MathF.Abs(up.X) < 0.5f ? Vector3.UnitX : Vector3.UnitY));
         var across = Vector3.Cross(up, side);
         var voxel = field.VoxelSizeMm;
-        var deepest = DownVoxels + (int)MathF.Ceiling((Vector3.Dot(at, up) - lowest) / voxel);
         for (var i = 0; i < Directions; i++)
         {
             var (sin, cos) = MathF.SinCos(2 * MathF.PI * i / Directions);
@@ -320,7 +312,7 @@ internal sealed class Overhangs(DistanceField field)
 
         bool GoesDown(Vector3 beside, float aside)
         {
-            for (var down = 0; down <= deepest; down++)
+            for (var down = 0; down <= DownVoxels; down++)
             {
                 var point = at + (beside * (AsideVoxels + aside * Math.Max(down - 1, 0)) - up * down) * voxel;
                 // The build plate holds things up too, but only what reaches it.
