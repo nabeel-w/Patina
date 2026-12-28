@@ -140,6 +140,7 @@ export function terminalConversation(lines: Interface, write: (text: string) => 
       return text?.trim() === "/exit" ? undefined : text;
     },
     show(event: AgentEvent) {
+      if (event.type === "cost") return; // For the benchmark. Here the agent's own account shows it.
       if (event.type === "text") {
         if (afterPrompt) write("\n");
         afterPrompt = false;

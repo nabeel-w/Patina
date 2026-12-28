@@ -1,0 +1,12 @@
+{
+  "name": "@patina/bench",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "@patina/protocol": "workspace:*",
+    "@patina/requirements": "workspace:*",
+    "zod": "4.6.7"
+  }
+}

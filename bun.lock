@@ -44,6 +44,15 @@
         "aws4fetch": "1.0.20",
       },
     },
+    "packages/bench": {
+      "name": "@patina/bench",
+      "version": "0.0.0",
+      "dependencies": {
+        "@patina/protocol": "workspace:*",
+        "@patina/requirements": "workspace:*",
+        "zod": "4.6.7",
+      },
+    },
     "packages/core": {
       "name": "@patina/core",
       "version": "0.0.0",
@@ -53,6 +62,7 @@
       "dependencies": {
         "@patina/acp": "workspace:*",
         "@patina/agent": "workspace:*",
+        "@patina/bench": "workspace:*",
         "@patina/mcp": "workspace:*",
         "@patina/protocol": "workspace:*",
         "@patina/reference": "workspace:*",
@@ -164,6 +174,8 @@
     "@patina/acp": ["@patina/acp@workspace:packages/acp"],
 
     "@patina/agent": ["@patina/agent@workspace:packages/agent"],
+
+    "@patina/bench": ["@patina/bench@workspace:packages/bench"],
 
     "@patina/core": ["@patina/core@workspace:packages/core"],
 

@@ -1,4 +1,4 @@
-# Under-desk hook in PETG. This can't be met: see notes.md.
+# Under-desk hook in PETG. Where every number comes from is in notes.md.
 material: petg-fdm
 loads:
   - name: backpack

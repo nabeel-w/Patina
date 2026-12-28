@@ -1,0 +1,293 @@
+// The agents that "patina bench" can run with nobody at the keyboard (#40): Patina's own, Codex over ACP, and Claude
+// Code with an API key. bench/README.md says why there are no others.
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { type FoundAgent, type Permission, talk } from "@patina/acp";
+import { Agent, type Model, SessionStore, type Stop } from "@patina/agent";
+import type { BenchAgent, Ended, Task, Worked } from "@patina/bench";
+import { z } from "zod";
+import { serverCommand, skillText } from "./connect.ts";
+import { projectCore } from "./mcp.ts";
+import { recordChecks } from "./record-checks.ts";
+
+/** Patina's tools, by name. A test keeps this in step with the server. */
+export const TOOLS = [
+  "build",
+  "check",
+  "compare",
+  "estimate",
+  "propose_requirements",
+  "read_docs",
+  "read_project",
+  "render",
+  "set_params",
+  "write_model",
+];
+
+/** The ways agents write the name of a tool of Patina's server, such as "patina: build" and "mcp__patina__build". */
+const PATINA_TOOL = new RegExp(`^(?:mcp__patina__|patina(?:_|: |\\.|/))(?:${TOOLS.join("|")})$`);
+export const isPatinaTool = (title: string) => PATINA_TOOL.test(title);
+
+/** Patina's tools, as another agent starts them, with a record of each check. */
+export const toolsFor = ({ project, checksFolder }: Pick<Task, "project" | "checksFolder">) => [
+  ...serverCommand(project),
+  "--record-checks",
+  checksFolder,
+];
+
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+const ENDED: Record<Stop["kind"], Ended["kind"]> = {
+  answered: "finished",
+  passed: "passed",
+  attempts: "attempts",
+  tokens: "tokens",
+  steps: "steps",
+  no_improvement: "no_improvement",
+  cost: "cost",
+  cancelled: "stopped",
+  failed: "error",
+};
+
+/** Patina's own agent, with the same tools, loop and limits as "patina chat". */
+export const builtInAgent = (model: Model, core: typeof projectCore = projectCore): BenchAgent => ({
+  async work({ project, prompt, checksFolder, signal, budgetUsd, log }): Promise<Worked> {
+    const store = new SessionStore(project);
+    let agent: Agent | undefined;
+    try {
+      agent = await Agent.start({
+        project,
+        core: recordChecks(core(project), project, checksFolder),
+        model,
+        store,
+        ...(budgetUsd === undefined ? {} : { limits: { costUsd: budgetUsd } }),
+        onEvent: (event) => {
+          // The words come again as a whole reply, and the total is in the result.
+          if (event.type !== "words" && event.type !== "usage") log(event);
+        },
+      });
+      const stop = await agent.send(prompt, signal);
+      const { inputTokens, outputTokens, costUsd } = agent.usage;
+      return {
+        ended: { kind: ENDED[stop.kind], ...(stop.kind === "answered" ? {} : { message: stop.message }) },
+        tokens: { inputTokens, outputTokens },
+        ...(agent.costUnknown ? {} : { costUsd }),
+        ownTools: 0,
+      };
+    } finally {
+      await agent?.close();
+      store.close();
+    }
+  },
+});
+
+/** Allows one step, and only one of Patina's tools. A step that isn't clearly that is refused. */
+export function answerFor({ title, kind, options }: Permission): string | undefined {
+  const other = kind === "execute" || kind === "edit" || kind === "delete" || kind === "move";
+  if (other || !isPatinaTool(title)) return undefined;
+  return options.find((it) => it.kind === "allow_once")?.id;
+}
+
+/** An agent over ACP. It uses its own login and settings, which Patina never sees. */
+export const acpAgent = (agent: FoundAgent, start: typeof talk = talk): BenchAgent => ({
+  async work(task): Promise<Worked> {
+    const { project, prompt, signal, log } = task;
+    let ended: Ended = { kind: "error", message: `${agent.name} ended without an answer.` };
+    let costUsd: number | undefined;
+    const own = new Set<string>();
+    let sent = false;
+    const result = await start({
+      agent,
+      project,
+      tools: toolsFor(task),
+      signal,
+      conversation: {
+        next: async () => {
+          if (sent) return undefined;
+          sent = true;
+          return prompt;
+        },
+        turn: () => new AbortController().signal, // `signal` stops the agent as a whole.
+        choose: async (permission) => {
+          const answer = answerFor(permission);
+          log({ type: "permission", title: permission.title, input: permission.input, allowed: answer !== undefined });
+          return answer;
+        },
+        show: (event) => {
+          log(event);
+          if (event.type === "tool" && event.title && !isPatinaTool(event.title)) own.add(event.id);
+          else if (event.type === "cost" && event.currency === "USD") costUsd = event.amount;
+          else if (event.type === "failed") ended = { kind: "error", message: event.message };
+          else if (event.type === "stopped")
+            ended =
+              event.reason === "end_turn"
+                ? { kind: "finished" }
+                : { kind: "finished", message: `It stopped early: ${event.reason.replaceAll("_", " ")}.` };
+        },
+      },
+    });
+    if (!result.ok) ended = { kind: "error", message: result.message };
+    return { ended: signal.aborted ? { kind: "stopped" } : ended, costUsd, ownTools: own.size };
+  },
+});
+
+/** The lines of Claude Code's "stream-json" output that matter here. Everything else is only kept in the transcript. */
+const ClaudeLine = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("system"),
+    subtype: z.string(),
+    mcp_servers: z.array(z.object({ name: z.string(), status: z.string() })).optional(),
+  }),
+  z.object({
+    type: z.literal("assistant"),
+    message: z.object({ content: z.array(z.object({ type: z.string(), name: z.string().optional() })) }),
+  }),
+  z.object({
+    type: z.literal("result"),
+    subtype: z.string(),
+    is_error: z.boolean().optional(),
+    result: z.string().optional(),
+    errors: z.array(z.string()).optional(),
+    total_cost_usd: z.number().optional(),
+    /** By model, for the whole run. "usage" leaves out the last reply when the budget runs out. */
+    modelUsage: z
+      .record(
+        z.string(),
+        z.object({
+          inputTokens: z.number(),
+          outputTokens: z.number(),
+          cacheReadInputTokens: z.number().default(0),
+          cacheCreationInputTokens: z.number().default(0),
+        }),
+      )
+      .optional(),
+  }),
+]);
+
+/** What starts Claude Code with only Patina's tools, and only ever with an API key: "--bare" never reads a login. */
+export function claudeArguments(task: Pick<Task, "project" | "checksFolder" | "budgetUsd">, model: string): string[] {
+  const [command, ...args] = toolsFor(task);
+  return [
+    "--bare",
+    "--print",
+    "--verbose", // "stream-json" needs it.
+    ...["--output-format", "stream-json"],
+    ...["--model", model],
+    ...["--mcp-config", JSON.stringify({ mcpServers: { patina: { command, args } } })],
+    "--strict-mcp-config",
+    ...["--tools", ""],
+    ...["--allowedTools", "mcp__patina"],
+    ...["--permission-prompts", "none"],
+    "--no-session-persistence",
+    // What "patina connect claude" gives the user's own Claude Code, without its heading.
+    ...["--append-system-prompt", skillText().replace(/^---\n.*?\n---\n/s, "")],
+    ...(task.budgetUsd === undefined ? [] : ["--max-budget-usd", String(task.budgetUsd)]),
+  ];
+}
+
+/** `program` is the user's own Claude Code, as a command. */
+export const claudeAgent = (program: string[], model: string): BenchAgent => ({
+  async work(task): Promise<Worked> {
+    const { project, prompt, scratch, signal, log } = task;
+    if (signal.aborted) return { ended: { kind: "stopped" } };
+    const running = Bun.spawn([...program, ...claudeArguments(task, model)], {
+      cwd: project,
+      // An empty settings folder, so that neither a login nor the user's own settings can be used by mistake.
+      env: { ...process.env, CLAUDE_CONFIG_DIR: scratch },
+      stdin: new Blob([prompt]),
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const end = () => running.kill();
+    signal.addEventListener("abort", end, { once: true });
+    const worked: Worked = { ended: { kind: "error" }, ownTools: 0 };
+    let finished = false;
+    let problem: string | undefined;
+    const read = (text: string) => {
+      if (!text.trim()) return;
+      let entry: unknown;
+      try {
+        entry = JSON.parse(text);
+      } catch {
+        log({ type: "unreadable", text: text.slice(0, 2000) });
+        return;
+      }
+      log(entry);
+      const parsed = ClaudeLine.safeParse(entry);
+      if (!parsed.success) return;
+      const it = parsed.data;
+      if (it.type === "system") {
+        const failed = it.mcp_servers?.find((server) => server.name === "patina" && server.status === "failed");
+        if (failed) {
+          problem = "Claude Code couldn't start Patina's tools.";
+          running.kill();
+        }
+      } else if (it.type === "assistant") {
+        const own = it.message.content.filter((part) => part.type === "tool_use" && !isPatinaTool(part.name ?? ""));
+        worked.ownTools = (worked.ownTools ?? 0) + own.length;
+      } else {
+        finished = true;
+        worked.costUsd = it.total_cost_usd;
+        const models = Object.values(it.modelUsage ?? {});
+        if (models.length)
+          worked.tokens = {
+            inputTokens: models.reduce(
+              (sum, used) => sum + used.inputTokens + used.cacheReadInputTokens + used.cacheCreationInputTokens,
+              0,
+            ),
+            outputTokens: models.reduce((sum, used) => sum + used.outputTokens, 0),
+          };
+        const said = it.result || it.errors?.join(" ") || it.subtype;
+        if (it.subtype === "error_max_budget_usd") worked.ended = { kind: "cost", message: said };
+        else if (it.is_error || it.subtype !== "success") worked.ended = { kind: "error", message: said };
+        else worked.ended = { kind: "finished" };
+      }
+    };
+    try {
+      const errors = new Response(running.stderr).text();
+      const decoder = new TextDecoder();
+      let rest = "";
+      for await (const chunk of running.stdout) {
+        const lines = (rest + decoder.decode(chunk, { stream: true })).split("\n");
+        rest = lines.pop() ?? "";
+        lines.forEach(read);
+      }
+      read(rest);
+      const code = await running.exited;
+      if (signal.aborted && !finished) worked.ended = { kind: "stopped" };
+      else if (problem) worked.ended = { kind: "error", message: problem };
+      else if (!finished)
+        worked.ended = {
+          kind: "error",
+          message: `Claude Code stopped with exit code ${code}. ${(await errors).trim().slice(-500)}`.trim(),
+        };
+      return worked;
+    } catch (error) {
+      return { ...worked, ended: { kind: "error", message: messageOf(error) } };
+    } finally {
+      signal.removeEventListener("abort", end);
+      running.kill();
+    }
+  },
+});
+
+/** Only whether there is a key. Claude Code reads it itself. */
+export const hasAnthropicKey = (env: Record<string, string | undefined> = process.env) =>
+  Boolean(env.ANTHROPIC_API_KEY?.trim());
+
+/** The commit that Patina runs from, because its instructions, tools and checks all change the result. */
+export async function sourceOf(root: string): Promise<string> {
+  if (!existsSync(join(root, ".git"))) return "unknown";
+  const git = async (...args: string[]) => {
+    const running = Bun.spawn(["git", ...args], { cwd: root, stdin: "ignore", stdout: "pipe", stderr: "ignore" });
+    const text = await new Response(running.stdout).text();
+    return (await running.exited) === 0 ? text.trim() : undefined;
+  };
+  try {
+    const commit = await git("rev-parse", "--short=12", "HEAD");
+    if (!commit) return "unknown";
+    return (await git("status", "--porcelain")) ? `${commit} with changes` : commit;
+  } catch {
+    return "unknown";
+  }
+}

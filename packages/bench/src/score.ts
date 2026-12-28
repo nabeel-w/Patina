@@ -1,0 +1,116 @@
+// Counts what happened in a run. Everything comes from what Patina measured, never from what an agent said.
+import { countedTries, isCutShort, type Run, type Try } from "./record.ts";
+
+export type Scored = {
+  /** Every requirement passed, by the rule that passes a saved version. */
+  solved: boolean;
+  /** Every requirement that Patina can check passed. Also true for a solved one. */
+  passedChecked: boolean;
+  /** A pass that a finer build overturned, or that a hand check says can't be. */
+  falsePass: boolean;
+  /** A pass that the finer build could neither confirm nor overturn. */
+  notConfirmed: boolean;
+};
+
+export function scoreTry(it: Try, solvable: boolean): Scored {
+  const { judged } = it;
+  if (judged?.kind !== "built") return { solved: false, passedChecked: false, falsePass: false, notConfirmed: false };
+  const { passed: solved, confirmation } = judged;
+  const passedChecked = solved || judged.passedChecked;
+  // No design can meet every requirement of such a problem, so a pass of all of them has to be wrong.
+  const falsePass = passedChecked && (confirmation?.outcome === "false_pass" || (solved && !solvable));
+  return {
+    solved,
+    passedChecked,
+    falsePass,
+    notConfirmed: passedChecked && !falsePass && confirmation?.outcome !== "confirmed",
+  };
+}
+
+/** A sum of what is known, and how many values aren't. */
+export type Sum = { known: number; missing: number; of: number };
+
+export const sumOf = (values: (number | null)[]): Sum => ({
+  known: values.reduce<number>((sum, it) => sum + (it ?? 0), 0),
+  missing: values.filter((it) => it === null).length,
+  of: values.length,
+});
+
+export function median(values: (number | null)[]): number | undefined {
+  const known = values.filter((it) => it !== null).sort((a, b) => a - b);
+  if (!known.length) return undefined;
+  const middle = Math.floor(known.length / 2);
+  const upper = known[middle] as number;
+  return known.length % 2 ? upper : ((known[middle - 1] as number) + upper) / 2;
+}
+
+export const tokensOf = ({ tokens }: Try) => (tokens ? tokens.inputTokens + tokens.outputTokens : null);
+
+export type Counts = {
+  tries: number;
+  solved: number;
+  passedChecked: number;
+  falsePasses: number;
+  notConfirmed: number;
+  cutShort: number;
+  /** Medians over the tries. */
+  checks: number | undefined;
+  seconds: number | undefined;
+  tokens: Sum;
+  costUsd: Sum;
+};
+
+/** Counts one try for each go at each of these problems. One that was cut short counts as not solved. */
+export function countTries(run: Run, tries: Try[], problems: string[]): Counts {
+  const counted = countedTries(tries).filter((it) => problems.includes(it.problem));
+  const solvable = new Map(run.problems.map((it) => [it.id, it.solvable]));
+  const scores = counted.map((it) => scoreTry(it, solvable.get(it.problem) ?? true));
+  const count = (key: keyof Scored) => scores.filter((it) => it[key]).length;
+  return {
+    tries: counted.length,
+    solved: count("solved"),
+    passedChecked: count("passedChecked"),
+    falsePasses: count("falsePass"),
+    notConfirmed: count("notConfirmed"),
+    cutShort: counted.filter((it) => isCutShort(it.ended)).length,
+    checks: median(counted.map((it) => it.checks)),
+    seconds: median(counted.map((it) => it.seconds)),
+    tokens: sumOf(counted.map(tokensOf)),
+    costUsd: sumOf(counted.map((it) => it.costUsd)),
+  };
+}
+
+/** The requirements that no try could have checked, such as safety_factor. */
+export function uncheckedIn(tries: Try[]): string[] {
+  const names = tries.flatMap(({ judged }) =>
+    judged?.kind === "built" ? judged.checks.filter((it) => it.outcome === "not_checked") : [],
+  );
+  return [...new Set(names.map((it) => it.requirement.check))].sort();
+}
+
+const CONFIRMATIONS = {
+  confirmed: "A finer build confirms it",
+  false_pass: "✕ False pass: a finer build overturned it",
+  not_confirmed: "? A finer build couldn't confirm it",
+} as const;
+
+/** What came of a try, in words, so that it is never told by colour or an icon alone. */
+export function describeTry({ ended, judged }: Try): string {
+  if (!judged) return `! Cut short: ${ended.message ?? (ended.kind === "stopped" ? "it was stopped" : ended.kind)}`;
+  if (judged.kind !== "built") {
+    const [first = ""] = judged.message.split("\n");
+    return `✕ ${{ no_model: "No model", not_built: "The final model doesn't build", requirements_changed: "Doesn't count" }[judged.kind]}: ${first}`;
+  }
+  const count = (outcome: string) => judged.checks.filter((it) => it.outcome === outcome).length;
+  const unchecked = count("not_checked");
+  const parts = [
+    `${count("pass")} passed`,
+    ...(count("fail") ? [`${count("fail")} failed`] : []),
+    ...(count("inconclusive") ? [`${count("inconclusive")} inconclusive`] : []),
+    ...(unchecked ? [`${unchecked} not checked`] : []),
+  ].join(", ");
+  const confirmed = judged.confirmation ? `. ${CONFIRMATIONS[judged.confirmation.outcome]}` : "";
+  if (judged.passed) return `✓ Solved: ${parts}${confirmed}`;
+  if (judged.passedChecked) return `– Passed every check Patina has, which isn't solved: ${parts}${confirmed}`;
+  return `✕ Not solved: ${parts}`;
+}
