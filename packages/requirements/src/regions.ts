@@ -1,4 +1,4 @@
-// Which regions carry a load, a support or heat, and which of those the user hasn't held in place yet (#89).
+// Which regions carry a load, a support or heat, or are where a simulated answer is read, and which of those the user hasn't held in place yet (#89).
 import { checks, isSimulated } from "./checks.ts";
 import type { Requirements } from "./parse.ts";
 
@@ -11,8 +11,10 @@ export function carryingRegions({ loads, supports, heat, requirements }: Require
     // Every support acts together with each load.
     ...(simulated.some((it) => it.load !== undefined) ? supports : []),
     ...(simulated.some((it) => checks[it.check]?.heat) ? heat : []),
+    // Where the answer is read.
+    ...simulated,
   ];
-  return [...new Set(carrying.map((it) => it.region))];
+  return [...new Set(carrying.flatMap((it) => it.region ?? []))];
 }
 
 /** Those that a model could shrink or move without anything noticing, because the file doesn't limit them. */

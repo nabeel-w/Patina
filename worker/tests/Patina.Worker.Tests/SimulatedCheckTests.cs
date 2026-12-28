@@ -155,6 +155,9 @@ public sealed class SimulatedCheckTests
         var asked = Asked(Need("deflection", max: 1));
         var slow = RequirementChecks.Run(part, new(1000, default, new(10)), asked, new Simulation(part, null, new SimulationLimits(TimeSpan.Zero, 4096)));
         Assert.Contains("stopped to stay within the time limit", Assert.Single(slow).Explanation);
+        // Reading the regions only then could use up the time that is left for saving the part.
+        Assert.Null(new Simulation(part, "regions", new SimulationLimits(TimeSpan.Zero, 4096)).WholeAreaMm2("tip"));
+        Assert.Equal(0, part.RegionsRead);
 
         var large = RequirementChecks.Run(part, new(1000, default, new(10)), asked with { List = [Need("deflection", max: 1), Need("max_stress", max: 1)] },
             new Simulation(part, "regions", new SimulationLimits(TimeSpan.FromMinutes(1), 1)));
@@ -193,6 +196,7 @@ public sealed class SimulatedCheckTests
     internal sealed class Cube(bool hasPin = false, Action<IEnumerable<Geometry.FieldValue>>? save = null) : Geometry.IPrintablePart, Geometry.ISolidPart
     {
         public int Cut { get; private set; }
+        public int RegionsRead { get; private set; }
 
         public float VoxelSizeMm => 1;
 
@@ -209,7 +213,11 @@ public sealed class SimulatedCheckTests
             return new(10, 10, 14, default, fill);
         }
 
-        public IReadOnlyList<Geometry.RegionSurface> FindRegionSurfaces(string vdbPath) => [Face("root", 0, -1), Face("tip", 10, 1), Side(), Region("pin", [(new(5.5f, 5.5f, 14), System.Numerics.Vector3.UnitZ)])];
+        public IReadOnlyList<Geometry.RegionSurface> FindRegionSurfaces(string vdbPath)
+        {
+            RegionsRead++;
+            return [Face("root", 0, -1), Face("tip", 10, 1), Side(), Region("pin", [(new(5.5f, 5.5f, 14), System.Numerics.Vector3.UnitZ)])];
+        }
 
         public IReadOnlyList<System.Numerics.Vector3> FindWholeAreas(
             Geometry.RegionSurface region, IReadOnlyList<(System.Numerics.Vector3 MiddleMm, System.Numerics.Vector3 AreaMm2)> surface, CancellationToken cancel = default) => throw new NotSupportedException();

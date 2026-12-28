@@ -966,6 +966,27 @@ describe("build", () => {
   });
 });
 
+test("a check that is called beside restore_best or set_params waits for it, so it reads the new model", async () => {
+  const order: string[] = [];
+  core.restoreBest = async () => {
+    await Bun.sleep(20);
+    order.push("restored");
+    return { ok: false, message: "No design is kept yet." };
+  };
+  core.checkResult = async () => {
+    order.push("checked");
+    return CHECKED;
+  };
+  const [, , both] = await Promise.all([
+    call("restore_best"),
+    call("set_params", { values: { Thickness: 6 } }),
+    call("set_params", { values: { Width: 40 } }),
+    call("check"),
+  ]);
+  expect(order).toEqual(["restored", "checked"]);
+  expect(both.text).toContain("Thickness=6 Width=40");
+});
+
 describe("set_params", () => {
   const saved = async () => JSON.parse(await readFile(join(project, "params.json"), "utf8"));
 

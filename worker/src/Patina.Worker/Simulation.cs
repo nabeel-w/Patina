@@ -119,6 +119,9 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
     /// </summary>
     public double? WholeAreaMm2(string name)
     {
+        // Reading the surface for the first time can't be stopped half way, and what is left of the time is for saving the part.
+        if (Deadline.IsCancellationRequested && !_whole.ContainsKey(name))
+            return null;
         try
         {
             return Regions.Zip(Marked).Where(it => it.First.Name == name)

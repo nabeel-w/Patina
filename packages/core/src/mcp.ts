@@ -10,7 +10,6 @@ import { type Core, createServer, type DrawnPart, type Stopped, serveStdio } fro
 import type { BuildResult } from "@patina/protocol";
 import { isNeverDecided, RequirementsStore } from "@patina/requirements";
 import { z } from "zod";
-import { REPLACED } from "./best.ts";
 import { explain, runBuild, UsageError } from "./build.ts";
 import { KeptTemperature, keptTemperature } from "./kept-fields.ts";
 import { readLimits } from "./project.ts";
@@ -450,14 +449,14 @@ export function projectCore(
     },
     async restoreBest() {
       try {
-        const { best, replaced } = await versions.restoreBest();
+        const { best, replacedIn } = await versions.restoreBest();
         return {
           ok: true,
           file: best.modelFile,
           parameters: best.parameters.map(({ name, value }) => ({ name, value })),
           summary: summarise(best.checks),
           voxelSizeMm: best.voxelSizeMm,
-          ...(replaced ? { replacedIn: REPLACED.replaceAll("\\", "/") } : {}),
+          ...(replacedIn ? { replacedIn: replacedIn.replaceAll("\\", "/") } : {}),
         };
       } catch (error) {
         if (!(error instanceof PatinaError)) throw error;

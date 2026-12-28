@@ -215,7 +215,7 @@ bracket/
   .patina/proposals/     requirement changes waiting for approval (not committed)
   .patina/last-check.json  results of the latest check, only for the terminal app to show (not committed)
   .patina/best.json      the best design so far, to go back to (not committed)
-  .patina/replaced/      what was there before an agent last went back to it (not committed)
+  .patina/replaced/      what was there each time an agent went back to it (not committed)
   .patina/last-build.*     the last part built, its record and its stress, only for showing (not committed)
 ```
 

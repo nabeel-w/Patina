@@ -98,4 +98,9 @@ test("only a region that changes a simulated answer has to be held, and is open 
   expect(carryingRegions(read(base + heat))).toEqual(["heater", "back"]);
   expect(carryingRegions(read(base + mass))).toEqual([]);
   expect(openRegions(read(base + limit() + asked))).toEqual(["back"]);
+  // Where a stress is read decides it as much as where the load acts, but where a wall is measured isn't simulated.
+  const web = `${asked}  - { check: max_stress, max: 90, unit: MPa, load: shelf, region: web }\n`;
+  expect(openRegions(read(base + limit() + web))).toEqual(["back", "web"]);
+  const wall = `${asked}  - { check: min_wall, min: 2, unit: mm, region: web }\n`;
+  expect(openRegions(read(base + limit() + wall))).toEqual(["back"]);
 });

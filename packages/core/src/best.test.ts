@@ -107,18 +107,39 @@ describe("the best design so far", () => {
       parameters: [{ name: "Extra", value: 5 }],
       summary: "All 2 requirements passed.",
       voxelSizeMm: 0.5,
-      replacedIn: ".patina/replaced",
+      replacedIn: ".patina/replaced/1",
     });
     expect(await now()).toBe("// 110 g\n");
     expect(JSON.parse(await readFile(path("params.json"), "utf8"))).toEqual({ Extra: 5 });
     // What was there may have been the user's.
-    expect(await readFile(path(".patina/replaced/model.cs"), "utf8")).toBe("// 300 g\n");
-    expect(await readFile(path(".patina/replaced/params.json"), "utf8")).toContain("1");
+    expect(await readFile(path(".patina/replaced/1/Part.cs"), "utf8")).toBe("// 300 g\n");
+    expect(await readFile(path(".patina/replaced/1/params.json"), "utf8")).toContain("1");
     expect(await readFile(path("requirements.yaml"), "utf8")).toBe(ASKED);
 
-    // Asking again changes nothing, and doesn't lose what was put aside.
+    // Asking again changes nothing. Going back a second time doesn't lose what the first one put aside.
     expect(await projectCore(folder, build()).restoreBest()).not.toHaveProperty("replacedIn");
-    expect(await readFile(path(".patina/replaced/model.cs"), "utf8")).toBe("// 300 g\n");
+    await model(400);
+    expect(await projectCore(folder, build()).restoreBest()).toMatchObject({ replacedIn: ".patina/replaced/2" });
+    expect(await readFile(path(".patina/replaced/1/Part.cs"), "utf8")).toBe("// 300 g\n");
+    expect(await readFile(path(".patina/replaced/2/Part.cs"), "utf8")).toBe("// 400 g\n");
+  });
+
+  test("keeps every C# file it replaces, also when there are too many to build", async () => {
+    await check();
+    await model(300);
+    await writeFile(path("model/Other.cs"), "// mine\n");
+    expect(await projectCore(folder, build()).restoreBest()).toMatchObject({ ok: true });
+    expect(await now()).toBe("// 100 g\n");
+    expect(existsSync(path("model/Other.cs"))).toBe(false);
+    expect(await readFile(path(".patina/replaced/1/Part.cs"), "utf8")).toBe("// 300 g\n");
+    expect(await readFile(path(".patina/replaced/1/Other.cs"), "utf8")).toBe("// mine\n");
+  });
+
+  test("isn't called better than itself when it is checked again with larger voxels", async () => {
+    await check({ voxelSizeMm: 0.25 });
+    expect((await check({ voxelSizeMm: 0.5 })).better).toBeUndefined();
+    await model(300);
+    expect((await check()).better?.voxelSizeMm).toBe(0.25);
   });
 
   test("starts again when the requirements change, and never goes back over them", async () => {
@@ -226,7 +247,7 @@ describe("an agent that refines a design", () => {
     expect((await call("check")).text).toContain("go back to that one with restore_best");
     const back = await call("restore_best");
     expect(back.text).toContain("again the best design so far");
-    expect(back.text).toContain("What was there before is in .patina/replaced");
+    expect(back.text).toContain("What was there before is in .patina/replaced/1");
     expect(await now()).toBe("// 100 g\n");
     expect((await call("restore_best")).text).toContain("already has the best design so far");
   });

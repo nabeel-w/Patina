@@ -376,7 +376,10 @@ export function createServer({ project, core }: ServerOptions): McpServer {
   const example = exampleModel();
   const requirements = new RequirementsStore(project, { materials: materialIds() });
   let building = false;
-  /** Agents may call tools side by side. Two edits at once would both start from the same text, and one would be lost. */
+  /**
+   * Agents may call tools side by side. Two edits at once would both start from the same text, and one would be lost. A
+   * build waits for them too, so that it never reads a model that is being replaced.
+   */
   let writing: Promise<unknown> = Promise.resolve();
 
   server.registerTool(
@@ -622,6 +625,7 @@ export function createServer({ project, core }: ServerOptions): McpServer {
           return reply(["Another build is still running. Wait for it to finish, or cancel it, and try again."], true);
         building = true;
         try {
+          await writing;
           const saved = await readParameters(project);
           const request = { voxelSizeMm: voxelSizeMm ?? DEFAULT_VOXEL_MM, parameters: { ...saved, ...parameters } };
           const result = await core.build(request, progress(context), context.mcpReq.signal);
@@ -655,6 +659,7 @@ export function createServer({ project, core }: ServerOptions): McpServer {
           return reply(["Another build is still running. Wait for it to finish, or cancel it, and try again."], true);
         building = true;
         try {
+          await writing;
           const saved = await readParameters(project);
           const request = { voxelSizeMm: voxelSizeMm ?? DEFAULT_VOXEL_MM, parameters: parameters ?? {} };
           const result = await core.check(request, progress(context), context.mcpReq.signal);
@@ -678,7 +683,9 @@ export function createServer({ project, core }: ServerOptions): McpServer {
     },
     ({ values }) =>
       answer(async () => {
-        const { before, after } = await setParameters(project, values);
+        const work = writing.then(() => setParameters(project, values));
+        writing = work.catch(() => {});
+        const { before, after } = await work;
         return reply([
           `params.json was ${valuesText(before)}, and is now ${valuesText(after)}.`,
           "Next: build to see the effect.",

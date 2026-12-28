@@ -38,7 +38,7 @@ Codex also showed two weaknesses. It needed five tries to write the requirements
 | `build` | Compiles and builds the model, with progress and cancelling. Returns compile errors with real PicoGK names, or the volume and size. The part goes to `.patina/last-build.stl` |
 | `check` | Builds the model and checks it against the approved `requirements.yaml`, with progress and cancelling. Each requirement passes, fails, is inconclusive or isn't checked yet, as Patina's code decides. If a result needs smaller voxels, it [builds again by itself](../../docs/verification.md#when-the-voxels-are-too-large), and says which size the results are for. It saves no version, but keeps the part for `render` |
 | `set_params` | Changes values in `params.json`. `null` goes back to the model's default |
-| `restore_best` | Goes back to the design that came closest to the approved requirements so far, which Patina keeps after each `check`. What it replaces goes to `.patina/replaced` |
+| `restore_best` | Goes back to the design that came closest to the approved requirements so far, which Patina keeps after each `check`. What it replaces goes to a new folder in `.patina/replaced` |
 | `compare` | Reports what changed between two saved versions |
 | `estimate` | Runs a structural formula from the verification library, such as `AxialStress`, with its valid range, assumptions and source. With no formula, lists them all. An estimate never passes a requirement, and it's inconclusive outside the formula's range |
 | `render` | Draws the part from the latest `build` or `check` as PNG images, from named views or angles, with an optional section cut. Up to 6 images, returned in the reply. It says which part it drew, and whether the model or `params.json` has changed since |

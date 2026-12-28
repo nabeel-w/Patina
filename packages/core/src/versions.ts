@@ -138,6 +138,9 @@ const Values = z.record(z.string(), z.number());
 const sha256 = (data: string | Buffer) => createHash("sha256").update(data).digest("hex");
 const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 const same = (a: Buffer | undefined, b: Buffer | undefined) => (a && b ? a.equals(b) : a === b);
+/** A rebuild asks for no checks, and only a check that simulates something measures the whole area. */
+const regionsText = (regions: Results["regions"]) =>
+  JSON.stringify(regions?.map(({ wholeAreaMm2: _, ...rest }) => rest));
 const failed = (message: string) => new PatinaError({ message });
 
 /** Hashes a file, treating the bytes from `skip[0]` up to `skip[1]` as zeros. */
@@ -692,7 +695,8 @@ export class ProjectVersions {
       const before = await this.#readBest();
       const best = pickBest(next, before);
       if (best === next) await replaceFile(join(this.folder, BEST), json(next));
-      return best !== next && isBetter(best, next) ? best : undefined;
+      // A coarser check of the kept design does worse than its finer one, but it isn't another design to go back to.
+      return !isSameDesign(best, next) && isBetter(best, next) ? best : undefined;
     } catch (error) {
       console.error(`The best design so far couldn't be kept. ${messageOf(error)}`);
       return undefined;
@@ -700,10 +704,10 @@ export class ProjectVersions {
   }
 
   /**
-   * Makes the best design so far current again. What it replaces goes to .patina/replaced, because the user may have
-   * changed it. `replaced` is false when the project already has the best one.
+   * Makes the best design so far current again. What it replaces goes to a new folder in .patina/replaced, because the
+   * user may have changed it. `replacedIn` is that folder, or undefined when the project already has the best one.
    */
-  async restoreBest(): Promise<{ best: BestDesign; replaced: boolean }> {
+  async restoreBest(): Promise<{ best: BestDesign; replacedIn?: string }> {
     await this.#refuseLinks();
     const best = await this.#readBest();
     if (!best) throw failed("No design is kept yet. Patina keeps the best one each time a part is checked.");
@@ -721,18 +725,27 @@ export class ProjectVersions {
       saved &&
       !valuesDiffer(best.parameters, saved)
     )
-      return { best, replaced: false };
-    const aside = join(this.folder, REPLACED);
-    await refuseLink(aside);
-    await mkdir(aside, { recursive: true });
-    for (const name of ["model.cs", "params.json"]) await refuseLink(join(aside, name));
-    if (current) await replaceFile(join(aside, "model.cs"), current.text);
-    const parameters = await readIfPresent(join(this.folder, "params.json"));
-    if (parameters) await replaceFile(join(aside, "params.json"), parameters);
-    else await remove(join(aside, "params.json"));
+      return { best };
+    const replacedIn = await this.#setAside();
     const values = Object.fromEntries(best.parameters.map((it) => [it.name, it.value]));
     await this.#putBack(best.modelFile, model, values, best.parameters);
-    return { best, replaced: true };
+    return { best, replacedIn };
+  }
+
+  /** Copies the model and its parameters to a folder of their own, never over an earlier copy. Returns its path here. */
+  async #setAside(): Promise<string> {
+    await refuseLink(join(this.folder, REPLACED));
+    await mkdir(join(this.folder, REPLACED), { recursive: true });
+    const taken = (await readdir(join(this.folder, REPLACED))).map(Number).filter(Number.isInteger);
+    const aside = join(REPLACED, String(Math.max(0, ...taken) + 1));
+    // Not recursive, so it fails if something else just made the same one.
+    await mkdir(join(this.folder, aside));
+    // Every C# file, because going back moves all of them away, also when there are too many to build.
+    for (const file of await this.#modelFiles())
+      await copyFile(join(this.folder, "model", file), join(this.folder, aside, file));
+    const parameters = await readIfPresent(join(this.folder, "params.json"));
+    if (parameters) await writeFile(join(this.folder, aside, "params.json"), parameters);
+    return aside;
   }
 
   /**
@@ -753,7 +766,7 @@ export class ProjectVersions {
         const reason = samePart ? " The part itself is the same, so Patina now measures volume in another way." : "";
         differences.push(`The volume is ${result.volumeMm3} mm³ instead of ${saved.volumeMm3} mm³.${reason}`);
       }
-      if (saved.regions && JSON.stringify(result.regions) !== JSON.stringify(saved.regions))
+      if (saved.regions && regionsText(result.regions) !== regionsText(saved.regions))
         differences.push("The regions that the model marks are different.");
       if (differences.length) {
         for (const [name, now, before] of [

@@ -32,7 +32,7 @@ flowchart LR
 6. **Refine.** The agent changes parameters or geometry, and the loop repeats.
 7. **Confirm** at the fine voxel size. Only this can mark a version as passed.
 
-The best design so far is always kept, by Patina's code and for every agent: after each `check`, the model and its parameters go to `.patina/best.json` if they came closer to the requirements than any before. More passes is closer, then a smaller distance to the limits that failed. `check` says when an earlier design did better, and the `restore_best` tool goes back to it. What it replaces is kept in `.patina/replaced`. Other requirements start again. The loop stops under the [same rules](agent.md#the-loop) as the rest of the design loop.
+The best design so far is always kept, by Patina's code and for every agent: after each `check`, the model and its parameters go to `.patina/best.json` if they came closer to the requirements than any before. More passes is closer, then a smaller distance to the limits that failed. `check` says when an earlier design did better, and the `restore_best` tool goes back to it. What it replaces is kept in `.patina/replaced`, in a new folder each time. Other requirements start again. The loop stops under the [same rules](agent.md#the-loop) as the rest of the design loop.
 
 ### What the agent may change
 
@@ -51,7 +51,7 @@ The last rule matters. Without it, an agent could lower the stress by quietly mo
 - **If a region doesn't keep to its limits, every result that depends on it is inconclusive,** without a number: those of a load on it, of every load if it is a support, of the temperature if heat goes in or out there, and of any check limited to it. The explanation gives what was measured and what was approved, and says to put the region back or ask the user.
 - **The area counts up to the edges of the face.** Marks stay clear of the edges, so the marked area alone gets smaller with larger voxels: 49 mm² at 1 mm voxels and 72 mm² at 0.5 mm, for a face of 100 mm². The same correction as for a [pressure](#boundary-conditions) puts that right, to about 3% on a flat face. Where that says that it gives too much, a region could shrink by as much unnoticed.
 - **The box has a voxel of room on each side,** and marks stay up to 1.5 voxels clear of the edges. So a move of up to about 2.5 voxels, 0.6 mm at 0.25 mm voxels, can go unnoticed.
-- **Without limits, results still count, with a warning** in `check`, `patina check`, `patina save`, the report and the apps. After a simulation, `check` gives the agent the lines that would hold each region where it is now, with a tenth less area than was measured, to propose to the user.
+- **Without limits, results still count, with a warning** for each region with a load, a support or heat on it and each one that a simulated check is limited to, in `check`, `patina check`, `patina save`, the report and the apps. After a simulation, `check` gives the agent the lines that would hold each region where it is now, with a tenth less area than was measured, to propose to the user.
 - **It holds the place, not the size of the part.** Nothing here stops an agent from adding material beside a region.
 
 ### Agent or optimiser

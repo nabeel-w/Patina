@@ -39,11 +39,12 @@ internal static class RegionLocks
               "Put the region back where it was, or ask the user to approve other limits for it.";
     }
 
-    /// <summary>The regions with a load, a support or heat on them.</summary>
+    /// <summary>The regions with a load, a support or heat on them, and those that a requirement is limited to.</summary>
     public static IEnumerable<string> Carrying(Requirements requirements) =>
         (requirements.Loads ?? []).Select(it => it.Region)
             .Concat((requirements.Supports ?? []).Select(it => it.Region))
-            .Concat((requirements.Heat ?? []).Select(it => it.Region)).Distinct();
+            .Concat((requirements.Heat ?? []).Select(it => it.Region))
+            .Concat(requirements.List.Select(it => it.Region).OfType<string>()).Distinct();
 
     private static string? Problem(RegionLock it, IReadOnlyList<PartRegion> marked, Func<string, double?> wholeAreaMm2, float voxelSizeMm)
     {
