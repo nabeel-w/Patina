@@ -26,8 +26,10 @@ const results = (...outcomes: Outcome[]) => outcomes.map((it) => result(it, { ch
 test("converts limits to working units, and keeps the order", () => {
   const text = `
 material: pla-fdm
-loads: [{ name: shelf load, region: face, force: [0, 0, -1], unit: kN }]
-supports: [{ region: holes, fixed: all }]
+loads:
+  - { name: shelf load, region: face, force: [0, 0, -1], unit: kN }
+  - { name: wind, region: face, pressure: -2, unit: kPa }
+supports: [{ region: holes, fixed: all }, { region: foot, fixed: [z] }]
 requirements:
   - { check: mass, min: 10, max: 120, unit: g }
   - { check: size, max: [6, 4, 6], unit: cm }
@@ -44,8 +46,16 @@ requirements:
       { check: "safety_factor", min: [2], load: "shelf load" },
       { check: "min_wall", min: [1.5], region: "face" },
     ],
-    // From the load, the support and the wall, each once.
-    regions: ["face", "holes"],
+    loads: [
+      { name: "shelf load", region: "face", forceN: [0, 0, -1000] },
+      { name: "wind", region: "face", pressureMpa: -0.002 },
+    ],
+    supports: [
+      { region: "holes", fixed: ["x", "y", "z"] },
+      { region: "foot", fixed: ["z"] },
+    ],
+    // From the loads, the supports and the wall, each once.
+    regions: ["face", "holes", "foot"],
   });
 });
 

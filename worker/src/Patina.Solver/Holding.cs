@@ -29,7 +29,7 @@ internal static class Holding
         {
             if (element % 100_000 == 0)
                 cancel.ThrowIfCancellationRequested();
-            var number = Last(pieceOf, element);
+            var number = pieceOf[element];
             if (!pieces.TryGetValue(number, out var piece))
                 pieces[number] = piece = new Piece();
             piece.Add(mesh.Voxel(element));
@@ -80,9 +80,10 @@ internal static class Holding
             "Hold more places, or in more directions, and make sure that every piece is joined to the rest by more than an edge.");
     }
 
-    /// <summary>Each element leads to another in its piece, and the last one, which leads to itself, stands for all of them.</summary>
-    private static int[] Pieces(ElementMesh mesh, CancellationToken cancel)
+    /// <summary>For each element, one element that stands for its whole piece.</summary>
+    public static int[] Pieces(ElementMesh mesh, CancellationToken cancel)
     {
+        // Each element leads to another in its piece, and the last one leads to itself.
         var next = new int[mesh.Elements];
         for (var element = 0; element < next.Length; element++)
             next[element] = element;
@@ -101,6 +102,8 @@ internal static class Holding
             if (row + mesh.CountY < mesh.RowStarts.Length - 1)
                 JoinRows(mesh, next, row, row + mesh.CountY);
         }
+        for (var element = 0; element < next.Length; element++)
+            next[element] = Last(next, element);
         return next;
     }
 

@@ -69,7 +69,7 @@ Patina closes that loop. You state what the part must do, the agent writes a Pic
 | A benchmark that gives models ten bracket problems and compares them | **Built**, as [`patina bench`](bench/README.md), on macOS. It has only been tested with stand-ins for the models, so there are no results yet. No problem can count as solved until Patina can check a safety factor |
 | ChatGPT plans for the built-in agent | **Built**, as [`patina chatgpt sign-in`](docs/agent.md#chatgpt), following OpenAI's flow for open-source apps. Tested only against a stand-in, and OpenAI may limit it to selected partners |
 | The other checks | Planned, [M1](docs/roadmap.md#m1-design-loop) |
-| A stress solver that works directly on voxels | **Built**, as a [library with tests](docs/simulation.md#the-stress-solver). Nothing uses it yet |
+| A stress solver that works directly on voxels | **Built**, as a [library with tests](docs/simulation.md#the-stress-solver), with loads and supports from `requirements.yaml`. No command uses it yet |
 | Checking parts with FEA, and refining designs from its results | Planned, [M2](docs/roadmap.md#m2-simulation) |
 | Desktop app | Planned, [M3](docs/roadmap.md#m3-desktop-app) |
 

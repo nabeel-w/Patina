@@ -9,7 +9,7 @@ namespace Patina.Protocol;
 
 public static class ProtocolVersion
 {
-    public const int Current = 8;
+    public const int Current = 9;
 }
 
 public static class Methods
@@ -128,6 +128,48 @@ public sealed record Requirement
     public string? Region { get; init; }
 }
 
+/// <summary>One load on a region. It has either a force or a pressure.</summary>
+public sealed record Load
+{
+    [JsonPropertyName("name")]
+    public required string Name { get; init; }
+
+    [JsonPropertyName("region")]
+    public required string Region { get; init; }
+
+    [JsonPropertyName("forceN")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<double>? ForceN { get; init; }
+
+    [JsonPropertyName("pressureMpa")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? PressureMpa { get; init; }
+}
+
+/// <summary>An axis of the part. Z is up.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<Axis>))]
+public enum Axis
+{
+    [JsonStringEnumMemberName("x")]
+    X,
+
+    [JsonStringEnumMemberName("y")]
+    Y,
+
+    [JsonStringEnumMemberName("z")]
+    Z,
+}
+
+/// <summary>A region that is held still.</summary>
+public sealed record Support
+{
+    [JsonPropertyName("region")]
+    public required string Region { get; init; }
+
+    [JsonPropertyName("fixed")]
+    public required IReadOnlyList<Axis> Fixed { get; init; }
+}
+
 /// <summary>What the part has to meet. Read from the approved file, never supplied by a model or an agent.</summary>
 public sealed record Requirements
 {
@@ -137,6 +179,14 @@ public sealed record Requirements
 
     [JsonPropertyName("list")]
     public required IReadOnlyList<Requirement> List { get; init; }
+
+    [JsonPropertyName("loads")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<Load>? Loads { get; init; }
+
+    [JsonPropertyName("supports")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<Support>? Supports { get; init; }
 
     [JsonPropertyName("regions")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -379,20 +429,6 @@ public sealed record EstimateResult
     [JsonPropertyName("inconclusiveReason")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? InconclusiveReason { get; init; }
-}
-
-/// <summary>An axis of the part. Z is up.</summary>
-[JsonConverter(typeof(JsonStringEnumConverter<Axis>))]
-public enum Axis
-{
-    [JsonStringEnumMemberName("x")]
-    X,
-
-    [JsonStringEnumMemberName("y")]
-    Y,
-
-    [JsonStringEnumMemberName("z")]
-    Z,
 }
 
 /// <summary>Where to look from. Azimuth 0 looks from the front (-y), 90 from the right (+x). Elevation 90 looks down.</summary>

@@ -6,7 +6,7 @@
     "id": 1,
     "method": "initialize",
     "params": {
-      "protocolVersion": 8,
+      "protocolVersion": 9,
       "clientVersion": "0.0.0"
     }
   }

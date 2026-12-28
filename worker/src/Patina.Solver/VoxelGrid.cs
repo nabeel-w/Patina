@@ -10,7 +10,10 @@ public sealed class VoxelGrid
 {
     private readonly bool[] _solid;
 
-    public VoxelGrid(int countX, int countY, int countZ, double sizeMm)
+    public VoxelGrid(int countX, int countY, int countZ, double sizeMm) : this(countX, countY, countZ, sizeMm, null) { }
+
+    /// <param name="solid">For each voxel along x, then y, then z. It is used as it is, not copied.</param>
+    public VoxelGrid(int countX, int countY, int countZ, double sizeMm, bool[]? solid)
     {
         if (countX < 1 || countY < 1 || countZ < 1)
             throw new ArgumentOutOfRangeException(nameof(countX), "A grid needs at least one voxel in each direction.");
@@ -21,7 +24,9 @@ public sealed class VoxelGrid
             throw new SolverException(
                 Invariant($"A box of {countX} × {countY} × {countZ} voxels is too large to simulate. Use larger voxels."));
         (CountX, CountY, CountZ, SizeMm) = (countX, countY, countZ, sizeMm);
-        _solid = new bool[countX * countY * countZ];
+        _solid = solid ?? new bool[countX * countY * countZ];
+        if (_solid.Length != countX * countY * countZ)
+            throw new ArgumentException("There must be one value for each voxel.", nameof(solid));
     }
 
     public int CountX { get; }
@@ -42,6 +47,31 @@ public sealed class VoxelGrid
                 throw new ArgumentOutOfRangeException(nameof(x), $"There is no voxel ({x}, {y}, {z}) in this grid.");
             _solid[x + CountX * (y + CountY * z)] = value;
         }
+    }
+
+    /// <summary>
+    /// Clears specks: pieces that share no face with the largest one, if together they are at most this share of the part.
+    /// Rounding leaves them where a surface only just reaches a voxel, and nothing would hold them. If they are more than
+    /// that, all of them stay, because the part may really be in pieces. Returns how many voxels it cleared.
+    /// </summary>
+    public int ClearSpecks(double mostShare, CancellationToken cancel = default)
+    {
+        var size = ElementMesh.Measure(this);
+        if (size.Elements == 0)
+            return 0;
+        var mesh = new ElementMesh(this, size, cancel);
+        var pieces = Holding.Pieces(mesh, cancel);
+        var largest = pieces.CountBy(it => it).MaxBy(it => it.Value);
+        var specks = mesh.Elements - largest.Value;
+        if (specks > mesh.Elements * mostShare)
+            return 0;
+        for (var element = 0; element < mesh.Elements; element++)
+            if (pieces[element] != largest.Key)
+            {
+                var (x, y, z) = mesh.Voxel(element);
+                this[x, y, z] = false;
+            }
+        return specks;
     }
 
     internal ReadOnlySpan<bool> Row(int y, int z) => _solid.AsSpan(CountX * (y + CountY * z), CountX);

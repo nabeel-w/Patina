@@ -46,6 +46,24 @@
             "bridgeMm": 2
           }
         ],
+        "loads": [
+          {
+            "name": "shelf load",
+            "region": "shelf_face",
+            "forceN": [0, 0, -500]
+          },
+          {
+            "name": "wind",
+            "region": "shelf_face",
+            "pressureMpa": -0.01
+          }
+        ],
+        "supports": [
+          {
+            "region": "bolt_holes",
+            "fixed": ["x", "z"]
+          }
+        ],
         "regions": ["shelf_face", "bolt_holes"]
       }
     }
