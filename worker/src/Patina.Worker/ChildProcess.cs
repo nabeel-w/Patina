@@ -105,7 +105,7 @@ internal sealed partial class ChildProcess(ISandbox sandbox, double memoryMb)
         else if (process.ExitCode == Sandbox.Refused)
             throw Sandbox.Unavailable(errors.ToString().Replace("Refusing to run without a sandbox. ", "").Trim());
         else if (launched is not null && process.ExitCode == CouldNotStart)
-            throw Sandbox.Unavailable("Windows couldn't start the program in the sandbox. That happens inside a Windows container. Run Patina on Windows itself.");
+            throw Sandbox.Unavailable("Windows stopped the program before it started. Restart the computer and try again. If that doesn't help, report it at https://github.com/nabeel-w/Patina/issues.");
         if (cancel.IsCancellationRequested)
             throw new StoppedException(printed + errors, cancel);
         return new ChildResult(process.ExitCode, printed, errors.ToString(), outOfMemory);

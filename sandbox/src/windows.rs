@@ -16,8 +16,9 @@ use windows_sys::Win32::Foundation::{
 };
 use windows_sys::Win32::Security::Authorization::{
     ConvertSidToStringSidW, EXPLICIT_ACCESS_W, GRANT_ACCESS, GetNamedSecurityInfoW,
-    NO_MULTIPLE_TRUSTEE, REVOKE_ACCESS, SE_FILE_OBJECT, SetEntriesInAclW, SetNamedSecurityInfoW,
-    TRUSTEE_IS_SID, TRUSTEE_IS_UNKNOWN, TRUSTEE_W,
+    GetSecurityInfo, NO_MULTIPLE_TRUSTEE, REVOKE_ACCESS, SE_FILE_OBJECT, SE_WINDOW_OBJECT,
+    SetEntriesInAclW, SetNamedSecurityInfoW, SetSecurityInfo, TRUSTEE_IS_SID, TRUSTEE_IS_UNKNOWN,
+    TRUSTEE_W,
 };
 use windows_sys::Win32::Security::Isolation::{
     CreateAppContainerProfile, DeleteAppContainerProfile, GetAppContainerFolderPath,
@@ -45,11 +46,15 @@ use windows_sys::Win32::System::JobObjects::{
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectBasicUIRestrictions,
     JobObjectExtendedLimitInformation, SetInformationJobObject,
 };
+use windows_sys::Win32::System::StationsAndDesktops::{
+    GetProcessWindowStation, GetThreadDesktop, GetUserObjectInformationW, UOI_FLAGS,
+    USEROBJECTFLAGS,
+};
 use windows_sys::Win32::System::SystemServices::SE_GROUP_ENABLED;
 use windows_sys::Win32::System::Threading::{
     CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, CreateMutexW, CreateProcessW, DETACHED_PROCESS,
-    DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT, GetExitCodeProcess, INFINITE,
-    InitializeProcThreadAttributeList, OpenProcessToken,
+    DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT, GetCurrentThreadId,
+    GetExitCodeProcess, INFINITE, InitializeProcThreadAttributeList, OpenProcessToken,
     PROC_THREAD_ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY,
     PROC_THREAD_ATTRIBUTE_CHILD_PROCESS_POLICY, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
     PROC_THREAD_ATTRIBUTE_JOB_LIST, PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES,
@@ -90,6 +95,7 @@ pub fn run(request: &Request) -> Result<u32, String> {
     for path in &request.writable {
         granted.push(Grant::new(real(path)?, container.sid, WRITE)?);
     }
+    let _screen = hidden_screen().map(|it| ScreenGrant::new(it, container.sid));
     start(request, container.sid, program_files)
 }
 
@@ -275,6 +281,94 @@ impl Drop for Grant {
     }
 }
 
+/// PicoGK loads Windows' screen library, although it draws nothing here. Inside a container that library needs to see these
+/// two, or Windows stops the program before it starts. Elsewhere it doesn't.
+type Screen = [(HANDLE, u32); 2];
+
+/// None if somebody is looking at it, because then the program must not get near it.
+fn hidden_screen() -> Option<Screen> {
+    const WINSTA_READATTRIBUTES: u32 = 0x2; // From winuser.h, like the next two.
+    const DESKTOP_READOBJECTS: u32 = 0x1;
+    const WSF_VISIBLE: u32 = 0x1;
+    let mut flags = USEROBJECTFLAGS::default();
+    // SAFETY: Windows is told the size of the flags. It owns both handles, which are never closed.
+    unsafe {
+        let station = GetProcessWindowStation();
+        let known = GetUserObjectInformationW(
+            station,
+            UOI_FLAGS,
+            (&raw mut flags).cast(),
+            size_of::<USEROBJECTFLAGS>() as u32,
+            null_mut(),
+        );
+        let desktop = GetThreadDesktop(GetCurrentThreadId());
+        (known != 0 && flags.dwFlags & WSF_VISIBLE == 0).then_some([
+            (station, WINSTA_READATTRIBUTES),
+            (desktop, DESKTOP_READOBJECTS),
+        ])
+    }
+}
+
+/// The right to see that there is a screen, for as long as this. If Windows refuses, the program may still start.
+struct ScreenGrant {
+    screen: Screen,
+    sid: PSID,
+}
+
+impl ScreenGrant {
+    fn new(screen: Screen, sid: PSID) -> Self {
+        for (handle, rights) in screen {
+            change_screen(handle, sid, Some(rights));
+        }
+        Self { screen, sid }
+    }
+}
+
+impl Drop for ScreenGrant {
+    fn drop(&mut self) {
+        for (handle, _) in self.screen {
+            change_screen(handle, self.sid, None);
+        }
+    }
+}
+
+fn change_screen(handle: HANDLE, sid: PSID, rights: Option<u32>) {
+    let Ok(_turn) = Turn::wait() else { return };
+    let (mut old, mut owner, mut new) = (null_mut(), null_mut(), null_mut());
+    let entry = entry(sid, rights, false);
+    // SAFETY: every pointer is to a variable that outlives the calls. Both lists are Windows' own memory, freed once.
+    unsafe {
+        let kind = DACL_SECURITY_INFORMATION;
+        if GetSecurityInfo(
+            handle,
+            SE_WINDOW_OBJECT,
+            kind,
+            null_mut(),
+            null_mut(),
+            &mut old,
+            null_mut(),
+            &mut owner,
+        ) != ERROR_SUCCESS
+        {
+            return;
+        }
+        // Without a list everyone may already see it, and a list with only our entry would shut them out.
+        if !old.is_null() && SetEntriesInAclW(1, &entry, old, &mut new) == ERROR_SUCCESS {
+            SetSecurityInfo(
+                handle,
+                SE_WINDOW_OBJECT,
+                kind,
+                null_mut(),
+                null_mut(),
+                new,
+                null(),
+            );
+            LocalFree(new.cast());
+        }
+        LocalFree(owner);
+    }
+}
+
 /// The access list of a file or folder. The second value owns the memory of the first.
 fn access_list(path: &Path) -> Result<(*mut ACL, *mut c_void), String> {
     let (mut list, mut owner) = (null_mut(), null_mut());
@@ -337,26 +431,7 @@ fn change(path: &Path, sid: PSID, rights: Option<u32>, inherit: bool) -> Result<
             path.display()
         ));
     }
-    let entry = EXPLICIT_ACCESS_W {
-        grfAccessPermissions: rights.unwrap_or(0),
-        grfAccessMode: if rights.is_some() {
-            GRANT_ACCESS
-        } else {
-            REVOKE_ACCESS
-        },
-        grfInheritance: if inherit {
-            OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE
-        } else {
-            0
-        },
-        Trustee: TRUSTEE_W {
-            pMultipleTrustee: null_mut(),
-            MultipleTrusteeOperation: NO_MULTIPLE_TRUSTEE,
-            TrusteeForm: TRUSTEE_IS_SID,
-            TrusteeType: TRUSTEE_IS_UNKNOWN,
-            ptstrName: sid.cast(),
-        },
-    };
+    let entry = entry(sid, rights, inherit);
     let mut new = null_mut();
     // SAFETY: the entry, the old list and the path outlive both calls. Both lists are Windows' own memory, freed once.
     let result = unsafe {
@@ -380,6 +455,29 @@ fn change(path: &Path, sid: PSID, rights: Option<u32>, inherit: bool) -> Result<
         return Err(cannot_change(path, result));
     }
     Ok(())
+}
+
+fn entry(sid: PSID, rights: Option<u32>, inherit: bool) -> EXPLICIT_ACCESS_W {
+    EXPLICIT_ACCESS_W {
+        grfAccessPermissions: rights.unwrap_or(0),
+        grfAccessMode: if rights.is_some() {
+            GRANT_ACCESS
+        } else {
+            REVOKE_ACCESS
+        },
+        grfInheritance: if inherit {
+            OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE
+        } else {
+            0
+        },
+        Trustee: TRUSTEE_W {
+            pMultipleTrustee: null_mut(),
+            MultipleTrusteeOperation: NO_MULTIPLE_TRUSTEE,
+            TrusteeForm: TRUSTEE_IS_SID,
+            TrusteeType: TRUSTEE_IS_UNKNOWN,
+            ptstrName: sid.cast(),
+        },
+    }
 }
 
 fn cannot_change(path: &Path, error: u32) -> String {
