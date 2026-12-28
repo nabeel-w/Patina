@@ -33,10 +33,11 @@ A second **reviewer** prompt reads each finished design and looks for gaps: a mi
 
 | Tool | What it does |
 | --- | --- |
+| `read_project` | Returns the model, its saved parameters and the requirements, with whether you approved them |
 | `read_docs` | Searches bundled PicoGK and ShapeKernel references |
 | `estimate` | Runs a formula from the verification library |
 | `propose_requirements` | Suggests changes to the requirements, which need your approval |
-| `write_model` | Creates or edits model code |
+| `write_model` | Creates or edits model code. It won't replace a model that the agent hasn't read as it is now |
 | `build` | Compiles and voxelises, returning errors or measurements |
 | `render` | Returns images from chosen angles and section cuts, for models that accept images |
 | `check` | Runs the checks for every approved requirement and returns each outcome with its values. Locations on the part are planned |

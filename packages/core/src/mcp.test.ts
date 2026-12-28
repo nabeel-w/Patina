@@ -580,6 +580,7 @@ test("patina mcp serves the tools over standard input and output, and stops when
   try {
     const { tools } = await client.listTools();
     expect(tools.map((tool) => tool.name)).toContain("build");
+    await client.callTool({ name: "read_project", arguments: {} });
     const written = await client.callTool({ name: "write_model", arguments: { code: "// changed\n" } });
     expect(written.isError).toBeFalsy();
     expect(await readFile(join(folder, "model", "Part.cs"), "utf8")).toBe("// changed\n");

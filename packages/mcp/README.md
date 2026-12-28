@@ -31,9 +31,10 @@ Codex also showed two weaknesses. It needed five tries to write the requirements
 
 | Tool | What it does |
 | --- | --- |
+| `read_project` | Shows the model's code, the values in `params.json`, and `requirements.yaml` with whether you approved it as it is |
 | `read_docs` | Searches the [PicoGK reference](../reference/README.md). Give an example's name to read its code. Ask for "template", or about `IDesign` or `Param`, to learn how a Patina model is written, with the example bracket. Ask for "requirements" to learn how `requirements.yaml` is written |
 | `propose_requirements` | Saves a proposed `requirements.yaml` for the user to approve. It never changes the approved file, and no tool can approve it. The file must say what the user needs that no check covers, under `not_covered` |
-| `write_model` | Creates or changes the one C# file in `model/`, as a whole file or as exact edits |
+| `write_model` | Creates or changes the one C# file in `model/`, as a whole file or as exact edits. It refuses to replace a model that the agent hasn't read as it is now, for example because you changed it |
 | `build` | Compiles and builds the model, with progress and cancelling. Returns compile errors with real PicoGK names, or the volume and size. The part goes to `.patina/last-build.stl` |
 | `check` | Builds the model and checks it against the approved `requirements.yaml`, with progress and cancelling. Each requirement passes, fails, is inconclusive or isn't checked yet, as Patina's code decides. It saves no version, but keeps the part for `render` |
 | `set_params` | Changes values in `params.json`. `null` goes back to the model's default |

@@ -4,10 +4,10 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type CallToolResult, McpServer, type ServerContext } from "@modelcontextprotocol/server";
 import { examplesFor, format, reference, search } from "@patina/reference";
-import { FINE_VOXEL_MM, formatErrors, parseRequirements, RequirementsStore } from "@patina/requirements";
+import { FINE_VOXEL_MM, formatErrors, hashText, parseRequirements, RequirementsStore } from "@patina/requirements";
 import { z } from "zod";
 import manifest from "../package.json" with { type: "json" };
-import { type ParameterValues, readParameters, setParameters, ToolError, writeModel } from "./project.ts";
+import { type ParameterValues, readModel, readParameters, setParameters, ToolError, writeModel } from "./project.ts";
 import { requirementsGuide } from "./requirements-guide.ts";
 
 export type Stage = "compile" | "build" | "measure";
@@ -224,12 +224,36 @@ const valuesText = (values: ParameterValues) => {
   return entries.length ? entries.map(([name, value]) => `${name}=${value}`).join(" ") : "the model's defaults";
 };
 
+/** Text from a file, without the marks at line ends that `printable` would show as damage. */
+const readable = (text: string) =>
+  text
+    .replace(/^\uFEFF/, "")
+    .replaceAll("\r\n", "\n")
+    .trimEnd();
+
+/** requirements.yaml, and whether the user approved it as it is. Only `patina review` can approve it. */
+async function describeRequirements(store: RequirementsStore): Promise<string[]> {
+  const link = await store.linkProblem();
+  if (link) return [`The requirements can't be read. ${link.problem} ${link.fix}`];
+  const text = await store.readApproved();
+  const state = await store.approvalState().catch(() => undefined); // A damaged history counts as not approved.
+  if (state?.state === "none") return ["There are no approved requirements yet."];
+  if (!text.trim())
+    return ["requirements.yaml is empty or gone, and the user didn't approve that. Ask them to run patina review."];
+  const heading =
+    state?.state === "approved" && state.hash === hashText(text)
+      ? "requirements.yaml, approved by the user:"
+      : "requirements.yaml, which the user has NOT approved as it is now. Ask them to run patina review, and don't rely on it:";
+  return [heading, "", readable(text)];
+}
+
 export function createServer({ project, core }: ServerOptions): McpServer {
   const server = new McpServer(
     { name: "patina", version: manifest.version },
     {
       instructions:
-        "Patina designs parts as C# models that use PicoGK. Before writing a new model, call read_docs with " +
+        "Patina designs parts as C# models that use PicoGK. Start with read_project, which shows the model and the " +
+        "requirements the project already has. Before writing a new model, call read_docs with " +
         '"template", and with "requirements" before proposing any. Then: write_model, build, read the numbers, change the model or set_params, and build again. ' +
         "Requirements change only when the user approves a proposal, and only Patina's checks can pass a design.",
     },
@@ -237,6 +261,41 @@ export function createServer({ project, core }: ServerOptions): McpServer {
   const example = exampleModel();
   const requirements = new RequirementsStore(project, { materials: materialIds() });
   let building = false;
+  /** The model as this agent last read or wrote it. One server serves one agent. */
+  let seenModel: string | undefined;
+
+  server.registerTool(
+    "read_project",
+    {
+      title: "Read the project",
+      description:
+        "Shows the project as it is now: the model's code, the values in params.json, and requirements.yaml with " +
+        "whether the user approved it. Call this first, and again if the user may have changed something. " +
+        "write_model won't replace a model that you haven't read.",
+      inputSchema: z.object({}),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    () =>
+      answer(async () => {
+        const model = await readModel(project);
+        const saved = await readParameters(project).then(valuesText, (error) => {
+          if (error instanceof ToolError) return error.message;
+          throw error;
+        });
+        const described = await describeRequirements(requirements);
+        const lines = model
+          ? [`The model, model/${model.file}:`, "", readable(model.text), ""]
+          : ["There is no model yet.", ""];
+        lines.push(`Parameter values: ${saved}.`, "", ...described, "");
+        lines.push(
+          model
+            ? "Next: keep what the user hasn't asked you to change, such as holes. Change the model with write_model or set_params, then build it."
+            : 'Next: propose requirements if there are none, then call read_docs with "template" and write the model.',
+        );
+        seenModel = model?.text;
+        return reply(lines);
+      }),
+  );
 
   server.registerTool(
     "read_docs",
@@ -353,8 +412,8 @@ export function createServer({ project, core }: ServerOptions): McpServer {
       title: "Write the model",
       description:
         'Creates or changes the project\'s one C# model file in model/. Give the whole file as "code", or ' +
-        '"edits" that each replace text appearing exactly once. Give "file", such as "Bracket.cs", only for a ' +
-        'new project. For a new model, read_docs "template" first. Then call build.',
+        '"edits" that each replace text appearing exactly once. Replacing the whole file needs read_project first, ' +
+        'so that nothing is lost. Give "file", such as "Bracket.cs", only for a new project. For a new model, read_docs "template" first. Then call build.',
       inputSchema: z.object({
         file: z.string().max(200).optional(),
         code: z.string().optional(),
@@ -367,7 +426,8 @@ export function createServer({ project, core }: ServerOptions): McpServer {
     },
     (change) =>
       answer(async () => {
-        const { file, text, created } = await writeModel(project, change);
+        const { file, text, created, allSeen } = await writeModel(project, change, seenModel);
+        if (allSeen) seenModel = text;
         const lines = text.split("\n").length;
         return reply([`${created ? "Created" : "Wrote"} model/${file} (${lines} lines).`, "Next: build it."]);
       }),

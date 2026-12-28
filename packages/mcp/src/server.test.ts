@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/client";
 import { type CallToolResult, InMemoryTransport } from "@modelcontextprotocol/server";
-import { checks } from "@patina/requirements";
+import { checks, hashText, RequirementsStore } from "@patina/requirements";
 import {
   type BuildRequest,
   type Built,
@@ -143,9 +143,10 @@ async function addModel(text = MODEL, file = "Bracket.cs") {
 const readModel = (file = "Bracket.cs") => readFile(join(project, "model", file), "utf8");
 
 describe("the tool list", () => {
-  test("offers all nine tools in the agent document, each described", async () => {
+  test("offers all ten tools in the agent document, each described", async () => {
     const { tools } = await client.listTools();
     expect(tools.map((tool) => tool.name)).toEqual([
+      "read_project",
       "read_docs",
       "propose_requirements",
       "write_model",
@@ -176,6 +177,8 @@ describe("the tool list", () => {
   test("every reply ends with a suggested next step", async () => {
     await addModel();
     const replies = [
+      await call("write_model", { code: MODEL }), // Refused, because the model hasn't been read yet.
+      await call("read_project"),
       await call("read_docs", { query: "offset" }),
       await call("write_model", { code: MODEL }),
       await call("build"),
@@ -403,7 +406,116 @@ describe("propose_requirements", () => {
   });
 });
 
+describe("read_project", () => {
+  async function approve(text: string) {
+    await writeFile(join(project, "requirements.yaml"), text);
+    const store = new RequirementsStore(project);
+    const result = await store.approveAsIs({ approvedBy: "user", shownTextHash: hashText(text) });
+    if (!result.ok) throw new Error(result.problem);
+  }
+
+  test("shows the model, the saved values and the approved requirements", async () => {
+    await addModel();
+    await approve(approved);
+    await writeFile(join(project, "params.json"), '{ "Thickness": 6 }');
+    const { text, isError } = await call("read_project");
+    expect(isError).toBe(false);
+    expect(text).toContain(`The model, model/Bracket.cs:\n\n${MODEL.trimEnd()}\n`);
+    expect(text).toContain("Parameter values: Thickness=6.");
+    expect(text).toContain(`requirements.yaml, approved by the user:\n\n${approved.trimEnd()}`);
+    expect(text).toContain("keep what the user hasn't asked you to change");
+  });
+
+  test("says so when a project is empty", async () => {
+    const { text, isError } = await call("read_project");
+    expect(isError).toBe(false);
+    expect(text).toContain("There is no model yet.");
+    expect(text).toContain("There are no approved requirements yet.");
+    expect(await readdir(project)).toEqual([]);
+  });
+
+  test("never calls requirements approved when the user hasn't approved them as they are", async () => {
+    await writeFile(join(project, "requirements.yaml"), approved);
+    expect((await call("read_project")).text).toContain("NOT approved");
+    await approve(approved);
+    expect((await call("read_project")).text).not.toContain("NOT approved");
+    await writeFile(join(project, "requirements.yaml"), looser);
+    expect((await call("read_project")).text).toContain("NOT approved");
+    await rm(join(project, "requirements.yaml"));
+    expect((await call("read_project")).text).toContain("empty or gone");
+    await writeFile(join(project, "requirements.yaml"), approved);
+    await writeFile(join(project, "requirements-history.jsonl"), "null\n", { flag: "a" });
+    expect((await call("read_project")).text).toContain("NOT approved");
+  });
+
+  test("still shows the model when params.json is damaged", async () => {
+    await addModel();
+    await writeFile(join(project, "params.json"), "{");
+    const { text } = await call("read_project");
+    expect(text).toContain("class Bracket");
+    expect(text).toContain("is not valid JSON");
+  });
+
+  test("never reads through a link", async () => {
+    const outside = await mkdtemp(join(tmpdir(), "patina-outside-"));
+    try {
+      await writeFile(join(outside, "Secret.cs"), "outside");
+      await writeFile(join(outside, "requirements.yaml"), "outside");
+      await symlink(join(outside, "requirements.yaml"), join(project, "requirements.yaml"));
+      const linked = await call("read_project");
+      expect(linked.text).toContain("is a link");
+      expect(linked.text).not.toContain("outside");
+      await mkdir(join(project, "model"));
+      await symlink(join(outside, "Secret.cs"), join(project, "model", "Bracket.cs"));
+      const model = await call("read_project");
+      expect(model.isError).toBe(true);
+      expect(model.text).not.toContain("outside");
+    } finally {
+      await rm(outside, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("write_model", () => {
+  test("won't replace a model that the agent hasn't read as it is now", async () => {
+    await addModel();
+    const other = "public class Other {}\n";
+    const blind = await call("write_model", { code: other });
+    expect(blind.isError).toBe(true);
+    expect(blind.text).toContain("Next: call read_project");
+    expect(await readModel()).toBe(MODEL);
+
+    await call("read_project");
+    expect((await call("write_model", { code: other })).isError).toBe(false);
+    expect((await call("write_model", { code: MODEL })).isError).toBe(false); // It wrote what it is replacing.
+
+    await addModel(`${MODEL}// The user's own change\n`);
+    expect((await call("write_model", { code: other })).isError).toBe(true);
+    expect(await readModel()).toContain("The user's own change");
+  });
+
+  test("an edit works without reading, but doesn't count as having seen the whole model", async () => {
+    await addModel();
+    const edit = (find: string, replace: string) => call("write_model", { edits: [{ find, replace }] });
+    expect((await edit("Thickness = 4", "Thickness = 6")).isError).toBe(false);
+    expect((await call("write_model", { code: MODEL })).isError).toBe(true);
+    await call("read_project");
+    await edit("Thickness = 6", "Thickness = 7");
+    expect((await call("write_model", { code: MODEL })).isError).toBe(false);
+  });
+
+  test("a model with Windows line endings can be read, edited over several lines, and keeps them", async () => {
+    await addModel(MODEL.replaceAll("\n", "\r\n"));
+    const { text } = await call("read_project");
+    expect(text).toContain(MODEL.trimEnd());
+    expect(text).not.toContain("\uFFFD");
+    const { isError } = await call("write_model", {
+      edits: [{ find: "IDesign\n{\n", replace: "IDesign\n{\n    // New\n" }],
+    });
+    expect(isError).toBe(false);
+    expect(await readModel()).toBe(MODEL.replace("{\n", "{\n    // New\n").replaceAll("\n", "\r\n"));
+  });
+
   test("creates the model in a new project", async () => {
     const { text, isError } = await call("write_model", { file: "Bracket.cs", code: MODEL });
     expect(isError).toBe(false);
@@ -413,6 +525,7 @@ describe("write_model", () => {
 
   test("replaces the whole file without needing its name", async () => {
     await addModel();
+    await call("read_project");
     await call("write_model", { code: "public class Other {}\n" });
     expect(await readModel()).toBe("public class Other {}\n");
   });
@@ -527,7 +640,8 @@ describe("write_model", () => {
 
   test("leaves no temporary files behind", async () => {
     await addModel();
-    await call("write_model", { code: MODEL.replace("4", "5") });
+    await call("read_project");
+    expect((await call("write_model", { code: MODEL.replace("4", "5") })).isError).toBe(false);
     expect(await readdir(join(project, "model"))).toEqual(["Bracket.cs"]);
   });
 });

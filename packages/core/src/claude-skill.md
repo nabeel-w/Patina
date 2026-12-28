@@ -5,11 +5,11 @@ description: Design, change, build and check physical parts in this Patina proje
 
 # Designing parts with Patina
 
-Patina turns a C# model that uses PicoGK into a part, and checks it against the user's requirements. Use the tools of the `patina` MCP server. The loop:
+Patina turns a C# model that uses PicoGK into a part, and checks it against the user's requirements. Use the tools of the `patina` MCP server. Start with `read_project`, which shows the model, its parameters and the approved requirements, and keep what the user hasn't asked you to change. Then follow this loop:
 
 1. **Clarify.** Ask about anything that changes the answer: loads and their direction, material, size, how it is mounted and how it is made. Turn the answers into requirements with `propose_requirements`, in the format below. Only the user can approve them, in their own terminal, with the `patina review` command that the reply gives. Tell them what you proposed and why, and give them that command. Don't run it for them: it doesn't work in your shell.
 2. **Estimate.** Use `estimate` for a first size, where a formula fits. An estimate is never a pass.
-3. **Write.** Call `read_docs` with "template" before the first model. Look up PicoGK names with `read_docs` instead of guessing. Then use `write_model`, with parameters for the sizes that are likely to change.
+3. **Write.** Call `read_docs` with "template" before the first model. Look up PicoGK names with `read_docs` instead of guessing. Then use `write_model`, which won't replace a model that you haven't read with `read_project`, with parameters for the sizes that are likely to change.
 4. **Build.** Use `build` with 0.5 mm voxels while the shape is changing.
 5. **Check.** Use `check`, and read the number, the limit and the position for each requirement that did not pass.
 6. **Look.** Use `render` to see that the shape is what the user asked for. It draws the part from the latest build or check, and says which one. After any change, build or check again before you render. Go through each thing under `not_covered`, because no check would notice if it was gone.
