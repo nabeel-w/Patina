@@ -17,7 +17,7 @@ public sealed class BlockTests : IDisposable
 
     private readonly string _folder = Directory.CreateTempSubdirectory("patina-test-").FullName;
 
-    public void Dispose() => Directory.Delete(_folder, recursive: true);
+    public void Dispose() => TemporaryFolder.Delete(_folder);
 
     /// <summary>A region with its real area and the length of all its edges.</summary>
     private sealed record Known(string Name, double AreaMm2, double EdgesMm, Func<Library, Voxels> Mark);

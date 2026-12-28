@@ -23,7 +23,7 @@ public sealed class PicoGKPart : IPrintablePart
         var library = new Library(voxelSizeMm);
         try
         {
-            var file = new OpenVdbFile(library, vdbPath);
+            using var file = new OpenVdbFile(library, vdbPath);
             if (file.nFieldCount() != 1 || file.eFieldType(0) != OpenVdbFile.EFieldType.Voxels)
                 throw new PartException("The voxel file must contain exactly one part.");
             var voxels = file.voxGet(0);

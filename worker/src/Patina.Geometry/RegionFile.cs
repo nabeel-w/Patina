@@ -14,7 +14,7 @@ internal static partial class RegionFile
         const string Unreadable = "The regions that the model marked can't be read.";
         try
         {
-            var file = new OpenVdbFile(library, path);
+            using var file = new OpenVdbFile(library, path);
             var count = file.nFieldCount();
             if (count is < 1 or > Most)
                 throw new PartException($"The model saved {count} regions. A part can have at most {Most}.");

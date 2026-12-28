@@ -18,7 +18,7 @@ public sealed class GeometryTests : IDisposable
 {
     private readonly string _folder = Directory.CreateTempSubdirectory("patina-test-").FullName;
 
-    public void Dispose() => Directory.Delete(_folder, recursive: true);
+    public void Dispose() => TemporaryFolder.Delete(_folder);
 
     [Fact]
     public void Uses_the_pinned_version_of_PicoGK()

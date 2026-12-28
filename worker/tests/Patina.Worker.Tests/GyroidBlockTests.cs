@@ -12,7 +12,7 @@ public sealed class GyroidBlockTests : IDisposable
 {
     private readonly string _folder = Directory.CreateTempSubdirectory("patina-test-").FullName;
 
-    public void Dispose() => Directory.Delete(_folder, recursive: true);
+    public void Dispose() => TemporaryFolder.Delete(_folder);
 
     // The box is given in cells, inside the rim, and isn't a whole number of half cells.
     [Theory]
