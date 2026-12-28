@@ -9,6 +9,9 @@ namespace Patina.Solver;
 /// </summary>
 public sealed class VoxelStressSolver : IStressSolver
 {
+    /// <summary>The most that may be left unbalanced, as a share of the load, where rounding allows no better.</summary>
+    public const double MostUnbalanced = 1e-5;
+
     public string Name => "Patina voxel solver";
 
     /// <summary>Goes up when the same problem could give another answer.</summary>
@@ -41,7 +44,7 @@ public sealed class VoxelStressSolver : IStressSolver
         cancel.ThrowIfCancellationRequested();
         var mesh = new ElementMesh(problem.Part, size, cancel);
         var element = new BrickElement(ratio);
-        var run = new StressRun(problem, mesh, element, options);
+        var run = new StressRun(problem, mesh, element, options, cancel);
         run.Solve(progress, cancel);
         return new StressSolution(problem, mesh, element, run.Movement)
         {

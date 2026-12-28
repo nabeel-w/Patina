@@ -21,8 +21,9 @@ public readonly record struct NodeSupport(Node Node, double? XMm, double? YMm, d
 public readonly record struct NodeForce(Node Node, double XN, double YN, double ZN);
 
 /// <param name="Tolerance">
-/// It stops when the forces that aren't balanced yet are this share of the load. This isn't the error of the stress, which
-/// mostly comes from the voxels.
+/// It stops when the forces that aren't balanced yet are this share of the load, counting what the supports push back with. In
+/// long, thin parts rounding alone leaves more, and up to <see cref="VoxelStressSolver.MostUnbalanced"/> is then accepted. This
+/// isn't the error of the stress, which mostly comes from the voxels.
 /// </param>
 /// <param name="MostIterations">It gives up after this many.</param>
 /// <param name="MostBytes">It doesn't start if it would need more memory than this. Null sets no limit.</param>

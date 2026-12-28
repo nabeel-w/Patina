@@ -121,16 +121,17 @@ Solvers sit behind one small interface inside the geometry worker, so one can be
 
 - **Each solid voxel is one eight-node brick.** A plain brick is too stiff when it bends, so ours can also bulge (Wilson, Taylor, Doherty and Ghaboussi, *Incompatible displacement models*, 1973). With two voxels through its depth, a cantilever is within 5% of beam theory.
 - **The matrix of the whole part is never stored.** All bricks are the same, so one is enough. It solves with conjugate gradients, on every processor core, and gives the same answer for any number of them.
-- **It never gives a doubtful answer.** If the forces don't balance, it stops with an error, which is not a judgement on the design.
+- **The part has to be held.** It checks every connected piece first, and stops if the supports let one slide or turn. Pieces that touch only along an edge count as separate, because they can turn there.
+- **The forces have to balance,** to a hundred-millionth of the load, or to a hundred-thousandth in long, thin parts where rounding allows no better. If they don't, it stops with an error, which is not a judgement on the design.
 - **Memory is estimated first,** and a run that needs more than is allowed doesn't start.
 
 Measured on Windows with 16 threads, on an L-shaped bracket of 60 × 30 × 60 mm:
 
 | Voxel size | Elements | Memory | Time |
 | --- | --- | --- | --- |
-| 1 mm | 20,520 | 3 MB | 0.5 s |
-| 0.5 mm | 164,160 | 22 MB | 3 s |
-| 0.25 mm | 1,313,280 | 168 MB | 50 s |
+| 1 mm | 20,520 | 3 MB | 0.6 s |
+| 0.5 mm | 164,160 | 23 MB | 3 s |
+| 0.25 mm | 1,313,280 | 179 MB | 54 s |
 
 These are single runs, and the memory is the estimate for the solver alone. [#49](https://github.com/nabeel-w/Patina/issues/49) measures all three systems.
 

@@ -22,7 +22,7 @@ public sealed class StressSolution
 
     public required int Iterations { get; init; }
 
-    /// <summary>The forces that aren't balanced, as a share of the load.</summary>
+    /// <summary>The forces that aren't balanced, as a share of the load and what the supports push back with.</summary>
     public required double Unbalanced { get; init; }
 
     public required TimeSpan Time { get; init; }

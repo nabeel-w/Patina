@@ -143,16 +143,82 @@ public class VoxelStressSolverTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void A_part_that_is_not_held_has_no_answer(bool hinged)
+    [InlineData("nothing", -1)]
+    [InlineData("nothing", 0)] // The loads balance, so the equations have an answer, but any other place would do as well.
+    [InlineData("an edge", -1)]
+    [InlineData("an edge", 0)]
+    [InlineData("a corner", 0)]
+    [InlineData("sliding", 0)]
+    public void A_part_that_can_move_has_no_answer(string heldBy, double pushN)
     {
-        // Nothing holds the first. The second is held along one edge, so it can swing.
         var part = Box(6, 3, 3);
-        NodeSupport[] supports = hinged ? [.. Nodes(part).Where(it => it is { X: 0, Z: 0 }).Select(Fixed)] : [];
-        var error = Assert.Throws<SolverException>(() =>
-            Solve(new StressProblem(part, Steel, supports, [.. OnEnd(part, 0, 0, -1)])));
-        Assert.Contains("didn't reach an answer", error.Message);
+        NodeSupport[] supports = heldBy switch
+        {
+            "an edge" => [.. Nodes(part).Where(it => it is { X: 0, Z: 0 }).Select(Fixed)],
+            "a corner" => [Fixed(new Node(0, 0, 0))],
+            "sliding" => [.. Nodes(part).Where(it => it.X == 0).Select(it => new NodeSupport(it, 0, 0, null))],
+            _ => [],
+        };
+        NodeForce[] forces = [.. OnEnd(part, 5, 0, pushN), new(new Node(0, 1, 0), -5, 0, 0)];
+        var error = Assert.Throws<SolverException>(() => Solve(new StressProblem(part, Steel, supports, forces)));
+        Assert.StartsWith("The supports don't hold the part still, so it can slide or turn.", error.Message);
+    }
+
+    [Fact]
+    public void Every_piece_has_to_be_held()
+    {
+        // Two blocks that touch only along an edge, so the second can swing. A third voxel row joins them.
+        VoxelGrid Blocks(bool joined) => Part(8, 3, 6, 1, (x, y, z) =>
+            (x < 4 && z < 3) || (x >= 4 && z >= 3) || (joined && y == 1 && x == 4 && z == 2));
+        StressProblem Problem(VoxelGrid part, params NodeSupport[] more) => new(
+            part, Steel, [.. Nodes(part).Where(it => it.X == 0 && it.Z <= 3).Select(Fixed), .. more], [new(new Node(8, 1, 6), 0, 0, -1)]);
+
+        var error = Assert.Throws<SolverException>(() => Solve(Problem(Blocks(joined: false))));
+        Assert.Contains("1 of 2 can slide or turn. The largest has 36 voxels, from (4, 0, 3) to (7, 2, 5).", error.Message);
+        Solve(Problem(Blocks(joined: true)));
+        // One more support is enough, because the edge does the rest.
+        Solve(Problem(Blocks(joined: false), new NodeSupport(new Node(8, 0, 6), null, null, 0)));
+    }
+
+    [Fact]
+    public void A_long_thin_strip_is_solved_although_rounding_is_near_the_limit()
+    {
+        // 100 × 1 × 1 mm steel with 1 N at the tip: δ = F L³ / (3 E I) = 20 mm. Far too much for a real strip, but still linear.
+        var part = Box(400, 4, 4, 0.25);
+        var solution = Solve(new StressProblem(
+            part, Steel, [.. Nodes(part).Where(it => it.X == 0).Select(Fixed)], [.. OnEnd(part, 0, 0, 1)]));
+        Assert.Equal(20, solution.MovementMm(new Node(400, 2, 2))!.Value.Z, 0.2);
+        Assert.Equal(-1, solution.SupportForceN.Z, 1e-4);
+        Assert.InRange(solution.Unbalanced, 0, VoxelStressSolver.MostUnbalanced);
+    }
+
+    [Fact]
+    public void A_support_that_moves_bends_the_part_with_the_right_force()
+    {
+        // The tip of a 50 mm strip is lifted by 1 mm. Every section carries the same force, 1 / (L³ / 3EI + 1.2 L / GA).
+        var part = Box(200, 4, 4, 0.25);
+        var solution = Solve(new StressProblem(
+            part, Steel,
+            [
+                .. Nodes(part).Where(it => it.X == 0).Select(Fixed),
+                .. Nodes(part).Where(it => it is { X: 200, Z: 2 }).Select(it => new NodeSupport(it, null, null, 1)),
+            ], []));
+        double Force(int section) => Enumerable.Range(0, solution.Elements)
+            .Where(it => solution.Voxel(it).X == section).Sum(it => solution.StressMPa(it).ZX * 0.25 * 0.25);
+        const double expected = 1 / ((50.0 * 50 * 50 / (3 * 200_000 * (1.0 / 12))) + (1.2 * 50 / (200_000 / 2.6)));
+        foreach (var section in new[] { 5, 100, 194 })
+            Assert.Equal(expected, Force(section), expected * 0.01);
+        Assert.Equal(Force(5), Force(194), expected * 1e-4);
+    }
+
+    [Fact]
+    public void Moving_every_support_by_the_same_amount_moves_the_part_without_stress()
+    {
+        var part = Box(20, 3, 3);
+        var solution = Solve(new StressProblem(
+            part, Steel, [.. Nodes(part).Where(it => it.X is 0 or 20).Select(it => new NodeSupport(it, 1, 2, 3))], []));
+        Assert.Equal(2, solution.MovementMm(new Node(10, 1, 1))!.Value.Y, 1e-6);
+        Assert.InRange(solution.StressMPa(90).VonMises, 0, 0.001);
     }
 
     [Fact]
@@ -171,10 +237,12 @@ public class VoxelStressSolverTests
         Assert.Equal(20, steps); // The first report. Nothing ran after it.
     }
 
-    [Fact]
-    public void Memory_is_estimated_before_starting()
+    [Theory]
+    [InlineData(false, 1.1)]
+    [InlineData(true, 1.5)] // Many pieces that touch along edges, which take more to check.
+    public void Memory_is_estimated_before_starting(bool inPieces, double most)
     {
-        var part = Part(60, 50, 40, 1, (x, y, z) => x < 20 || (x + y) % 5 != 0);
+        var part = Part(60, 50, 40, 1, (x, y, z) => x < 20 || ((inPieces ? x : z) + y) % 5 != 0);
         var estimate = Solver.Estimate(part);
         Assert.Equal(Places(60, 50, 40).Count(it => part[it.X, it.Y, it.Z]), estimate.Elements);
         Assert.Equal(Nodes(part).Count(it => Around(part, it) > 0), estimate.Nodes);
@@ -183,7 +251,7 @@ public class VoxelStressSolverTests
         var before = GC.GetTotalAllocatedBytes(true);
         Solve(problem, new SolverOptions(Threads: 1));
         var used = GC.GetTotalAllocatedBytes(true) - before;
-        Assert.InRange(used, estimate.Bytes * 0.95, estimate.Bytes * 1.1);
+        Assert.InRange(used, estimate.Bytes * 0.95, estimate.Bytes * most);
 
         var error = Assert.Throws<SolverException>(() => Solve(problem, new SolverOptions(MostBytes: 1_000_000)));
         Assert.Contains("and 0.001 GB is allowed", error.Message);

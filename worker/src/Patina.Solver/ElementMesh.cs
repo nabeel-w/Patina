@@ -49,6 +49,8 @@ internal sealed class ElementMesh
         RowStarts[^1] = element;
     }
 
+    public int CountY => _part.CountY;
+
     public int Nodes => _places.Length;
 
     public int Elements => _voxels.Length;
@@ -79,8 +81,9 @@ internal sealed class ElementMesh
         if (nodes * 3 > Array.MaxLength || elements * Edges > Array.MaxLength)
             throw new SolverException(Invariant($"A part with {elements:N0} voxels is too large to simulate. Use larger voxels."));
         var bytes =
-            nodes * (StressRun.Vectors * coordinates + sizeof(int) + 2 * sizeof(byte)) +
-            elements * (Edges + 1) * sizeof(int) +
+            // The last number of each is for the check that the part is held.
+            nodes * (StressRun.Vectors * coordinates + 2 * sizeof(byte) + sizeof(int) + sizeof(int)) +
+            elements * ((Edges + 1) * sizeof(int) + sizeof(int)) +
             2L * (part.CountX + 1) * (part.CountY + 1) * sizeof(int) +
             2L * part.CountY * part.CountZ * sizeof(int);
         return new SolverEstimate((int)elements, (int)nodes, bytes);
@@ -92,6 +95,13 @@ internal sealed class ElementMesh
         if (node.X < 0 || node.Y < 0 || node.Z < 0 || node.X > _part.CountX || node.Y > _part.CountY || node.Z > _part.CountZ)
             return -1;
         return Math.Max(-1, Array.BinarySearch(_places, node.X + (_part.CountX + 1) * (node.Y + (_part.CountY + 1) * node.Z)));
+    }
+
+    public Node Place(int node)
+    {
+        var (rest, x) = Math.DivRem(_places[node], _part.CountX + 1);
+        var (z, y) = Math.DivRem(rest, _part.CountY + 1);
+        return new Node(x, y, z);
     }
 
     public (int X, int Y, int Z) Voxel(int element)

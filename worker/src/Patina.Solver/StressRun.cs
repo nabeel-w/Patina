@@ -29,11 +29,13 @@ internal sealed class StressRun
     private readonly int[][] _rows; // Four groups. No two rows in a group share a node.
     private readonly double[] _sums;
 
+    // Load less what the part pushes back with. At a held node that is minus the force of the support.
     private readonly double[] _residual;
     private readonly double[] _direction;
     private readonly double[] _product;
+    private double _applied; // The squares of the applied forces, added up.
 
-    public StressRun(StressProblem problem, ElementMesh mesh, BrickElement element, SolverOptions options)
+    public StressRun(StressProblem problem, ElementMesh mesh, BrickElement element, SolverOptions options, CancellationToken cancel)
     {
         (_problem, _mesh, _options) = (problem, mesh, options);
         _threads = new ParallelOptions
@@ -46,13 +48,14 @@ internal sealed class StressRun
             _inverse[around] = 1 / (around * _stiffness[0]); // The diagonal of a cube is the same number 24 times.
         _held = new byte[mesh.Nodes];
         _rows = RowGroups(problem.Part, mesh);
-        _sums = new double[(mesh.Nodes + NodesInBlock - 1) / NodesInBlock * 2];
+        _sums = new double[(mesh.Nodes + NodesInBlock - 1) / NodesInBlock * 3];
         Movement = new double[mesh.Nodes * 3];
         _residual = new double[mesh.Nodes * 3];
         _direction = new double[mesh.Nodes * 3];
         _product = new double[mesh.Nodes * 3];
         foreach (var support in problem.Supports)
             Hold(support);
+        Holding.Check(mesh, _held, cancel);
     }
 
     public double[] Movement { get; }
@@ -63,42 +66,39 @@ internal sealed class StressRun
 
     public void Solve(IProgress<SolverProgress>? progress, CancellationToken cancel)
     {
-        var (size, energy) = FindResidual();
-        if (size == 0)
-            return; // Nothing pulls or pushes on a node that can move.
-        var start = size;
         for (var restart = 0; ; restart++)
         {
-            Descend(start, energy, progress, cancel);
-            // Rounding adds up in the residual that was kept along the way, so the end is measured again from the start.
-            (size, energy) = FindResidual();
-            Unbalanced = size / start;
-            if (Unbalanced <= _options.Tolerance * 2)
+            // Rounding adds up in the residual that is kept along the way, so it is worked out again from the movement.
+            var state = FindResidual();
+            var rounding = Rounding();
+            Unbalanced = state.Unbalanced;
+            // With no load but rounding, as when every support moves by the same amount, a share of the load means nothing.
+            var isNothing = state.Size <= rounding && state.Load <= rounding * 1000;
+            if (state.Size == 0 || isNothing || Unbalanced <= _options.Tolerance * 2
+                || (state.Size <= rounding && Unbalanced <= Math.Max(_options.Tolerance, VoxelStressSolver.MostUnbalanced)))
                 return;
-            if (restart == MostRestarts)
+            if (restart > MostRestarts)
                 throw NotSolved(Invariant(
                     $"It got stuck with {Unbalanced:0.#E+0} of the load not balanced, and needs {_options.Tolerance:0.#E+0}. "));
+            Descend(state, rounding, progress, cancel);
         }
     }
 
-    /// <summary>What the supports push with. Overwrites the work of the run, so call it last.</summary>
+    /// <summary>What the supports push with.</summary>
     public Triple SupportForce()
     {
-        Multiply(Movement, _product);
-        foreach (var force in _problem.Forces)
-            AddForce(_product, force, -1);
         var sum = new double[3];
         for (var node = 0; node < _held.Length; node++)
             for (var axis = 0; axis < 3; axis++)
                 if ((_held[node] >> axis & 1) != 0)
-                    sum[axis] += _product[node * 3 + axis];
+                    sum[axis] -= _residual[node * 3 + axis];
         return new Triple(sum[0], sum[1], sum[2]);
     }
 
-    private void Descend(double start, double energy, IProgress<SolverProgress>? progress, CancellationToken cancel)
+    private void Descend(State state, double rounding, IProgress<SolverProgress>? progress, CancellationToken cancel)
     {
         Array.Clear(_direction);
-        var turn = 0.0;
+        var (turn, start) = (0.0, state.Unbalanced);
         while (true)
         {
             cancel.ThrowIfCancellationRequested();
@@ -107,21 +107,21 @@ internal sealed class StressRun
                     $"It was stopped after {_options.MostIterations:N0} steps, with {Unbalanced:0.#E+0} of the load not balanced. "));
             Turn(turn);
             Multiply(_direction, _product);
-            var (stiffness, weight) = Curvature();
-            // Something that moves without any resistance isn't held.
-            if (!(stiffness > weight * 1e-14))
-                throw NotSolved("Part of it can move freely. ");
-            var step = energy / stiffness;
-            var (size, next) = Step(step);
-            if (!double.IsFinite(size) || !double.IsFinite(next))
+            var stiffness = Curvature();
+            // Only rounding could do this, because every piece is held.
+            if (!(stiffness > 0))
+                throw NotSolved("Part of it hardly resists the load. ");
+            var next = Step(state.Energy / stiffness);
+            if (!double.IsFinite(next.Size) || !double.IsFinite(next.Energy))
                 throw NotSolved("The numbers grew too large. ");
-            Unbalanced = size / start;
-            if (progress is not null && (Iterations % 20 == 0 || Unbalanced <= _options.Tolerance))
+            Unbalanced = next.Unbalanced;
+            var isDone = Unbalanced <= _options.Tolerance || next.Size <= rounding / 10;
+            if (progress is not null && (Iterations % 20 == 0 || isDone))
                 progress.Report(new SolverProgress(
-                    Iterations, Unbalanced, Math.Clamp(Math.Log(Unbalanced) / Math.Log(_options.Tolerance), 0, 1)));
-            if (Unbalanced <= _options.Tolerance)
+                    Iterations, Unbalanced, isDone ? 1 : Math.Clamp(Math.Log(Unbalanced / start) / Math.Log(_options.Tolerance / start), 0, 1)));
+            if (isDone)
                 return;
-            (turn, energy) = (next / energy, next);
+            (turn, state) = (next.Energy / state.Energy, next);
         }
     }
 
@@ -162,92 +162,121 @@ internal sealed class StressRun
         sum[node * 3 + 2] += sign * force.ZN;
     }
 
-    /// <summary>The forces that the movement doesn't balance yet: their size, and their product with the scaled ones.</summary>
-    private (double Size, double Energy) FindResidual()
+    /// <summary>How far it is.</summary>
+    /// <param name="Size">Of the forces that aren't balanced, on what is free to move.</param>
+    /// <param name="Energy">Those forces times the same ones scaled by the diagonal.</param>
+    /// <param name="Load">Of the forces that are applied and those of the supports.</param>
+    private readonly record struct State(double Size, double Energy, double Load)
+    {
+        public double Unbalanced => Size == 0 ? 0 : Size / Load;
+    }
+
+    private State FindResidual()
     {
         Multiply(Movement, _product);
         Array.Clear(_residual);
         foreach (var force in _problem.Forces)
             AddForce(_residual, force, 1);
-        var (size, energy) = InBlocks((from, to) =>
+        _applied = _residual.Sum(it => it * it);
+        var (size, energy, support) = InBlocks((from, to) =>
         {
-            var (a, b) = (0.0, 0.0);
-            for (var node = from; node < to; node++)
-                for (var axis = 0; axis < 3; axis++)
-                {
-                    var i = node * 3 + axis;
-                    _residual[i] = (_held[node] >> axis & 1) != 0 ? 0 : _residual[i] - _product[i];
-                    a += _residual[i] * _residual[i];
-                    b += _residual[i] * _residual[i] * _inverse[_mesh.Around[node]];
-                }
-            return (a, b);
+            for (var i = from * 3; i < to * 3; i++)
+                _residual[i] -= _product[i];
+            return Squares(from, to);
         });
-        return (Math.Sqrt(size), energy);
+        return new State(Math.Sqrt(size), energy, Math.Sqrt(_applied + support));
     }
 
-    /// <summary>direction = scaled residual + turn × direction. Held nodes have no residual, so they stay at 0.</summary>
+    private (double Free, double Scaled, double Held) Squares(int from, int to)
+    {
+        var (free, scaled, held) = (0.0, 0.0, 0.0);
+        for (var node = from; node < to; node++)
+        {
+            var square = 0.0;
+            for (var axis = 0; axis < 3; axis++)
+            {
+                var it = _residual[node * 3 + axis];
+                if ((_held[node] >> axis & 1) != 0)
+                    held += it * it;
+                else
+                    square += it * it;
+            }
+            free += square;
+            scaled += square * _inverse[_mesh.Around[node]];
+        }
+        return (free, scaled, held);
+    }
+
+    /// <summary>
+    /// What rounding can leave unbalanced. In a long, thin part the elements push on each other far harder than the load does,
+    /// and those forces cancel only to the last digit that a number can hold.
+    /// </summary>
+    private double Rounding()
+    {
+        // Every number in a row adds its own rounding, not only the one on the diagonal.
+        var row = _stiffness.Take(BrickElement.Size).Sum(Math.Abs);
+        var (squares, _, _) = InBlocks((from, to) =>
+        {
+            var sum = 0.0;
+            for (var node = from; node < to; node++)
+            {
+                var stiffness = _mesh.Around[node] * row;
+                for (var i = node * 3; i < node * 3 + 3; i++)
+                    sum += Movement[i] * stiffness * (Movement[i] * stiffness);
+            }
+            return (sum, 0, 0);
+        });
+        return Math.Sqrt(squares) * Math.Pow(2, -52);
+    }
+
+    /// <summary>direction = scaled residual + turn × direction, for what is free to move.</summary>
     private void Turn(double turn) => InBlocks((from, to) =>
     {
         for (var node = from; node < to; node++)
         {
             var inverse = _inverse[_mesh.Around[node]];
-            for (var i = node * 3; i < node * 3 + 3; i++)
-                _direction[i] = _residual[i] * inverse + turn * _direction[i];
+            for (var axis = 0; axis < 3; axis++)
+            {
+                var i = node * 3 + axis;
+                if ((_held[node] >> axis & 1) == 0)
+                    _direction[i] = _residual[i] * inverse + turn * _direction[i];
+            }
         }
         return default;
     });
 
-    /// <summary>direction × product, and what it would be if every node were on springs as stiff as the diagonal.</summary>
-    private (double Stiffness, double Weight) Curvature() => InBlocks((from, to) =>
+    private double Curvature() => InBlocks((from, to) =>
     {
-        var (a, b) = (0.0, 0.0);
-        for (var node = from; node < to; node++)
-        {
-            var diagonal = _mesh.Around[node] * _stiffness[0];
-            for (var i = node * 3; i < node * 3 + 3; i++)
-            {
-                a += _direction[i] * _product[i];
-                b += _direction[i] * _direction[i] * diagonal;
-            }
-        }
-        return (a, b);
-    });
+        var sum = 0.0;
+        for (var i = from * 3; i < to * 3; i++)
+            sum += _direction[i] * _product[i];
+        return (sum, 0, 0);
+    }).Item1;
 
-    private (double Size, double Energy) Step(double step)
+    private State Step(double step)
     {
-        var (size, energy) = InBlocks((from, to) =>
+        var (size, energy, support) = InBlocks((from, to) =>
         {
-            var (a, b) = (0.0, 0.0);
-            for (var node = from; node < to; node++)
+            for (var i = from * 3; i < to * 3; i++)
             {
-                var square = 0.0;
-                for (var axis = 0; axis < 3; axis++)
-                {
-                    if ((_held[node] >> axis & 1) != 0)
-                        continue;
-                    var i = node * 3 + axis;
-                    Movement[i] += step * _direction[i];
-                    _residual[i] -= step * _product[i];
-                    square += _residual[i] * _residual[i];
-                }
-                a += square;
-                b += square * _inverse[_mesh.Around[node]];
+                Movement[i] += step * _direction[i];
+                _residual[i] -= step * _product[i];
             }
-            return (a, b);
+            return Squares(from, to);
         });
-        return (Math.Sqrt(size), energy);
+        return new State(Math.Sqrt(size), energy, Math.Sqrt(_applied + support));
     }
 
-    private (double, double) InBlocks(Func<int, int, (double, double)> work)
+    private (double, double, double) InBlocks(Func<int, int, (double, double, double)> work)
     {
-        var blocks = _sums.Length / 2;
+        var blocks = _sums.Length / 3;
         Parallel.For(0, blocks, _threads, block =>
-            (_sums[block * 2], _sums[block * 2 + 1]) =
+            (_sums[block * 3], _sums[block * 3 + 1], _sums[block * 3 + 2]) =
                 work(block * NodesInBlock, Math.Min(_mesh.Nodes, (block + 1) * NodesInBlock)));
-        var (a, b) = (0.0, 0.0);
+        var (a, b, c) = (0.0, 0.0, 0.0);
         for (var block = 0; block < blocks; block++)
-            (a, b) = (a + _sums[block * 2], b + _sums[block * 2 + 1]);
-        return (a, b);
+            (a, b, c) = (a + _sums[block * 3], b + _sums[block * 3 + 1], c + _sums[block * 3 + 2]);
+        return (a, b, c);
     }
 
     private static int[][] RowGroups(VoxelGrid part, ElementMesh mesh)
