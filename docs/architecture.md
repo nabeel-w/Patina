@@ -96,9 +96,20 @@ limits:
 - **Time** covers the whole build, from compiling to the finished STL.
 - **Memory** is checked every 25 ms, or every 100 ms on Linux, so a fast allocation can go over the limit briefly before it is stopped. On macOS and Linux it includes programs that the model starts. On Windows it covers only the model's own process.
 - **Everything stops together.** On macOS and Linux the runner has its own process group, which is stopped whenever a build ends, for any reason. A program that moves itself to another group, and whose parent has already ended, would escape that. The macOS sandbox prevents it by not allowing new programs at all.
-- **Size is checked first.** Each model declares the largest box it can fill with `[MaxSize(x, y, z)]`. Before running anything, the worker works out how many voxels that box could hold. It refuses if they would not fit in the memory limit even for a plain solid, at 12 bytes each, and suggests a voxel size with more room, at 40 bytes each. A finished part larger than its declared size is an error.
+- **Size is checked first.** Each model declares the largest box it can fill with `[MaxSize(x, y, z)]`. Before running anything, the worker works out how many voxels that box could hold. It refuses if they would not fit in the memory limit even for a plain solid, at 9 bytes each, and suggests a voxel size with more room, at 40 bytes each. A finished part larger than its declared size is an error.
 
-These figures come from 100 mm cubes at 0.25 mm. Building took 9 bytes for each voxel of a solid, 14 for a lattice and 38 for four lattices joined together. Measuring took 12 for the solid and up to 150 for a very fine lattice, so a build that passes the first check may still reach the memory limit. See [#101](https://github.com/nabeel-w/Patina/issues/101).
+Peak memory for each voxel in the largest box, at 0.25 mm on one Apple Silicon Mac:
+
+| Part | Building | Measuring | Measuring, with the wall and gap checks |
+| --- | --- | --- | --- |
+| Solid cube, 100 mm | 10.2 bytes | 7.5 | |
+| Solid cube, 200 mm | 9.1 | 5.5 | |
+| Sphere, 100 mm across | 1.7 | 2.6 | |
+| Gyroid cube, 10 mm cells and 1.6 mm walls, 100 mm | 15 | 34 | 54 |
+| The same with 5 mm cells and 1 mm walls | 15 | 61 | 94 |
+| Four gyroids joined together, 100 mm | 41 | 30 | |
+
+So a detailed part that passes the first check may still reach the memory limit. A rounded or mostly empty part can need far less than a solid block, and is [refused although it would fit](https://github.com/nabeel-w/Patina/issues/130).
 
 What a model prints is returned as a log and is never treated as a result.
 
