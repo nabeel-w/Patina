@@ -46,6 +46,8 @@ export function requirementsGuide(materials: string[]): string {
   return [
     "How to write requirements.yaml. Give the whole file to propose_requirements. Only the user can approve it.",
     "",
+    "An example. Its sizes and limits belong to another part, not to this project:",
+    "",
     REQUIREMENTS_EXAMPLE,
     "Checks that Patina runs:",
     ...BUILT_CHECKS.map(describeCheck),
