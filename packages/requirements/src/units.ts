@@ -5,9 +5,14 @@
 // Values are converted to Patina's working units: mm, N, MPa and kg (see AGENTS.md), with angles
 // in degrees and stiffness in N/mm. Factors are exact definitions, from NIST Special Publication
 // 811 (2008), appendix B, unless a comment says otherwise.
+//
+// Temperatures are kept in °C, because the heat solver takes them in °C, and a temperature unit has an
+// offset as well as a factor. Heat flows are in W, and heat transfer coefficients in W/(m² K), which is
+// what the heat solver takes. NIST SP 811 gives the °F and K conversions in sections 4.2.1.1 and B.9.
 import { didYouMean } from "./suggest.ts";
 
-export type Dimension = "length" | "mass" | "force" | "stress" | "angle" | "stiffness" | "ratio";
+export type Dimension =
+  "length" | "mass" | "force" | "stress" | "angle" | "stiffness" | "temperature" | "power" | "heatTransfer" | "ratio";
 
 /** The unit every value of a dimension is converted to. Ratios have no unit. */
 export const workingUnits: Record<Dimension, string> = {
@@ -17,6 +22,9 @@ export const workingUnits: Record<Dimension, string> = {
   stress: "MPa",
   angle: "deg",
   stiffness: "N/mm",
+  temperature: "degC",
+  power: "W",
+  heatTransfer: "W/(m^2*K)",
   ratio: "",
 };
 
@@ -28,6 +36,9 @@ export const dimensionNames: Record<Dimension, string> = {
   stress: "a stress or pressure",
   angle: "an angle",
   stiffness: "a stiffness",
+  temperature: "a temperature",
+  power: "a heat flow",
+  heatTransfer: "a heat transfer coefficient",
   ratio: "a plain number",
 };
 
@@ -53,14 +64,28 @@ const factors: Record<Exclude<Dimension, "ratio">, Record<string, number>> = {
   },
   angle: { deg: 1, rad: 180 / Math.PI },
   stiffness: { "N/mm": 1, "kN/mm": 1000, "N/m": 1e-3, "lbf/in": poundForce / inch },
+  temperature: { degC: 1, "°C": 1, K: 1, degF: 5 / 9, "°F": 5 / 9 },
+  power: { mW: 1e-3, W: 1, kW: 1000 },
+  heatTransfer: { "W/(m^2*K)": 1, "W/(m²·K)": 1, "W/m^2K": 1, "W/m²K": 1 },
 };
+
+/** Added after the factor, for the units that don't start at the same zero as °C. */
+const offsets: Record<string, number> = {
+  K: -273.15,
+  degF: (-32 * 5) / 9,
+  "°F": (-32 * 5) / 9,
+};
+
+/** The coldest temperature there is, in °C: absolute zero. */
+export const ABSOLUTE_ZERO_C = -273.15;
 
 /** Units accepted for a dimension, in the order they are suggested. */
 export function unitsFor(dimension: Dimension): string[] {
   return dimension === "ratio" ? [] : Object.keys(factors[dimension]);
 }
 
-export type UnitLookup = { ok: true; factor: number } | { ok: false; problem: string; fix: string };
+/** A value in the unit times `factor`, plus `offset`, is the value in the working unit. */
+export type UnitLookup = { ok: true; factor: number; offset: number } | { ok: false; problem: string; fix: string };
 
 /** Finds the factor that converts `unit` to the working unit of `dimension`, or explains why it can't. */
 export function lookupUnit(unit: string, dimension: Dimension): UnitLookup {
@@ -75,7 +100,7 @@ export function lookupUnit(unit: string, dimension: Dimension): UnitLookup {
   const factorIn = (it: Exclude<Dimension, "ratio">) =>
     Object.hasOwn(factors[it], unit) ? factors[it][unit] : undefined;
   const factor = factorIn(dimension);
-  if (factor !== undefined) return { ok: true, factor };
+  if (factor !== undefined) return { ok: true, factor, offset: dimension === "temperature" ? (offsets[unit] ?? 0) : 0 };
 
   const allowed = unitsFor(dimension);
   const otherDimension = (Object.keys(factors) as Exclude<Dimension, "ratio">[]).find(
@@ -84,7 +109,7 @@ export function lookupUnit(unit: string, dimension: Dimension): UnitLookup {
   if (otherDimension) {
     return {
       ok: false,
-      problem: `"${unit}" is a unit of ${otherDimension}, but this value is ${dimensionNames[dimension]}.`,
+      problem: `"${unit}" is a unit of ${dimensionNames[otherDimension].replace(/^an? /, "")}, but this value is ${dimensionNames[dimension]}.`,
       fix: `Use one of: ${allowed.join(", ")}.`,
     };
   }
@@ -104,10 +129,13 @@ export function toWorkingUnit(value: number, unit: string, dimension: Dimension)
   }
   const found = lookupUnit(unit, dimension);
   if (!found.ok) throw new Error(`${found.problem} ${found.fix}`);
-  return value * found.factor;
+  return value * found.factor + found.offset;
 }
 
 /** Converts a value in the working unit back to another unit of the same dimension. */
 export function fromWorkingUnit(value: number, unit: string, dimension: Dimension): number {
-  return value / toWorkingUnit(1, unit, dimension);
+  if (dimension === "ratio") return toWorkingUnit(value, unit, dimension);
+  const found = lookupUnit(unit, dimension);
+  if (!found.ok) throw new Error(`${found.problem} ${found.fix}`);
+  return (value - found.offset) / found.factor;
 }

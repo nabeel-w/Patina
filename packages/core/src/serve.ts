@@ -20,7 +20,7 @@ import { formatErrors, RequirementsStore } from "@patina/requirements";
 import { readSliders, workFor } from "./app-work.ts";
 import { runBuild, UsageError } from "./build.ts";
 import { readLastBuild } from "./mcp.ts";
-import { chunksOf, PartMeshError, readPart, readStress, simplify } from "./part-mesh.ts";
+import { chunksOf, PartMeshError, readPart, readStress, readTemperature, simplify } from "./part-mesh.ts";
 import { compareInApp, readProject, versionDetail, watchProject } from "./project-view.ts";
 import { parseReview, reviewInWindow, type WindowReviewStep } from "./review.ts";
 import { readSettings, type SettingsDeps, saveDefaults } from "./settings.ts";
@@ -153,6 +153,9 @@ export function handlersFor(
         meshes.set(stressId, it.chunks);
         return { load: it.load, highestMpa: it.highestMpa, id: stressId, chunks: it.chunks.length };
       });
+      const heat = await readTemperature(project, version, shown, mesh.triangles);
+      const temperature = heat && { ...heat, id: `${id}.${++meshCount}`, chunks: heat.chunks.length };
+      if (heat && temperature) meshes.set(temperature.id, heat.chunks);
       // Only the latest few parts are kept, so that a window that asks again and again can't fill the memory.
       const parts = [...new Set([...meshes.keys()].map((it) => it.split(".")[0]))].slice(0, -KEPT_MESHES);
       for (const key of [...meshes.keys()]) if (parts.includes(key.split(".")[0])) meshes.delete(key);
@@ -167,6 +170,7 @@ export function handlersFor(
         fullTriangles: mesh.triangles,
         ...(madeBy ? { madeBy } : {}),
         stress,
+        ...(temperature ? { temperature } : {}),
       };
     },
     "version.compare": async ({ from, to }) => compareInApp(project, from, to),

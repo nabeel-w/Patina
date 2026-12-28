@@ -113,6 +113,18 @@ export const PartMesh = z.union([
         }),
       )
       .max(100),
+    /**
+     * The temperature on the triangles shown, from the heat in requirements.yaml (#57), fetched and laid out like the stress,
+     * in °C. Missing if the heat wasn't simulated. Only a picture.
+     */
+    temperature: z
+      .object({
+        lowestCelsius: z.number(),
+        highestCelsius: z.number(),
+        id: z.string().max(100),
+        chunks: z.number().int().nonnegative(),
+      })
+      .optional(),
   }),
   z.object({ problem: z.string() }),
 ]);

@@ -10,7 +10,7 @@ import { RequirementsPanel } from "@/components/requirements-panel.tsx";
 import { type ReviewApi, ReviewPanel } from "@/components/review-panel.tsx";
 import { type SettingsApi, SettingsPanel } from "@/components/settings-panel.tsx";
 import { VersionsPanel } from "@/components/versions-panel.tsx";
-import { type LoadedPart, type Place, Viewer } from "@/components/viewer.tsx";
+import { type LoadedPart, type LockedRange, type Place, Viewer } from "@/components/viewer.tsx";
 import { type CoreState, Session } from "@/lib/session.ts";
 import {
   approveChange,
@@ -22,7 +22,7 @@ import {
   tauriBridge,
   terminalBridge,
 } from "@/lib/tauri.ts";
-import { decodeChunks, decodeStress, type Stress } from "@/lib/view.ts";
+import { decodeChunks, decodeField, type Field, type FieldKind } from "@/lib/view.ts";
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const CLOSED: CoreState = { status: "closed" };
@@ -45,19 +45,29 @@ async function fetchPart(
     return chunks;
   };
   const positions = decodeChunks(await pieces(mesh.id, mesh.chunks), mesh.triangles);
-  const stress: Stress[] = [];
+  const fields: Field[] = [];
   for (const it of mesh.stress)
-    stress.push({
-      load: it.load,
-      highestMpa: it.highestMpa,
-      ...decodeStress(await pieces(it.id, it.chunks), mesh.triangles),
+    fields.push({
+      kind: "stress",
+      name: it.load,
+      lowest: 0,
+      highest: it.highestMpa,
+      ...decodeField(await pieces(it.id, it.chunks), mesh.triangles, "stress"),
+    });
+  if (mesh.temperature)
+    fields.push({
+      kind: "temperature",
+      name: "",
+      lowest: mesh.temperature.lowestCelsius,
+      highest: mesh.temperature.highestCelsius,
+      ...decodeField(await pieces(mesh.temperature.id, mesh.temperature.chunks), mesh.triangles, "temperature"),
     });
   return {
     positions,
     box: { min: mesh.min, max: mesh.max },
     cellMm: mesh.cellMm,
     fullTriangles: mesh.fullTriangles,
-    stress,
+    fields,
     ...(mesh.madeBy ? { madeBy: mesh.madeBy } : {}),
   };
 }
@@ -223,9 +233,15 @@ export function Workbench() {
   const [side, setSide] = useState<"requirements" | "parameters">("requirements");
   /** Two versions side by side, or a reason they can't be. */
   const [compared, setCompared] = useState<VersionComparison>();
-  /** One stress range for both parts, while comparing, when the person locks it. */
-  const [range, setRange] = useState<[number, number]>();
-  const locked = useMemo(() => ({ range, lock: setRange }), [range]);
+  /** One range for both parts, of one kind of value, while comparing, when the person locks it. */
+  const [range, setRange] = useState<{ range: [number, number]; kind: FieldKind }>();
+  const locked: LockedRange = useMemo(
+    () => ({
+      ...range,
+      lock: (it?: [number, number], kind?: FieldKind) => setRange(it && kind ? { range: it, kind } : undefined),
+    }),
+    [range],
+  );
   // Made once for each comparison, so that the viewers don't fetch their parts again on every change.
   const loaders = useMemo(
     () =>

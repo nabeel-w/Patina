@@ -138,3 +138,28 @@ test("says when something else than the part can have changed the numbers", () =
     `Patina voxel solver 2, and this part with ${solver},`,
   );
 });
+
+test("the heat is one more line, and one without an answer says nothing about the design", () => {
+  const heat = {
+    solver: "Patina voxel heat solver 1",
+    voxelSizeMm: 0.5,
+    comparedWithMm: 1,
+    hottestCelsius: { value: 68.43, atMm: { x: 60, y: 5, z: 5 }, region: "tip", regionMm: 0.1 },
+  };
+  expect(describeSimulations([], heat)).toEqual([
+    "heat: highest temperature 68.4 degC at (60.0, 5.0, 5.0) mm, at region tip.",
+  ]);
+  expect(
+    describeSimulations([solved], { ...heat, doubts: ["Highest temperature: it depends on the voxels."] })[1],
+  ).toBe(
+    "heat: highest temperature 68.4 degC at (60.0, 5.0, 5.0) mm, at region tip. Highest temperature: it depends on the voxels.",
+  );
+  const { hottestCelsius, ...unread } = heat;
+  expect(describeSimulations([], unread)).toEqual([
+    "heat: solved, but there was no time left to read where it is hottest.",
+  ]);
+  const [line] = describeSimulations([], { ...unread, error: "Nothing sets the temperature." });
+  expect(line).toBe(
+    "heat: error, no answer. Nothing sets the temperature. This says nothing about whether the design stays cool enough.",
+  );
+});

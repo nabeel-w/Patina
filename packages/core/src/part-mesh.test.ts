@@ -2,7 +2,16 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CHUNK_BYTES, chunksOf, PartMeshError, readPart, readStress, shownStress, simplify } from "./part-mesh.ts";
+import {
+  CHUNK_BYTES,
+  chunksOf,
+  PartMeshError,
+  readPart,
+  readStress,
+  readTemperature,
+  shownStress,
+  simplify,
+} from "./part-mesh.ts";
 import { boundsOf, type Mesh } from "./stl.ts";
 
 let folder: string;
@@ -215,4 +224,31 @@ test("a version's stress is listed in its stress.json, and a broken list shows n
   expect(await readStress(folder, 1, shown, 2)).toEqual([]);
   await writeFile(join(version, "stress.json"), "not json");
   expect(await readStress(folder, 1, shown, 2)).toEqual([]);
+});
+
+test("the temperature comes with the last build and with a version, and a file that doesn't fit shows none", async () => {
+  const shown = { mesh: { positions: new Float32Array(18), triangles: 2 } };
+  const kept = { file: "temperature.bin", triangles: 2, lowestCelsius: 20, highestCelsius: 68 };
+  await mkdir(join(folder, ".patina"));
+  await writeFile(
+    join(folder, ".patina", "last-build.json"),
+    JSON.stringify({ ...JSON.parse(record([])), temperature: kept }),
+  );
+  await writeFile(join(folder, ".patina", "last-build-temperature.bin"), stressFile([20, 68], [0, 1]));
+  const last = await readTemperature(folder, undefined, shown, 2);
+  expect(last).toMatchObject({ lowestCelsius: 20, highestCelsius: 68 });
+  const bytes = Buffer.concat((last?.chunks ?? []).map((it) => Buffer.from(it, "base64")));
+  expect([bytes.readFloatLE(0), bytes.readFloatLE(4), bytes[8], bytes[9]]).toEqual([20, 68, 0, 1]);
+  expect(await readTemperature(folder, undefined, shown, 3)).toBeUndefined();
+
+  const version = join(folder, "versions", "0001");
+  await mkdir(version, { recursive: true });
+  expect(await readTemperature(folder, 1, shown, 2)).toBeUndefined();
+  await writeFile(join(version, "temperature.bin"), stressFile([30, 40], [0, 0]));
+  await writeFile(join(version, "temperature.json"), JSON.stringify(kept));
+  expect((await readTemperature(folder, 1, shown, 2))?.highestCelsius).toBe(68);
+  await writeFile(join(version, "temperature.json"), JSON.stringify({ ...kept, file: "../elsewhere.bin" }));
+  expect(await readTemperature(folder, 1, shown, 2)).toBeUndefined();
+  await writeFile(join(version, "temperature.json"), "not json");
+  expect(await readTemperature(folder, 1, shown, 2)).toBeUndefined();
 });

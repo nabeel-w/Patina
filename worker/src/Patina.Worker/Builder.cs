@@ -91,6 +91,7 @@ public static class Builder
             var (vdbPath, stlPath) = Publish(vdb, stl, request.OutputFolder);
             var stressFields = PublishFields(found.Fields, measured, request.OutputFolder);
             var simulations = PublishSimulations(found.Simulations, measured, request.OutputFolder);
+            var temperatures = PublishTemperatures(found.Temperatures, measured, request.OutputFolder);
             return new BuildResult
             {
                 VolumeMm3 = found.VolumeMm3,
@@ -109,6 +110,8 @@ public static class Builder
                 Checks = found.Checks,
                 StressFields = stressFields.Count == 0 ? null : stressFields,
                 Simulations = simulations.Count == 0 ? null : simulations,
+                TemperatureField = temperatures,
+                Heat = found.Heat,
                 Log = log,
             };
         }
@@ -184,6 +187,23 @@ public static class Builder
             File.Move(Path.Combine(from, it.FileName), target);
             return new StressFieldFile { Load = it.Load, Path = target, Triangles = it.Triangles, HighestMpa = it.HighestMpa };
         })];
+    }
+
+    /// <summary>Moves the temperatures beside the part, replacing any from an earlier build in the same folder.</summary>
+    private static TemperatureFieldFile? PublishTemperatures(Measurement.TemperatureFile? found, string from, string folder)
+    {
+        var target = Path.Combine(folder, Measurement.TemperatureName);
+        File.Delete(target);
+        if (found is null)
+            return null;
+        File.Move(Path.Combine(from, Measurement.TemperatureName), target);
+        return new TemperatureFieldFile
+        {
+            Path = target,
+            Triangles = found.Triangles,
+            LowestCelsius = found.LowestCelsius,
+            HighestCelsius = found.HighestCelsius,
+        };
     }
 
     private static List<SimulationRun> PublishSimulations(IReadOnlyList<SimulationRun> runs, string from, string folder)
