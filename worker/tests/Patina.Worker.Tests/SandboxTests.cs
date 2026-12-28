@@ -33,7 +33,8 @@ public class SandboxTests
         { "move a file out", "System.IO.File.WriteAllText(\"x\", \"x\"); System.IO.File.Move(\"x\", \"VERSION/escaped\");" },
         { "change its own code", "System.IO.File.AppendAllText(typeof(IDesign).Assembly.Location, \"\");" },
         { "start another program", "System.Diagnostics.Process.Start(\"/usr/bin/true\");" },
-        { "start itself again", "System.Diagnostics.Process.Start(Environment.ProcessPath);" },
+        // Its output goes elsewhere. Otherwise the copy sometimes adds a line to the log before the build ends.
+        { "start itself again", "System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath) { RedirectStandardOutput = true });" },
         { "copy itself", $"{Libc} int fork(); var id = fork(); if (id == 0) System.Diagnostics.Process.GetCurrentProcess().Kill(); if (id < 0) throw new Exception();" },
         { "signal the worker", $"{Libc} int kill(int id, int signal); {Libc} int getppid(); if (kill(getppid(), 0) != 0) throw new Exception();" },
         { "list other programs", $"{Libc} int proc_listallpids(int[] ids, int size); if (proc_listallpids(new int[9999], 9999 * 4) <= 0) throw new Exception();" },

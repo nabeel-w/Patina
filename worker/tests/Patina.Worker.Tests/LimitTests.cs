@@ -104,19 +104,20 @@ public class LimitTests
     {
         await using var worker = await WorkerProcess.Start();
 
-        // A 40 mm cube at 0.01 mm is 64,000 million voxels. 4096 MiB allows 358 million at 12 bytes each.
+        // A 40 mm cube at 0.01 mm is 64,000 million voxels. 4096 MiB allows 477 million at 9 bytes each.
         // At 40 bytes it holds 107.4 million, and the cube root of 64,000 / 107.4 is 8.4, which suggests 0.0842 mm.
         var response = await worker.Ask(Methods.Build, worker.Request(Models.WithBuild("while (true) { }"), 0.01));
 
         Assert.Equal(FailureKind.TooLarge, response.Error!.Data!.Kind);
         Assert.Contains("64,000 million", response.Error.Message);
-        Assert.Contains("358 million", response.Error.Message);
+        Assert.Contains("477 million", response.Error.Message);
         Assert.Contains("0.085 mm or more", response.Error.Message);
     }
 
     [Theory]
     [InlineData(100, 0.2)] // A solid of this size needs about 1.5 GB, so it must not be refused.
     [InlineData(100, 0.15)]
+    [InlineData(194, 0.25)] // The largest that we built with 4096 MiB. It needed 4085.
     public void Sizes_that_could_fit_are_allowed(double side, double voxelSizeMm)
     {
         SizeLimit.CheckVoxelCount(new MaxSize(side, side, side), voxelSizeMm, 4096);

@@ -63,7 +63,8 @@ public sealed class Bracket : IDesign
         var part = Box(lib, new(0, 0, 0), new(60, 40, Plate));       // base plate
         part.BoolAdd(Box(lib, new(0, 0, 0), new(Plate, 40, 60)));    // upright plate
 
-        var web = Box(lib, new(Plate, 0, Plate), new(35, 40, 35));   // lattice-filled web
+        // Lattice-filled web. It starts 1 mm inside the plates, because shapes that only touch stay separate pieces.
+        var web = Box(lib, new(Plate - 1, 0, Plate - 1), new(35, 40, 35));
         web.IntersectImplicit(new Gyroid(Cell, Wall));
         part.BoolAdd(web);
         return part;
@@ -80,7 +81,7 @@ public sealed class Bracket : IDesign
 1. **Compiles** the file. The model can use .NET, PicoGK and `Patina.Sdk`, and nothing else of ours. Reference assemblies are copied into `refs/` next to the worker. Calls that a model has no use for are [refused here](#running-generated-code-safely).
 2. **Reads the parameters** from the compiler's view of the code, and checks names and limits. Nothing has run yet, so a model can't misreport them. This is why a parameter must start with a constant.
 3. **Runs** the model in a new `patina-runner` process, which saves the voxels to a VDB file. That process starts with an almost empty environment, so it can't see keys or tokens.
-4. **Measures** that file in a second, short-lived copy of the worker, which also writes the STL. The file comes from generated code and is read by native code, so a corrupt one could crash whatever opens it. Only our code runs in that copy, so a model can't report its own results.
+4. **Measures** that file in a second, short-lived copy of the worker, which also writes the STL and [checks the part](verification.md#checking-a-part) against any requirements. The file comes from generated code and is read by native code, so a corrupt one could crash whatever opens it. Only our code runs in that copy, so a model can't report its own results.
 
 ### Limits
 
@@ -95,9 +96,20 @@ limits:
 - **Time** covers the whole build, from compiling to the finished STL.
 - **Memory** is checked every 25 ms, or every 100 ms on Linux, so a fast allocation can go over the limit briefly before it is stopped. On macOS and Linux it includes programs that the model starts. On Windows it covers only the model's own process.
 - **Everything stops together.** On macOS and Linux the runner has its own process group, which is stopped whenever a build ends, for any reason. A program that moves itself to another group, and whose parent has already ended, would escape that. The macOS sandbox prevents it by not allowing new programs at all.
-- **Size is checked first.** Each model declares the largest box it can fill with `[MaxSize(x, y, z)]`. Before running anything, the worker works out how many voxels that box could hold. It refuses if they would not fit in the memory limit even for a plain solid, at 12 bytes each, and suggests a voxel size with more room, at 40 bytes each. A finished part larger than its declared size is an error.
+- **Size is checked first.** Each model declares the largest box it can fill with `[MaxSize(x, y, z)]`. Before running anything, the worker works out how many voxels that box could hold. It refuses if they would not fit in the memory limit even for a plain solid, at 9 bytes each, and suggests a voxel size with more room, at 40 bytes each. A finished part larger than its declared size is an error.
 
-These figures come from 100 mm cubes at 0.25 mm. Building took 9 bytes for each voxel of a solid, 14 for a lattice and 38 for four lattices joined together. Measuring took 12 for the solid and up to 150 for a very fine lattice, so a build that passes the first check may still reach the memory limit. See [#101](https://github.com/nabeel-w/Patina/issues/101).
+Peak memory for each voxel in the largest box, at 0.25 mm on one Apple Silicon Mac:
+
+| Part | Building | Measuring | Measuring, with the wall and gap checks |
+| --- | --- | --- | --- |
+| Solid cube, 100 mm | 10.2 bytes | 7.5 | |
+| Solid cube, 200 mm | 9.1 | 5.5 | |
+| Sphere, 100 mm across | 1.7 | 2.6 | |
+| Gyroid cube, 10 mm cells and 1.6 mm walls, 100 mm | 15 | 34 | 54 |
+| The same with 5 mm cells and 1 mm walls | 15 | 61 | 94 |
+| Four gyroids joined together, 100 mm | 41 | 30 | |
+
+So a detailed part that passes the first check may still reach the memory limit. A rounded or mostly empty part can need far less than a solid block, and is [refused although it would fit](https://github.com/nabeel-w/Patina/issues/130).
 
 What a model prints is returned as a log and is never treated as a result.
 
