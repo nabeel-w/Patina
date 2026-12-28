@@ -94,8 +94,19 @@ test("the latest check shows each value beside its limit, and what its voxel siz
   await check("fail");
   const view = await readProject(folder);
   expect(view.requirements.slice(0, 2)).toEqual([
-    { mark: "fail", label: "✕ Fail", text: "mass: 24.7 g, at most 30 g", detail: "What was found." },
-    { mark: "pass", label: "✓ Pass", text: "size: 60 × 40 × 5 mm, at most 70 × 50 × 70 mm" },
+    {
+      mark: "fail",
+      label: "✕ Fail",
+      text: "mass: 24.7 g, at most 30 g",
+      detail: "What was found.",
+      facts: { method: "Measured", voxelSizeMm: 0.5 },
+    },
+    {
+      mark: "pass",
+      label: "✓ Pass",
+      text: "size: 60 × 40 × 5 mm, at most 70 × 50 × 70 mm",
+      facts: { method: "Measured", voxelSizeMm: 0.5 },
+    },
   ]);
   expect(notes(view)).toContain("Latest check, not a saved version: 0.5 mm voxels");
   expect(notes(view)).toContain("A version needs 0.25 mm or finer to pass.");
@@ -113,8 +124,38 @@ test("a number of holes is shown beside the number and size that are needed", as
     return { ...built, result: { ...built.result, checks } };
   });
   expect((await readProject(folder)).requirements).toEqual([
-    { mark: "pass", label: "✓ Pass", text: "through_holes: 4, at least 4, from 3.9 mm to 4.3 mm" },
+    {
+      mark: "pass",
+      label: "✓ Pass",
+      text: "through_holes: 4, at least 4, from 3.9 mm to 4.3 mm",
+      facts: { method: "Measured", voxelSizeMm: 0.25 },
+    },
   ]);
+});
+
+test("each result says how it was found and where its limit came from, as the file says", async () => {
+  await approve(
+    "requirements:\n  - { check: mass, max: 30, unit: g, source: 'Shelf limit,\n    rounded down' }\n  - { check: size, max: [70, 50, 70], unit: mm }\nnot_covered: []\n",
+  );
+  await check("pass", 0.25);
+  const [mass, size] = (await readProject(folder)).requirements;
+  expect(mass?.facts).toEqual({ method: "Measured", voxelSizeMm: 0.25, source: "Shelf limit, rounded down" });
+  expect(size?.facts).toEqual({ method: "Measured", voxelSizeMm: 0.25 });
+});
+
+test("a result with no method has no facts, because nothing was checked", async () => {
+  await approve(FILE);
+  await new ProjectVersions(folder).check({ voxelSizeMm: 0.25 }, async (params) => {
+    const built = await build()(params);
+    const checks = built.result.checks.map((it) => ({
+      ...it,
+      outcome: "not_checked" as const,
+      method: "",
+      values: [],
+    }));
+    return { ...built, result: { ...built.result, checks } };
+  });
+  expect((await readProject(folder)).requirements.map((it) => it.facts)).toEqual([undefined, undefined, undefined]);
 });
 
 test.each([

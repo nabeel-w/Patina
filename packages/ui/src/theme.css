@@ -1,0 +1,62 @@
+/* Patina's colours, type and shape for Tailwind (#51). The same as tokens.ts, which a test compares. Only these are used. */
+@theme {
+  --color-*: initial;
+  --color-soot: #12100e;
+  --color-iron: #1a1714;
+  --color-slag: #25201b;
+  --color-seam: #3a322b;
+  --color-bone: #f2e6d5;
+  --color-ash: #a8998a;
+  --color-rust: #e06c36;
+  --color-copper: #c98a5b;
+  --color-verdigris: #5dae98;
+  --color-crimson: #ef5b5b;
+  --color-amber: #d9a441;
+  --color-transparent: transparent;
+
+  --font-sans: Inter, ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  --radius-md: 6px;
+  --spacing: 4px;
+}
+
+@layer base {
+  html,
+  body {
+    height: 100%;
+    background: var(--color-soot);
+    color: var(--color-bone);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.5;
+  }
+
+  *,
+  ::before,
+  ::after {
+    border-color: var(--color-seam);
+  }
+
+  /* Every control shows where the keyboard is. */
+  :focus-visible {
+    outline: 2px solid var(--color-rust);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: var(--color-slag);
+  }
+}
+
+/* Animation only shows that something is running, and stops when the system asks for less motion. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

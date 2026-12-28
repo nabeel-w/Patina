@@ -335,6 +335,7 @@ apps/tui/            terminal app
 packages/bench/      benchmark runs, scores and reports
 packages/core/       agent loop, providers, projects
 packages/protocol/   shared message types
+packages/app-protocol/ messages between the interfaces and the core
 packages/ui/         shadcn components and theme
 worker/              C# worker, checks and solver
 sandbox/             Rust launcher

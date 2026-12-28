@@ -4,20 +4,39 @@ import { root, run } from "./tools.ts";
 
 const worker = join(root, "worker");
 const sandbox = join(root, "sandbox");
+const desktop = join(root, "apps", "desktop");
+const shell = join(desktop, "src-tauri");
+
+/** The desktop app's window needs WebKitGTK on Linux (libwebkit2gtk-4.1-dev). Elsewhere the system has a web view. */
+function canBuildWindow(): boolean {
+  if (process.platform !== "linux") return true;
+  if (Bun.spawnSync(["pkg-config", "--exists", "webkit2gtk-4.1"]).exitCode === 0) return true;
+  console.log("\nSkipping the desktop app's window, because WebKitGTK isn't installed (libwebkit2gtk-4.1-dev).");
+  return false;
+}
+
+/** The window's Rust needs the pages and the sidecar to exist, because Tauri checks for both when it compiles. */
+async function prepareWindow() {
+  await run(["bun", "x", "next", "build"], desktop);
+  await run(["bun", "run", "sidecar"], desktop);
+}
 
 const tasks: Record<string, () => Promise<void>> = {
   async build() {
     await run(["bun", "x", "tsc"]);
     await run(["dotnet", "build", "--no-restore", "-c", "Release"], worker);
     await run(["cargo", "build", "--locked", "--release"], sandbox);
+    await run(["bun", "x", "next", "build"], desktop);
   },
   async check() {
     await run(["bun", "x", "biome", "ci"]);
     await run(["bun", "x", "tsc"]);
+    await run(["bun", "x", "tsc", "-p", "apps/desktop"]);
     await run(["bun", "run", "generate", "--check"]);
     await run(["dotnet", "format", "--no-restore", "--verify-no-changes"], worker);
     await run(["cargo", "fmt", "--check"], sandbox);
     await run(["cargo", "clippy", "--locked", "--all-targets", "--", "-D", "warnings"], sandbox);
+    await run(["cargo", "fmt", "--check"], shell);
     await run(["node", "scripts/changelog.mjs", "check"]);
     await run(["node", "scripts/check-links.mjs"]);
   },
@@ -38,11 +57,17 @@ const tasks: Record<string, () => Promise<void>> = {
     await run(["bun", "run", "package"]);
     await run(["bun", "test", "./packages/core/src/package.e2e.ts"]);
     await run(["cargo", "test", "--locked"], sandbox);
+    if (canBuildWindow()) {
+      await prepareWindow();
+      await run(["cargo", "clippy", "--locked", "--all-targets", "--", "-D", "warnings"], shell);
+      await run(["cargo", "test", "--locked"], shell);
+    }
   },
   async format() {
     await run(["bun", "x", "biome", "check", "--write"]);
     await run(["dotnet", "format", "--no-restore"], worker);
     await run(["cargo", "fmt"], sandbox);
+    await run(["cargo", "fmt"], shell);
   },
 };
 

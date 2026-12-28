@@ -1,0 +1,28 @@
+{
+  "name": "@patina/desktop",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev --port 3517",
+    "build": "next build",
+    "sidecar": "bun scripts/sidecar.ts",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@patina/app-protocol": "workspace:*",
+    "@patina/ui": "workspace:*",
+    "@tauri-apps/api": "2.13.0",
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "4.3.5",
+    "@tauri-apps/cli": "2.13.1",
+    "@types/node": "26.6.12",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "tailwindcss": "4.3.5"
+  }
+}

@@ -195,9 +195,9 @@ function unreadableStep(store: RequirementsStore, { id, problem, isLink }: Unrea
 
 const CHECK_AGAIN = "Earlier results may no longer apply.";
 
-/** The same review for the terminal app, where the person types each answer. */
-export async function reviewInApp(project: string) {
-  const found = await reviewSteps(project, "the user, in Patina's terminal app");
+/** The same review for the terminal app, where the person types each answer, or the desktop app. */
+export async function reviewInApp(project: string, app: "terminal" | "desktop" = "terminal") {
+  const found = await reviewSteps(project, `the user, in Patina's ${app} app`);
   if ("problem" in found) return { problem: printable(found.problem) };
   return { steps: found.steps, afterApproval: `${CHECK_AGAIN} The part has to be checked again.` };
 }
