@@ -155,7 +155,8 @@ public sealed class SimulatedCheckTests
     }
 
     /// <summary>10 voxels of 1 mm wide, without PicoGK. It can have a pin on top that is one voxel thick and 4 mm high.</summary>
-    private sealed class Cube(bool hasPin = false) : Geometry.IPrintablePart, Geometry.ISolidPart
+    /// <param name="save">Stands in for writing the file of a load.</param>
+    internal sealed class Cube(bool hasPin = false, Action<IEnumerable<Geometry.FieldValue>>? save = null) : Geometry.IPrintablePart, Geometry.ISolidPart
     {
         public int Cut { get; private set; }
 
@@ -181,13 +182,14 @@ public sealed class SimulatedCheckTests
 
         public IReadOnlyList<Geometry.PartPiece> FindPieces() => [new(1000, default, new(10))];
         public Geometry.PartSize Measure() => throw new NotSupportedException();
-        public IReadOnlyList<(System.Numerics.Vector3 MiddleMm, System.Numerics.Vector3 AreaMm2)> FindSurface() => throw new NotSupportedException();
+        public IReadOnlyList<(System.Numerics.Vector3 MiddleMm, System.Numerics.Vector3 AreaMm2)> FindSurface() => [.. FindRegionSurfaces("").SelectMany(it => it.Patches)];
         public IReadOnlyList<Geometry.ThinPlace> FindThinWalls(double limitMm, CancellationToken cancel = default) => limitMm is > 3.7 and < 4 ? [] : throw new NotSupportedException();
         public IReadOnlyList<Geometry.ThinPlace> FindNarrowGaps(double limitMm, CancellationToken cancel = default) => limitMm == 3 ? [] : throw new NotSupportedException();
         public IReadOnlyList<Geometry.RoundHole> FindRoundHoles(double fromMm, double toMm) => throw new NotSupportedException();
         public IReadOnlyList<Geometry.Overhang> FindOverhangs(double limitDegrees, System.Numerics.Vector3 up, double bridgeMm = 0) => throw new NotSupportedException();
         public IReadOnlyList<Geometry.PartPiece> FindSealedVoids() => throw new NotSupportedException();
         public void SaveStl(string path) => throw new NotSupportedException();
+        public void SaveWithFields(string path, IEnumerable<Geometry.FieldValue> values) => (save ?? throw new NotSupportedException())(values);
         public void Dispose() { }
 
         private static Geometry.RegionSurface Region(string name, (System.Numerics.Vector3, System.Numerics.Vector3 AreaMm2)[] patches) =>

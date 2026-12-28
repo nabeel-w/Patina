@@ -224,23 +224,46 @@ public static class SimulationChecks
 
     private const string NotYet = " Even then the result stays inconclusive for now, because Patina's simulation is still being tested. Don't rely on this number.";
 
-    // What to do is said for the corner first: with smaller voxels alone, its stress would only grow.
-    private static string Why(SimulatedLoad on, PeakStress peak) =>
-        peak.CornerMm is { } corner
-            ? $" The stress can't be trusted: at {At(corner)} it is beside an inside corner that is sharp, or has a radius under about " +
-                $"{Number(LeastRadiusVoxels * on.VoxelSizeMm)} mm. There it keeps growing as voxels get smaller. Add a fillet, as large as fits. If there is one already, use smaller voxels.{NotYet}"
-            : peak.SupportMm is { } support
-                ? $" The stress can't be trusted: at {At(support)} it is at the edge of what a support holds. There it keeps growing as voxels get smaller, " +
-                    $"which a real screw or clamp wouldn't cause. Make the part stronger there, so that its highest stress is somewhere else.{NotYet}"
-                : Why(on, peak.MPa, "MPa");
+    /// <summary>
+    /// Why the highest stress can't be trusted, or null if nothing speaks against it. <paramref name="usable"/> is false if there
+    /// is no number to show at all.
+    /// </summary>
+    public static string? StressDoubt(SimulatedLoad on, PeakStress peak, out bool usable)
+    {
+        var none = Doubt(on, peak);
+        usable = none is null;
+        return none ?? Reason(on, peak);
+    }
 
-    private static string Why(SimulatedLoad on, TwoSizes found, string unit) =>
+    /// <inheritdoc cref="StressDoubt"/>
+    public static string? MovementDoubt(SimulatedLoad on, TwoSizes movedMm, out bool usable)
+    {
+        var none = Doubt(movedMm);
+        usable = none is null;
+        return none ?? Reason(on, movedMm, "mm");
+    }
+
+    private static string Why(SimulatedLoad on, PeakStress peak) => Reason(on, peak) is { } reason ? $" {reason}{NotYet}" : NotTrusted;
+
+    private static string Why(SimulatedLoad on, TwoSizes found, string unit) => Reason(on, found, unit) is { } reason ? $" {reason}{NotYet}" : NotTrusted;
+
+    // What to do is said for the corner first: with smaller voxels alone, its stress would only grow.
+    private static string? Reason(SimulatedLoad on, PeakStress peak) =>
+        peak.CornerMm is { } corner
+            ? $"The stress can't be trusted: at {At(corner)} it is beside an inside corner that is sharp, or has a radius under about " +
+                $"{Number(LeastRadiusVoxels * on.VoxelSizeMm)} mm. There it keeps growing as voxels get smaller. Add a fillet, as large as fits. If there is one already, use smaller voxels."
+            : peak.SupportMm is { } support
+                ? $"The stress can't be trusted: at {At(support)} it is at the edge of what a support holds. There it keeps growing as voxels get smaller, " +
+                    $"which a real screw or clamp wouldn't cause. Make the part stronger there, so that its highest stress is somewhere else."
+                : Reason(on, peak.MPa, "MPa");
+
+    private static string? Reason(SimulatedLoad on, TwoSizes found, string unit) =>
         found.Coarse is not { } coarse
-            ? $" It couldn't be compared with {Number(on.VoxelSizeMm * 2)} mm voxels, to see how much it depends on them: {found.NotCompared} Use {Number(on.VoxelSizeMm / 2)} mm voxels or smaller, so that the comparison uses these.{NotYet}"
+            ? $"It couldn't be compared with {Number(on.VoxelSizeMm * 2)} mm voxels, to see how much it depends on them: {found.NotCompared} Use {Number(on.VoxelSizeMm / 2)} mm voxels or smaller, so that the comparison uses these."
             : found.Difference <= MostDifference
-                ? NotTrusted
-                : $" It depends too much on the voxels: with {Number(on.VoxelSizeMm * 2)} mm voxels it is {Number(coarse)} {unit}, and they differ by up to " +
-                    $"{Number(found.Difference * 100)}%. At most {Number(MostDifference * 100)}% is allowed. Use {Number(on.VoxelSizeMm / 2)} mm voxels or smaller.{NotYet}";
+                ? null
+                : $"It depends too much on the voxels: with {Number(on.VoxelSizeMm * 2)} mm voxels it is {Number(coarse)} {unit}, and they differ by up to " +
+                    $"{Number(found.Difference * 100)}%. At most {Number(MostDifference * 100)}% is allowed. Use {Number(on.VoxelSizeMm / 2)} mm voxels or smaller.";
 
     /// <summary>
     /// Why the voxels are too large to simulate a part, or null if they aren't. Ask this first: a simulation can take minutes.

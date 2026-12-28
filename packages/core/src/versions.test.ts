@@ -128,6 +128,73 @@ test("keeps each load's stress beside the surface, for the desktop app", async (
   expect(read(".gitignore")).toContain("versions/*/stress-*.bin");
 });
 
+/** With one load that was solved and one that wasn't. */
+const simulated =
+  (voxelSizeMm: number): RunBuild =>
+  async (params) => {
+    const built = await build(params);
+    const vdbPath = join(params.outputFolder, "simulation-1.vdb");
+    await writeFile(vdbPath, "fields");
+    const about = { solver: "Patina voxel solver 2", voxelSizeMm };
+    const simulations = [
+      { load: "pull", ...about, error: "The supports don't hold the part." },
+      { load: "shelf", ...about, steps: 15, stressMpa: { value: 12, atMm: { x: 1, y: 2, z: 3 } }, vdbPath },
+    ];
+    const checks = built.result.checks.map((it) => ({ ...it, voxelSizeMm }));
+    return { ...built, result: { ...built.result, voxelSizeMm, checks, simulations } };
+  };
+
+test("keeps how each load was solved, and its fields out of Git", async () => {
+  await write("requirements.yaml", massLimit(1));
+  const asked: (boolean | undefined)[] = [];
+  const watched: RunBuild = (params) => {
+    asked.push(params.keepFields);
+    return simulated(0.5)(params);
+  };
+  await project.check({ voxelSizeMm: 0.5 }, watched);
+  const saved = await project.save({ voxelSizeMm: 0.5 }, watched);
+  // Only saving needs the files, and they take time to write.
+  expect(asked).toEqual([undefined, true]);
+  expect(saved.results.simulations).toEqual([
+    { load: "pull", solver: "Patina voxel solver 2", voxelSizeMm: 0.5, error: "The supports don't hold the part." },
+    {
+      load: "shelf",
+      solver: "Patina voxel solver 2",
+      voxelSizeMm: 0.5,
+      steps: 15,
+      stressMpa: { value: 12, atMm: { x: 1, y: 2, z: 3 } },
+      file: "load-2.vdb",
+    },
+  ]);
+  expect(read("versions/0001/simulation/load-2.vdb")).toBe("fields");
+  expect(read("versions/0001/simulation/.gitignore")).toBe("*\n");
+  // A path on this computer means nothing on another one.
+  expect(read("versions/0001/results.json")).not.toContain("vdbPath");
+  expect((await project.latest())?.number).toBe(1);
+});
+
+test("there is no latest version when the folder can't be read", async () => {
+  expect(await project.latest()).toBeUndefined();
+  // Fails for another reason than a missing folder.
+  await write("versions", "not a folder");
+  expect(await project.latest()).toBeUndefined();
+});
+
+test("keeps the fields of the latest version and of those that passed, and every number", async () => {
+  const fields = (number: number) => existsSync(at(`versions/000${number}/simulation/load-2.vdb`));
+  await write("requirements.yaml", massLimit(1));
+  await project.save({ voxelSizeMm: 0.25 }, simulated(0.25)); // Not approved, so it doesn't pass.
+  const approval = { approvedBy: "user", shownTextHash: hashText(massLimit(1)) } as const;
+  expect((await new RequirementsStore(folder).approveAsIs(approval)).ok).toBe(true);
+  expect((await project.save({ voxelSizeMm: 0.25 }, simulated(0.25))).results.verdict?.passed).toBe(true);
+  expect([1, 2].map(fields)).toEqual([false, true]);
+  await project.save({ voxelSizeMm: 0.5 }, simulated(0.5));
+  await project.save({ voxelSizeMm: 0.5 }, simulated(0.5));
+  expect([1, 2, 3, 4].map(fields)).toEqual([false, true, false, true]);
+  // Still whole: the numbers are in results.json, and nothing says that it was changed.
+  expect((await project.read(1)).results.simulations?.[1]?.steps).toBe(15);
+});
+
 test("without requirements, nothing is checked and nothing says that it passed", async () => {
   expect((await save()).results.checks).toEqual([]);
 

@@ -9,6 +9,9 @@ public readonly record struct StressPeak(double VonMisesMPa, Vector3 AtMm, doubl
 /// <summary>The largest movement, and where.</summary>
 public readonly record struct LargestMovement(double Mm, Vector3 AtMm);
 
+/// <summary>What happens at one corner of the voxels.</summary>
+public readonly record struct CornerValue(Vector3 AtMm, float VonMisesMPa, Vector3 MovedMm);
+
 /// <summary>
 /// Reads the numbers that requirements use from a solution.
 /// <para>
@@ -121,6 +124,40 @@ public sealed class StressReader
         var value = equations.Slice(unknowns, Values);
         var by = equations[0];
         return new Stress(value[0] / by, value[1] / by, value[2] / by, value[3] / by, value[4] / by, value[5] / by);
+    }
+
+    /// <summary>How many places <see cref="AtCorners"/> gives.</summary>
+    public int Corners => _solution.Mesh.Nodes;
+
+    /// <summary>
+    /// The stress and the movement at every corner of a solid voxel, for saving and showing. The stress is the average of the
+    /// voxels around it, by how full they are, so at the surface it is rougher than what <see cref="Read"/> gives. No requirement
+    /// uses it.
+    /// </summary>
+    public IEnumerable<CornerValue> AtCorners()
+    {
+        var mesh = _solution.Mesh;
+        var sums = new float[mesh.Nodes * Values];
+        for (var element = 0; element < mesh.Elements; element++)
+        {
+            var fill = (float)mesh.Fill[element];
+            for (var corner = 0; corner < 8; corner++)
+            {
+                var node = mesh.FirstNodes[element * ElementMesh.Edges + corner / 2] + corner % 2;
+                for (var i = 0; i < Values; i++)
+                    sums[node * Values + i] += fill * _stress[element * Values + i];
+            }
+        }
+        for (var node = 0; node < mesh.Nodes; node++)
+        {
+            var (at, moved) = (mesh.Place(node), _solution.MovementMm(node));
+            var by = 1.0 / mesh.Around[node];
+            var it = sums.AsSpan(node * Values, Values);
+            var stress = new Stress(it[0] * by, it[1] * by, it[2] * by, it[3] * by, it[4] * by, it[5] * by);
+            yield return new CornerValue(
+                _originMm + new Vector3(at.X, at.Y, at.Z) * (float)_part.SizeMm, (float)stress.VonMises,
+                new Vector3((float)moved.X, (float)moved.Y, (float)moved.Z));
+        }
     }
 
     /// <summary>How far the part moves, anywhere in it. Voxels that are less than half full are left out, because they flap.</summary>
