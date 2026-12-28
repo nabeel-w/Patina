@@ -552,6 +552,102 @@ describe("commands", () => {
   });
 });
 
+describe("earlier messages and the status line", () => {
+  test("Up brings back earlier messages, and Down goes forward to what was being typed", async () => {
+    const { shows, say, keys } = await app();
+    await say("First message");
+    await shows("First message");
+    await say("Second message");
+    await shows("Second message");
+    await keys.typeText("half typed");
+    keys.pressArrow("up");
+    await shows("│Second message");
+    keys.pressArrow("up");
+    await shows("│First message");
+    // There is nothing older, so it stays.
+    keys.pressArrow("up");
+    await shows("│First message");
+    keys.pressArrow("down");
+    await shows("│Second message");
+    keys.pressArrow("down");
+    await shows("│half typed");
+  });
+
+  test("Up starts with the newest message of a resumed conversation, and skips Patina's", async () => {
+    const saved = {
+      4: [
+        { role: "user" as const, text: "Make it lighter" },
+        { role: "user" as const, text: "[Patina] The requirements changed.", fromPatina: true },
+      ],
+    };
+    const { shows, keys } = await app(undefined, { saved, resume: 4 });
+    keys.pressArrow("up");
+    await shows("│Make it lighter");
+  });
+
+  test("a recalled message can be changed and sent", async () => {
+    const { shows, say, keys, sent } = await app();
+    await say("Thicker ribs");
+    await shows("Thicker ribs");
+    keys.pressArrow("up");
+    await shows("│Thicker ribs");
+    await keys.typeText(", please");
+    keys.pressEnter();
+    await shows("Thicker ribs, please");
+    expect(sent).toEqual(["Thicker ribs", "Thicker ribs, please"]);
+  });
+
+  test("Up moves within a message of several lines until its first line", async () => {
+    const { shows, say, keys } = await app();
+    await say("Earlier");
+    await shows("Earlier");
+    await keys.pasteBracketedText("one\ntwo");
+    await shows("│two");
+    keys.pressArrow("up");
+    await Bun.sleep(50);
+    // The first Up only moves to the first line, so what was typed is still there.
+    expect(screen.captureCharFrame()).toContain("│two");
+    keys.pressArrow("up");
+    await shows("│Earlier");
+  });
+
+  test("says which tool is running, with a mark that moves", async () => {
+    let finish = () => {};
+    const { shows, say } = await app(async (_text, emit) => {
+      emit({ type: "tool", name: "build", input: {} });
+      await new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      emit({ type: "result", name: "build", text: "Built.", isError: false });
+      return answered;
+    });
+    await say("Build it");
+    const first = await shows(/[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] Working, \d+ s, build/);
+    const mark = first.match(/([⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]) Working/)?.[1];
+    let moved = false;
+    for (let tries = 0; tries < 20 && !moved; tries++) {
+      await Bun.sleep(100);
+      await screen.renderOnce();
+      const now = screen.captureCharFrame().match(/([⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]) Working/)?.[1];
+      moved = now !== undefined && now !== mark;
+    }
+    expect(moved).toBe(true);
+    finish();
+    const done = await shows("Ready");
+    expect(done).not.toMatch(/[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/);
+  });
+
+  test("a tool name that isn't a plain name doesn't reach the status line", async () => {
+    const { shows, say } = await app(async (_text, emit, signal) => {
+      emit({ type: "tool", name: "x\u001b[2J Pass", input: {} });
+      await untilStopped(signal);
+      return cancelled;
+    });
+    await say("Go");
+    expect(await shows("Working")).toMatch(/Working, \d+ s, an unknown tool/);
+  });
+});
+
 describe("the landing screen", () => {
   /** The logo's widest row, which no other part of the screen draws. */
   const logoRow = (logoCells(20)[2] ?? [])

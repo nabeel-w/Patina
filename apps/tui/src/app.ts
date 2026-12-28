@@ -17,7 +17,7 @@ import {
 } from "@opentui/core";
 import type { AgentEvent, Message, SessionInfo, Stop, Usage } from "@patina/agent";
 import { Banner } from "./banner.ts";
-import { Conversation, clean } from "./conversation.ts";
+import { Conversation, clean, toolName } from "./conversation.ts";
 import { Panels, WIDE } from "./panels.ts";
 import type { ProjectView, Review } from "./project.ts";
 import { ReviewScreen } from "./review.ts";
@@ -64,6 +64,14 @@ export type AppOptions = {
 /** One command, with its key, its slash command, or both. Ctrl+K and the hints above the message box both list these. */
 type Action = { name: string; key?: string; slash?: string; run: () => void | Promise<void> };
 type MenuItem = { name: string; run: () => void | Promise<void> };
+/** The agent's current turn: how to stop it, when it started, when it has ended, and the tool it is running. */
+type Working = { stop: AbortController; since: number; done: Promise<void>; tool?: string };
+
+/** A mark that moves while the agent works, so that a long build doesn't look stuck. Characters, not colour. */
+const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+/** How often the status line is drawn again, and how long a notice in it stays. */
+const TICK_MS = 250;
+const NOTICE_MS = 5000;
 
 /** How many slash commands the hints above the message box show at once. */
 const HINTS = 5;
@@ -120,7 +128,13 @@ class App {
   #review: ReviewScreen | undefined;
   #agent: AppAgent | undefined;
   #usage: Usage = { inputTokens: 0, outputTokens: 0 };
-  #working: { stop: AbortController; since: number; done: Promise<void> } | undefined;
+  #working: Working | undefined;
+  /** What the status line says for a while in place of the state, such as why a message wasn't sent. */
+  #notice: { text: string; until: number } | undefined;
+  /** The messages the person sent in this conversation, oldest first, for Up and Down. */
+  #history: string[] = [];
+  /** Where Up and Down have got to, and what was being typed before. */
+  #recall: { index: number; draft: string } | undefined;
   /** Opening a conversation, or away for a review. Nothing else may start meanwhile. */
   #busy: string | undefined;
   #menu: { box: BoxRenderable; list: SelectRenderable; items: MenuItem[]; shown: MenuItem[] } | undefined;
@@ -207,7 +221,7 @@ class App {
     renderer.on("resize", this.#arrange);
     this.#arrange();
     this.#input.focus();
-    this.#clock = setInterval(() => this.#drawStatus(), 1000);
+    this.#clock = setInterval(() => this.#drawStatus(), TICK_MS);
     this.#drawStatus();
     this.#stopWatching = options.watch((view) => {
       if (renderer.isDestroyed) return;
@@ -339,6 +353,8 @@ class App {
     else if (name === "ctrl+l") act(() => this.#pickSession());
     else if (name === "ctrl+n") act(() => this.#open(undefined));
     else if (name === "ctrl+t") act(() => this.#conversation.toggleAll());
+    else if (name === "up" && this.#canRecall("up")) act(() => this.#recallMessage(-1));
+    else if (name === "down" && this.#canRecall("down")) act(() => this.#recallMessage(1));
     else if (name === "tab" && this.#hinted.length) act(() => this.#complete());
     else if (name === "tab") act(() => this.#conversation.move("older"));
     else if (name === "shift+tab") act(() => this.#conversation.move("newer"));
@@ -368,6 +384,24 @@ class App {
       this.#input.setText("");
       this.#send(text.startsWith("//") ? text.slice(1) : text);
     }
+  }
+
+  /** Up on the first line of the message box, or Down on its last line while going through earlier messages. */
+  #canRecall(direction: "up" | "down"): boolean {
+    if (!this.#history.length) return false;
+    const { row } = this.#input.logicalCursor;
+    if (direction === "up") return row === 0;
+    return this.#recall !== undefined && row === this.#input.plainText.split("\n").length - 1;
+  }
+
+  /** Brings back an earlier message, or what was being typed after the newest one. */
+  #recallMessage(step: -1 | 1) {
+    const recall = this.#recall ?? { index: this.#history.length, draft: this.#input.plainText };
+    const index = Math.max(0, Math.min(this.#history.length, recall.index + step));
+    const text = index === this.#history.length ? recall.draft : (this.#history[index] ?? "");
+    this.#recall = index === this.#history.length ? undefined : { ...recall, index };
+    this.#input.setText(text);
+    this.#input.cursorOffset = text.length;
   }
 
   /** Lists the slash commands that start with what is typed, while it is one word that starts with "/". */
@@ -411,10 +445,15 @@ class App {
     if (!agent) return;
     this.#conversation.unselect();
     this.#dropBanner();
+    this.#history.push(text);
+    this.#recall = undefined;
     this.#conversation.you(text);
     this.#conversation.view.scrollTo(this.#conversation.view.scrollHeight);
     const stop = new AbortController();
-    const done = agent
+    // Set before the agent starts, because its first events can come before send returns.
+    const working: Working = { stop, since: Date.now(), done: Promise.resolve() };
+    this.#working = working;
+    working.done = agent
       .send(text, stop.signal)
       .then((ended) => {
         if (this.renderer.isDestroyed) return;
@@ -428,16 +467,18 @@ class App {
       })
       .finally(() => {
         this.#working = undefined;
+        // A notice about the work that has ended no longer applies.
+        this.#notice = undefined;
         this.#usage = agent.usage;
         this.#drawStatus();
       });
-    this.#working = { stop, since: Date.now(), done };
     this.#drawStatus();
   }
 
   /** As in the plain chat: the first Ctrl-C stops the agent, and one with nothing left to stop leaves. */
   #interrupt() {
     if (this.#working && !this.#working.stop.signal.aborted) {
+      this.#notice = undefined;
       this.#working.stop.abort();
       this.#drawStatus();
     } else this.#leave();
@@ -449,9 +490,13 @@ class App {
     if (this.renderer.isDestroyed) return;
     if (event.type === "words") conversation.words(event.text);
     else if (event.type === "text") conversation.reply(event.text);
-    else if (event.type === "tool") conversation.step(event.name, event.input);
-    else if (event.type === "progress") conversation.progress(event.message);
-    else if (event.type === "result") conversation.result(event.text, event.isError);
+    else if (event.type === "tool") {
+      conversation.step(event.name, event.input);
+      if (this.#working) this.#working.tool = toolName(event.name);
+    } else if (event.type === "result") {
+      conversation.result(event.text, event.isError);
+      if (this.#working) this.#working.tool = undefined;
+    } else if (event.type === "progress") conversation.progress(event.message);
     else if (event.type === "notice") conversation.patina(event.message);
     else if (event.type === "usage") {
       this.#usage = event.total;
@@ -482,6 +527,8 @@ class App {
       this.#conversation.view.stickyStart = this.#banner ? "top" : "bottom";
       this.#conversation.patina(chat.intro);
       this.#conversation.restore(agent.messages);
+      this.#history = agent.messages.flatMap((it) => (it.role === "user" && !it.fromPatina ? [it.text] : []));
+      this.#recall = undefined;
       if (session !== undefined)
         this.#conversation.patina(
           `This is conversation ${session}, with ${agent.messages.length} messages.` +
@@ -626,8 +673,12 @@ class App {
     this.#arrange();
   }
 
-  #drawStatus(notice?: string) {
+  #drawStatus(text?: string) {
     if (this.renderer.isDestroyed) return;
+    const now = Date.now();
+    if (text) this.#notice = { text, until: now + NOTICE_MS };
+    if (this.#notice && this.#notice.until <= now) this.#notice = undefined;
+    const notice = this.#notice?.text;
     const { waiting } = this.#panels;
     const review = waiting
       ? `  │  ${waiting === 1 ? "1 change waits" : `${waiting} changes wait`} for you: Ctrl+R`
@@ -644,7 +695,7 @@ class App {
       (working
         ? working.stop.signal.aborted
           ? "Stopping"
-          : `Working, ${Math.round((Date.now() - working.since) / 1000)} s`
+          : `${SPINNER[Math.floor(now / TICK_MS) % SPINNER.length]} Working, ${Math.round((now - working.since) / 1000)} s${working.tool ? `, ${working.tool}` : ""}`
         : "Ready");
     const session = this.#agent ? `  │  Conversation ${this.#agent.sessionId}` : "";
     // The state and the way to the commands come first, because a narrow window cuts off the end.

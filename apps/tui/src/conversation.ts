@@ -12,7 +12,7 @@ export const clean = (text: string) =>
     .replaceAll("\t", "  ");
 const oneLine = (text: string) => clean(text).replace(/\s+/g, " ").trim();
 /** Tool names come from the model, so only plain names are shown. */
-const toolName = (name: string) => (/^[A-Za-z0-9_.-]{1,64}$/.test(name) ? name : "an unknown tool");
+export const toolName = (name: string) => (/^[A-Za-z0-9_.-]{1,64}$/.test(name) ? name : "an unknown tool");
 
 /** Longer details would slow the screen down. The whole text is still in the conversation the model sees. */
 const DETAIL_CHARACTERS = 20_000;
