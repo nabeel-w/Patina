@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CHUNK_BYTES, chunksOf, PartMeshError, readPart, simplify } from "./part-mesh.ts";
+import { CHUNK_BYTES, chunksOf, PartMeshError, readPart, readStress, simplify } from "./part-mesh.ts";
 import { boundsOf, type Mesh } from "./stl.ts";
 
 let folder: string;
@@ -93,7 +93,9 @@ test("reads the last part built, or a saved version's", async () => {
 
 test("says what to do when there is no part, and never follows a link", async () => {
   await expect(readPart(folder)).rejects.toThrow("No part has been built yet.");
-  await expect(readPart(folder, 3)).rejects.toThrow("Version 3 has no part file.");
+  await expect(readPart(folder, 3)).rejects.toThrow("There is no version 3.");
+  await mkdir(join(folder, "versions", "0003"), { recursive: true });
+  await expect(readPart(folder, 3)).rejects.toThrow("Version 3 was saved before");
   const elsewhere = join(folder, "elsewhere.stl");
   await writeFile(elsewhere, stl(sphere(3, 4, 4)));
   await mkdir(join(folder, ".patina"));
@@ -108,4 +110,64 @@ test("a part file that isn't an STL is refused with what to do", async () => {
   const error = await readPart(folder).catch((it) => it);
   expect(error).toBeInstanceOf(PartMeshError);
   expect(error.message).toContain("Build the part again");
+});
+
+/** A stress file: a float for each triangle, then a byte each, 1 where unsure. */
+function stressFile(values: number[], unsure: number[]) {
+  const bytes = new Uint8Array(values.length * 5);
+  const view = new DataView(bytes.buffer);
+  values.forEach((value, index) => void view.setFloat32(index * 4, value, true));
+  bytes.set(unsure, values.length * 4);
+  return bytes;
+}
+
+const record = (stress: unknown[]) =>
+  JSON.stringify({ from: "check", voxelSizeMm: 0.5, sizeMm: [1, 1, 1], parameters: [], modelSha256: "x", stress });
+
+test("the last build's stress comes with it, for the triangles shown", async () => {
+  const mesh = sphere(3, 2, 2); // 8 triangles.
+  await mkdir(join(folder, ".patina"));
+  await writeFile(join(folder, ".patina", "last-build.stl"), stl(mesh));
+  await writeFile(
+    join(folder, ".patina", "last-build.json"),
+    record([
+      { load: "shelf", file: "stress-1.bin", triangles: 8, highestMpa: 8 },
+      { load: "wrong size", file: "stress-2.bin", triangles: 7, highestMpa: 1 },
+      { load: "missing", file: "stress-3.bin", triangles: 8, highestMpa: 1 },
+    ]),
+  );
+  await writeFile(
+    join(folder, ".patina", "last-build-stress-1.bin"),
+    stressFile([1, 2, 3, 4, 5, 6, 7, 8], [0, 0, 0, 0, 0, 0, 0, 1]),
+  );
+  await writeFile(
+    join(folder, ".patina", "last-build-stress-2.bin"),
+    stressFile([1, 2, 3, 4, 5, 6, 7], [0, 0, 0, 0, 0, 0, 0]),
+  );
+  // As if simplified to two triangles, from the part's 8th and 2nd.
+  const shown = { mesh: { positions: new Float32Array(18), triangles: 2 }, kept: Int32Array.from([7, 1]) };
+  const [stress, ...others] = await readStress(folder, undefined, shown, 8);
+  expect(others).toEqual([]);
+  expect(stress?.load).toBe("shelf");
+  const bytes = Buffer.concat((stress?.chunks ?? []).map((it) => Buffer.from(it, "base64")));
+  expect([bytes.readFloatLE(0), bytes.readFloatLE(4), bytes[8], bytes[9]]).toEqual([8, 2, 1, 0]);
+});
+
+test("a version's stress is listed in its stress.json, and a broken list shows none", async () => {
+  const version = join(folder, "versions", "0001");
+  await mkdir(version, { recursive: true });
+  await writeFile(join(version, "stress-1.bin"), stressFile([5, 6], [1, 0]));
+  const shown = { mesh: { positions: new Float32Array(18), triangles: 2 } };
+  await writeFile(
+    join(version, "stress.json"),
+    JSON.stringify([{ load: "a", file: "stress-1.bin", triangles: 2, highestMpa: 6 }]),
+  );
+  expect((await readStress(folder, 1, shown, 2)).map((it) => it.load)).toEqual(["a"]);
+  await writeFile(
+    join(version, "stress.json"),
+    JSON.stringify([{ load: "a", file: "../elsewhere.bin", triangles: 2, highestMpa: 6 }]),
+  );
+  expect(await readStress(folder, 1, shown, 2)).toEqual([]);
+  await writeFile(join(version, "stress.json"), "not json");
+  expect(await readStress(folder, 1, shown, 2)).toEqual([]);
 });

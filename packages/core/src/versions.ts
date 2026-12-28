@@ -361,6 +361,17 @@ export class ProjectVersions {
         await writeFile(join(saving, "params.json"), json(parameters));
         if (requirements) await writeFile(join(saving, "requirements.yaml"), requirements);
         await copyFile(result.vdbPath, join(saving, "part.vdb"));
+        // For showing the version in the desktop app (#52, #57). They are measured from part.vdb, so they can be rebuilt.
+        await copyFile(result.stlPath, join(saving, "part.stl"));
+        const stress = (result.stressFields ?? []).map((it, index) => ({
+          load: it.load,
+          file: `stress-${index + 1}.bin`,
+          triangles: it.triangles,
+          highestMpa: it.highestMpa,
+        }));
+        for (const [index, it] of (result.stressFields ?? []).entries())
+          await copyFile(it.path, join(saving, `stress-${index + 1}.bin`));
+        if (stress.length) await writeFile(join(saving, "stress.json"), json(stress));
         await writeFile(join(saving, "results.json"), json({ ...results, resultsHash: hashResults(results) }));
         // Read again, because the file may have been edited during the build.
         const current = { ...(await this.currentParameters()), ...options.parameters };
@@ -687,6 +698,8 @@ export class ProjectVersions {
       ".patina/",
       "versions/.saving-*",
       "versions/*/part.vdb",
+      "versions/*/part.stl",
+      "versions/*/stress-*.bin",
     ]);
     await this.#addLines(".gitattributes", [
       "# Patina: keep files exactly as they were saved, including line endings",

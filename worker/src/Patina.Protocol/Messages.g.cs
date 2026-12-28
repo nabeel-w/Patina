@@ -353,6 +353,22 @@ public sealed record Region
     public required Bounds Bounds { get; init; }
 }
 
+/// <summary>The stress on every triangle of part.stl under one load, for an interface to colour. Never a result.</summary>
+public sealed record StressFieldFile
+{
+    [JsonPropertyName("load")]
+    public required string Load { get; init; }
+
+    [JsonPropertyName("path")]
+    public required string Path { get; init; }
+
+    [JsonPropertyName("triangles")]
+    public required int Triangles { get; init; }
+
+    [JsonPropertyName("highestMpa")]
+    public required double HighestMpa { get; init; }
+}
+
 /// <summary>Measured by the worker from the saved voxels, never reported by the model.</summary>
 public sealed record BuildResult
 {
@@ -382,6 +398,10 @@ public sealed record BuildResult
 
     [JsonPropertyName("checks")]
     public required IReadOnlyList<RequirementResult> Checks { get; init; }
+
+    [JsonPropertyName("stressFields")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<StressFieldFile>? StressFields { get; init; }
 
     [JsonPropertyName("log")]
     public required string Log { get; init; }

@@ -89,6 +89,20 @@ export const PartMesh = z.union([
     cellMm: z.number().positive().optional(),
     /** The triangles in the part's own file, before it was simplified. */
     fullTriangles: z.number().int().nonnegative(),
+    /**
+     * Each simulated load's stress on the triangles shown (#57), fetched like the mesh: for each triangle a little-endian
+     * 32-bit float in MPa, NaN where it couldn't be read, then for each a byte, 1 where it can't be trusted. Only a picture.
+     */
+    stress: z
+      .array(
+        z.object({
+          load: z.string(),
+          highestMpa: z.number(),
+          id: z.string().max(100),
+          chunks: z.number().int().nonnegative(),
+        }),
+      )
+      .max(100),
   }),
   z.object({ problem: z.string() }),
 ]);

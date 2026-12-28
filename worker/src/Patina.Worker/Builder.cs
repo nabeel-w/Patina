@@ -79,11 +79,12 @@ public static class Builder
             progress(Stage.Measure);
             var measured = Directory.CreateDirectory(Path.Combine(temporary, "measured")).FullName;
             var stl = Path.Combine(measured, "part.stl");
-            var (volume, bounds, found, checks) = await Measurement.Run(programs, vdb, File.Exists(regions) ? regions : null, stl, voxelSize, model.MaxSize, request.Requirements,
+            var (volume, bounds, found, checks, fields) = await Measurement.Run(programs, vdb, File.Exists(regions) ? regions : null, stl, voxelSize, model.MaxSize, request.Requirements,
                 Math.Max(0, request.Limits.TimeSeconds - all.Elapsed.TotalSeconds), memoryMb, cancel);
             SizeLimit.CheckPart(model.MaxSize, bounds, voxelSize);
 
             var (vdbPath, stlPath) = Publish(vdb, stl, request.OutputFolder);
+            var stressFields = PublishFields(fields, measured, request.OutputFolder);
             return new BuildResult
             {
                 VolumeMm3 = volume,
@@ -100,6 +101,7 @@ public static class Builder
                 },
                 Regions = found,
                 Checks = checks,
+                StressFields = stressFields.Count == 0 ? null : stressFields,
                 Log = log,
             };
         }
@@ -162,6 +164,19 @@ public static class Builder
         File.Move(vdb, vdbTarget);
         File.Move(stl, stlTarget);
         return (vdbTarget, stlTarget);
+    }
+
+    /// <summary>Moves each stress file beside the part, replacing any from an earlier build in the same folder.</summary>
+    private static List<StressFieldFile> PublishFields(IReadOnlyList<Measurement.FieldFile> fields, string from, string folder)
+    {
+        foreach (var old in Directory.EnumerateFiles(folder, "stress-*.bin"))
+            File.Delete(old);
+        return [.. fields.Select(it =>
+        {
+            var target = Path.Combine(folder, it.FileName);
+            File.Move(Path.Combine(from, it.FileName), target);
+            return new StressFieldFile { Load = it.Load, Path = target, Triangles = it.Triangles, HighestMpa = it.HighestMpa };
+        })];
     }
 
     private static void Delete(string folder)

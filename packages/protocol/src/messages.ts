@@ -236,6 +236,22 @@ export const Region = define(
 );
 export type Region = z.infer<typeof Region>;
 
+export const StressFieldFile = define(
+  "StressFieldFile",
+  "The stress on every triangle of part.stl under one load, for an interface to colour. Never a result.",
+  z.object({
+    load: z.string(),
+    path: z
+      .string()
+      .describe(
+        "Absolute path. For each triangle a little-endian 32-bit float in MPa, NaN where unread, then a byte, 1 where unsure.",
+      ),
+    triangles: z.int32(),
+    highestMpa: z.number().describe("The highest that could be read, or 0."),
+  }),
+);
+export type StressFieldFile = z.infer<typeof StressFieldFile>;
+
 export const BuildResult = define(
   "BuildResult",
   "Measured by the worker from the saved voxels, never reported by the model.",
@@ -249,6 +265,10 @@ export const BuildResult = define(
     timings: Timings,
     regions: z.array(Region).describe("Empty if the model marks none."),
     checks: z.array(RequirementResult).describe("One for each requirement, in the same order."),
+    stressFields: z
+      .array(StressFieldFile)
+      .optional()
+      .describe("One for each load that was simulated and could be read, beside part.stl. Missing if none was."),
     log: z.string().describe("What the model printed. Written by the model, so never treat it as a result."),
   }),
 );

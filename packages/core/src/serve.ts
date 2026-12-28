@@ -17,7 +17,7 @@ import { materialIds } from "@patina/mcp";
 import { formatErrors, RequirementsStore } from "@patina/requirements";
 import type { ReviewStep } from "@patina/tui";
 import { UsageError } from "./build.ts";
-import { chunksOf, PartMeshError, readPart, simplify } from "./part-mesh.ts";
+import { chunksOf, PartMeshError, readPart, readStress, simplify } from "./part-mesh.ts";
 import { readProject, versionDetail, watchProject } from "./project-view.ts";
 import { parseReview, reviewInApp } from "./review.ts";
 import { boundsOf, type Mesh } from "./stl.ts";
@@ -133,8 +133,14 @@ export function handlersFor(project: string, notify: (line: string) => void) {
       const shown = full ? { mesh } : simplify(mesh);
       const id = String(++meshCount);
       meshes.set(id, chunksOf(shown.mesh));
-      // Only the latest few are kept, so that a window that asks again and again can't fill the memory.
-      for (const old of [...meshes.keys()].slice(0, -KEPT_MESHES)) meshes.delete(old);
+      const stress = (await readStress(project, version, shown, mesh.triangles)).map((it) => {
+        const stressId = `${id}.${++meshCount}`;
+        meshes.set(stressId, it.chunks);
+        return { load: it.load, highestMpa: it.highestMpa, id: stressId, chunks: it.chunks.length };
+      });
+      // Only the latest few parts are kept, so that a window that asks again and again can't fill the memory.
+      const parts = [...new Set([...meshes.keys()].map((it) => it.split(".")[0]))].slice(0, -KEPT_MESHES);
+      for (const key of [...meshes.keys()]) if (parts.includes(key.split(".")[0])) meshes.delete(key);
       const { min, max } = shown.mesh.triangles ? boundsOf(shown.mesh) : boundsOf(mesh);
       return {
         id,
@@ -144,6 +150,7 @@ export function handlersFor(project: string, notify: (line: string) => void) {
         max: finite(max),
         ...(shown.cellMm ? { cellMm: shown.cellMm } : {}),
         fullTriangles: mesh.triangles,
+        stress,
       };
     },
     "part.chunk": async ({ id, index }) => {

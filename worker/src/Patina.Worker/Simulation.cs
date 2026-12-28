@@ -42,6 +42,13 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
     private IReadOnlyList<SurfaceRegion>? _regions;
     private IReadOnlyList<SurfacePatch>? _surface;
     private (string? Why, bool IsKnown) _tooFine;
+    private readonly Dictionary<string, StressField> _fields = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The stress on every triangle of the surface, for each load that was solved, for an interface to colour. Missing for a
+    /// load whose stress couldn't be read.
+    /// </summary>
+    public IReadOnlyDictionary<string, StressField> Fields => _fields;
 
     /// <summary>Everything here stops with an <see cref="OperationCanceledException"/> when this does.</summary>
     public CancellationToken Deadline => _deadline.Token;
@@ -110,6 +117,7 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
             // Such as a region that is too small for the larger voxels. The answer itself is still worth showing.
             notCompared = error.Message;
         }
+        Keep(requirements, loadName, reader, rough);
         var total = new Vector3(
             (float)problem.Forces.Sum(it => it.XN), (float)problem.Forces.Sum(it => it.YN), (float)problem.Forces.Sum(it => it.ZN));
         return new SolvedLoad(
@@ -120,6 +128,22 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
         {
             var it = Create(requirements, loadName, material, grid, origin);
             return (new StressReader(grid, origin, Solver.Solve(it, new SolverOptions(MostBytes: BytesLeft()), cancel: Deadline)), it);
+        }
+    }
+
+    /// <summary>Reads the stress on the whole surface for showing. A failure here leaves only the picture out.</summary>
+    private void Keep(Requirements requirements, string loadName, StressReader fine, StressReader? coarse)
+    {
+        try
+        {
+            var sharp = Sharp(requirements);
+            var surface = Surface;
+            _fields[loadName] = StressField.Of(
+                fine.Read(surface, Deadline), coarse?.Read(surface, Deadline), i => sharp.IsSharp(surface[i].MiddleMm));
+        }
+        catch (Exception error) when (error is not OperationCanceledException and not OutOfMemoryException)
+        {
+            // It is only a picture, so it never stops a check. The checks say what went wrong, and there is nothing to colour.
         }
     }
 

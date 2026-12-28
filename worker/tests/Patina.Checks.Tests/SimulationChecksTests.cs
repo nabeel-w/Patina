@@ -29,6 +29,35 @@ public sealed class SimulationChecksTests
         Assert.Empty(SimulationChecks.NoAnswer("max_stress", "No.").Places);
     }
 
+    [Fact]
+    public void A_stress_field_marks_what_could_be_highest_and_can_not_be_trusted()
+    {
+        // Highest 100: 60 is below 70% of it, so it is never marked. 90 is close to the highest, and is marked if the two sizes
+        // differ by more than 10 MPa there, or it is beside something sharp.
+        double[] fine = [100, 60, 90, 90, 90, double.NaN];
+        double[] coarse = [95, 20, 85, 70, double.NaN, 1];
+        var field = StressField.Of(fine, coarse, i => i == 0);
+        Assert.Equal(100, field.HighestMPa);
+        Assert.Equal([true, false, false, true, true, true], field.Unsure);
+        Assert.True(float.IsNaN(field.VonMisesMPa[5]));
+        Assert.Equal(90f, field.VonMisesMPa[2]);
+
+        // Without the larger voxels, everything that could be highest is unsure.
+        Assert.Equal([true, false, true, true, true, true], StressField.Of(fine, null, _ => false).Unsure);
+        Assert.Throws<ArgumentException>(() => StressField.Of(fine, [1, 2], _ => false));
+    }
+
+    [Fact]
+    public void A_stress_field_is_written_as_floats_then_one_byte_each()
+    {
+        var bytes = StressField.Of([2.5, double.NaN], [2.5, 1], _ => false).ToBytes();
+        Assert.Equal(10, bytes.Length);
+        Assert.Equal(2.5f, BitConverter.ToSingle(bytes, 0));
+        Assert.True(float.IsNaN(BitConverter.ToSingle(bytes, 4)));
+        Assert.Equal([0, 1], bytes[8..]);
+        Assert.Equal(0, StressField.Of([], null, _ => false).HighestMPa);
+    }
+
     // The simulation has not been compared with known answers, so a number never decides anything, however good or bad it is.
     [Theory]
     [InlineData(1e-6)]

@@ -316,7 +316,7 @@ test("sends the last part in pieces, simplified when it is large, and a version'
   expect(version.cellMm).toBeUndefined();
   expect(Buffer.from(answers[3].result.data, "base64").length).toBe(200 * 36);
   expect(answers[4].error.message).toContain("Show the part again");
-  expect(answers[5].result.problem).toContain("Version 9 has no part file.");
+  expect(answers[5].result.problem).toContain("There is no version 9.");
 });
 
 test("only the latest meshes are kept", async () => {

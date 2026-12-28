@@ -44,6 +44,59 @@ public sealed record TwoSizes(double Fine, double? Coarse, Vector3 PositionMm, d
     }
 }
 
+/// <summary>
+/// The stress on every triangle of the part's surface under one load, for an interface to colour (#57). Only for showing:
+/// no result is decided by it.
+/// </summary>
+/// <param name="VonMisesMPa">For each triangle, in the order of the exported STL. Not a number where it can't be read.</param>
+/// <param name="Unsure">For each triangle, whether its stress can't be trusted. See <see cref="Of"/>.</param>
+/// <param name="HighestMPa">The highest that could be read, or 0 if none could.</param>
+public sealed record StressField(float[] VonMisesMPa, bool[] Unsure, double HighestMPa)
+{
+    /// <summary>A stress at least this share of the highest could become the highest with smaller voxels. As in the solver.</summary>
+    public const double CouldBeHighest = 0.7;
+
+    /// <summary>
+    /// Marks as unsure every triangle where the stress can't be read, and every one with a stress that could become the
+    /// highest, where the larger voxels gave none, they differ by more than <see cref="SimulationChecks.MostDifference"/> of
+    /// the highest, or it is beside something sharp. Those are the places that keep a result inconclusive.
+    /// </summary>
+    /// <param name="fine">On the voxels the part was built with.</param>
+    /// <param name="coarse">On voxels twice the size, or null if they gave no answer.</param>
+    /// <param name="isSharp">Whether a triangle is beside a sharp inside corner or the edge of a support.</param>
+    public static StressField Of(IReadOnlyList<double> fine, IReadOnlyList<double>? coarse, Func<int, bool> isSharp)
+    {
+        if (coarse is not null && coarse.Count != fine.Count)
+            throw new ArgumentException("Both voxel sizes must be read on the same triangles.", nameof(coarse));
+        var highest = fine.Where(double.IsFinite).DefaultIfEmpty(0).Max();
+        var values = new float[fine.Count];
+        var unsure = new bool[fine.Count];
+        for (var i = 0; i < fine.Count; i++)
+        {
+            var value = fine[i];
+            values[i] = double.IsFinite(value) ? (float)value : float.NaN;
+            unsure[i] = !double.IsFinite(value) || (value >= highest * CouldBeHighest && (
+                coarse is null || !double.IsFinite(coarse[i]) || Math.Abs(value - coarse[i]) > highest * SimulationChecks.MostDifference || isSharp(i)));
+        }
+        return new StressField(values, unsure, highest);
+    }
+
+    /// <summary>
+    /// The file an interface reads: for each triangle a 32-bit float, then for each a byte that is 1 where it is unsure, all
+    /// little-endian.
+    /// </summary>
+    public byte[] ToBytes()
+    {
+        var bytes = new byte[VonMisesMPa.Length * 5];
+        for (var i = 0; i < VonMisesMPa.Length; i++)
+        {
+            System.Buffers.Binary.BinaryPrimitives.WriteSingleLittleEndian(bytes.AsSpan(i * 4), VonMisesMPa[i]);
+            bytes[VonMisesMPa.Length * 4 + i] = Unsure[i] ? (byte)1 : (byte)0;
+        }
+        return bytes;
+    }
+}
+
 /// <summary>The highest stress on the surface that a requirement asks about.</summary>
 /// <param name="UnreadShare">The share of that surface where there were too few voxels to read a stress.</param>
 /// <param name="CornerMm">Where a stress near the highest is beside an inside corner that is sharp, or too tight for the voxels.</param>
