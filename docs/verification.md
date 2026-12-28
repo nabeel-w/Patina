@@ -182,9 +182,11 @@ These are cases that an earlier version got wrong, or that we thought it might. 
 | 132 barbs of 0.2 to 0.6 mm that droop away from a post | 0.05 to 0.08 mm | 3 | 129 | 0 |
 | 138 barbs of 0.1 to 0.35 mm that rise away from a post | 0.05 to 0.08 mm | 116 | 0 | 22 |
 | 148 teardrop channels that climb through the part at up to 60° | 0.05 to 0.08 mm | 148 | 0 | 0 |
+| 857 grooves in the base, 0.55 to 1.4 mm wide and less than a voxel deep | 0.1 to 0.2 mm | 1 | 703 | 153 |
+| 872 blocks with the base chamfered at 45° to 60° | 0.1 to 0.2 mm | 857 | 0 | 15 |
 | 133 wide cones of 43° to 44.9° | 0.05 to 0.1 mm | 0 | 3 | 130 |
 
-The three barbs that passed were under 3 voxels long, and rounding had taken off most of their droop. The check describes the exported part.
+The three barbs that passed were under 3 voxels long, and rounding had taken off most of their droop. The groove that passed was 0.04 mm deep. The check describes the exported part.
 
 **To fix an overhang,** add a straight slope of at least the limit. A round fillet doesn't work, because its top is still level.
 

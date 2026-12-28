@@ -434,6 +434,15 @@ public sealed class GeometryTests : IDisposable
     }
 
     [Fact]
+    public void Finds_a_narrow_groove_in_the_base_that_is_shallower_than_a_voxel()
+    {
+        using var part = Reopen(0.2f, library => Shape(library, 5, p =>
+            Math.Max(InBox(p, 6, 6, 4), -InBox(p + new Vector3(0, 0, 2), 0.9f, 8, 0.3f)))); // 0.15 mm deep.
+
+        Assert.NotEmpty(part.FindOverhangs(45, Vector3.UnitZ));
+    }
+
+    [Fact]
     public void Finds_a_recess_in_the_base_that_is_shallower_than_a_voxel()
     {
         using var part = Reopen(0.25f, library => Shape(library, 8, p =>

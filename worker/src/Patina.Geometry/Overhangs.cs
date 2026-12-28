@@ -19,8 +19,8 @@ internal sealed class Overhangs(DistanceField field)
     private const int Directions = 16;
 
     // Up to this far above the lowest point, the part stands on the plate. The rounded edge of its base goes on for up to a
-    // voxel, and is left out if it is narrow and joined to what stands there. Anything else is the ceiling of a shallow
-    // recess, or something that ends just above the plate.
+    // voxel, and is left out if it is narrow, joined to what stands there, and has open air beside and above it. Anything
+    // else is the ceiling of a shallow recess or groove, or something that ends just above the plate.
     private const float PlateVoxels = 0.3f;
     private const float BaseEdgeVoxels = 3;
 
@@ -114,7 +114,7 @@ internal sealed class Overhangs(DistanceField field)
         return [.. flat.GroupBy(i => Last(triangles[i].A))
             .Where(patch => patch.Any(i => Size(triangles[i]) > 0))
             .Select(patch => (Found: Describe(patch), Top: patch.Max(i => Vector3.Dot(Middle(triangles[i]), up)),
-                IsOnBase: standing.Contains(patch.Key)))
+                IsOnBase: standing.Contains(patch.Key) && patch.All(i => IsOuterEdge(Middle(triangles[i]), up))))
             .Where(it => it.Top >= last.Plate + field.VoxelSizeMm || it.Found.WidthMm > BaseEdgeVoxels * field.VoxelSizeMm ||
                 !it.IsOnBase)
             .Select(it => it.Found)
@@ -288,8 +288,7 @@ internal sealed class Overhangs(DistanceField field)
 
     private bool IsHeldUp(Vector3 at, Vector3 up, float plate, float outwards)
     {
-        var side = Vector3.Normalize(Vector3.Cross(up, MathF.Abs(up.X) < 0.5f ? Vector3.UnitX : Vector3.UnitY));
-        var across = Vector3.Cross(up, side);
+        var (side, across) = Level(up);
         var voxel = field.VoxelSizeMm;
         for (var i = 0; i < Directions; i++)
         {
@@ -324,6 +323,27 @@ internal sealed class Overhangs(DistanceField field)
             }
             return true;
         }
+    }
+
+    private bool IsOuterEdge(Vector3 at, Vector3 up)
+    {
+        var (side, across) = Level(up);
+        for (var i = 0; i < Directions; i++)
+        {
+            var (sin, cos) = MathF.SinCos(2 * MathF.PI * i / Directions);
+            for (var aside = 1; aside <= 2; aside++)
+            {
+                if (field.Distance(at + ((side * cos + across * sin) * aside + up) * field.VoxelSizeMm) > 0)
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    private static (Vector3 Side, Vector3 Across) Level(Vector3 up)
+    {
+        var side = Vector3.Normalize(Vector3.Cross(up, MathF.Abs(up.X) < 0.5f ? Vector3.UnitX : Vector3.UnitY));
+        return (side, Vector3.Cross(up, side));
     }
 
     /// <summary>For each point of the patches, the nearest of these points, found by spreading out from them.</summary>

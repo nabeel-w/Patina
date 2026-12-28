@@ -328,6 +328,19 @@ public class PartChecksTests
         Assert.Contains("Use 0.2 mm voxels or smaller", coarse.Explanation);
     }
 
+    [Theory]
+    [InlineData(0.05)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void A_limit_smaller_than_the_error_in_the_angle_never_fails_a_part(double minDegrees)
+    {
+        CheckResult Check(params Overhang[] all) => PartChecks.OverhangAngle(
+            limit => limit > 0 ? all : throw new ArgumentOutOfRangeException(nameof(limit)), 0.1, minDegrees, 0.5);
+
+        Assert.Equal(Outcome.Pass, Check().Outcome);
+        Assert.Equal(Outcome.Inconclusive, Check(Strip(5, 0)).Outcome);
+    }
+
     [Fact]
     public void Allowing_no_strips_never_passes_one()
     {
