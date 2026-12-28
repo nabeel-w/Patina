@@ -233,9 +233,9 @@ Tried on macOS on Apple Silicon in December 2026, on copies of the example brack
 - **Copilot** also uses a GitHub CLI login if there is one, without `/login`. If your plan or organisation doesn't allow Copilot CLI, Patina shows only "not authorized to use this Copilot feature".
 - **The sign-in commands** that Patina names exist in each program. Nobody signed in with them during the trial.
 
-**The read-only mode** was tried afterwards with the same version of Codex and a pretend model on the same computer, with and without the change. Without it, a shell command created a file in the project. With it, Codex's own sandbox stopped the command, and Codex asked when the model wanted to go further. Patina's `write_model` was asked about, and ran when allowed.
+**The read-only mode** was tried afterwards with the same version of Codex and a pretend model on the same computer, with and without the change. Without it, a shell command created a file in the project. With it, Codex's own sandbox stopped the command, and Codex asked when the model wanted to go further. Patina's `write_model` was asked about, and ran when allowed. Then, on a ChatGPT plan, Codex designed a second bracket in this mode in about 90 seconds. Its own shell command was stopped, it asked only before `write_model`, and the part passed the same checks as the first, at 0.125 mm voxels.
 
-Not tested yet: a design with OpenCode or Gemini CLI on macOS, and a whole design with a real model and Codex in its read-only mode there.
+Not tested yet: a design with OpenCode or Gemini CLI on macOS.
 
 ### Patina's own agent
 
