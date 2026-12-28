@@ -13,6 +13,9 @@ export type Score = { passed: number; total: number; shortfall: number };
 function shortfallOf({ requirement, outcome, values }: CheckResult): number {
   if (outcome === "pass") return 0;
   if (outcome !== "fail" || !values.length) return 1;
+  // The value is then how many were found, and min and max are sizes.
+  if (requirement.count !== undefined)
+    return Math.max(requirement.count - (values[0] ?? 0), 0) / requirement.count || 1;
   let total = 0;
   values.forEach((value, index) => {
     const max = requirement.max?.[index] ?? requirement.max?.[0];

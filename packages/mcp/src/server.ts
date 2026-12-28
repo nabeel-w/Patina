@@ -89,7 +89,7 @@ export interface Core {
 
 /** One requirement's result, as much of the worker's RequirementResult as code that tracks progress needs. */
 export type CheckResult = {
-  requirement: { check: string; min?: number[]; max?: number[] };
+  requirement: { check: string; count?: number; min?: number[]; max?: number[] };
   outcome: "pass" | "fail" | "inconclusive" | "not_checked";
   values: number[];
   voxelSizeMm: number;
@@ -450,7 +450,7 @@ export function createServer({ project, core }: ServerOptions): McpServer {
         "Proposes a new requirements.yaml. Give the whole file and say why. Nothing changes until the user approves " +
         "it in Patina: no tool can approve it, and requirements.yaml is left as it is. Call read_docs with " +
         '"requirements" first for the format. The file must have "not_covered": what the user needs that no check ' +
-        "looks at, such as screw holes, or [] if there is nothing.",
+        "looks at, such as where the holes are, or [] if there is nothing.",
       inputSchema: z.object({
         text: z.string().max(200_000),
         reason: z.string().trim().min(1).max(2_000),
@@ -462,7 +462,7 @@ export function createServer({ project, core }: ServerOptions): McpServer {
         const parsed = parseRequirements(text, requirements.options);
         if (parsed.ok && !parsed.value.notCovered)
           throw new ToolError(
-            'The file doesn\'t say what no check covers, so nothing was proposed. A part can pass every check without its screw holes.\nNext: add "not_covered:" with a list of what the user needs that no check looks at, or "not_covered: []" if there is nothing. Then propose it again.',
+            'The file doesn\'t say what no check covers, so nothing was proposed. A part can pass every check with its holes in the wrong place.\nNext: add "not_covered:" with a list of what the user needs that no check looks at, or "not_covered: []" if there is nothing. Then propose it again.',
           );
         const result = await requirements.propose(text, { proposedBy: "agent over MCP", reason });
         if (!result.ok) {
@@ -834,7 +834,7 @@ function describeCheck(result: Checked, askedMm: number): CallToolResult {
   lines.push(`This is about the part built with ${result.voxelSizeMm} mm voxels, and no other.`);
   if (!result.notCovered)
     lines.push(
-      'The approved requirements don\'t say what no check covers, such as screw holes. Tell the user, and propose adding "not_covered" with propose_requirements.',
+      'The approved requirements don\'t say what no check covers, such as where the holes are. Tell the user, and propose adding "not_covered" with propose_requirements.',
     );
   else if (result.notCovered.length)
     lines.push(

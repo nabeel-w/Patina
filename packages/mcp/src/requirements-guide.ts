@@ -3,7 +3,7 @@
 import { checks, unitsFor } from "@patina/requirements";
 
 /** The checks that the worker runs. A test compares this with RequirementChecks.cs. */
-export const BUILT_CHECKS = ["mass", "size", "single_body", "min_wall", "min_gap"];
+export const BUILT_CHECKS = ["mass", "size", "single_body", "min_wall", "min_gap", "through_holes"];
 
 /** Also in packages/core/src/claude-skill.md. Tests read both with the real parser. */
 export const REQUIREMENTS_EXAMPLE = `material: alsi10mg-lpbf-as-built
@@ -21,17 +21,23 @@ requirements:
   - { check: size, max: [60, 40, 40], unit: mm }
   - { check: single_body }
   - { check: min_wall, min: 2, unit: mm }
+  - { check: through_holes, count: 2, min: 4.4, max: 4.7, unit: mm }
   - { check: safety_factor, min: 2, load: shelf }
 not_covered:
-  - Two 4.5 mm through holes for M4 screws, 24 mm apart
+  - The two screw holes are 24 mm apart
 `;
 
 function describeCheck(name: string): string {
   const check = checks[name];
   if (!check) throw new Error(`There is no check called ${name}.`);
   const takes: string[] = [];
+  if (check.counted) takes.push("count");
   if (check.limits.length) {
-    const limits = check.limits.length > 1 ? `${check.limits.join(", ")} or both` : check.limits.join();
+    const limits = check.counted
+      ? check.limits.join(" and ")
+      : check.limits.length > 1
+        ? `${check.limits.join(", ")} or both`
+        : check.limits.join();
     takes.push(check.shape === "vector" ? `${limits} as [x, y, z]` : limits);
     const units = check.dimension ? unitsFor(check.dimension) : [];
     takes.push(units.length ? `unit (${units.join(", ")})` : "no unit");
@@ -60,8 +66,12 @@ export function requirementsGuide(materials: string[]): string {
     `- material is one of: ${materials.join(", ")}.`,
     "- size is along the model's own x, y and z, so model the part the same way round.",
     "- Leave out loads and supports unless a requirement names a load. Loads always need a support.",
-    "- not_covered lists what the user needs that no check above looks at, one short line each: holes and their",
-    "  positions, mounting faces, clearances, looks. A part can pass every check without them. Write [] if there is",
-    "  nothing. check repeats the list every time, so that nobody forgets it.",
+    "- Give a through_holes line for every size of round hole the user needs, such as screw holes. Leave room round the",
+    "  size, such as 4.4 to 4.7 for 4.5 mm. The sizes of two lines can't overlap. It doesn't check where the holes",
+    "  are, or blind holes, threads and slots, so list those under not_covered. A hole needs a straight wall of at",
+    "  least 8 voxels, so 2 mm at 0.25 mm voxels.",
+    "- not_covered lists what the user needs that no check above looks at, one short line each: where the holes are,",
+    "  mounting faces, clearances, looks. A part can pass every check without them. Write [] if there is nothing.",
+    "  check repeats the list every time, so that nobody forgets it.",
   ].join("\n");
 }

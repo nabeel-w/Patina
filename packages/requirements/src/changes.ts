@@ -2,6 +2,7 @@
 // separate step, which checks the proposal against the file it was based on and records what changed.
 import { createHash, randomUUID } from "node:crypto";
 import {
+  couldCountTheSame,
   type Load,
   type ParseOptions,
   parseRequirements,
@@ -302,9 +303,16 @@ export function diffRequirements(before: Requirements, after: Requirements): Cha
   );
 
   const label = (requirement: Requirement) =>
-    `${requirement.check}${requirement.load ? ` for "${requirement.load}"` : ""}${requirement.region ? ` on ${requirement.region}` : ""}`;
-  const beforeRequirements = new Map(before.requirements.map((r) => [requirementKey(r), r]));
-  const afterRequirements = new Map(after.requirements.map((r) => [requirementKey(r), r]));
+    `${requirement.check}${describeSizes(requirement)}${requirement.load ? ` for "${requirement.load}"` : ""}${requirement.region ? ` on ${requirement.region}` : ""}`;
+  // A check that counts can be listed for several sizes, so one that overlaps an old one is that one, changed.
+  const sizeKey = (r: Requirement) =>
+    r.count === undefined ? requirementKey(r) : `${requirementKey(r)}\u0000${r.min?.working} ${r.max?.working}`;
+  const beforeRequirements = new Map(before.requirements.map((r) => [sizeKey(r), r]));
+  const afterRequirements = new Map<string, Requirement>();
+  for (const r of after.requirements) {
+    const same = before.requirements.find((old) => couldCountTheSame(old, r) && !afterRequirements.has(sizeKey(old)));
+    afterRequirements.set(sizeKey(same ?? r), r);
+  }
   for (const [key, old] of beforeRequirements) {
     const current = afterRequirements.get(key);
     if (!current) {
@@ -317,6 +325,15 @@ export function diffRequirements(before: Requirements, after: Requirements): Cha
       });
       continue;
     }
+    if (old.count !== undefined && current.count !== undefined && old.count !== current.count) {
+      changes.push({
+        kind: "changed",
+        section: "requirements",
+        item: label(old),
+        description: `${label(old)}: count changed from ${old.count} to ${current.count}`,
+        direction: current.count < old.count ? "looser" : "stricter",
+      });
+    }
     for (const limit of ["min", "max"] as const) {
       const a = old[limit];
       const b = current[limit];
@@ -328,14 +345,14 @@ export function diffRequirements(before: Requirements, after: Requirements): Cha
       else if (!b) direction = "looser";
       else direction = limitDirection(limit, a, b);
       const description = !a
-        ? `${label(current)}: ${name} ${formatQuantity(b as Quantity | VectorQuantity)} added`
+        ? `${label(old)}: ${name} ${formatQuantity(b as Quantity | VectorQuantity)} added`
         : !b
-          ? `${label(current)}: ${name} ${formatQuantity(a)} removed`
-          : `${label(current)}: ${name} changed from ${formatQuantity(a)} to ${formatQuantity(b)}${direction ? "" : " (the same limit in another unit)"}`;
+          ? `${label(old)}: ${name} ${formatQuantity(a)} removed`
+          : `${label(old)}: ${name} changed from ${formatQuantity(a)} to ${formatQuantity(b)}${direction ? "" : " (the same limit in another unit)"}`;
       changes.push({
         kind: "changed",
         section: "requirements",
-        item: label(current),
+        item: label(old),
         description,
         ...(direction ? { direction } : {}),
       });
@@ -344,8 +361,8 @@ export function diffRequirements(before: Requirements, after: Requirements): Cha
       changes.push({
         kind: "changed",
         section: "requirements",
-        item: label(current),
-        description: `${label(current)}: source changed from ${quoted(old.source)} to ${quoted(current.source)}`,
+        item: label(old),
+        description: `${label(old)}: source changed from ${quoted(old.source)} to ${quoted(current.source)}`,
       });
     }
   }
@@ -505,7 +522,13 @@ function supportDifferences(a: Support, b: Support): Difference[] {
   return result;
 }
 
+/** The sizes that tell one counted requirement from another. Empty for any other check. */
+function describeSizes({ count, min, max }: Requirement): string {
+  return count !== undefined && min && max ? ` from ${formatQuantity(min)} to ${formatQuantity(max)}` : "";
+}
+
 function describeLimits(requirement: Requirement): string {
+  if (requirement.count !== undefined) return `, at least ${requirement.count}`;
   const parts = [
     requirement.min ? `minimum ${formatQuantity(requirement.min)}` : "",
     requirement.max ? `maximum ${formatQuantity(requirement.max)}` : "",
