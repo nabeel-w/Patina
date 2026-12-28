@@ -2,5 +2,6 @@
   <!-- Plain arithmetic on voxels. Must not depend on PicoGK, Patina.Geometry or Patina.Worker. -->
   <ItemGroup>
     <InternalsVisibleTo Include="Patina.Solver.Tests" />
+    <InternalsVisibleTo Include="Patina.CrossCheck" />
   </ItemGroup>
 </Project>

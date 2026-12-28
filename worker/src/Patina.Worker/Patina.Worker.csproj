@@ -22,6 +22,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Patina.Worker.Tests" />
+    <InternalsVisibleTo Include="Patina.CrossCheck" />
   </ItemGroup>
 
   <!-- Models are compiled at run time, which needs .NET's reference assemblies next to the worker. -->

@@ -7,5 +7,6 @@
   <ItemGroup>
     <!-- For saving the regions. -->
     <InternalsVisibleTo Include="patina-runner" />
+    <InternalsVisibleTo Include="Patina.CrossCheck" />
   </ItemGroup>
 </Project>
