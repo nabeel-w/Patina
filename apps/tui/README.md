@@ -31,6 +31,8 @@ The colours in [docs/design.md](../../docs/design.md) need a terminal that says 
 
 [`@opentui/core`](https://github.com/anomalyco/opentui), pinned to **0.8.0**, MIT. It brings a native library for each system. Don't raise the version without asking: from 0.8.1 that library also contains FFmpeg, under LGPL-2.1, for video that Patina doesn't use. See [decision 24](../../docs/decisions.md). Its other packages are MIT or BSD-3-Clause.
 
+[`marked`](https://github.com/markedjs/marked), pinned to **17.0.1**, MIT, the version OpenTUI already brings. The app uses only its parser, to read the model's Markdown.
+
 ## Testing
 
 `bun test apps` draws the app on a screen in memory at several sizes, with a stand-in agent. `packages/core/src/chat.app.test.ts` runs the real `patina chat` in a real terminal on each system, with a stand-in model server: a streamed reply, an approval through `/review`, stopping, resuming and leaving.
