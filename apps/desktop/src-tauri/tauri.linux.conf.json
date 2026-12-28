@@ -6,8 +6,10 @@
       "deb": {
         "section": "graphics",
         "desktopTemplate": "linux/patina-cad.desktop",
-        "depends": ["libc6 (>= 2.35)", "libgcc-s1", "libssl3", "libstdc++6"],
-        "recommends": ["libsecret-1-0"]
+        "depends": ["bubblewrap", "libc6 (>= 2.35)", "libgcc-s1", "libssl3", "libstdc++6"],
+        "recommends": ["libsecret-1-0"],
+        "postInstallScript": "linux/postinst.sh",
+        "postRemoveScript": "linux/postrm.sh"
       }
     }
   }

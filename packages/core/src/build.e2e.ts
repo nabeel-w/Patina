@@ -5,7 +5,6 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { listenToCtrlC, pressCtrlC } from "./press-ctrl-c.ts";
-import { hasSandbox } from "./sandbox.ts";
 
 const root = join(import.meta.dir, "../../..");
 const bracket = join(root, "examples/bracket/model/Bracket.cs");
@@ -73,19 +72,7 @@ async function readStl(path: string) {
   return { volume, size: max.map((value, axis) => value - (min[axis] as number)) };
 }
 
-// Without a sandbox, nothing may run.
-const inSandbox = test.if(hasSandbox());
-
-test.skipIf(hasSandbox())("refuses to build without a sandbox", async () => {
-  const { output, errors, code } = await finish(start(bracket));
-
-  expect(code).toBe(1);
-  expect(output).toBe("");
-  expect(errors).toContain("nothing was run");
-  expect(existsSync(join(folder, "Bracket.stl"))).toBe(false);
-});
-
-inSandbox("builds the example bracket to an STL that matches the printed numbers", async () => {
+test("builds the example bracket to an STL that matches the printed numbers", async () => {
   const { output, code } = await finish(start(bracket, "--voxel", "0.5", "--param", "Plate=6"));
 
   expect(code).toBe(0);
@@ -97,7 +84,7 @@ inSandbox("builds the example bracket to an STL that matches the printed numbers
   expect(size.map((length) => Math.round(length))).toEqual([60, 40, 60]);
 });
 
-inSandbox("a broken model exits with 1, says where, and writes nothing", async () => {
+test("a broken model exits with 1, says where, and writes nothing", async () => {
   const model = join(folder, "Broken.cs");
   await Bun.write(
     model,
@@ -112,14 +99,14 @@ inSandbox("a broken model exits with 1, says where, and writes nothing", async (
   expect(existsSync(join(folder, "Broken.stl"))).toBe(false);
 });
 
-inSandbox("an unknown parameter exits with 1 and lists the real ones", async () => {
+test("an unknown parameter exits with 1 and lists the real ones", async () => {
   const { errors, code } = await finish(start(bracket, "--param", "Thickness=6"));
 
   expect(code).toBe(1);
   expect(errors).toContain("Plate, Hole, Cell, Wall");
 });
 
-inSandbox("a project's own time limit stops an endless loop with exit code 1", async () => {
+test("a project's own time limit stops an endless loop with exit code 1", async () => {
   await Bun.write(join(folder, "slow", "patina.yaml"), "limits: { time_seconds: 3 }\n");
   const model = join(folder, "slow", "model", "Endless.cs");
   await Bun.write(model, ENDLESS);
@@ -130,7 +117,7 @@ inSandbox("a project's own time limit stops an endless loop with exit code 1", a
   expect(errors).toContain("longer than 3 s");
 });
 
-inSandbox("a voxel size that is far too small is refused with one that fits", async () => {
+test("a voxel size that is far too small is refused with one that fits", async () => {
   const { errors, code } = await finish(start(bracket, "--voxel", "0.01"));
 
   expect(code).toBe(1);
@@ -138,7 +125,7 @@ inSandbox("a voxel size that is far too small is refused with one that fits", as
   expect(Number(suggested)).toBeGreaterThan(0.01);
 });
 
-inSandbox("Ctrl+C stops the build and cleans up", async () => {
+test("Ctrl+C stops the build and cleans up", async () => {
   const model = join(folder, "Endless.cs");
   await Bun.write(model, ENDLESS);
   if (process.platform === "win32") listenToCtrlC();

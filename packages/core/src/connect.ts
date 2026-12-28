@@ -7,7 +7,6 @@ import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { printable, UsageError } from "./build.ts";
 import skill from "./claude-skill.md" with { type: "text" };
-import { hasSandbox, NO_SANDBOX } from "./sandbox.ts";
 import { isCompiled, PatinaError } from "./worker.ts";
 
 export const CONNECT_USAGE = `       patina connect claude [--project <folder>]
@@ -155,7 +154,6 @@ export async function connect(project: string, claude: RunClaude): Promise<strin
             "so connect again when you move to another Patina project there.",
         ]
       : []),
-    ...(hasSandbox() ? [] : ["", NO_SANDBOX]),
     "",
     "Before you start:",
     "- Patina runs the models that Claude writes in a sandbox, with no network and no access to your files.",

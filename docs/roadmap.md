@@ -8,7 +8,7 @@ Each milestone ends with something that works and a test that proves it. We don'
 
 Epic: [#1](https://github.com/nabeel-w/Patina/issues/1)
 
-Prove the risky parts before building interfaces: a sandboxed geometry worker on macOS, bundled .NET, and a decision on subscriptions. The code is built and tested on all three platforms, but running a model on Linux needs a sandbox, which comes in [M4](#m4-first-public-release). Windows has one already.
+Prove the risky parts before building interfaces: a sandboxed geometry worker on macOS, bundled .NET, and a decision on subscriptions. The code is built and tested on all three platforms, and Windows and Linux have a sandbox too, from [M4](#m4-first-public-release).
 
 **Done when** the example bracket builds from one command on macOS, without .NET installed, and a model that loops forever or tries to open a file is stopped cleanly.
 
@@ -74,6 +74,6 @@ Optimiser, design comparison, fluid flow, more simulation types, ARM on Windows 
 | Simulation is too slow or uses too much memory | Coarse size while iterating, fine size only to confirm, GPU if needed |
 | The agent games the simulation, for example by moving a load | Loads, supports and limits are locked in the tools |
 | Voxel stress misleads people | Three-state results, published errors, clear limits |
-| Linux sandboxing proves difficult | Patina refuses to build on Linux until it is ready |
+| A Linux system doesn't allow the sandbox | Patina refuses to build there, and says what an administrator can do |
 | PicoGK 3.x breaks us | Pinned version and an adapter |
 | Larger projects add PicoGK support | Focus on trustworthy checks, which are harder to copy than an interface |

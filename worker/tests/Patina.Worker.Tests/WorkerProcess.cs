@@ -27,17 +27,17 @@ public sealed class WorkerProcess : IAsyncDisposable
 
     public string OutputFolder => Path.Combine(_folder, "version");
 
-    public static bool HasSandbox { get; } = !OperatingSystem.IsLinux();
+    public int Id => _process.Id;
 
     /// <summary>Built by "bun run test" before these tests start.</summary>
     public static string Launcher { get; } = Path.Combine(Models.Repository, "sandbox/target/release", OperatingSystem.IsWindows() ? "patina-sandbox.exe" : "patina-sandbox");
 
     /// <summary>
-    /// The real worker, except on Linux, which has no sandbox yet and uses the unprotected worker. Tests can ask for
-    /// less protection: <paramref name="unscreened"/> keeps the sandbox, and <paramref name="unprotected"/> has neither.
+    /// The real worker. Tests can ask for less protection: <paramref name="unscreened"/> keeps the sandbox, and
+    /// <paramref name="unprotected"/> has neither.
     /// </summary>
     public static Task<WorkerProcess> Start(bool initialize = true, bool unscreened = false, bool unprotected = false) =>
-        unprotected || !HasSandbox ? Start(initialize, "patina-unprotected-worker")
+        unprotected ? Start(initialize, "patina-unprotected-worker")
         : unscreened ? Start(initialize, "patina-unprotected-worker", Launcher)
         : Start(initialize, "patina-worker", "--sandbox", Launcher);
 

@@ -3,7 +3,7 @@ using Xunit;
 
 namespace Patina.Worker.Tests;
 
-// Some of these start other programs, which the macOS sandbox refuses, so they use the unprotected worker. Limits have to
+// Some of these start other programs, which the sandbox refuses, so they use the unprotected worker. Limits have to
 // hold on their own too.
 public class LimitTests
 {

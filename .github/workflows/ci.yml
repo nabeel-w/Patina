@@ -37,7 +37,8 @@ jobs:
           - { os: ubuntu-latest, target: linux-x64, name: desktop app, parts: desktop }
           - { os: ubuntu-latest, target: linux-x64, name: builds, parts: builds }
           - { os: ubuntu-latest, target: linux-x64, name: other C#, parts: csharp }
-          - { os: ubuntu-latest, target: linux-x64, name: whole app, parts: app, build: true }
+          - { os: ubuntu-latest, target: linux-x64, name: whole app, parts: app designs, designs: 2/2, build: true }
+          - { os: ubuntu-latest, target: linux-x64, name: designs, parts: designs, designs: 1/2 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -65,6 +66,13 @@ jobs:
       - name: Install WebKitGTK for the desktop app's window
         if: runner.os == 'Linux' && contains(matrix.parts, 'desktop')
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev
+      # The tests put the sandbox launcher in many places, and Ubuntu allows it in one at a time. So this switches that
+      # rule off. The step "Build as Ubuntu is set up" tries it with the rule on.
+      - name: Install Bubblewrap for the sandbox
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update && sudo apt-get install -y bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: bun run setup
       # Only one job saves it, because they would all save the same.
       - name: Keep the tools
@@ -77,6 +85,17 @@ jobs:
         run: bun run check
       - if: matrix.build
         run: bun run build
+      - name: Build as Ubuntu is set up
+        if: matrix.build && runner.os == 'Linux'
+        run: |
+          build() { bun run patina build examples/bracket/model/Bracket.cs --voxel 0.5 --out "$RUNNER_TEMP/bracket.stl"; }
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+          if build 2> refusal.txt; then echo "It should have refused."; exit 1; fi
+          cat refusal.txt
+          grep -F "sudo sh '$PWD/sandbox/allow-on-ubuntu.sh'" refusal.txt
+          sudo sh sandbox/allow-on-ubuntu.sh
+          build
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: bun run test ${{ matrix.parts }}
         env:
           PATINA_DESIGNS: ${{ matrix.designs || '1/1' }}

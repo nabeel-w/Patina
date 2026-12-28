@@ -9,9 +9,7 @@ The files are called `patina-cad`, because other projects already use the name P
 | --- | --- | --- |
 | macOS on Apple Silicon | `patina-cad-<version>-macos-arm64.dmg` | macOS 15 or later |
 | Windows x64 | `patina-cad-<version>-windows-x64.exe` | Windows 10 or later. If WebView2 is missing, the installer downloads it from Microsoft |
-| Linux x64 | `patina-cad-<version>-linux-x64.deb` | Debian 12, Ubuntu 22.04 or later. `apt` adds what is missing |
-
-**Linux can't build or check parts yet.** There the app opens and shows projects, but refuses to build a part, because Patina has no sandbox for Linux yet ([#61](https://github.com/nabeel-w/Patina/issues/61)).
+| Linux x64 | `patina-cad-<version>-linux-x64.deb` | Debian 12, Ubuntu 22.04 or later. `apt` adds what is missing, such as [Bubblewrap](#linux) |
 
 .NET, PicoGK and everything else are inside. Patina needs no account and sends nothing about you to anyone. If you connect an AI model from a cloud provider, it gets what you write and what its tools show it.
 
@@ -45,6 +43,20 @@ Patina isn't signed with a paid Apple or Microsoft certificate yet ([#211](https
 ```sh
 sudo apt install ./patina-cad-<version>-linux-x64.deb
 ```
+
+### Linux
+
+Patina runs every model in a sandbox, which on Linux it makes with [Bubblewrap](https://github.com/containers/bubblewrap). The package brings it along. If you run Patina from source, install it yourself, for example with `sudo apt install bubblewrap`.
+
+**Ubuntu 23.10 and later** stop most programs from making a sandbox. The package adds a rule that lets one program make them, Patina's own sandbox launcher, and takes the rule away when you remove Patina. If you run Patina from source, an administrator has to allow it once, after `bun run build`:
+
+```sh
+sudo sh sandbox/allow-on-ubuntu.sh
+```
+
+The rule names the launcher's place, so run it again if you move the folder. Any program that you run could replace that file and use the permission, because the folder is yours. That gives it only what every program can do on most other Linux systems. The script says where the rule is and how to undo it.
+
+**If Patina still refuses to build:** the sandbox can't start in most containers, or where an administrator has switched off "user namespaces". Patina never builds without it.
 
 ## Using the command
 

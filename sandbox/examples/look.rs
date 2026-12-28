@@ -1,4 +1,5 @@
-//! What `tests/windows.rs` starts in the sandbox, because the programs that come with Windows don't work well there.
+//! What `tests/windows.rs` and `tests/linux.rs` start in the sandbox, because the systems' own programs aren't there or
+//! don't work well there.
 
 use std::io::Write;
 
@@ -13,6 +14,27 @@ fn main() -> std::io::Result<()> {
             for argument in &arguments[1..] {
                 println!("{}", argument.to_str().unwrap());
             }
+            Ok(())
+        }
+        #[cfg(target_os = "linux")]
+        Some("wait") => {
+            println!("waiting");
+            std::thread::sleep(std::time::Duration::from_secs(60));
+            Ok(())
+        }
+        #[cfg(target_os = "linux")]
+        Some("call") => {
+            unsafe extern "C" {
+                fn syscall(number: std::ffi::c_long, ...) -> std::ffi::c_long;
+            }
+            let numbers: Vec<std::ffi::c_long> = arguments[1..]
+                .iter()
+                .map(|it| it.to_str().unwrap().parse().unwrap())
+                .collect();
+            // SAFETY: the tests only name calls that change nothing for the rest of this program.
+            let result = unsafe { syscall(numbers[0], numbers[1], 0, 0, 0) };
+            let error = std::io::Error::last_os_error().raw_os_error();
+            println!("{}", if result < 0 { error.unwrap() } else { 0 });
             Ok(())
         }
         #[cfg(windows)]

@@ -29,6 +29,7 @@ Use only the headings you need, in this order:
 
 ### Added
 
+- Patina can build, check and save parts on Linux. Models run in a sandbox there, made with Bubblewrap, with no network, no access to your files and no other programs. On Ubuntu 23.10 and later, a source checkout needs [one command](docs/installing.md#linux) from an administrator first, which Patina shows. The package does it for you (#61).
 - Patina can build, check and save parts on Windows. Models run in a sandbox there with no network and no access to your documents, other disks or registry. They can still read the files of programs installed in `C:\Program Files`, as [the architecture document](docs/architecture.md#the-windows-sandbox) says (#62).
 - A [user guide](docs/guide.md) takes you from installing Patina to a checked bracket, and explains each check and what it can't tell you in plain words. Two new example projects, a light block and a test strip, sit beside the bracket (#69).
 - `patina chat --guided` lets a small local model put building blocks together instead of writing C#, and `--thinking` asks it to think less or more. Both work with `patina bench` too, and [the first results](bench/README.md#result-in-the-guided-mode) are published (#68).
@@ -78,7 +79,7 @@ Use only the headings you need, in this order:
 - Builds stop after 2 minutes or 4 GB of memory, together with everything they started. Change either limit under `limits` in `patina.yaml` (#13).
 - Models declare their largest size with `[MaxSize(x, y, z)]`. Patina uses it to refuse a voxel size that could not fit in memory, and suggests one that does (#13).
 - `patina save` keeps a version with its model, parameters, requirements, measurements and voxels. `patina versions`, `compare`, `restore` and `rebuild` list versions, show what changed, go back to one, and check that it still builds exactly the same (#27).
-- On macOS, models run in a sandbox with no network, no access to your files and no other programs. They can write only to their own build folder. Patina refuses to build if the sandbox can't start, which for now includes Linux and Windows (#14).
+- On macOS, models run in a sandbox with no network, no access to your files and no other programs. They can write only to their own build folder. Patina refuses to build if the sandbox can't start (#14).
 - Models that use files, the network, other programs, threads, reflection or a viewer window are refused before they run, with the line, the call and what to do instead. The sandbox is still what provides the safety (#15).
 - Large lattices are measured about 10 times faster. A 100 mm gyroid cube with 0.25 mm voxels takes 3 seconds (#101).
 - A model whose surface has holes is refused with an explanation. Before, it gave a wrong volume and a broken STL (#101).

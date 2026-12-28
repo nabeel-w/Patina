@@ -1,13 +1,11 @@
 // The three example projects of the user guide: each is checked, saved and rebuilt with the real worker, and has to
-// give the results that the guide and its README describe. Building needs the sandbox, so not on Linux. It needs
-// "bun run build" first. See scripts/dev.ts.
+// give the results that the guide and its README describe. It needs "bun run build" first. See scripts/dev.ts.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { cp, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FINE_VOXEL_MM, hashText, RequirementsStore } from "@patina/requirements";
 import { EXAMPLE_MATERIAL, exampleRequirements } from "./example.ts";
-import { hasSandbox } from "./sandbox.ts";
 import { ProjectVersions } from "./versions.ts";
 
 const examples = join(import.meta.dir, "../../../examples");
@@ -41,7 +39,7 @@ async function patina(project: string, ...args: string[]) {
   return { output, errors, code };
 }
 
-test.if(hasSandbox()).each(Object.keys(EXPECTED))(
+test.each(Object.keys(EXPECTED))(
   "%s gives the results that its README says, and rebuilds exactly",
   async (name) => {
     const project = join(folder, name);

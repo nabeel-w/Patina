@@ -24,8 +24,6 @@ public sealed class Sandbox(string? launcher) : ISandbox
 
     public void EnsureAvailable()
     {
-        if (OperatingSystem.IsLinux())
-            throw Unavailable("There is no sandbox for Linux yet. Follow https://github.com/nabeel-w/Patina/issues/61, or build on macOS or Windows.");
         if (!File.Exists(launcher))
             throw Unavailable("The sandbox launcher is missing. Run \"bun run build\", or replace the Patina folder if you didn't build it yourself. Then try again.");
     }

@@ -9,7 +9,6 @@ import { type CallToolResult, Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { hashText, RequirementsStore } from "@patina/requirements";
 import { readProject } from "./project-view.ts";
-import { hasSandbox } from "./sandbox.ts";
 
 const root = join(import.meta.dir, "../../..");
 let folder: string;
@@ -97,24 +96,20 @@ test("render draws the part from the latest build as PNG images", async () => {
   expect(text(result)).toContain("cut across y at 5 mm");
 }, 60_000);
 
-test.if(hasSandbox())(
-  "build, render and check the example bracket",
-  async () => {
-    const built = await call("build");
-    expect(text(built)).toContain("Built Bracket.cs");
-    const drawn = await call("render");
-    expect(drawn.content.filter((it) => it.type === "image")).toHaveLength(1);
-    // As the user would approve it in the desktop app.
-    const requirements = "requirements:\n  - { check: size, max: [70, 50, 70], unit: mm }\n";
-    await writeFile(join(folder, "requirements.yaml"), requirements);
-    await new RequirementsStore(folder).approveAsIs({ approvedBy: "user", shownTextHash: hashText(requirements) });
-    const checked = await call("check");
-    expect(text(checked)).toContain("This is about the part built with 0.5 mm voxels");
-    expect(text(checked)).toMatch(/✓ Pass\s+size/);
-    // What the terminal app shows for this agent's check, from another process.
-    const view = await readProject(folder);
-    expect(view.requirements[0]).toMatchObject({ mark: "pass", label: "✓ Pass" });
-    expect(view.requirements[0]?.text).toMatch(/^size: [\d.]+ × [\d.]+ × [\d.]+ mm, at most 70 × 50 × 70 mm$/);
-  },
-  240_000,
-);
+test("build, render and check the example bracket", async () => {
+  const built = await call("build");
+  expect(text(built)).toContain("Built Bracket.cs");
+  const drawn = await call("render");
+  expect(drawn.content.filter((it) => it.type === "image")).toHaveLength(1);
+  // As the user would approve it in the desktop app.
+  const requirements = "requirements:\n  - { check: size, max: [70, 50, 70], unit: mm }\n";
+  await writeFile(join(folder, "requirements.yaml"), requirements);
+  await new RequirementsStore(folder).approveAsIs({ approvedBy: "user", shownTextHash: hashText(requirements) });
+  const checked = await call("check");
+  expect(text(checked)).toContain("This is about the part built with 0.5 mm voxels");
+  expect(text(checked)).toMatch(/✓ Pass\s+size/);
+  // What the terminal app shows for this agent's check, from another process.
+  const view = await readProject(folder);
+  expect(view.requirements[0]).toMatchObject({ mark: "pass", label: "✓ Pass" });
+  expect(view.requirements[0]?.text).toMatch(/^size: [\d.]+ × [\d.]+ × [\d.]+ mm, at most 70 × 50 × 70 mm$/);
+}, 240_000);

@@ -5,8 +5,12 @@
 //! The program can read what `--read` names, write what `--write` names, and do almost nothing else. If the sandbox can't
 //! be used, this refuses. It must never fall back to running a program without protection.
 
+#[cfg(target_os = "linux")]
+mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(unix)]
+mod unix;
 #[cfg(windows)]
 mod windows;
 
@@ -30,6 +34,10 @@ fn main() -> ExitCode {
     if arguments == ["--version"] {
         println!("patina-sandbox {}", env!("CARGO_PKG_VERSION"));
         return ExitCode::SUCCESS;
+    }
+    #[cfg(target_os = "linux")]
+    if arguments.first().is_some_and(|it| it == linux::INSIDE) {
+        return linux::inside(&arguments[1..]);
     }
     match parse(arguments).and_then(|request| run(&request)) {
         // All 32 bits of it, because Windows uses them to say how a program crashed.
@@ -67,14 +75,14 @@ fn run(request: &Request) -> Result<u32, String> {
     Err(macos::run(request))
 }
 
+#[cfg(target_os = "linux")]
+fn run(request: &Request) -> Result<u32, String> {
+    linux::run(request)
+}
+
 #[cfg(windows)]
 fn run(request: &Request) -> Result<u32, String> {
     windows::run(request)
-}
-
-#[cfg(not(any(target_os = "macos", windows)))]
-fn run(_: &Request) -> Result<u32, String> {
-    Err("There is no sandbox for this system yet. Linux is issue #61.".into())
 }
 
 #[cfg(test)]
@@ -106,15 +114,5 @@ mod tests {
         ] {
             assert!(parse_text(text).is_err(), "{text}");
         }
-    }
-
-    #[cfg(not(any(target_os = "macos", windows)))]
-    #[test]
-    fn refuses_on_systems_without_a_sandbox() {
-        assert!(
-            run(&parse_text("-- /bin/ls").unwrap())
-                .unwrap_err()
-                .contains("no sandbox")
-        );
     }
 }

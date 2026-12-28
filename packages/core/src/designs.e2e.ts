@@ -7,7 +7,6 @@ import { join } from "node:path";
 import { loadProblems } from "@patina/bench";
 import { FINE_VOXEL_MM } from "@patina/requirements";
 import { runBuild } from "./build.ts";
-import { hasSandbox } from "./sandbox.ts";
 import { ProjectVersions } from "./versions.ts";
 
 const root = join(import.meta.dir, "../../..");
@@ -26,7 +25,7 @@ if (!(Number.isInteger(share) && Number.isInteger(shares) && share >= 1 && share
   throw new Error(`PATINA_DESIGNS is "${process.env.PATINA_DESIGNS}". Use a share such as 1/2.`);
 const mine = solvable.filter((_, index) => index % shares === share - 1);
 
-test.if(hasSandbox()).each(mine.map((it) => [it.id]))(
+test.each(mine.map((it) => [it.id]))(
   "the known design for %s fails nothing, and passes every check that isn't simulated",
   async (id) => {
     const project = join(folder, id);

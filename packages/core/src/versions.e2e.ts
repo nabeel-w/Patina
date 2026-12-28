@@ -4,7 +4,6 @@ import { cp, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { hashText, RequirementsStore } from "@patina/requirements";
-import { hasSandbox } from "./sandbox.ts";
 
 const root = join(import.meta.dir, "../../..");
 let temporary: string;
@@ -31,9 +30,6 @@ async function patina(...args: string[]) {
   return { output, errors, code };
 }
 
-// Without a sandbox, nothing may run.
-const inSandbox = test.if(hasSandbox());
-
 /** Writes requirements.yaml and approves it, as the user would in the desktop app. */
 async function approve(project: string, text: string) {
   await Bun.write(join(project, "requirements.yaml"), text);
@@ -44,104 +40,88 @@ async function approve(project: string, text: string) {
   if (!result.ok) throw new Error(result.problem);
 }
 
-test.skipIf(hasSandbox())("saves nothing without a sandbox", async () => {
-  const { errors, code } = await patina("save", "--voxel", "0.5");
+test("saves two versions, goes back to the first and rebuilds it exactly", async () => {
+  const model = await Bun.file(join(folder, "model/Bracket.cs")).text();
+  expect((await patina("save", "--voxel", "0.5", "--note", "first")).code).toBe(0);
+  await Bun.write(join(folder, "model/Bracket.cs"), model.replace("60, 40, Plate", "50, 40, Plate"));
+  expect((await patina("save", "--voxel", "0.5", "--param", "Plate=6")).code).toBe(0);
 
-  expect(code).toBe(1);
-  expect(errors).toContain("nothing was run");
-  expect((await patina("versions")).output).toContain("no versions yet");
-});
+  const { output } = await patina("compare", "1", "2");
+  expect(output).toContain("Model         changed");
+  expect(output).toContain("Plate: 5 → 6");
+  expect(output).toMatch(/Region {8}load_face: [\d.]+ mm² → [\d.]+ mm² \(-/);
+  expect(output).toContain("60.0 × 40.0 × 60.0 mm → 50.0 × 40.0 × 60.0 mm");
 
-inSandbox(
-  "saves two versions, goes back to the first and rebuilds it exactly",
-  async () => {
-    const model = await Bun.file(join(folder, "model/Bracket.cs")).text();
-    expect((await patina("save", "--voxel", "0.5", "--note", "first")).code).toBe(0);
-    await Bun.write(join(folder, "model/Bracket.cs"), model.replace("60, 40, Plate", "50, 40, Plate"));
-    expect((await patina("save", "--voxel", "0.5", "--param", "Plate=6")).code).toBe(0);
+  expect((await patina("restore", "1")).code).toBe(0);
+  expect(await Bun.file(join(folder, "model/Bracket.cs")).text()).toBe(model);
+  await rm(join(folder, "versions/0001/part.vdb"));
+  const rebuilt = await patina("rebuild", "1");
+  expect(rebuilt.code).toBe(0);
+  expect(rebuilt.output).toContain("is identical");
+  expect(rebuilt.output).toContain("Replaced, because missing or damaged: its saved voxels.");
+  expect((await patina("rebuild", "1")).output).toBe("Version 1 was rebuilt, and is identical.\n");
+  expect(await Bun.file(join(folder, "versions/0001/part.vdb")).exists()).toBe(true);
 
-    const { output } = await patina("compare", "1", "2");
-    expect(output).toContain("Model         changed");
-    expect(output).toContain("Plate: 5 → 6");
-    expect(output).toMatch(/Region {8}load_face: [\d.]+ mm² → [\d.]+ mm² \(-/);
-    expect(output).toContain("60.0 × 40.0 × 60.0 mm → 50.0 × 40.0 × 60.0 mm");
+  for (const format of ["3mf", "vdb", "stl"]) {
+    const exported = await patina("export", "1", "--format", format);
+    expect(exported.code).toBe(0);
+    expect(exported.output).toContain("Not passed. There are no requirements, so nothing can pass.");
+    expect(exported.output.includes("no room for")).toBe(format === "stl");
+    expect(exported.output).not.toContain("needs a sandbox");
+    expect(Bun.file(join(folder, `Bracket-v1.${format}`)).size).toBeGreaterThan(10_000);
+  }
+  // PicoGK wrote these beside the voxels.
+  const voxels = await Bun.file(join(folder, "Bracket-v1.vdb")).bytes();
+  expect(Buffer.from(voxels).includes("patina_verdict")).toBe(true);
+}, 90_000);
 
-    expect((await patina("restore", "1")).code).toBe(0);
-    expect(await Bun.file(join(folder, "model/Bracket.cs")).text()).toBe(model);
-    await rm(join(folder, "versions/0001/part.vdb"));
-    const rebuilt = await patina("rebuild", "1");
-    expect(rebuilt.code).toBe(0);
-    expect(rebuilt.output).toContain("is identical");
-    expect(rebuilt.output).toContain("Replaced, because missing or damaged: its saved voxels.");
-    expect((await patina("rebuild", "1")).output).toBe("Version 1 was rebuilt, and is identical.\n");
-    expect(await Bun.file(join(folder, "versions/0001/part.vdb")).exists()).toBe(true);
+test("checks the part against requirements.yaml, and saves each result", async () => {
+  const mass = "material: alsi10mg-lpbf-as-built\nrequirements:\n  - { check: mass, max: 120, unit: g }\n";
+  await approve(folder, mass);
+  const passed = await patina("check", "--voxel", "0.5");
+  expect(passed.output).toContain("✓ Pass          mass: at most 120 g");
+  expect(passed.output).toContain("The only requirement passed.");
+  expect(passed.code).toBe(0);
 
-    for (const format of ["3mf", "vdb", "stl"]) {
-      const exported = await patina("export", "1", "--format", format);
-      expect(exported.code).toBe(0);
-      expect(exported.output).toContain("Not passed. There are no requirements, so nothing can pass.");
-      expect(exported.output.includes("no room for")).toBe(format === "stl");
-      expect(exported.output).not.toContain("needs a sandbox");
-      expect(Bun.file(join(folder, `Bracket-v1.${format}`)).size).toBeGreaterThan(10_000);
-    }
-    // PicoGK wrote these beside the voxels.
-    const voxels = await Bun.file(join(folder, "Bracket-v1.vdb")).bytes();
-    expect(Buffer.from(voxels).includes("patina_verdict")).toBe(true);
-  },
-  90_000,
-);
+  // The highest stress is at the edge of a held screw hole, where a simulation can't be trusted.
+  const shelf = (region: string) =>
+    `${mass}  - { check: size, max: [60, 40, 50], unit: mm }\n  - { check: safety_factor, min: 2, load: shelf }\n` +
+    `loads:\n  - { name: shelf, region: ${region}, force: [0, 0, -30], unit: N }\nsupports:\n  - { region: bolt_holes, fixed: all }\n`;
+  // The model marks load_face, so a load on anything else would act on nothing.
+  await approve(folder, shelf("shelf_top"));
+  for (const command of ["check", "save"]) {
+    const lost = await patina(command, "--voxel", "0.5");
+    expect(lost.errors).toContain('refers to the region "shelf_top", which the model doesn\'t mark');
+    expect(lost.errors).toContain('marks only the regions "bolt_holes", "load_face"');
+    expect(lost.code).toBe(1);
+  }
 
-inSandbox(
-  "checks the part against requirements.yaml, and saves each result",
-  async () => {
-    const mass = "material: alsi10mg-lpbf-as-built\nrequirements:\n  - { check: mass, max: 120, unit: g }\n";
-    await approve(folder, mass);
-    const passed = await patina("check", "--voxel", "0.5");
-    expect(passed.output).toContain("✓ Pass          mass: at most 120 g");
-    expect(passed.output).toContain("The only requirement passed.");
-    expect(passed.code).toBe(0);
+  await approve(folder, shelf("load_face"));
+  const mixed = await patina("check", "--voxel", "0.5");
+  expect(mixed.output).toContain("1 of 3 requirements passed: 1 failed, 1 inconclusive.");
+  expect(mixed.output).toMatch(/Region {2}bolt_holes: [\d.]+ mm² around \(2\.5, 20\.0, /);
+  expect(mixed.code).toBe(1);
 
-    // The highest stress is at the edge of a held screw hole, where a simulation can't be trusted.
-    const shelf = (region: string) =>
-      `${mass}  - { check: size, max: [60, 40, 50], unit: mm }\n  - { check: safety_factor, min: 2, load: shelf }\n` +
-      `loads:\n  - { name: shelf, region: ${region}, force: [0, 0, -30], unit: N }\nsupports:\n  - { region: bolt_holes, fixed: all }\n`;
-    // The model marks load_face, so a load on anything else would act on nothing.
-    await approve(folder, shelf("shelf_top"));
-    for (const command of ["check", "save"]) {
-      const lost = await patina(command, "--voxel", "0.5");
-      expect(lost.errors).toContain('refers to the region "shelf_top", which the model doesn\'t mark');
-      expect(lost.errors).toContain('marks only the regions "bolt_holes", "load_face"');
-      expect(lost.code).toBe(1);
-    }
+  const saved = await patina("save", "--voxel", "0.5");
+  expect(saved.output).toContain("1 of 3 requirements passed");
+  expect(saved.output).toContain("Not passed. It didn't pass.");
+  expect(saved.code).toBe(0);
+  const { checks, regions } = await Bun.file(join(folder, "versions/0003/results.json")).json();
+  expect(regions.map((it: { name: string }) => it.name)).toEqual(["bolt_holes", "load_face"]);
+  expect(checks.map((it: { outcome: string }) => it.outcome)).toEqual(["pass", "fail", "inconclusive"]);
+  expect(checks[0]).toMatchObject({ unit: "kg", voxelSizeMm: 0.5, method: expect.stringContaining("AlSi10Mg") });
 
-    await approve(folder, shelf("load_face"));
-    const mixed = await patina("check", "--voxel", "0.5");
-    expect(mixed.output).toContain("1 of 3 requirements passed: 1 failed, 1 inconclusive.");
-    expect(mixed.output).toMatch(/Region {2}bolt_holes: [\d.]+ mm² around \(2\.5, 20\.0, /);
-    expect(mixed.code).toBe(1);
-
-    const saved = await patina("save", "--voxel", "0.5");
-    expect(saved.output).toContain("1 of 3 requirements passed");
-    expect(saved.output).toContain("Not passed. It didn't pass.");
-    expect(saved.code).toBe(0);
-    const { checks, regions } = await Bun.file(join(folder, "versions/0003/results.json")).json();
-    expect(regions.map((it: { name: string }) => it.name)).toEqual(["bolt_holes", "load_face"]);
-    expect(checks.map((it: { outcome: string }) => it.outcome)).toEqual(["pass", "fail", "inconclusive"]);
-    expect(checks[0]).toMatchObject({ unit: "kg", voxelSizeMm: 0.5, method: expect.stringContaining("AlSi10Mg") });
-
-    for (const format of ["md", "pdf"])
-      expect((await patina("report", "3", "--format", format)).output).toContain("Not passed. It didn't pass.");
-    const report = await Bun.file(join(folder, "Bracket-v3-report.md")).text();
-    // The values and sources are those of the material list.
-    expect(report).toContain("| density | 2.67 g/cm3 | As built, EOS M 290,");
-    expect(report).toContain("| Requirements | Approved in Patina when the version was saved |");
-    expect(Bun.file(join(folder, "Bracket-v3-report-part.png")).size).toBeGreaterThan(5_000);
-    expect(await Bun.file(join(folder, "Bracket-v3-report.pdf")).slice(0, 5).text()).toBe("%PDF-");
-    await rm(join(folder, "requirements.yaml"));
-    await rm(join(folder, "requirements-history.jsonl"));
-  },
-  90_000,
-);
+  for (const format of ["md", "pdf"])
+    expect((await patina("report", "3", "--format", format)).output).toContain("Not passed. It didn't pass.");
+  const report = await Bun.file(join(folder, "Bracket-v3-report.md")).text();
+  // The values and sources are those of the material list.
+  expect(report).toContain("| density | 2.67 g/cm3 | As built, EOS M 290,");
+  expect(report).toContain("| Requirements | Approved in Patina when the version was saved |");
+  expect(Bun.file(join(folder, "Bracket-v3-report-part.png")).size).toBeGreaterThan(5_000);
+  expect(await Bun.file(join(folder, "Bracket-v3-report.pdf")).slice(0, 5).text()).toBe("%PDF-");
+  await rm(join(folder, "requirements.yaml"));
+  await rm(join(folder, "requirements-history.jsonl"));
+}, 90_000);
 
 // A good teardrop hole. Its peak is a narrow strip, which only voxels of about 0.1 mm can tell from one that is too wide.
 const TEARDROP = `using System.Numerics;
@@ -160,26 +140,22 @@ public sealed class Teardrop : IDesign
 }
 `;
 
-inSandbox(
-  "passes a good teardrop hole without being told a voxel size",
-  async () => {
-    const project = join(temporary, "teardrop");
-    await Bun.write(join(project, "model/Teardrop.cs"), TEARDROP);
-    // The wall limit alone would ask for 0.333 mm, from where two rebuilds don't reach 0.1 mm.
-    await approve(
-      project,
-      "requirements:\n  - { check: overhang_angle, min: 45, unit: deg }\n  - { check: min_wall, min: 1, unit: mm }\n",
-    );
+test("passes a good teardrop hole without being told a voxel size", async () => {
+  const project = join(temporary, "teardrop");
+  await Bun.write(join(project, "model/Teardrop.cs"), TEARDROP);
+  // The wall limit alone would ask for 0.333 mm, from where two rebuilds don't reach 0.1 mm.
+  await approve(
+    project,
+    "requirements:\n  - { check: overhang_angle, min: 45, unit: deg }\n  - { check: min_wall, min: 1, unit: mm }\n",
+  );
 
-    const { output, errors, code } = await patina("check", "--project", project);
-    expect(errors).toContain("Building again with 0.2 mm voxels");
-    expect(errors).toContain("Building again with 0.1 mm voxels");
-    expect(output).toContain("This is about the part built with 0.1 mm voxels");
-    expect(output).toContain("All 2 requirements passed.");
-    expect(code).toBe(0);
-  },
-  90_000,
-);
+  const { output, errors, code } = await patina("check", "--project", project);
+  expect(errors).toContain("Building again with 0.2 mm voxels");
+  expect(errors).toContain("Building again with 0.1 mm voxels");
+  expect(output).toContain("This is about the part built with 0.1 mm voxels");
+  expect(output).toContain("All 2 requirements passed.");
+  expect(code).toBe(0);
+}, 90_000);
 
 // A solid block, so that only the voxel size can leave the wall check unsure. 1.2 mm needs voxels of 0.4 mm or less.
 const BLOCK = `using System.Numerics;
@@ -199,31 +175,27 @@ public sealed class Block : IDesign, IImplicit
 }
 `;
 
-inSandbox(
-  "builds again with smaller voxels when a check needs them, and keeps the part that was checked",
-  async () => {
-    const project = join(temporary, "block");
-    await Bun.write(join(project, "model/Block.cs"), BLOCK);
-    await approve(project, "requirements:\n  - { check: min_wall, min: 1.2, unit: mm }\n");
+test("builds again with smaller voxels when a check needs them, and keeps the part that was checked", async () => {
+  const project = join(temporary, "block");
+  await Bun.write(join(project, "model/Block.cs"), BLOCK);
+  await approve(project, "requirements:\n  - { check: min_wall, min: 1.2, unit: mm }\n");
 
-    const exact = await patina("check", "--project", project, "--voxel", "0.5");
-    expect(exact.output).toContain("0 of 1 requirements passed: 1 inconclusive.");
-    expect(exact.errors).not.toContain("Building again");
-    expect(exact.code).toBe(1);
+  const exact = await patina("check", "--project", project, "--voxel", "0.5");
+  expect(exact.output).toContain("0 of 1 requirements passed: 1 inconclusive.");
+  expect(exact.errors).not.toContain("Building again");
+  expect(exact.code).toBe(1);
 
-    const refined = await patina("check", "--project", project);
-    expect(refined.errors).toContain("Building again with 0.4 mm voxels");
-    expect(refined.output).toContain("This is about the part built with 0.4 mm voxels");
-    expect(refined.code).toBe(0);
+  const refined = await patina("check", "--project", project);
+  expect(refined.errors).toContain("Building again with 0.4 mm voxels");
+  expect(refined.output).toContain("This is about the part built with 0.4 mm voxels");
+  expect(refined.code).toBe(0);
 
-    expect((await patina("save", "--project", project)).code).toBe(0);
-    const { voxelSizeMm, checks } = await Bun.file(join(project, "versions/0001/results.json")).json();
-    expect(voxelSizeMm).toBe(0.4);
-    expect(checks).toMatchObject([{ outcome: "pass", voxelSizeMm: 0.4 }]);
-    expect((await patina("rebuild", "1", "--project", project)).output).toContain("is identical");
-  },
-  90_000,
-);
+  expect((await patina("save", "--project", project)).code).toBe(0);
+  const { voxelSizeMm, checks } = await Bun.file(join(project, "versions/0001/results.json")).json();
+  expect(voxelSizeMm).toBe(0.4);
+  expect(checks).toMatchObject([{ outcome: "pass", voxelSizeMm: 0.4 }]);
+  expect((await patina("rebuild", "1", "--project", project)).output).toContain("is identical");
+}, 90_000);
 
 // A bar that is held at one end and pulled at the other.
 const BAR = `using System.Numerics;
@@ -245,55 +217,43 @@ public sealed class Bar : IDesign
 }
 `;
 
-inSandbox(
-  "keeps the stress and movement of a simulated load with the version",
-  async () => {
-    const project = join(temporary, "bar");
-    await Bun.write(join(project, "model/Bar.cs"), BAR);
-    await approve(
-      project,
-      "material: ti-6al-4v-lpbf-as-built\nrequirements:\n  - { check: deflection, max: 1, unit: mm, load: pull }\n" +
-        "loads:\n  - { name: pull, region: tip, force: [5000, 0, 0], unit: N }\nsupports:\n  - { region: root, fixed: all }\n",
-    );
+test("keeps the stress and movement of a simulated load with the version", async () => {
+  const project = join(temporary, "bar");
+  await Bun.write(join(project, "model/Bar.cs"), BAR);
+  await approve(
+    project,
+    "material: ti-6al-4v-lpbf-as-built\nrequirements:\n  - { check: deflection, max: 1, unit: mm, load: pull }\n" +
+      "loads:\n  - { name: pull, region: tip, force: [5000, 0, 0], unit: N }\nsupports:\n  - { region: root, fixed: all }\n",
+  );
 
-    expect((await patina("save", "--project", project, "--voxel", "1")).code).toBe(0);
-    const { checks, simulations } = await Bun.file(join(project, "versions/0001/results.json")).json();
-    expect(checks).toMatchObject([{ outcome: "pass", unit: "mm" }]);
-    expect(simulations).toMatchObject([
-      { load: "pull", voxelSizeMm: 1, comparedWithMm: 2, movementMm: { region: "tip" }, file: "load-1.vdb" },
-    ]);
-    expect(simulations[0].movementMm.value).toBe(checks[0].values[0]);
-    // The part, and two fields for each of its 6,000 voxels.
-    expect(Bun.file(join(project, "versions/0001/simulation/load-1.vdb")).size).toBeGreaterThan(50_000);
-  },
-  90_000,
-);
+  expect((await patina("save", "--project", project, "--voxel", "1")).code).toBe(0);
+  const { checks, simulations } = await Bun.file(join(project, "versions/0001/results.json")).json();
+  expect(checks).toMatchObject([{ outcome: "pass", unit: "mm" }]);
+  expect(simulations).toMatchObject([
+    { load: "pull", voxelSizeMm: 1, comparedWithMm: 2, movementMm: { region: "tip" }, file: "load-1.vdb" },
+  ]);
+  expect(simulations[0].movementMm.value).toBe(checks[0].values[0]);
+  // The part, and two fields for each of its 6,000 voxels.
+  expect(Bun.file(join(project, "versions/0001/simulation/load-1.vdb")).size).toBeGreaterThan(50_000);
+}, 90_000);
 
-inSandbox(
-  "patina build uses the project's params.json, and --param wins",
-  async () => {
-    await Bun.write(join(folder, "params.json"), '{ "Plate": 6, "Cell": 12 }');
+test("patina build uses the project's params.json, and --param wins", async () => {
+  await Bun.write(join(folder, "params.json"), '{ "Plate": 6, "Cell": 12 }');
 
-    const { output, errors, code } = await patina("build", "model/Bracket.cs", "--voxel", "0.5", "--param", "Plate=8");
+  const { output, errors, code } = await patina("build", "model/Bracket.cs", "--voxel", "0.5", "--param", "Plate=8");
 
-    expect(errors).toContain("Using params.json from the project: Plate=8 Cell=12");
-    expect(output).toContain("Volume");
-    expect(code).toBe(0);
-    await rm(join(folder, "params.json"));
-  },
-  60_000,
-);
+  expect(errors).toContain("Using params.json from the project: Plate=8 Cell=12");
+  expect(output).toContain("Volume");
+  expect(code).toBe(0);
+  await rm(join(folder, "params.json"));
+}, 60_000);
 
-inSandbox(
-  "a model that doesn't compile is not saved, and the error names the real file",
-  async () => {
-    await Bun.write(join(folder, "model/Bracket.cs"), "public class Bracket : IDesign { }");
+test("a model that doesn't compile is not saved, and the error names the real file", async () => {
+  await Bun.write(join(folder, "model/Bracket.cs"), "public class Bracket : IDesign { }");
 
-    const { errors, code } = await patina("save");
+  const { errors, code } = await patina("save");
 
-    expect(code).toBe(1);
-    expect(errors).toMatch(/model[\\/]Bracket\.cs:1:\d+: CS0535/);
-    expect((await patina("versions")).output.trim().split("\n")).toHaveLength(3);
-  },
-  60_000,
-);
+  expect(code).toBe(1);
+  expect(errors).toMatch(/model[\\/]Bracket\.cs:1:\d+: CS0535/);
+  expect((await patina("versions")).output.trim().split("\n")).toHaveLength(3);
+}, 60_000);
