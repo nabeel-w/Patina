@@ -22,8 +22,10 @@ internal static class FaceBeyond
     // cos 18°: what faces just the same way.
     private const float Same = 0.95f;
 
-    // If the face is still there this far from the mark, it doesn't end here, so the mark wasn't kept away from an edge.
+    // If the face is still there this far from the mark, it doesn't end here, so the mark wasn't kept away from an edge. A flat face
+    // is followed further, because it may only be starting to fall away.
     private const float GoesOn = 3.25f;
+    private const float FlatGoesOn = 5.25f;
 
     // cos 60°: what faces the same way as a marked patch.
     private const float SameWay = 0.5f;
@@ -31,10 +33,12 @@ internal static class FaceBeyond
     // How far a place on the same face may be above or below the mark. A ledge is further.
     private const float Level = 0.5f;
 
-    // A flat face goes on only if it is just as flat: cos 6°, and this far above or below. When in doubt the face ends, because
-    // too much pressure is safer than too little.
-    private const float Flat = 0.995f;
-    private const float FlatLevel = 0.15f;
+    // A flat face goes on only if it is just as flat: cos 3°, and this far above or below. When in doubt the face ends, because
+    // too much pressure is safer than too little. Another face beside it may be a little less flat: cos 6°.
+    private const float Flat = 0.9986f;
+    private const float FlatLevel = 0.1f;
+    private const float NearlyFlat = 0.995f;
+    private const float NearlyLevel = 0.15f;
 
     /// <param name="marked">The patches of one region.</param>
     /// <param name="surface">The whole surface of the part, from the same triangles.</param>
@@ -43,7 +47,7 @@ internal static class FaceBeyond
         IReadOnlyList<(Vector3 MiddleMm, Vector3 AreaMm2)> marked, IReadOnlyList<(Vector3 MiddleMm, Vector3 AreaMm2)> surface, float voxelMm, CancellationToken cancel)
     {
         var region = new Places(marked, voxelMm, _ => true, cancel);
-        var (min, max) = region.Box(GoesOn + 1);
+        var (min, max) = region.Box(Reach + FlatGoesOn + 1);
         var part = new Places(surface, voxelMm, it => Vector3.Clamp(it, min, max) == it, cancel);
         var isMarked = marked.Select(it => it.MiddleMm).ToHashSet();
         var extra = new double[marked.Count];
@@ -99,33 +103,34 @@ internal static class FaceBeyond
             if (MathF.Abs(deep) > (Vector3.Dot(leaning, facing) > Same ? Level : Bevel) * voxelMm || along == Vector3.Zero)
                 return false;
             var way = Vector3.Normalize(along);
-            // The last patches of a mark can lean already, so look from further back.
-            if (Back(from, facing, way) is not { } near)
-                return true;
-            if (GoesOnAt(ahead => (near.Place + (near.Way * (Around + ahead) * voxelMm), near.Facing), Flat, FlatLevel, 0.75f))
+            // The last patches of a mark can lean already, so look from further back, if it goes back that far.
+            var back = Back(from, facing, way);
+            var near = back ?? (from, facing, way, 0);
+            var behind = back is null ? 0 : Around;
+            if (GoesOnAt(ahead => (near.Place + (near.Way * (behind + ahead) * voxelMm), near.Facing), FlatGoesOn, Flat, FlatLevel, 0.75f))
                 return false;
             // It may be on another flat face that goes on, such as a chamfer, a ledge, or the face beside a fillet.
             var onward = Vector3.Normalize(way - (leaning * Vector3.Dot(way, leaning)));
-            if (Vector3.Dot(leaning, near.Facing) < Flat && GoesOnAt(ahead => (to + (onward * ahead * voxelMm), leaning), Flat, FlatLevel, 0.75f))
+            if (Vector3.Dot(leaning, near.Facing) < NearlyFlat && GoesOnAt(ahead => (to + (onward * ahead * voxelMm), leaning), GoesOn, NearlyFlat, NearlyLevel, 0.75f))
                 return false;
             // A round face goes on along the same circle. It turns all the way, not only at the end of the mark.
-            if (Back(near.Place, near.Facing, near.Way) is not { } far)
+            if (back is null || Back(near.Place, near.Facing, near.Way) is not { } far)
                 return true;
             var turn = (near.Turn + far.Turn) / 2;
-            if (MathF.Abs(turn) < 0.001f || MathF.Min(near.Turn / turn, far.Turn / turn) < 0.5f)
+            if (MathF.Abs(turn) < 0.001f || MathF.Abs(near.Turn - far.Turn) > MathF.Max(0.01f, MathF.Abs(turn)))
                 return true;
             var isWide = MathF.Abs(turn) < 0.03f;
             return !GoesOnAt(ahead =>
             {
                 var (sin, cos) = MathF.SinCos(turn * ahead);
                 return (from + (((way * sin) - (facing * (1 - cos))) / turn * voxelMm), (facing * cos) + (way * sin));
-            }, isWide ? Flat : Same, isWide ? FlatLevel : Level, isWide ? 0.75f : 1);
+            }, GoesOn, isWide ? NearlyFlat : Same, isWide ? NearlyLevel : Level, isWide ? 0.75f : 1);
         }
 
         // Whether the surface is where it would be if a face went on, all the way. It may end at a groove and start again.
-        bool GoesOnAt(Func<float, (Vector3 Place, Vector3 Facing)> face, float alike, float level, float around)
+        bool GoesOnAt(Func<float, (Vector3 Place, Vector3 Facing)> face, float farthest, float alike, float level, float around)
         {
-            for (var ahead = 1.25f; ahead <= GoesOn; ahead += 0.5f)
+            for (var ahead = 1.25f; ahead <= farthest; ahead += 0.5f)
             {
                 var (place, facing) = face(ahead);
                 if (!part.Within(place, around).Any(it => Vector3.Dot(part.Facing(it), facing) > alike && MathF.Abs(Vector3.Dot(surface[it].MiddleMm - place, facing)) < level * voxelMm))

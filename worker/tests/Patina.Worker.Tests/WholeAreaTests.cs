@@ -137,9 +137,9 @@ public sealed class WholeAreaTests : IDisposable
     [InlineData(40f)]
     public void Part_of_a_wide_curve(float radius)
     {
-        // Nothing is missing, because the curve goes on beside the mark.
+        // Nothing is missing, because the curve goes on beside the mark. Its ends are 10 voxels from those of the part.
         float Away(Vector3 p) => new Vector2(p.X - 15, p.Z - 20 + radius).Length() - radius;
-        Voxels Mark(Voxels part, Library lib) => Shape(lib, p => MathF.Max(MathF.Abs(Away(p)) - 1, MathF.Max(MathF.Abs(p.X - 15) - 2.5f, MathF.Abs(p.Y - 15) - 12)));
+        Voxels Mark(Voxels part, Library lib) => Shape(lib, p => MathF.Max(MathF.Abs(Away(p)) - 1, MathF.Max(MathF.Abs(p.X - 15) - 2.5f, MathF.Abs(p.Y - 15) - 10)));
         Voxels Part(Library lib) => Shape(lib, p => MathF.Max(Away(p), MathF.Max(5 - p.Z, MathF.Max(MathF.Abs(p.X - 15) - 13, MathF.Abs(p.Y - 15) - 15))));
         Near(Area(0.5f, Part, Mark, whole: false), Area(0.5f, Part, Mark), 0.02);
     }
@@ -175,6 +175,36 @@ public sealed class WholeAreaTests : IDisposable
         });
         var strip = new Plate(new(9.725f, 0, 0), new(14.725f, 30, 10));
         Near(5 * 30, Area(0.5f, Part, (_, lib) => strip.Face(lib, Vector3.UnitZ), Vector3.UnitZ), HalfAVoxelAtEachEnd(5, 0.5));
+    }
+
+    [Theory]
+    [InlineData(0.05f, 0f)] // It falls away at 3°.
+    [InlineData(0.09f, 0f)]
+    [InlineData(0f, 10f)] // It bends down with a radius of 20 voxels.
+    [InlineData(0f, 20f)]
+    public void A_strip_whose_sides_start_to_fall_away_slowly(float slope, float radius)
+    {
+        Voxels Part(Library lib) => Shape(lib, p =>
+        {
+            var beside = MathF.Max(0, MathF.Abs(p.X - 15) - 2.5f);
+            var top = radius > 0
+                ? (beside > 0 ? new Vector2(beside, p.Z - 10 + radius).Length() - radius : p.Z - 10)
+                : (p.Z - 10 + (beside * slope)) / MathF.Sqrt(1 + (slope * slope));
+            return MathF.Max(top, MathF.Max(1 - p.Z, MathF.Max(MathF.Abs(p.X - 15) - 9, MathF.Abs(p.Y - 15) - 15)));
+        });
+        var strip = new Plate(new(12.5f, 0, 0), new(17.5f, 30, 10));
+        // No more than a voxel too much on each side, and hardly too little.
+        Assert.InRange(Area(0.5f, Part, (_, lib) => strip.Face(lib, Vector3.UnitZ), Vector3.UnitZ) / (5 * 30), 0.94, 1.25);
+    }
+
+    [Theory]
+    [InlineData(0.6f)]
+    [InlineData(1f)]
+    public void A_narrow_line_in_the_middle_of_a_face(float width)
+    {
+        // The face goes on beside it, so nothing is missing.
+        Voxels Mark(Voxels part, Library lib) => Shape(lib, p => MathF.Max(MathF.Abs(p.X - 15) - (width / 2), MathF.Max(MathF.Abs(p.Y - 15) - 10, MathF.Abs(p.Z - 5) - 1)));
+        Near(Area(0.5f, Plate, Mark, Vector3.UnitZ, whole: false), Area(0.5f, Plate, Mark, Vector3.UnitZ), 0.02);
     }
 
     [Fact]
@@ -232,7 +262,7 @@ public sealed class WholeAreaTests : IDisposable
         }
         using var part = PicoGKPart.Open(vdb, voxel);
         var region = Assert.Single(part.FindRegionSurfaces(marks));
-        var areas = whole ? part.FindWholeAreas(region, TestContext.Current.CancellationToken) : [.. region.Patches.Select(it => it.AreaMm2)];
+        var areas = whole ? part.FindWholeAreas(region, part.FindSurface(), TestContext.Current.CancellationToken) : [.. region.Patches.Select(it => it.AreaMm2)];
         // Seen from one side, as a pressure counts it.
         return areas.Where((_, i) => region.Patches[i].MiddleMm.X >= from).Sum(it => facing is { } way ? Math.Max(0, (double)Vector3.Dot(it, way)) : it.Length());
     }

@@ -77,7 +77,7 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
         if (region.Name != name)
             return region;
         if (!_whole.TryGetValue(name, out var whole))
-            _whole[name] = whole = [.. region.Patches.Zip(part.FindWholeAreas(marked, Deadline), (it, area) => it with { AreaMm2 = area })];
+            _whole[name] = whole = [.. region.Patches.Zip(part.FindWholeAreas(marked, new Triangles(Surface), Deadline), (it, area) => it with { AreaMm2 = area })];
         return region with { Whole = whole };
     });
 
@@ -175,4 +175,13 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
 
     private static SurfacePatch[] Patches(IReadOnlyList<(Vector3 MiddleMm, Vector3 AreaMm2)> found) =>
         [.. found.Select(it => new SurfacePatch(it.MiddleMm, it.AreaMm2))];
+
+    /// <summary>The surface again as the geometry code knows it, without a copy.</summary>
+    private sealed class Triangles(IReadOnlyList<SurfacePatch> patches) : IReadOnlyList<(Vector3 MiddleMm, Vector3 AreaMm2)>
+    {
+        public int Count => patches.Count;
+        public (Vector3 MiddleMm, Vector3 AreaMm2) this[int index] => (patches[index].MiddleMm, patches[index].AreaMm2);
+        public IEnumerator<(Vector3 MiddleMm, Vector3 AreaMm2)> GetEnumerator() => patches.Select(it => (it.MiddleMm, it.AreaMm2)).GetEnumerator();
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
 }
