@@ -5,11 +5,13 @@
   <Project Path="src/Patina.Protocol/Patina.Protocol.csproj" />
   <Project Path="src/Patina.Runner/Patina.Runner.csproj" />
   <Project Path="src/Patina.Sdk/Patina.Sdk.csproj" />
+  <Project Path="src/Patina.Solver/Patina.Solver.csproj" />
   <Project Path="src/Patina.Worker/Patina.Worker.csproj" />
   <Project Path="tests/Patina.ApiReference.Tests/Patina.ApiReference.Tests.csproj" />
   <Project Path="tests/Patina.Checks.Tests/Patina.Checks.Tests.csproj" />
   <Project Path="tests/Patina.Preview.Tests/Patina.Preview.Tests.csproj" />
   <Project Path="tests/Patina.Protocol.Tests/Patina.Protocol.Tests.csproj" />
+  <Project Path="tests/Patina.Solver.Tests/Patina.Solver.Tests.csproj" />
   <Project Path="tests/Patina.UnprotectedWorker/Patina.UnprotectedWorker.csproj" />
   <Project Path="tests/Patina.Worker.Tests/Patina.Worker.Tests.csproj" />
   <Project Path="tools/Patina.ApiReference/Patina.ApiReference.csproj" />

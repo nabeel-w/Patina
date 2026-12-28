@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Plain arithmetic on voxels. Must not depend on PicoGK, Patina.Geometry or Patina.Worker. -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="Patina.Solver.Tests" />
+  </ItemGroup>
+</Project>

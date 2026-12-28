@@ -33,6 +33,9 @@
 | 27 | The benchmark runs only what a provider allows without a person there: local models, API keys with a cost limit, and Codex | Chosen by the maintainer (#40). A Claude plan waits for Anthropic's answer. See [the benchmark](../bench/README.md#which-agents-it-runs) |
 | 28 | A region is the part's surface inside a shape that the model marks. Patina measures it and shows its area every time. A region that `requirements.yaml` names but the model doesn't mark stops `patina check` and `patina save` | Chosen by the maintainer. A load on a place that doesn't exist would mean nothing, and an agent could shrink a load face unseen. It also stops older projects whose model marks nothing. See [named regions](architecture.md#named-regions) (#20) |
 | 29 | The reviewer runs only when the user asks for it, and code measures it with gaps that code plants | Chosen by the maintainer (#37). Every review costs tokens, and a model can't be trusted to mark another. See [a second look](agent.md#a-second-look-at-the-design) |
+| 30 | Build our own voxel solver behind a replaceable interface | Confirmed by the maintainer (#5). Lattices are hard to mesh, and the interface limits the risk. See [simulation](simulation.md#the-stress-solver) (#42) |
+| 31 | FEA results feed back to the agent, which refines the design. It can't change loads, supports or the regions that carry them | Confirmed by the maintainer (#5), and not built yet. A pass or fail alone doesn't tell the agent what to change, and it could otherwise pass by changing the problem (#89) |
+| 32 | The error allowed in each validation case was set before the first result: patch test 0.01%, flat wall 1%, cantilever 5%, plate with a hole and thick cylinder 10% | Chosen by the maintainer. A limit chosen afterwards proves nothing. A case that misses it stops the work, and the limit stays (#47) |
 
 ## Proposed
 
@@ -40,10 +43,7 @@ These are not final. Each is confirmed or changed when its work begins.
 
 | Proposal | Reason | Confirm by |
 | --- | --- | --- |
-| FEA results feed back to the agent, which refines the design | A pass or fail alone doesn't tell the agent what to change | Start of M2 |
-| Build our own voxel solver behind a replaceable interface | Lattices are hard to mesh, and the interface limits the risk | Start of M2 |
 | MFEM is the first fallback | Its BSD licence allows us to include it | After speed tests in M2 |
-| The agent can't change loads, supports or load-carrying regions | It could otherwise pass by changing the problem | Start of M2 |
 
 ## Alternatives we set aside
 
