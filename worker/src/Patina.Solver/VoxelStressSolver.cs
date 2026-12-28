@@ -17,15 +17,13 @@ public sealed class VoxelStressSolver : IStressSolver
     /// <summary>Goes up when the same problem could give another answer.</summary>
     public string Version => "1";
 
-    public SolverEstimate Estimate(VoxelGrid part) => ElementMesh.Measure(part);
+    public SolverEstimate Estimate(VoxelGrid part) => ElementMesh.Measure(part, StressRun.Numbers);
 
     public StressSolution Solve(
         StressProblem problem, SolverOptions? options = null, IProgress<SolverProgress>? progress = null,
         CancellationToken cancel = default)
     {
         options ??= new SolverOptions();
-        if (!(options.Tolerance is > 0 and < 1) || options.MostIterations < 1 || options.Threads < 1)
-            throw new ArgumentOutOfRangeException(nameof(options));
         var (modulus, ratio) = problem.Material;
         if (!(modulus > 0) || !double.IsFinite(modulus))
             throw new SolverException(Invariant($"Young's modulus is {modulus} MPa. It has to be above 0."));
@@ -35,18 +33,13 @@ public sealed class VoxelStressSolver : IStressSolver
 
         var clock = Stopwatch.StartNew();
         var size = Estimate(problem.Part);
-        if (size.Elements == 0)
-            throw new SolverException("The part has no solid voxels, so there is nothing to simulate.");
-        if (size.Bytes > options.MostBytes)
-            throw new SolverException(
-                Invariant($"This needs about {Gigabytes(size.Bytes)} GB of memory for {size.Elements:N0} voxels, and {Gigabytes(options.MostBytes.Value)} GB is allowed. ") +
-                "Use larger voxels, or allow more memory.");
+        options.Check(size);
         cancel.ThrowIfCancellationRequested();
         var mesh = new ElementMesh(problem.Part, size, cancel);
         var element = new BrickElement(ratio);
         var run = new StressRun(problem, mesh, element, options, cancel);
         run.Solve(progress, cancel);
-        return new StressSolution(problem, mesh, element, run.Movement)
+        return new StressSolution(problem, mesh, element, run.Answer)
         {
             Solver = Name,
             Version = Version,
@@ -57,6 +50,4 @@ public sealed class VoxelStressSolver : IStressSolver
             Time = clock.Elapsed,
         };
     }
-
-    private static string Gigabytes(long bytes) => Invariant($"{bytes / 1e9:0.0##}");
 }
