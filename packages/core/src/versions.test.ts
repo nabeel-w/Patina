@@ -127,6 +127,54 @@ test("checks the current model with its parameters and requirements, and keeps n
   expect(readdirSync(folder).sort()).toEqual(["model", "params.json", "requirements.yaml"]);
 });
 
+/** Unsure until the voxels are 0.25 mm. */
+const unsureAbove =
+  (sizes: number[], folders: string[] = []): RunBuild =>
+  async (params) => {
+    sizes.push(params.voxelSizeMm);
+    folders.push(params.outputFolder);
+    const built = await build(params);
+    if (params.voxelSizeMm <= 0.25) return built;
+    const checks = built.result.checks.map((it) => ({
+      ...it,
+      outcome: "inconclusive" as const,
+      finerVoxelSizeMm: params.voxelSizeMm / 2,
+    }));
+    return { ...built, result: { ...built.result, checks } };
+  };
+
+test("a save with smaller voxels keeps the part that was checked, and rebuilds as that part", async () => {
+  await write("requirements.yaml", massLimit(1));
+  const [sizes, folders, said]: [number[], string[], string[]] = [[], [], []];
+
+  const refine = (message: string) => void said.push(message);
+  const { number, results } = await project.save({ voxelSizeMm: 0.5, refine }, unsureAbove(sizes, folders));
+
+  expect(sizes).toEqual([0.5, 0.25]);
+  expect(new Set(folders).size).toBe(2);
+  expect(said).toHaveLength(1);
+  expect(results).toMatchObject({ voxelSizeMm: 0.25, checks: [{ outcome: "pass" }] });
+  const straight = await project.save({ voxelSizeMm: 0.25 }, build);
+  expect(results.surfaceSha256).toBe(straight.results.surfaceSha256);
+  expect(results.inputHash).toBe(straight.results.inputHash);
+
+  const again: number[] = [];
+  await project.rebuild(number, unsureAbove(again));
+  expect(again).toEqual([0.25]);
+});
+
+test("a check uses exactly the voxel size it is given, unless it may use smaller ones", async () => {
+  await write("requirements.yaml", massLimit(1));
+  const sizes: number[] = [];
+  const exact = await project.check({ voxelSizeMm: 0.5 }, unsureAbove(sizes));
+  expect(sizes).toEqual([0.5]);
+  expect(exact).toMatchObject({ voxelSizeMm: 0.5, checks: [{ outcome: "inconclusive" }] });
+
+  const refined = await project.check({ voxelSizeMm: 0.5, refine: () => {} }, unsureAbove(sizes));
+  expect(sizes).toEqual([0.5, 0.5, 0.25]);
+  expect(refined).toMatchObject({ voxelSizeMm: 0.25, checks: [{ outcome: "pass" }] });
+});
+
 test("a mistake in the requirements stops a check and a save before anything is built", async () => {
   await write("requirements.yaml", "requirements:\n  - { check: mas, max: 1, unit: kg }\n");
   const never = () => Promise.reject(new Error("It was built."));

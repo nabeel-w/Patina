@@ -24,6 +24,17 @@ Simulated checks run at two voxel sizes. If the results differ by more than 10%,
 - **`patina save` keeps each result** in the version's `results.json`, with its values, method and voxel size. It doesn't record that the version as a whole passed. That will need the check at the fine voxel size described in the [agent document](agent.md#the-loop).
 - **The time and memory limits cover the checks too.** If the build runs out of either, there are no results.
 
+#### When the voxels are too large
+
+**Built.** A wall can be too close to its limit to measure with 0.5 mm voxels, or too thin for them to show. The check then says which voxel size to try next, and `patina check`, `patina save` and the agent's `check` tool build the whole part again with it.
+
+- **Only when the voxel size is the reason.** Smaller voxels don't settle a sharp edge, a missing material or a damaged surface, so those don't start a rebuild. Nor does anything once a requirement has failed, because the design has to change first.
+- **The largest suggested size first, and at most two rebuilds.** One very small limit then can't keep the other results from an answer. All the builds share the project's time limit, and each must stay within its memory limit. Patina says when it stops, and why.
+- **The part that was checked is the part that is kept.** All results come from the last build that finished, and so do the saved version, its voxel size and the image an agent sees. Results of different builds are never mixed, and a failure found with smaller voxels stands.
+- **`--voxel` is exact.** If you choose a size, Patina uses only that one. An agent's `voxelSizeMm` is only where it starts, and the result says which size it ended with.
+
+This settles what the voxels hide, not what is truly at the limit. A 1.5 mm wall with a limit of 1.5 mm can stay inconclusive at any size, and costs two rebuilds each time. Make it slightly thicker.
+
 ## Level 1: geometry and printability
 
 | Check | Method |

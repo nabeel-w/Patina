@@ -277,6 +277,28 @@ describe("checks for the MCP tools", () => {
     });
   });
 
+  test("check says when it used smaller voxels, and keeps the part it ended with", async () => {
+    await writeFile(join(folder, "requirements.yaml"), `material: pla-fdm\n${mass}`);
+    const checking: typeof runBuild = async (params, signal, onStage) => {
+      const built = await fakeBuild()(params, signal, onStage);
+      const [requirement = { check: "mass" }] = params.requirements?.list ?? [];
+      const { voxelSizeMm } = params;
+      const about = { requirement, values: [], unit: "", explanation: "", method: "", voxelSizeMm };
+      const result =
+        voxelSizeMm > 0.25
+          ? { ...about, outcome: "inconclusive" as const, finerVoxelSizeMm: 0.25 }
+          : { ...about, outcome: "pass" as const };
+      return { ...built, result: { ...built.result, voxelSizeMm, checks: [result] } };
+    };
+    const stages: Stage[] = [];
+    const result = await projectCore(folder, checking).check(request, (it) => stages.push(it), live());
+    expect(result).toMatchObject({ ok: true, voxelSizeMm: 0.25, outcomes: ["pass"] });
+    expect(stages).toEqual(["compile", "build", "measure"]); // MCP allows progress only to go up.
+    if (!result.ok) throw new Error(result.message);
+    expect(result.summary).toContain("Building again with 0.25 mm voxels");
+    expect(JSON.parse(await readFile(join(folder, LAST_BUILD_INFO), "utf8"))).toMatchObject({ voxelSizeMm: 0.25 });
+  });
+
   test("check says there is nothing to check without requirements, as a requirements problem", async () => {
     const seen: BuildParams[] = [];
     const result = await projectCore(folder, fakeBuild(seen)).check(request, () => {}, live());

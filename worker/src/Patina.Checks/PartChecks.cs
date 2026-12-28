@@ -198,7 +198,8 @@ public static class PartChecks
         {
             return Result(Outcome.Inconclusive, close,
                 $"{Count(close.Count, what)} too close to {limit} to be sure: {List(close)}. Use smaller voxels, or make " +
-                $"{(close.Count == 1 ? "it" : "them")} wider.");
+                $"{(close.Count == 1 ? "it" : "them")} wider.") with
+            { FinerVoxelSizeMm = voxelSizeMm / 2 };
         }
         if (places.Count > 0)
         {
@@ -208,9 +209,12 @@ public static class PartChecks
         }
         if (minMm < LeastVoxelsAcross * voxelSizeMm * (1 - VoxelSizeRounding))
         {
+            // Rounded down, but not to 0 when the limit is tiny, nor from 0.4 to 0.399 because 1.2 / 3 is stored as slightly less.
+            var needed = Math.Floor(minMm / LeastVoxelsAcross * 1000 * (1 + VoxelSizeRounding)) / 1000 is > 0 and var rounded ? rounded : minMm / LeastVoxelsAcross;
             return Result(Outcome.Inconclusive, [],
                 $"No {what} narrower than {limit} was found, but the voxels are too large to be sure. Use " +
-                $"{Number(Math.Floor(minMm / LeastVoxelsAcross * 1000) / 1000)} mm voxels or smaller.");
+                $"{Number(needed)} mm voxels or smaller.") with
+            { FinerVoxelSizeMm = needed };
         }
         return Result(Outcome.Pass, [], $"No {what} narrower than {limit} was found.");
     }
@@ -315,14 +319,16 @@ public static class PartChecks
         {
             return Result(Outcome.Inconclusive, unsure,
                 $"{Count(unsure.Count, "underside")} too close to {limit}, or to the allowed width of {Number(allowedMm)} mm" +
-                $"{(bridgeMm > 0 ? $" or bridge of {Number(bridgeMm)} mm" : "")}, to be sure: {List(unsure)}. Use smaller voxels, or a steeper slope.");
+                $"{(bridgeMm > 0 ? $" or bridge of {Number(bridgeMm)} mm" : "")}, to be sure: {List(unsure)}. Use smaller voxels, or a steeper slope.") with
+            { FinerVoxelSizeMm = voxelSizeMm / 2 };
         }
         var needed = (allowedMm > 0 ? allowedMm : StripToSeeMm) / NarrowestSeenVoxels;
         if (voxelSizeMm > needed * (1 + VoxelSizeRounding))
         {
             return Result(Outcome.Inconclusive, [],
                 $"No underside flatter than {limit} was found, but the voxels are too large to be sure. Use {Number(needed)} mm " +
-                "voxels or smaller.");
+                "voxels or smaller.") with
+            { FinerVoxelSizeMm = needed };
         }
         return Result(Outcome.Pass, all, all.Count == 0
             ? $"No underside is flatter than {limit}.{(allowedMm > 0 ? "" : $" Strips under {Rounded(NarrowestSeenVoxels * voxelSizeMm)} mm wide could be missed.")}"
@@ -353,7 +359,8 @@ public static class PartChecks
         {
             return new("trapped_powder", Outcome.Inconclusive, [real.Sum(it => it.VolumeMm3)], "mm3",
                 $"{Count(real.Count, "sealed space")} too small to tell from rounding. The largest is centred on " +
-                $"({string.Join(", ", Centre(real[0]).Select(Rounded))}) mm. Use another voxel size, or fill it in.{ignored}", method);
+                $"({string.Join(", ", Centre(real[0]).Select(Rounded))}) mm. Use another voxel size, or fill it in.{ignored}", method)
+            { FinerVoxelSizeMm = voxelSizeMm / 2 };
         }
         if (real.Count == 0)
         {

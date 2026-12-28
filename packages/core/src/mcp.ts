@@ -184,9 +184,12 @@ export function projectCore(
         modelPath = (await versions.currentModel()).path;
         // The part is kept while its folder still exists, so that render shows what was checked. The hash is of the
         // copy that was built, which check reads again.
-        const result = await versions.check({ voxelSizeMm, parameters }, async (params) => {
+        const notes: string[] = [];
+        const refine = (message: string) => notes.push(message);
+        const result = await versions.check({ voxelSizeMm, parameters, refine, signal }, async (params) => {
           const code = await readFile(params.modelPath);
-          const built = await build(params, signal, onStage);
+          // Progress may only go up, so a second build can't report its stages from the start again.
+          const built = await build(params, signal, notes.length ? () => {} : onStage);
           if (!signal.aborted) await keepLastBuild(project, built.result, code, "check");
           return built;
         });
@@ -195,7 +198,7 @@ export function projectCore(
           ok: true,
           voxelSizeMm: result.voxelSizeMm,
           described: describeResults(result.checks),
-          summary: summarise(result.checks),
+          summary: [summarise(result.checks), ...notes].join("\n"),
           outcomes: result.checks.map((it) => it.outcome),
           log: result.log,
         };

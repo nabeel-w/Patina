@@ -167,6 +167,10 @@ public sealed record RequirementResult
 
     [JsonPropertyName("voxelSizeMm")]
     public required double VoxelSizeMm { get; init; }
+
+    [JsonPropertyName("finerVoxelSizeMm")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? FinerVoxelSizeMm { get; init; }
 }
 
 /// <summary>Compiles a model, builds it, measures the result and checks it against any requirements.</summary>

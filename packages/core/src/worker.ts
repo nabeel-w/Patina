@@ -55,6 +55,9 @@ export class PatinaError extends Error {
   }
 }
 
+/** The worker itself ended, so nothing is known about the part it was building. */
+export class WorkerStopped extends PatinaError {}
+
 /** Only what .NET needs to start, so that a key or token in our own environment never reaches the worker. */
 export function workerEnvironment(dotnet: string, source: Record<string, string | undefined> = process.env) {
   const allowed = ["SystemRoot", "TEMP", "TMP", "TMPDIR"];
@@ -148,7 +151,7 @@ export class GeometryWorker {
       for (const line of lines) this.#receive(JSON.parse(line));
     }
     const code = await this.#process.exited;
-    this.#stopAll(new PatinaError({ message: `The geometry worker stopped (exit code ${code}). Try again.` }));
+    this.#stopAll(new WorkerStopped({ message: `The geometry worker stopped (exit code ${code}). Try again.` }));
   }
 
   #receive(message: unknown) {

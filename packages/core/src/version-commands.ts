@@ -15,7 +15,9 @@ export const VERSION_USAGE = `       patina check [--voxel <mm>] [--param <Name=
        patina restore <n> [--discard]  Go back to a version. --discard gives up unsaved changes
        patina rebuild <n>              Build a version again and check that it is identical
 
-  These work on the project in this folder. Use --project <folder> for another`;
+  These work on the project in this folder. Use --project <folder> for another.
+  check and save start with 0.5 mm voxels, and use smaller ones if a check needs them to be sure. With --voxel, they
+  use exactly that size`;
 
 const COMMANDS = ["check", "save", "versions", "compare", "restore", "rebuild"] as const;
 type Command = (typeof COMMANDS)[number];
@@ -114,6 +116,8 @@ export function parseVersionCommand(command: Command, args: string[]) {
     project,
     versions,
     voxelSizeMm,
+    /** A size that the user chose is used as it is. */
+    exactVoxelSize: values.voxel !== undefined,
     parameters: parseParameters(values.param ?? []),
     note: values.note ?? "",
     discardChanges: values.discard ?? false,
@@ -127,23 +131,22 @@ export async function runVersionCommand(command: Command, args: string[]): Promi
   const project = new ProjectVersions(options.project);
   const [first = 0, second = 0] = options.versions;
   let modelPath = "The model";
+  const refine = options.exactVoxelSize ? undefined : (message: string) => console.error(printable(message));
   try {
     switch (command) {
       case "check": {
         modelPath = (await project.currentModel()).path;
-        const { checks } = await interruptible((signal) =>
-          project.check(options, (params) => runBuild(params, signal)),
+        const { checks, voxelSizeMm } = await interruptible((signal) =>
+          project.check({ ...options, signal, refine }, (params) => runBuild(params, signal)),
         );
         console.log(printable(describeResults(checks)));
-        console.log(
-          `\n${summarise(checks)} This is about the part built with ${options.voxelSizeMm} mm voxels, and no other.`,
-        );
+        console.log(`\n${summarise(checks)} This is about the part built with ${voxelSizeMm} mm voxels, and no other.`);
         return allPassed(checks) ? 0 : 1;
       }
       case "save": {
         modelPath = (await project.currentModel()).path;
         const saved = await interruptible((signal) =>
-          project.save({ ...options, signal }, (params) => runBuild(params, signal)),
+          project.save({ ...options, signal, refine }, (params) => runBuild(params, signal)),
         );
         console.log(`Saved   version ${saved.number} in ${saved.folder}`);
         console.log(describeVersion(saved).trim());
