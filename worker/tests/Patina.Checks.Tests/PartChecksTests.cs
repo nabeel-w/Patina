@@ -393,13 +393,15 @@ public class PartChecksTests
     // With 0.5 mm strips allowed, nothing passes above 0.2 mm voxels.
     [Theory]
     [InlineData(1, 0.5, 0.5)] // A step to 0.2 mm would be too large.
-    [InlineData(0.8f, 0.5, 0.2)]
+    [InlineData(0.8f, 0.5, 0.4)]
+    [InlineData(0.6f, 0.5, 0.3)]
     [InlineData(0.5, 0.5, 0.2)]
     [InlineData(0.4, 0.5, 0.2)]
     [InlineData(0.25, 0.5, 0.125)]
     [InlineData(0.2f, 0.5, 0.1)]
     [InlineData(0.5, 1, 0.25)] // 0.4 mm would be enough to pass, but this is too close to call.
-    [InlineData(0.5, 0.1, 0.25)] // Needs 0.04 mm.
+    [InlineData(0.5, 0.4, 0.25)] // Needs 0.16 mm, which is also too large a step.
+    [InlineData(0.5, 0.1, 0.25)]
     [InlineData(0.5, 0, 0.2)]
     public void An_unsure_overhang_asks_for_voxels_with_which_it_could_pass(double voxelSizeMm, double allowedMm, double next)
     {

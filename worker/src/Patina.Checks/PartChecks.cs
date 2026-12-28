@@ -251,11 +251,11 @@ public static class PartChecks
 
     /// <summary>
     /// Half the size, or the size that a pass needs if that is a little smaller, so that no build is spent on voxels with which
-    /// nothing can pass. If it is less than a quarter, it stays at half: one step that large could run out of memory, and
-    /// smaller voxels may already show a fail.
+    /// nothing can pass. If it is less than 0.4 times the size, it stays at half: one step that large could run out of
+    /// memory, and nextVoxelSize in refine.ts, which has the same limit, would prefer what another check asks for.
     /// </summary>
     private static double NextVoxelSize(double voxelSizeMm, double neededMm) =>
-        neededMm >= voxelSizeMm / 4 * (1 - VoxelSizeRounding) ? Math.Min(voxelSizeMm / 2, neededMm) : voxelSizeMm / 2;
+        neededMm >= voxelSizeMm * 0.4 * (1 - VoxelSizeRounding) ? Math.Min(voxelSizeMm / 2, neededMm) : voxelSizeMm / 2;
 
     private static bool IsWithin(Vector3 point, ThinPlace place, double marginMm)
     {
