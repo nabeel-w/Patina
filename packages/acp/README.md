@@ -2,7 +2,7 @@
 
 Starts an agent the user has installed, over the [Agent Client Protocol](https://agentclientprotocol.com) (ACP), with Patina's tools. `patina agent` uses it in the terminal, and the desktop and terminal apps will use it later.
 
-**Status:** built, and tested only with a stand-in agent. No real agent has been tried yet.
+**Status:** built, and [tried on Windows with OpenCode and Codex](../../docs/agent.md#connecting-other-agents). Neither has built a part through it yet, because that needs macOS. Gemini CLI and Copilot CLI haven't been tried.
 
 | Agent | Program | Started with |
 | --- | --- | --- |

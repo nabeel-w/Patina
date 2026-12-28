@@ -234,6 +234,8 @@ export function projectCore(
           notes,
           stopped,
           outcomes: result.checks.map((it) => it.outcome),
+          results: result.checks,
+          requirementsSha256: result.requirementsSha256,
           notCovered: result.notCovered,
           log: result.log,
         };

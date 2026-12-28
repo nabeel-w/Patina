@@ -1,0 +1,260 @@
+// "patina chat" (#33): the built-in agent in the terminal, with a local model. The model works through Patina's own
+// tools, code decides when the loop stops, and only the person at the terminal approves requirements.
+import { statSync } from "node:fs";
+import { resolve } from "node:path";
+import { createInterface, type Interface } from "node:readline/promises";
+import { parseArgs } from "node:util";
+import { Agent, type AgentEvent, localModel, type Model, OLLAMA_URL, SessionStore } from "@patina/agent";
+import { printable, UsageError } from "./build.ts";
+import { projectCore } from "./mcp.ts";
+import { review } from "./review.ts";
+
+export const CHAT_USAGE = `       patina chat --model <name> [--url <server>] [--project <folder>] [--resume [<session>]]
+                                       Design a part with Patina's own agent, using a local model such as one from Ollama
+       patina chat --sessions [--project <folder>]
+                                       List the saved conversations`;
+
+export type ChatOptions = {
+  project: string;
+  model: string | undefined;
+  url: string;
+  /** A session number, "latest", or undefined for a new one. */
+  resume: number | "latest" | undefined;
+  sessions: boolean;
+};
+
+export function parseChat(args: string[]): ChatOptions {
+  let parsed: ReturnType<typeof parse>;
+  const parse = () =>
+    parseArgs({
+      args,
+      allowPositionals: true,
+      options: {
+        project: { type: "string", default: "." },
+        model: { type: "string" },
+        url: { type: "string", default: OLLAMA_URL },
+        resume: { type: "boolean", default: false },
+        sessions: { type: "boolean", default: false },
+      },
+    });
+  try {
+    parsed = parse();
+  } catch (error) {
+    throw new UsageError(error instanceof Error ? error.message : String(error));
+  }
+  const { values, positionals } = parsed;
+  // "--resume 3" arrives as --resume and a positional, because parseArgs has no optional values.
+  if (positionals.length > 1 || (positionals.length && !values.resume))
+    throw new UsageError(`"patina chat" takes no "${positionals.join(" ")}". Did you mean --resume ${positionals[0]}?`);
+  let resume: ChatOptions["resume"];
+  if (values.resume) {
+    const [number] = positionals;
+    if (number !== undefined && !/^[1-9]\d{0,8}$/.test(number))
+      throw new UsageError(`A session is a number such as 3, not "${number}".`);
+    resume = number === undefined ? "latest" : Number(number);
+  }
+  const project = resolve(values.project);
+  if (!statSync(project, { throwIfNoEntry: false })?.isDirectory())
+    throw new UsageError(`There is no folder at ${project}.`);
+  if (values.sessions && (values.model || values.resume))
+    throw new UsageError('"--sessions" only lists conversations, so it takes no --model or --resume.');
+  if (!values.sessions && !values.model)
+    throw new UsageError('Name the model to use, such as "--model qwen3". "ollama list" shows the ones you have.');
+  if (!/^https?:\/\//.test(values.url))
+    throw new UsageError(`--url must start with http:// or https://, not "${values.url}".`);
+  const address = URL.canParse(values.url) ? new URL(values.url) : undefined;
+  if (address?.username || address?.password)
+    throw new UsageError("--url can't hold a user name or password, because Patina shows the address and saves it.");
+  return { project, model: values.model, url: values.url, resume, sessions: values.sessions };
+}
+
+/** What the user reads before the conversation starts. */
+export function beforeYouStart(model: string, url: string, project: string): string {
+  const local = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?\//.test(url);
+  return [
+    `Patina's agent, with the model ${model} at ${url}, in ${project}.`,
+    ...(process.platform === "darwin"
+      ? []
+      : ["Patina can't build models on this system yet, because it has no sandbox for it. It works on macOS."]),
+    "",
+    "Before you start:",
+    local
+      ? "- The model runs on this computer, so nothing you write or Patina sends it leaves it."
+      : `- The model isn't on this computer. Your messages, the model code, results and the requirements go to ${url}.`,
+    ...(local || url.startsWith("https://") ? [] : ["- That address uses http, so what goes there isn't encrypted."]),
+    "- The model works only through Patina's tools. Code decides whether a requirement passes and when to stop.",
+    '- Lines starting "agent>" are the model\'s words. Lines starting "[Patina]" are Patina\'s own.',
+    "- Only you approve requirements. Type /review to see what the agent proposed.",
+    "",
+    "Describe the part you need. Ctrl-C stops the agent's current work. /exit or Ctrl-D ends the conversation.",
+  ].join("\n");
+}
+
+/** Lines typed at the terminal, queued as they arrive so that piped input isn't lost. */
+export function lineReader(lines: Interface) {
+  const queued: string[] = [];
+  let closed = false;
+  let waiting: ((line: string | undefined) => void) | undefined;
+  lines.on("line", (line) => {
+    if (waiting) waiting(line);
+    else queued.push(line);
+  });
+  lines.once("close", () => {
+    closed = true;
+    waiting?.(undefined);
+  });
+  const ask = (prompt: string) =>
+    new Promise<string | undefined>((done) => {
+      if (!closed) {
+        lines.setPrompt(prompt);
+        lines.prompt();
+      }
+      const line = queued.shift();
+      if (line !== undefined || closed) return done(line);
+      waiting = (value) => {
+        waiting = undefined;
+        done(value);
+      };
+    });
+  return {
+    ask,
+    /** Forgets lines typed ahead, so that one typed while the agent worked can't answer a question not yet shown. */
+    drop: () => queued.splice(0),
+    /** Ends the question being asked, as if the input had ended, without ending the input. */
+    cancel: () => waiting?.(undefined),
+  };
+}
+
+/** Tool names come from the model, so only plain names are shown. */
+const toolName = (name: string) => (/^[A-Za-z0-9_.-]{1,64}$/.test(name) ? name : "an unknown tool");
+
+/** Marks every line, so that the model's words can't pass for Patina's. */
+const said = (text: string) =>
+  `${printable(text)
+    .trimEnd()
+    .split("\n")
+    .map((line) => `agent> ${line}`)
+    .join("\n")}\n`;
+
+/** Shows the agent's work in words, never by colour alone. */
+function show(write: (text: string) => void) {
+  return (event: AgentEvent) => {
+    if (event.type === "text") write(said(event.text));
+    else if (event.type === "tool") write(`  … ${toolName(event.name)}\n`);
+    else if (event.type === "result" && event.isError)
+      write(`  ✗ ${toolName(event.name)}: ${printable(event.text.split("\n")[0] ?? "")}\n`);
+    else if (event.type === "result") write(`  ✓ ${toolName(event.name)}\n`);
+    else if (event.type === "progress" && event.message)
+      write(`    ${printable(event.message).replace(/\s+/g, " ")}\n`);
+    else if (event.type === "notice") write(`[Patina] ${event.message}\n`);
+  };
+}
+
+export type ChatDeps = {
+  open: () => Interface;
+  write: (text: string) => void;
+  model: (options: ChatOptions) => Model;
+  core: typeof projectCore;
+  /** Whether a person is at the terminal, which approving requirements needs. */
+  interactive: boolean;
+};
+
+const terminal: ChatDeps = {
+  open: () => createInterface({ input: process.stdin, output: process.stdout, terminal: process.stdin.isTTY }),
+  write: (text) => process.stdout.write(text),
+  model: (options) => localModel({ model: options.model ?? "", baseURL: options.url }),
+  core: projectCore,
+  interactive: Boolean(process.stdin.isTTY && process.stdout.isTTY),
+};
+
+export async function runChat(args: string[], deps: ChatDeps = terminal): Promise<number> {
+  const options = parseChat(args);
+  const store = new SessionStore(options.project);
+  try {
+    if (options.sessions) {
+      const all = store.list();
+      if (!all.length)
+        deps.write('There are no saved conversations yet. Start one with "patina chat --model <name>".\n');
+      for (const it of all)
+        deps.write(
+          `${`${it.id}`.padStart(4)}  ${it.createdAt.slice(0, 16).replace("T", " ")} UTC  ${it.model}  ${it.messages} messages\n`,
+        );
+      return 0;
+    }
+    const sessionId = options.resume === "latest" ? store.latest() : options.resume;
+    if (options.resume === "latest" && sessionId === undefined) {
+      console.error('There is no conversation to resume. Start one with "patina chat --model <name>".');
+      return 1;
+    }
+    const model = deps.model(options);
+    deps.write(`${beforeYouStart(model.name, options.url, options.project)}\n`);
+    let agent: Agent;
+    try {
+      agent = await Agent.start({
+        project: options.project,
+        core: deps.core(options.project),
+        model,
+        store,
+        onEvent: show(deps.write),
+        ...(sessionId === undefined ? {} : { sessionId }),
+      });
+    } catch (error) {
+      console.error(printable(error instanceof Error ? error.message : String(error)));
+      return 1;
+    }
+    if (sessionId !== undefined)
+      deps.write(`Resuming conversation ${sessionId}, with ${agent.messages.length} messages.\n`);
+    const earlier = sessionId === undefined ? undefined : store.list().find((it) => it.id === sessionId)?.model;
+    if (earlier && earlier !== model.name)
+      deps.write(`It was started with ${earlier}, and carries on now with ${model.name}.\n`);
+    const lines = deps.open();
+    const reader = lineReader(lines);
+    let running: AbortController | undefined;
+    let reviewing = false;
+    const interrupt = () => {
+      if (running && !running.signal.aborted) {
+        deps.write("\nStopping.\n");
+        running.abort();
+      } else if (reviewing) reader.cancel();
+      else lines.close();
+    };
+    // readline only sees Ctrl-C at a terminal. With piped input, the process gets the signal instead.
+    lines.on("SIGINT", interrupt);
+    const piped = process.stdin.isTTY ? undefined : interrupt;
+    if (piped) process.on("SIGINT", piped);
+    try {
+      for (;;) {
+        const text = await reader.ask("\nyou> ");
+        if (text === undefined || text.trim() === "/exit") break;
+        if (!text.trim()) continue;
+        if (text.trim() === "/review") {
+          // Typed by the person at the terminal. Nothing the model says can lead here.
+          reviewing = true;
+          try {
+            const ask = (question: string) => {
+              reader.drop();
+              return reader.ask(question);
+            };
+            await review(options.project, deps.interactive ? ask : undefined, (line) => deps.write(`${line}\n`));
+          } finally {
+            reviewing = false;
+          }
+          continue;
+        }
+        running = new AbortController();
+        const stop = await agent.send(text, running.signal);
+        running = undefined;
+        if (stop.kind !== "answered") deps.write(`\n[Patina] ${printable(stop.message)}\n`);
+        const { inputTokens, outputTokens } = agent.usage;
+        deps.write(`  (${inputTokens + outputTokens} tokens so far in this conversation, number ${agent.sessionId})\n`);
+      }
+    } finally {
+      if (piped) process.off("SIGINT", piped);
+      lines.close();
+      await agent.close();
+    }
+    return 0;
+  } finally {
+    store.close();
+  }
+}

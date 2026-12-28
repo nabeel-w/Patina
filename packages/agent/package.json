@@ -1,0 +1,14 @@
+{
+  "name": "@patina/agent",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "@ai-sdk/openai-compatible": "3.0.112",
+    "@modelcontextprotocol/client": "2.6.0",
+    "@patina/mcp": "workspace:*",
+    "@patina/requirements": "workspace:*",
+    "ai": "7.1.21"
+  }
+}

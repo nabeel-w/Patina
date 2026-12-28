@@ -87,6 +87,14 @@ export interface Core {
   render(request: RenderRequest, signal: AbortSignal): Promise<Rendered | Refused>;
 }
 
+/** One requirement's result, as much of the worker's RequirementResult as code that tracks progress needs. */
+export type CheckResult = {
+  requirement: { check: string; min?: number[]; max?: number[] };
+  outcome: "pass" | "fail" | "inconclusive" | "not_checked";
+  values: number[];
+  voxelSizeMm: number;
+};
+
 /** Why Patina didn't build with a smaller voxel size that a check asked for. */
 export type Stopped = {
   /** "rebuilds" means that it had already built as often as it does by itself, and nothing went wrong. */
@@ -106,6 +114,10 @@ export type Checked = {
   described: string;
   summary: string;
   outcomes: ("pass" | "fail" | "inconclusive" | "not_checked")[];
+  /** Each requirement's result as the worker gave it, for code that tracks progress, such as the built-in agent. */
+  results?: CheckResult[];
+  /** Of the requirements.yaml text that was checked, so a change of requirements can be told from progress. */
+  requirementsSha256?: string;
   /** What the approved requirements say the part needs that no check looks at. It never changes an outcome. Undefined when they don't say. */
   notCovered: string[] | undefined;
   log: string;

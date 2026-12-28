@@ -4,6 +4,7 @@ export type {
   BuildRequest,
   Built,
   Checked,
+  CheckResult,
   Core,
   DrawnPart,
   Estimated,

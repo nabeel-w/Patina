@@ -65,6 +65,7 @@ Use only the headings you need, in this order:
 - Agents connected over MCP can ask how to write a Patina model and get a working example, and a failed build now names `params.json` when a saved value no longer fits the model (#30).
 - Agents connected over MCP can check the part against your requirements with `check`, run a structural formula with `estimate`, and see the latest build from any angle, with a section cut, with `render`. An estimate says when it applies and where it comes from, and never passes a requirement (#30).
 - `patina connect claude` gives your own, unmodified Claude Code Patina's tools in one project, with instructions for designing a part. `patina disconnect claude` removes both. Patina never reads your Claude login (#32).
+- `patina chat` runs Patina's own design agent in the terminal, with a local model through Ollama or another OpenAI-compatible server. It uses Patina's tools, stops when code says the part passes or a limit is reached, and saves each conversation so you can resume it. You approve requirements with /review (#33).
 - `patina agent` starts Gemini CLI, GitHub Copilot CLI, OpenCode or Codex, if you have one installed, over the Agent Client Protocol with Patina's tools. The agent handles its own login, and you answer every permission request it makes (#36).
 - `patina review` shows each change to the requirements that an agent proposed, and lets you approve or reject it. It works only for a person at a terminal, so an agent can't approve its own proposal by running it (#137).
 - `requirements.yaml` can list what the part needs that no check looks at, such as screw holes, under `not_covered`. `patina check`, `patina save` and the `check` tool repeat the list, and agents must fill it in when they propose requirements (#145).
@@ -75,6 +76,8 @@ Use only the headings you need, in this order:
 
 ### Fixed
 
+- `patina agent` shows the values a step would use when it asks for permission, also with OpenCode, which showed only `{}`. If the agent gives no details, the question says so (#157).
+- When an agent such as Codex fails with only "Internal error", `patina agent` now also shows the reason it gave (#36).
 - Large parts that are rounded or mostly empty are no longer refused although they fit in memory, such as a 200 mm sphere with 0.25 mm voxels. A solid that is too large is now stopped a few seconds into its build, and the error suggests a voxel size to try (#130).
 - Saving or restoring a version while something else reads `params.json` no longer fails at random with "is not valid JSON", which happened mostly on Windows (#120).
 - Solid parts that fit in the memory limit are no longer refused before they are built. With the usual 4 GB and 0.25 mm voxels, the largest cube is now about 194 mm instead of 177 mm (#109).

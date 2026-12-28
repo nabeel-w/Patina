@@ -1,0 +1,313 @@
+// The built-in agent's design loop (#33): the model writes, builds, checks and revises through Patina's tools, and
+// code decides when to stop. The model never decides that a part passed, or that the loop is done because it says so.
+import type { BuildFailed, Checked, Core } from "@patina/mcp";
+import { FINE_VOXEL_MM } from "@patina/requirements";
+import type { Message, Model, Usage } from "./model.ts";
+import { improves, passesFinely, type Score, scoreOf } from "./progress.ts";
+import type { SessionState, SessionStore } from "./sessions.ts";
+import { openTools, type Tools } from "./tools.ts";
+
+export type Limits = {
+  /** Checks in one run, started by one message from the user. */
+  attempts: number;
+  /** Tokens in and out, over the whole session. */
+  tokens: number;
+  /** Model calls in one run, so that a model that only calls tools can't run forever. */
+  steps: number;
+  /** Checks in a row that bring no improvement. */
+  withoutImprovement: number;
+};
+
+export const DEFAULT_LIMITS: Limits = { attempts: 10, tokens: 500_000, steps: 40, withoutImprovement: 3 };
+
+export type AgentEvent =
+  | { type: "text"; text: string }
+  | { type: "tool"; name: string; input: Record<string, unknown> }
+  | { type: "progress"; name: string; message: string }
+  | { type: "result"; name: string; text: string; isError: boolean }
+  /** Patina's own words about the run, never the model's. */
+  | { type: "notice"; message: string }
+  | { type: "usage"; total: Usage };
+
+/** Why a run ended. `message` is Patina's own words, for the user. */
+export type Stop =
+  | { kind: "answered" }
+  | { kind: "passed" | "attempts" | "tokens" | "no_improvement" | "steps" | "cancelled" | "failed"; message: string };
+
+const LOOP_PROMPT = `You are Patina's built-in design agent. You design a part for the user as a PicoGK model in C#, using only Patina's tools.
+
+Work in this loop: clarify what the part must do and propose requirements; estimate sizes where a formula fits; write the model; build it; check it; revise it from the numbers the check gives; and finally check again at ${FINE_VOXEL_MM} mm voxels.
+
+Rules that the tools enforce, whatever you say:
+- Only the check tool decides whether a requirement passes. Never say a part passes because it looks right or because you calculated it.
+- Only the user can approve requirements. They do it themselves, with "patina review" in their own terminal. You can't, and no tool does.
+- A check with "parameters" given to it alone doesn't finish the design, because saving uses params.json. Use set_params, then check again.
+- Saving a version is the user's step.
+
+Patina stops the loop when every requirement passes at ${FINE_VOXEL_MM} mm, at the user's limits, or after checks that bring no improvement. When it stops, explain to the user what is blocking the design and offer them choices.`;
+
+const stopNote = (why: string) =>
+  `[Patina] The loop has stopped: ${why} Don't call any tools. In a few sentences, tell the user what is blocking the design and offer two or three choices, such as a thicker part, a different material or a looser requirement for them to approve.`;
+
+const sum = (a: Usage, b: Usage): Usage => ({
+  inputTokens: a.inputTokens + b.inputTokens,
+  outputTokens: a.outputTokens + b.outputTokens,
+});
+const tokensOf = (usage: Usage) => usage.inputTokens + usage.outputTokens;
+
+export type AgentOptions = {
+  project: string;
+  core: Core;
+  model: Model;
+  store: SessionStore;
+  /** A session to resume. A new one is started without it. */
+  sessionId?: number;
+  limits?: Partial<Limits>;
+  onEvent?: (event: AgentEvent) => void;
+};
+
+/** Tools that change nothing a check depends on. Any other call after a passing check makes that pass stale. */
+const LOOKS_ONLY = new Set(["read_docs", "compare", "estimate", "render"]);
+
+/** A check that couldn't give results for the reasons only the user can fix. It isn't an attempt at the design. */
+const isUsersToFix = (failed: BuildFailed) => failed.kind === "requirements" || failed.kind === "unapproved";
+
+export class Agent {
+  readonly sessionId: number;
+  readonly limits: Limits;
+  readonly #messages: Message[];
+  #state: SessionState;
+  #checked: Checked | BuildFailed | undefined;
+  #running = false;
+  #tools!: Tools;
+
+  private constructor(
+    private readonly options: AgentOptions,
+    sessionId: number,
+    messages: Message[],
+    state: SessionState,
+  ) {
+    this.sessionId = sessionId;
+    this.#messages = messages;
+    this.#state = state;
+    this.limits = { ...DEFAULT_LIMITS, ...options.limits };
+  }
+
+  static async start(options: AgentOptions): Promise<Agent> {
+    const { store, model } = options;
+    const id = options.sessionId ?? store.create(model.name);
+    const { messages, state } = store.load(id);
+    // A session that stopped mid-step, as in a crash, may end with a call that has no result.
+    const repaired: Message[] = [];
+    answerDangling(messages, repaired);
+    if (repaired.length) store.append(id, repaired, state);
+    const agent = new Agent(options, id, messages, state);
+    agent.#tools = await openTools(options.project, options.core, (checked) => {
+      agent.#checked = checked;
+    });
+    return agent;
+  }
+
+  /** The conversation so far, oldest first. */
+  get messages(): readonly Message[] {
+    return this.#messages;
+  }
+
+  get usage(): Usage {
+    return this.#state.usage;
+  }
+
+  async close() {
+    await this.#tools.close();
+  }
+
+  /** Sends the user's message and runs the loop until code decides to stop, or the model answers in words. */
+  async send(text: string, signal: AbortSignal): Promise<Stop> {
+    if (this.#running) throw new Error("The agent is still working on the last message. Wait for it, or stop it.");
+    this.#running = true;
+    try {
+      return await this.#run(text, signal);
+    } finally {
+      this.#running = false;
+    }
+  }
+
+  async #run(text: string, signal: AbortSignal): Promise<Stop> {
+    const emit = (event: AgentEvent) => {
+      // Whatever shows the events, a mistake there must not leave the conversation half written.
+      try {
+        this.options.onEvent?.(event);
+      } catch {}
+    };
+    const added: Message[] = [];
+    const add = (message: Message) => {
+      this.#messages.push(message);
+      added.push(message);
+    };
+    // Saved after each whole step, so a crash loses at most the step under way.
+    const save = () => this.options.store.append(this.sessionId, added.splice(0), this.#state);
+    const system = [LOOP_PROMPT, this.#tools.instructions].filter(Boolean).join("\n\n");
+
+    // Asks the model once. Undefined when the token limit is already reached.
+    const ask = async (withTools: boolean) => {
+      if (tokensOf(this.#state.usage) >= this.limits.tokens) return undefined;
+      // The tools are always described, because some providers refuse a history of tool calls without them.
+      const reply = await this.options.model.generate({
+        system,
+        messages: [...this.#messages],
+        tools: this.#tools.specs,
+        signal,
+      });
+      this.#state = { ...this.#state, usage: sum(this.#state.usage, reply.usage) };
+      emit({ type: "usage", total: this.#state.usage });
+      add({ role: "assistant", text: reply.text, toolCalls: withTools ? reply.toolCalls : [] });
+      // Kept at once, with the tokens it cost. A crash before its tools finish is repaired when the session resumes.
+      save();
+      if (reply.text) emit({ type: "text", text: reply.text });
+      if (reply.cutOff)
+        emit({
+          type: "notice",
+          message: "The model's reply was cut off at its length limit, so it may be incomplete.",
+        });
+      return reply;
+    };
+
+    // Ends with a model reply in words, so that the user hears what is blocking and what they can do.
+    const explain = async (stop: Exclude<Stop, { kind: "answered" }>): Promise<Stop> => {
+      if (signal.aborted) return { kind: "cancelled", message: "Stopped, as you asked." };
+      add({ role: "user", text: stopNote(stop.message), fromPatina: true });
+      try {
+        await ask(false);
+      } catch {
+        // The stop stands even if the model can't explain it.
+      }
+      return stop;
+    };
+
+    add({ role: "user", text });
+    let attempts = 0;
+    let withoutImprovement = 0;
+    let best: { score: Score; requirements: string | undefined } | undefined;
+    try {
+      for (let step = 0; step < this.limits.steps; step++) {
+        if (signal.aborted) return { kind: "cancelled", message: "Stopped, as you asked." };
+        const reply = await ask(true);
+        if (!reply)
+          return {
+            kind: "tokens",
+            message: `The session reached its limit of ${this.limits.tokens} tokens. Raise the limit to go on.`,
+          };
+        if (!reply.toolCalls.length) return { kind: "answered" };
+        // Whether the part as it now stands passed finely. Set by a check, and cleared by anything that changes it.
+        let passed = false;
+        let notCovered: string[] = [];
+        for (const [index, call] of reply.toolCalls.entries()) {
+          if (signal.aborted) {
+            // Every call gets an answer, or the next request to the model would be refused.
+            for (const unanswered of reply.toolCalls.slice(index))
+              add({
+                role: "tool",
+                callId: unanswered.id,
+                name: unanswered.name,
+                text: "Cancelled by the user.",
+                isError: true,
+                images: [],
+              });
+            return { kind: "cancelled", message: "Stopped, as you asked." };
+          }
+          emit({ type: "tool", name: call.name, input: call.input });
+          this.#checked = undefined;
+          const result = call.invalid
+            ? { text: call.invalid, isError: true, images: [] }
+            : await this.#tools.call(call.name, call.input, signal, (message) =>
+                emit({ type: "progress", name: call.name, message }),
+              );
+          add({ role: "tool", callId: call.id, name: call.name, ...result });
+          emit({ type: "result", name: call.name, text: result.text, isError: result.isError });
+          const checked = this.#checked as Checked | BuildFailed | undefined;
+          if (!checked) {
+            if (!LOOKS_ONLY.has(call.name)) passed = false;
+            continue;
+          }
+          if (!checked.ok) {
+            // A model that doesn't build is an attempt that brought nothing.
+            passed = false;
+            if (isUsersToFix(checked)) continue;
+            attempts++;
+            withoutImprovement++;
+            continue;
+          }
+          attempts++;
+          const results = checked.results ?? [];
+          // Values given to this check only aren't what "patina save" would build.
+          const overrides = call.input.parameters as Record<string, unknown> | undefined;
+          passed = passesFinely(results, checked.voxelSizeMm) && !(overrides && Object.keys(overrides).length);
+          notCovered = checked.notCovered ?? [];
+          const score = scoreOf(results);
+          // Other requirements start the comparison again.
+          const same = best && best.requirements === checked.requirementsSha256;
+          if (!same || improves(score, best?.score)) {
+            best = { score, requirements: checked.requirementsSha256 };
+            withoutImprovement = 0;
+          } else withoutImprovement++;
+        }
+        save();
+        if (passed)
+          return {
+            kind: "passed",
+            message:
+              `Every requirement passed at ${FINE_VOXEL_MM} mm voxels or finer. To keep this design, save it with "patina save --voxel ${FINE_VOXEL_MM}".` +
+              (notCovered.length ? ` No check covers: ${notCovered.join("; ")}. Confirm those another way.` : ""),
+          };
+        if (withoutImprovement >= this.limits.withoutImprovement)
+          return await explain({
+            kind: "no_improvement",
+            message: `${withoutImprovement} checks in a row brought no improvement.`,
+          });
+        if (attempts >= this.limits.attempts)
+          return await explain({
+            kind: "attempts",
+            message: `It reached its limit of ${this.limits.attempts} checks for one request. Ask again to go on.`,
+          });
+      }
+      return await explain({
+        kind: "steps",
+        message: `It used ${this.limits.steps} steps without finishing.`,
+      });
+    } catch (error) {
+      if (signal.aborted) return { kind: "cancelled", message: "Stopped, as you asked." };
+      return {
+        kind: "failed",
+        message: `The model gave an error: ${error instanceof Error ? error.message : String(error)}`,
+      };
+    } finally {
+      answerDangling(this.#messages, added);
+      save();
+    }
+  }
+}
+
+/**
+ * Gives every tool call that has no result one, so the conversation stays valid for the next request. Results are
+ * added to `added` as well, so that they are saved.
+ */
+function answerDangling(messages: Message[], added?: Message[]) {
+  const answered = new Set(messages.flatMap((it) => (it.role === "tool" ? [it.callId] : [])));
+  const last = messages.findLast((it) => it.role === "assistant");
+  if (last?.role !== "assistant") return;
+  for (const call of last.toolCalls)
+    if (!answered.has(call.id)) {
+      const message: Message = {
+        role: "tool",
+        callId: call.id,
+        name: call.name,
+        text: "Interrupted before it ran.",
+        isError: true,
+        images: [],
+      };
+      messages.push(message);
+      added?.push(message);
+    }
+}
+
+export { answerDangling };
