@@ -278,10 +278,10 @@ public class PartChecksTests
         voxelSizeMm, 45, 0.5, 2);
 
     [Theory]
-    [InlineData(1.94, 0.1, 0, Outcome.Pass)]
-    [InlineData(1.96, 0.1, 0, Outcome.Inconclusive)]
-    [InlineData(2.14, 0.1, 0, Outcome.Inconclusive)] // Bridges read up to 1.2 voxels too long.
-    [InlineData(2.16, 0.1, 0, Outcome.Fail)]
+    [InlineData(1.77, 0.1, 0, Outcome.Pass)]
+    [InlineData(1.78, 0.1, 0, Outcome.Inconclusive)]
+    [InlineData(2.22, 0.1, 0, Outcome.Inconclusive)] // Bridges read up to 2.2 voxels too long or too short.
+    [InlineData(2.23, 0.1, 0, Outcome.Fail)]
     [InlineData(1.5, 0.125, 0, Outcome.Inconclusive)] // The voxels are too large to see a ledge beside it.
     [InlineData(1.5, 0.1, 0.4, Outcome.Inconclusive)]
     [InlineData(1.5, 0.1, 0.8, Outcome.Fail)]

@@ -9,8 +9,11 @@ namespace Patina.Sdk;
 /// </summary>
 /// <param name="min">Lowest corner of the box, in mm.</param>
 /// <param name="max">Highest corner of the box, in mm.</param>
-/// <param name="cell">Size of one cell, in mm. The real size differs a little, because half cells have to fit exactly.</param>
-/// <param name="wall">Thickness of the gyroid's walls, in mm. At most 0.3 of a cell, or its channels close.</param>
+/// <param name="cell">
+/// Size of one cell, in mm. Half cells have to fit exactly, so the real size can be up to a sixth smaller or a quarter larger. It
+/// is closest when the space inside the rim is a whole number of half cells.
+/// </param>
+/// <param name="wall">Thickness of the gyroid's walls, in mm. At most 0.35 of the real cell, or its channels close.</param>
 public sealed class GyroidBlock(Vector3 min, Vector3 max, float cell, float wall)
 {
     /// <summary>Thickness of the solid rim, in mm.</summary>
@@ -32,16 +35,26 @@ public sealed class GyroidBlock(Vector3 min, Vector3 max, float cell, float wall
         var inside = max - min - new Vector3(2 * Rim);
         if (!(cell > 0) || !(wall > 0) || !(Rim > 0) || !(Drain > 0) || DrainAxis is < 0 or > 2)
             throw new ArgumentException("A gyroid block needs a cell, wall, rim and drain above 0 mm, and a drain axis of 0, 1 or 2.");
-        if (wall > 0.3f * cell)
-            throw new ArgumentException($"A gyroid with a {cell} mm cell needs walls of at most {0.3f * cell} mm, or its channels close.");
         if (!(Math.Min(inside.X, Math.Min(inside.Y, inside.Z)) >= cell))
             throw new ArgumentException($"A gyroid block needs room for one {cell} mm cell inside its rim in every direction. Make it larger, or the cell smaller.");
+        var real = Math.Min(RealCell(inside.X, cell), Math.Min(RealCell(inside.Y, cell), RealCell(inside.Z, cell)));
+        if (wall > MostWall * real)
+            throw new ArgumentException($"Half cells have to fit this block exactly, which makes them {real:0.##} mm. That needs walls of at most {MostWall * real:0.##} mm, or its channels close.");
         var shape = new Shape(min, max, inside, cell, wall, Rim, Drain, DrainAxis, lib.fVoxelSize);
         return new Voxels(lib, shape, new BBox3(min - new Vector3(cell), max + new Vector3(cell)));
     }
 
+    private const float MostWall = 0.35f;
+
+    private static float RealCell(float length, float cell) => 2 * length / MathF.Round(2 * length / cell);
+
     private sealed class Shape : IImplicit
     {
+        private const float LeastHoleVoxels = 3;
+
+        // Blocks whose channels were open lost 4% of their open space at most.
+        private const double MostFilled = 0.1;
+
         private readonly Vector3 _centre, _half, _halfInside, _start, _turns;
         private readonly float _wall, _voxel;
         private readonly int _axis;
@@ -56,13 +69,17 @@ public sealed class GyroidBlock(Vector3 min, Vector3 max, float cell, float wall
             (_centre, _half, _halfInside, _start) = ((min + max) / 2, (max - min) / 2, inside / 2, min + new Vector3(rim));
             (_wall, _voxel, _axis) = (wall, voxel, axis);
             // Whole half cells, so that every face meets the gyroid in the same way.
-            float Turns(float length) => MathF.PI * Math.Max(2, MathF.Round(2 * length / cell)) / length;
+            float Turns(float length) => 2 * MathF.PI / RealCell(length, cell);
             _turns = new Vector3(Turns(inside.X), Turns(inside.Y), Turns(inside.Z));
             foreach (var end in (int[])[-1, 1])
             {
                 foreach (var channel in (int[])[-1, 1])
                     _holes.Add(Hole(end, channel, cell, rim, drain));
             }
+
+            var narrowest = 2 * _holes.Min(it => it.Radius);
+            if (narrowest < LeastHoleVoxels * voxel)
+                throw new ArgumentException($"A drain hole would be {Math.Max(narrowest, 0):0.##} mm wide, which is too narrow for {voxel:0.###} mm voxels. Use smaller voxels, thinner walls, a larger cell or a wider drain.");
 
             (_x, _y, _z) = (Index(min.X) - 1, Index(min.Y) - 1, Index(min.Z) - 1);
             (_countX, _countY, _countZ) = (Index(max.X) + 2 - _x, Index(max.Y) + 2 - _y, Index(max.Z) + 2 - _z);
@@ -96,6 +113,7 @@ public sealed class GyroidBlock(Vector3 min, Vector3 max, float cell, float wall
                         isOpen[At(i, j, k)] = Distance(new Vector3(i + _x, j + _y, k + _z) * _voxel) >= 0;
                 }
             });
+            var inside = CountInside(isOpen);
             // The first corner is outside the box.
             var waiting = new Stack<(int I, int J, int K)>();
             Visit(0, 0, 0);
@@ -108,6 +126,9 @@ public sealed class GyroidBlock(Vector3 min, Vector3 max, float cell, float wall
                 Visit(it.I, it.J, it.K - 1);
                 Visit(it.I, it.J, it.K + 1);
             }
+            var filled = CountInside(isOpen);
+            if (filled > MostFilled * inside)
+                throw new ArgumentException($"Powder couldn't leave {100.0 * filled / inside:0}% of the space in this block, because its channels are too narrow for {_voxel:0.###} mm voxels. Use smaller voxels, thinner walls or a larger cell.");
             return isOpen;
 
             void Visit(int i, int j, int k)
@@ -117,6 +138,23 @@ public sealed class GyroidBlock(Vector3 min, Vector3 max, float cell, float wall
                 isOpen[At(i, j, k)] = false;
                 waiting.Push((i, j, k));
             }
+        }
+
+        private int CountInside(bool[] isOpen)
+        {
+            var count = 0;
+            for (var k = 0; k < _countZ; k++)
+            {
+                for (var j = 0; j < _countY; j++)
+                {
+                    for (var i = 0; i < _countX; i++)
+                    {
+                        if (isOpen[At(i, j, k)] && Box(new Vector3(i + _x, j + _y, k + _z) * _voxel, _halfInside) < 0)
+                            count++;
+                    }
+                }
+            }
+            return count;
         }
 
         private float Distance(Vector3 p)

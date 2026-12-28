@@ -76,9 +76,8 @@ public static class PartChecks
     private const double NearLimitDegrees = 15;
     private const double WideVoxels = 0.5;
 
-    // In 507 trials, bridges read 0 to 1.2 voxels longer than they are.
-    private const double BridgeShortVoxels = 0.5;
-    private const double BridgeLongVoxels = 1.5;
+    // In 310 trials, bridges read from 2.0 voxels shorter to 2.2 voxels longer than they are.
+    private const double BridgeErrorVoxels = 2.25;
 
     // Voxels round off the peak of a teardrop hole, which leaves a strip up to this wide that the design doesn't have.
     private const double RoundedPeakVoxels = 4;
@@ -285,7 +284,7 @@ public static class PartChecks
             "overhang_angle", outcome, about.Count > 0 ? [about.Min(it => it.AngleDegrees)] : [], "deg", explanation, method);
 
         var all = find(
-            Math.Max(minDegrees - AngleRoundingDegrees, minDegrees / 2), Math.Max(bridgeMm - BridgeShortVoxels * voxelSizeMm, 0));
+            Math.Max(minDegrees - AngleRoundingDegrees, minDegrees / 2), Math.Max(bridgeMm - BridgeErrorVoxels * voxelSizeMm, 0));
         if (all.Any(it => !double.IsFinite(it.AngleDegrees + it.WidthMm) || it.WidthMm < 0 || !(it.ReachMm >= 0) || !(it.UnbridgedMm >= 0)))
             return Result(Outcome.Inconclusive, [], "An overhang could not be measured. Build the part again.");
 
@@ -293,7 +292,7 @@ public static class PartChecks
         var certainMm = Math.Max(allowedMm + WideVoxels * voxelSizeMm, RoundedPeakVoxels * voxelSizeMm);
         // Nothing can be read as clearly flatter than a limit smaller than the error.
         var steep = all.Count > 0 && minDegrees > AngleErrorDegrees ? find(
-            minDegrees - AngleErrorDegrees, bridgeMm > 0 ? bridgeMm + BridgeLongVoxels * voxelSizeMm : 0) : [];
+            minDegrees - AngleErrorDegrees, bridgeMm > 0 ? bridgeMm + BridgeErrorVoxels * voxelSizeMm : 0) : [];
         var too = steep.Where(it => it.UnbridgedMm > certainMm && (it.WidthMm > certainMm || (it.ReachMm > certainMm && it.WidthMm > voxelSizeMm))).ToList();
         if (too.Count > 0)
         {

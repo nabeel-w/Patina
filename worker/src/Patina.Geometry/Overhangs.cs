@@ -380,6 +380,9 @@ internal sealed class Overhangs(DistanceField field)
                 case Step.Air:
                     return float.PositiveInfinity;
             }
+            // Steeper than the limit, so the strip ends here, as it does in Find.
+            if (Vector3.Dot(field.Normal(at), up) > -1 / MathF.Sqrt(1 + (1 / (outwards * outwards))) && IsHeldUp(at, up, plate, outwards))
+                return away;
         }
         return float.PositiveInfinity;
     }

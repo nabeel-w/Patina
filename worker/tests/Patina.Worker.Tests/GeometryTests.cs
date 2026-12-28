@@ -363,11 +363,13 @@ public sealed class GeometryTests : IDisposable
         Assert.InRange(overhang.WidthMm, 0, 0.75); // Both are sharp, so this is only rounding.
     }
 
-    // Two posts with a roof 1.6 mm wide between them, or shapes that only look like that: a roof on one post, two roofs that
+    // Two posts with a roof 1.6 mm wide between them, a strip as wide between slopes of 50°, or shapes that only look like that: a roof on one post, two roofs that
     // almost meet, and a ledge that sticks out from under the end of a bridge.
     [Theory]
     [InlineData("bridge", 1.9, true)]
     [InlineData("bridge", 1.3, false)]
+    [InlineData("strip between slopes", 1.9, true)]
+    [InlineData("strip between slopes", 1.3, false)]
     [InlineData("ledge", 5, false)]
     [InlineData("split bridge", 1.9, false)]
     [InlineData("bridge with a ledge", 1.9, false)]
@@ -382,6 +384,8 @@ public sealed class GeometryTests : IDisposable
             return shape switch
             {
                 "bridge" => Math.Min(Math.Min(left, right), roof),
+                "strip between slopes" => Math.Max(
+                    InBox(p, 5, 3, 3), -Math.Max(p.Z - 0.5f, ((Math.Abs(p.X) - 0.8f) * 0.766f) + ((p.Z - 0.5f) * 0.6428f))),
                 "ledge" => Math.Min(left, roof),
                 "split bridge" => Math.Min(Math.Min(left, right), Math.Max(roof, Math.Max(0.2f - Math.Abs(p.X), p.Y - 1))),
                 _ => Math.Min(Math.Min(left, right), InBox(p - new Vector3(0, 0.5f, 1), 3.6f, 4, 1)),

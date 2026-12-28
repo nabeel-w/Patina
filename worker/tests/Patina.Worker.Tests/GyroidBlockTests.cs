@@ -56,7 +56,9 @@ public sealed class GyroidBlockTests : IDisposable
 
     [Theory]
     [InlineData(10, 8, 0, 2, "Make it larger")]
-    [InlineData(30, 8, 2.5f, 2, "its channels close")]
+    [InlineData(30, 8, 3, 2, "its channels close")]
+    [InlineData(14.2f, 8, 2.4f, 2, "makes them 6.8 mm")] // Under 0.35 of the cell asked for, but over 0.35 of the real one.
+    [InlineData(16, 5, 1.4f, 0.5f, "too narrow for 0.5 mm voxels")]
     [InlineData(30, 0, 1, 2, "above 0 mm")]
     [InlineData(30, float.NaN, 1, 2, "above 0 mm")]
     [InlineData(30, 8, 1, 0, "above 0 mm")]
