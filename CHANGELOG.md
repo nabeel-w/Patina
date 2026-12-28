@@ -60,4 +60,5 @@ Use only the headings you need, in this order:
 
 ### Fixed
 
+- The wall and gap checks are about three times faster on macOS for large lattices, with the same results. A 100 mm lattice with 0.25 mm voxels takes 14 seconds instead of 45, including the build (#124).
 - For contributors: the voxel file tests no longer fail at random on Windows with "being used by another process" (#105).

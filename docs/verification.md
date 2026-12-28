@@ -134,6 +134,14 @@ All of the parts in this table had at least 3 voxels across the limit. With 2 to
 
 On the 100 mm lattice above, the wall check took 5 s at a limit of 1 mm and 27 s at 2.5 mm, and the gap check 3 s. Making sure that the surface is closed and faces outwards took another 5 s, once for each part. Memory reached 3.7 GB. Measured on one Windows x64 PC.
 
+On an Apple Silicon Mac with 10 cores, one `patina save` with the single body, wall and gap checks took this long in total, including compiling and building:
+
+| | 0.5 mm voxels | 0.25 mm voxels |
+| --- | --- | --- |
+| Example bracket, limits of 1 mm | 1 to 2 s | 2 s |
+| 100 mm lattice, limits of 1 mm | 4 s | 14 s |
+| 100 mm lattice, limits of 2.5 mm | 7 s | 28 s |
+
 ## Level 2: formulas
 
 These give quick estimates before simulation, and catch simulation results that are far off. Each states when it applies and reports inconclusive outside that range.
