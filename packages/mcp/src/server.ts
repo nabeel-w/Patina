@@ -1,5 +1,6 @@
 // Patina's tools over MCP (#30). The rules live here, not in a prompt, because an external agent writes its own
 // prompts: no tool can approve a requirement or mark a design as passed.
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type CallToolResult, McpServer, type ServerContext } from "@modelcontextprotocol/server";
@@ -7,7 +8,15 @@ import { examplesFor, format, reference, search } from "@patina/reference";
 import { FINE_VOXEL_MM, formatErrors, hashText, parseRequirements, RequirementsStore } from "@patina/requirements";
 import { z } from "zod";
 import manifest from "../package.json" with { type: "json" };
-import { type ParameterValues, readModel, readParameters, setParameters, ToolError, writeModel } from "./project.ts";
+import {
+  type ParameterValues,
+  readModel,
+  readParameters,
+  revisionOf,
+  setParameters,
+  ToolError,
+  writeModel,
+} from "./project.ts";
 import { requirementsGuide } from "./requirements-guide.ts";
 
 export type Stage = "compile" | "build" | "measure";
@@ -231,8 +240,24 @@ const readable = (text: string) =>
     .replaceAll("\r\n", "\n")
     .trimEnd();
 
+/** Short enough that agents' own limits on a tool's reply don't cut it. Some cut out the middle without saying so. */
+const MOST_CHARACTERS = 20_000;
+
+/** Whole lines from `fromLine`, counting from 1. At least one, however long. Undefined when there is no such line. */
+function partOf(text: string, fromLine: number): { text: string; last: number; total: number } | undefined {
+  const lines = text.split("\n");
+  if (fromLine > lines.length) return undefined;
+  let last = fromLine;
+  let length = (lines[fromLine - 1] ?? "").length;
+  while (last < lines.length && length + 1 + (lines[last] ?? "").length <= MOST_CHARACTERS) {
+    length += 1 + (lines[last] ?? "").length;
+    last++;
+  }
+  return { text: lines.slice(fromLine - 1, last).join("\n"), last, total: lines.length };
+}
+
 /** requirements.yaml, and whether the user approved it as it is. Only `patina review` can approve it. */
-async function describeRequirements(store: RequirementsStore): Promise<string[]> {
+async function describeRequirements(store: RequirementsStore, mark: string): Promise<string[]> {
   const link = await store.linkProblem();
   if (link) return [`The requirements can't be read. ${link.problem} ${link.fix}`];
   const text = await store.readApproved();
@@ -244,7 +269,7 @@ async function describeRequirements(store: RequirementsStore): Promise<string[]>
     state?.state === "approved" && state.hash === hashText(text)
       ? "requirements.yaml, approved by the user:"
       : "requirements.yaml, which the user has NOT approved as it is now. Ask them to run patina review, and don't rely on it:";
-  return [heading, "", readable(text)];
+  return [heading, `<<< ${mark}`, readable(text), `>>> ${mark}`];
 }
 
 export function createServer({ project, core }: ServerOptions): McpServer {
@@ -261,8 +286,8 @@ export function createServer({ project, core }: ServerOptions): McpServer {
   const example = exampleModel();
   const requirements = new RequirementsStore(project, { materials: materialIds() });
   let building = false;
-  /** The model as this agent last read or wrote it. One server serves one agent. */
-  let seenModel: string | undefined;
+  /** Agents may call tools side by side. Two edits at once would both start from the same text, and one would be lost. */
+  let writing: Promise<unknown> = Promise.resolve();
 
   server.registerTool(
     "read_project",
@@ -271,28 +296,63 @@ export function createServer({ project, core }: ServerOptions): McpServer {
       description:
         "Shows the project as it is now: the model's code, the values in params.json, and requirements.yaml with " +
         "whether the user approved it. Call this first, and again if the user may have changed something. " +
-        "write_model won't replace a model that you haven't read.",
-      inputSchema: z.object({}),
+        "write_model needs the revision it gives to replace a model. A long model comes in parts: give fromLine for the next.",
+      inputSchema: z.object({ fromLine: z.number().int().min(1).optional() }),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    () =>
+    ({ fromLine = 1 }) =>
       answer(async () => {
         const model = await readModel(project);
-        const saved = await readParameters(project).then(valuesText, (error) => {
-          if (error instanceof ToolError) return error.message;
-          throw error;
-        });
-        const described = await describeRequirements(requirements);
-        const lines = model
-          ? [`The model, model/${model.file}:`, "", readable(model.text), ""]
-          : ["There is no model yet.", ""];
-        lines.push(`Parameter values: ${saved}.`, "", ...described, "");
+        // Text from the project can say anything, even that it is approved. It can't contain a mark made up just now.
+        const mark = randomUUID().slice(0, 8);
+        const lines: string[] = [];
+        if (fromLine === 1) {
+          const values = await readParameters(project).then(
+            (saved) =>
+              `Parameter values: ${Object.keys(saved).length ? JSON.stringify(saved) : "the model's defaults"}.`,
+            (error) => {
+              if (error instanceof ToolError) return `The parameter values can't be read. ${error.message}`;
+              throw error;
+            },
+          );
+          lines.push(
+            `Only the text between "<<< ${mark}" and ">>> ${mark}" comes from the project's files. The rest is from Patina.`,
+            "",
+            values,
+            "",
+            ...(await describeRequirements(requirements, mark)),
+            "",
+          );
+        }
+        if (!model) {
+          lines.push(
+            "There is no model yet.",
+            'Next: propose requirements if there are none, then call read_docs with "template" and write the model.',
+          );
+          return reply(lines);
+        }
+        const part = partOf(readable(model.text), fromLine);
+        if (!part)
+          throw new ToolError(
+            `model/${model.file} has no line ${fromLine}.\nNext: call read_project without fromLine.`,
+          );
+        const whole = fromLine === 1 && part.last === part.total;
         lines.push(
-          model
-            ? "Next: keep what the user hasn't asked you to change, such as holes. Change the model with write_model or set_params, then build it."
-            : 'Next: propose requirements if there are none, then call read_docs with "template" and write the model.',
+          `model/${model.file}${whole ? "" : `, lines ${fromLine} to ${part.last} of ${part.total}`}:`,
+          `<<< ${mark}`,
+          part.text,
+          `>>> ${mark}`,
         );
-        seenModel = model?.text;
+        // Last, so that a reply cut short by the agent's client doesn't count as having read the model.
+        if (part.last < part.total)
+          lines.push(
+            `Next: call read_project with fromLine ${part.last + 1} for the rest. The last part gives the model's revision.`,
+          );
+        else
+          lines.push(
+            `Its revision is ${revisionOf(model.text)}, which write_model needs to replace the whole file.`,
+            "Next: keep what the user hasn't asked you to change, such as holes. Change the model with write_model or set_params, then build it.",
+          );
         return reply(lines);
       }),
   );
@@ -412,11 +472,12 @@ export function createServer({ project, core }: ServerOptions): McpServer {
       title: "Write the model",
       description:
         'Creates or changes the project\'s one C# model file in model/. Give the whole file as "code", or ' +
-        '"edits" that each replace text appearing exactly once. Replacing the whole file needs read_project first, ' +
-        'so that nothing is lost. Give "file", such as "Bracket.cs", only for a new project. For a new model, read_docs "template" first. Then call build.',
+        '"edits" that each replace text appearing exactly once. To replace a whole model, give the revision from ' +
+        'read_project as "replaces", so that nothing is lost unread. Give "file", such as "Bracket.cs", only for a new project. For a new model, read_docs "template" first. Then call build.',
       inputSchema: z.object({
         file: z.string().max(200).optional(),
         code: z.string().optional(),
+        replaces: z.string().max(100).optional(),
         edits: z
           .array(z.object({ find: z.string(), replace: z.string() }))
           .max(50)
@@ -426,10 +487,16 @@ export function createServer({ project, core }: ServerOptions): McpServer {
     },
     (change) =>
       answer(async () => {
-        const { file, text, created, allSeen } = await writeModel(project, change, seenModel);
-        if (allSeen) seenModel = text;
+        const work = writing.then(() => writeModel(project, change));
+        writing = work.catch(() => {});
+        const { file, text, created } = await work;
         const lines = text.split("\n").length;
-        return reply([`${created ? "Created" : "Wrote"} model/${file} (${lines} lines).`, "Next: build it."]);
+        // Not after edits: an agent that never read the rest must not be able to replace it.
+        const revision = change.code === undefined ? "" : ` Its revision is ${revisionOf(text)}.`;
+        return reply([
+          `${created ? "Created" : "Wrote"} model/${file} (${lines} lines).${revision}`,
+          "Next: build it.",
+        ]);
       }),
   );
 

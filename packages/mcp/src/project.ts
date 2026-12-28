@@ -1,5 +1,5 @@
 // The files in a project that the tools may change: the model and params.json. Nothing else is written here.
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { lstat, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -71,6 +71,9 @@ async function currentModel(project: string): Promise<{ file: string; path: stri
   return { file, path };
 }
 
+/** Stands for one exact text of the model. Only `read_project` gives it out, so having it shows that it was read. */
+export const revisionOf = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 12);
+
 /** The model as it is on disk, or undefined when the project has none yet. */
 export async function readModel(project: string): Promise<{ file: string; text: string } | undefined> {
   const model = await currentModel(project);
@@ -78,16 +81,14 @@ export async function readModel(project: string): Promise<{ file: string; text: 
 }
 
 /**
- * Creates or changes the project's one model file. Give either the whole `code` or exact `edits`. `seen` is the text
- * that the agent last read or wrote. Replacing any other text is refused, because the agent can't know what it would
- * lose. Edits don't need it, because they quote what they replace. Returns the file name, the new text, and whether
- * the agent has now seen all of it.
+ * Creates or changes the project's one model file. Give either the whole `code` or exact `edits`. Replacing a model
+ * needs `replaces`, the revision that was read, because an agent can't know what it would lose from any other. Edits
+ * don't need it, because they quote what they replace. Returns the file name and the new text.
  */
 export async function writeModel(
   project: string,
-  change: { file?: string; code?: string; edits?: Edit[] },
-  seen?: string,
-): Promise<{ file: string; text: string; created: boolean; allSeen: boolean }> {
+  change: { file?: string; code?: string; edits?: Edit[]; replaces?: string },
+): Promise<{ file: string; text: string; created: boolean }> {
   if ((change.code === undefined) === (change.edits === undefined))
     throw new ToolError('Give either "code", the whole file, or "edits", not both.');
   if (change.file !== undefined && !MODEL_FILE.test(change.file))
@@ -106,7 +107,7 @@ export async function writeModel(
 
   const before = current && (await readFile(path, "utf8"));
   let text: string;
-  if (change.code !== undefined) text = change.code;
+  if (change.code !== undefined) text = before === undefined ? change.code : inStyleOf(before, change.code);
   else {
     if (before === undefined) throw new ToolError(`There is no ${file} to edit yet. Give the whole "code" instead.`);
     text = applyEdits(before, change.edits ?? []);
@@ -118,44 +119,57 @@ export async function writeModel(
       `The model would be ${bytes} bytes, more than the ${MAX_MODEL_BYTES} allowed. Make it shorter.`,
     );
 
-  if (change.code !== undefined && before !== undefined && before !== seen)
+  const mustMatch = change.code !== undefined || change.replaces !== undefined;
+  if (mustMatch && before !== undefined && change.replaces !== revisionOf(before))
     throw new ToolError(
-      `Nothing was written. The project already has a model, model/${file}, and you haven't read it as it is now. Replacing it could lose something the user needs, such as a hole.\nNext: call read_project. Then change the model with "edits", or give the whole "code" again with everything that should stay.`,
+      `Nothing was written. The project already has a model, model/${file}, and ${change.replaces === undefined ? "you didn't say which revision you read" : `${change.replaces} isn't its current revision`}. Replacing it could lose something the user needs, such as a hole.\nNext: call read_project. Then change the model with "edits", or give the whole "code" with everything that should stay, and the revision as "replaces".`,
     );
 
   await mkdir(folder, { recursive: true });
+  const now = (await exists(path)) ? await readFile(path, "utf8") : undefined;
+  if (now !== before)
+    throw new ToolError(
+      `Nothing was written. model/${file} changed at the same moment.\nNext: call read_project and try again.`,
+    );
   await replaceFile(path, text);
-  return { file, text, created: !current, allSeen: change.code !== undefined || before === seen };
+  return { file, text, created: !current };
+}
+
+const plainLines = (text: string) => text.replaceAll("\r\n", "\n");
+/** The file's own line ending, going by the first. */
+const lineEndingOf = (text: string) => (/\r?\n/.exec(text)?.[0] === "\r\n" ? "\r\n" : "\n");
+
+/** New code with the line endings and byte order mark of the file it replaces, which the agent never sees. */
+function inStyleOf(before: string, code: string): string {
+  const mark = before.startsWith("\uFEFF") && !code.startsWith("\uFEFF") ? "\uFEFF" : "";
+  return mark + plainLines(code).replaceAll("\n", lineEndingOf(before));
 }
 
 /**
- * Each `find` must appear exactly once, so that an edit can't land somewhere the agent didn't mean. A file with Windows
- * line endings keeps them, though the agent sees and writes plain ones.
+ * Each `find` must appear exactly once, so that an edit can't land somewhere the agent didn't mean. Any line ending
+ * matches any other, because the agent is only ever shown plain ones.
  */
 export function applyEdits(text: string, edits: Edit[]): string {
   if (edits.length === 0) throw new ToolError('"edits" is empty. Give at least one { find, replace }.');
-  if (text.includes("\r\n") && !/(^|[^\r])\n/.test(text)) {
-    const plain = (value: string) => value.replaceAll("\r\n", "\n");
-    const edited = applyEdits(
-      plain(text),
-      edits.map(({ find, replace }) => ({ find: plain(find), replace: plain(replace) })),
-    );
-    return edited.replaceAll("\n", "\r\n");
-  }
   let result = text;
   edits.forEach(({ find, replace }, index) => {
     const which = edits.length > 1 ? `Edit ${index + 1}: ` : "";
     if (!find) throw new ToolError(`${which}"find" is empty. Copy the exact text to replace from the model.`);
-    const first = result.indexOf(find);
-    if (first < 0)
+    const literal = plainLines(find).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const pattern = new RegExp(literal.replaceAll("\n", "\\r?\\n"), "g");
+    const first = pattern.exec(result);
+    if (!first)
       throw new ToolError(
         `${which}the text to find isn't in the model. Copy it exactly, including spaces. Nothing was changed.`,
       );
-    if (result.indexOf(find, first + 1) >= 0)
+    pattern.lastIndex = first.index + 1;
+    if (pattern.test(result))
       throw new ToolError(
         `${which}the text to find appears more than once. Include more of the lines around it. Nothing was changed.`,
       );
-    result = result.slice(0, first) + replace + result.slice(first + find.length);
+    const ending = lineEndingOf(first[0].includes("\n") ? first[0] : result);
+    const inserted = plainLines(replace).replaceAll("\n", ending);
+    result = result.slice(0, first.index) + inserted + result.slice(first.index + first[0].length);
   });
   return result;
 }

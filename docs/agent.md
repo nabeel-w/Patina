@@ -1,6 +1,6 @@
 # Agent
 
-> **Status:** mostly planned. The [PicoGK reference](#helping-models-write-picogk-code) and the [list of what a model can use](#what-a-model-can-use) are built, [other agents](#connecting-other-agents) can connect over ACP, and all nine [tools](#tools) are offered over MCP by `patina mcp` ([packages/mcp](../packages/mcp/README.md)). You can [connect your own Claude Code](#connecting-your-own-claude-code) with one command. The rest is not. See [what works today](../README.md#what-works-today).
+> **Status:** mostly planned. The [PicoGK reference](#helping-models-write-picogk-code) and the [list of what a model can use](#what-a-model-can-use) are built, [other agents](#connecting-other-agents) can connect over ACP, and all ten [tools](#tools) are offered over MCP by `patina mcp` ([packages/mcp](../packages/mcp/README.md)). You can [connect your own Claude Code](#connecting-your-own-claude-code) with one command. The rest is not. See [what works today](../README.md#what-works-today).
 
 ## The loop
 
@@ -37,7 +37,7 @@ A second **reviewer** prompt reads each finished design and looks for gaps: a mi
 | `read_docs` | Searches bundled PicoGK and ShapeKernel references |
 | `estimate` | Runs a formula from the verification library |
 | `propose_requirements` | Suggests changes to the requirements, which need your approval |
-| `write_model` | Creates or edits model code. It won't replace a model that the agent hasn't read as it is now |
+| `write_model` | Creates or edits model code. To replace a whole model, the agent must give the revision it read |
 | `build` | Compiles and voxelises, returning errors or measurements |
 | `render` | Returns images from chosen angles and section cuts, for models that accept images |
 | `check` | Runs the checks for every approved requirement and returns each outcome with its values. Locations on the part are planned |

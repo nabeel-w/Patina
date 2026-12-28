@@ -22,8 +22,8 @@ Codex adds it for all your projects, so add it again when you move to another. I
 
 It was also tried by hand on an Apple Silicon Mac with the real worker, on 27 and 28 December 2026:
 
-- **Claude Code 2.1.345** designed several parts, from the request to a passed check. Between them, the sessions used every tool except `compare`, which was called only through Codex.
-- **Codex 0.180.0-alpha.5.1** did the same with a ChatGPT plan and its default model. It proposed requirements, gave the user the right command to approve them, saw a plate fail on mass, made it thinner and passed at 0.5 mm. `compare`, `estimate` and `set_params` were called only through its MCP client, without a model. Progress and cancelling weren't tried.
+- **Claude Code 2.1.345** designed several parts, from the request to a passed check. Between them, the sessions used every tool except `compare`, which was called only through Codex. New sessions read an existing model with `read_project` before changing it. One that was told to write straight away was refused, read the model, and then told the user which holes its plate had lost. Models long enough to come in parts were tried only in the automated tests.
+- **Codex 0.180.0-alpha.5.1** did the same with a ChatGPT plan and its default model. It proposed requirements, gave the user the right command to approve them, saw a plate fail on mass, made it thinner and passed at 0.5 mm. `compare`, `estimate` and `set_params` were called only through its MCP client, without a model. Progress and cancelling weren't tried, and `read_project` didn't exist yet.
 
 Codex also showed two weaknesses. It needed five tries to write the requirements, because no tool explained the format then. `read_docs` does now ([#144](https://github.com/nabeel-w/Patina/issues/144)). And when asked for a plain plate, it dropped the four screw holes without saying so, and every requirement still passed. `check` now repeats what no check covers, such as holes, but it still can't tell whether they are there ([#145](https://github.com/nabeel-w/Patina/issues/145)). **Look at the part yourself before you rely on it.**
 
@@ -31,10 +31,10 @@ Codex also showed two weaknesses. It needed five tries to write the requirements
 
 | Tool | What it does |
 | --- | --- |
-| `read_project` | Shows the model's code, the values in `params.json`, and `requirements.yaml` with whether you approved it as it is |
+| `read_project` | Shows the values in `params.json`, `requirements.yaml` with whether you approved it as it is, and the model's code. A long model comes in parts |
 | `read_docs` | Searches the [PicoGK reference](../reference/README.md). Give an example's name to read its code. Ask for "template", or about `IDesign` or `Param`, to learn how a Patina model is written, with the example bracket. Ask for "requirements" to learn how `requirements.yaml` is written |
 | `propose_requirements` | Saves a proposed `requirements.yaml` for the user to approve. It never changes the approved file, and no tool can approve it. The file must say what the user needs that no check covers, under `not_covered` |
-| `write_model` | Creates or changes the one C# file in `model/`, as a whole file or as exact edits. It refuses to replace a model that the agent hasn't read as it is now, for example because you changed it |
+| `write_model` | Creates or changes the one C# file in `model/`, as a whole file or as exact edits. To replace a whole model, the agent must give the revision that `read_project` ended with, so a model it hasn't read, or that you have changed since, is safe |
 | `build` | Compiles and builds the model, with progress and cancelling. Returns compile errors with real PicoGK names, or the volume and size. The part goes to `.patina/last-build.stl` |
 | `check` | Builds the model and checks it against the approved `requirements.yaml`, with progress and cancelling. Each requirement passes, fails, is inconclusive or isn't checked yet, as Patina's code decides. It saves no version, but keeps the part for `render` |
 | `set_params` | Changes values in `params.json`. `null` goes back to the model's default |
