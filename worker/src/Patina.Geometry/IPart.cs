@@ -26,6 +26,13 @@ public interface IPart : IDisposable
     /// <summary>Gaps, slots and holes narrower than the limit, largest first.</summary>
     IReadOnlyList<ThinPlace> FindNarrowGaps(double limitMm);
 
+    /// <summary>Writes the surface as a binary STL in mm.</summary>
+    void SaveStl(string path);
+}
+
+/// <summary>A part that can also be checked for printing without supports.</summary>
+public interface IPrintablePart : IPart
+{
     /// <summary>
     /// Undersides flatter than an angle to the build plate, largest first. What stands on the plate is left out.
     /// </summary>
@@ -38,9 +45,6 @@ public interface IPart : IDisposable
     /// smaller than a voxel where curved surfaces meet, and these are included.
     /// </summary>
     IReadOnlyList<PartPiece> FindSealedVoids();
-
-    /// <summary>Writes the surface as a binary STL in mm.</summary>
-    void SaveStl(string path);
 }
 
 public sealed record PartSize(double VolumeMm3, Vector3 MinMm, Vector3 MaxMm);

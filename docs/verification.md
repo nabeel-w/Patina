@@ -148,6 +148,8 @@ The limit is the smallest angle to the build plate that prints without supports:
 
 Patina takes the angle from the distances around each triangle, not from the triangle itself, which can be 8° to 22° off on a curved surface. From distances, 98% of readings were within 2°. Undersides that are too flat and touch each other form a strip, and Patina measures how wide it is and how far it is from something that holds it up.
 
+To find what starts in mid-air, Patina looks for the lowest point of every underside, as printing layer by layer would. If the surface rises from there by half a voxel before it meets anything lower, that point starts in mid-air.
+
 **Narrow strips are allowed.** Voxels leave a small flat strip at the peak of every teardrop hole, and metal printers can bridge a short distance. A strip up to 0.5 mm wide passes by default, if it is held up. The result always says how many there were and how wide the widest was. The width is set beside the limit. With 0, no strip that is found ever passes, and a pass says how narrow a strip could have been missed. A strip that starts in mid-air never passes, however narrow.
 
 | Result | When |
@@ -162,35 +164,39 @@ We then tried it on random parts that were not used to choose these numbers, at 
 
 | | Pass | Fail | Inconclusive |
 | --- | --- | --- | --- |
-| 415 flat strips over 0.5 mm wide | 0 | 249 | 166 |
-| 240 flat strips up to 0.5 mm wide | 80 | 0 | 160 |
-| 150 level holes, slots, shelves, slopes, and points and ridges in mid-air that are clearly too flat | 0 | 138 | 12 |
-| 85 slopes of 45° to 56°, built upright | 85 | 0 | 0 |
-| 195 slopes of 45° to 56°, with the part turned to an odd angle | 133 | 0 | 62 |
+| 413 flat strips over 0.5 mm wide | 0 | 243 | 170 |
+| 219 flat strips up to 0.5 mm wide | 80 | 0 | 139 |
+| 121 level holes, slots, shelves, slopes, and points and ridges in mid-air that are clearly too flat | 0 | 111 | 10 |
+| 74 slopes of 45° to 56°, built upright | 74 | 0 | 0 |
+| 176 slopes of 45° to 56°, with the part turned to an odd angle | 128 | 0 | 48 |
 
 These are cases that an earlier version got wrong, or that we thought it might. The first three were tried at limits of 35°, 45° and 55°, the rest at 45°:
 
 | | Voxels | Pass | Fail | Inconclusive |
 | --- | --- | --- | --- | --- |
-| 101 blades in mid-air with the tip cut at an angle | 0.06 to 0.1 mm | 0 | 100 | 1 |
-| 102 wide recesses in the base, less than a voxel deep | 0.06 to 0.1 mm | 0 | 102 | 0 |
-| 106 teardrop holes with sides steeper than the limit | 0.06 to 0.1 mm | 98 | 0 | 8 |
-| 111 blades in mid-air, 1 to 2 voxels from a post | 0.1 to 0.2 mm | 0 | 100 | 11 |
-| 109 legs that end about a voxel above the plate | 0.1 to 0.2 mm | 0 | 92 | 17 |
-| 96 wide cones of 43° to 44.9° | 0.05 to 0.1 mm | 0 | 4 | 92 |
+| 91 blades in mid-air with the tip cut at an angle | 0.06 to 0.1 mm | 0 | 91 | 0 |
+| 84 wide recesses in the base, less than a voxel deep | 0.06 to 0.1 mm | 0 | 84 | 0 |
+| 110 teardrop holes with sides steeper than the limit | 0.06 to 0.1 mm | 108 | 0 | 2 |
+| 108 blades in mid-air, 1 to 2 voxels from a post | 0.1 to 0.2 mm | 0 | 95 | 13 |
+| 100 legs that end about a voxel above the plate | 0.1 to 0.2 mm | 0 | 81 | 19 |
+| 99 barbs of 0.2 to 0.6 mm that droop away from a post | 0.05 to 0.08 mm | 1 | 98 | 0 |
+| 89 barbs of 0.1 to 0.35 mm that rise away from a post | 0.05 to 0.08 mm | 67 | 0 | 22 |
+| 95 wide cones of 43° to 44.9° | 0.05 to 0.1 mm | 0 | 4 | 91 |
+
+The barb that passed was under 3 voxels long, and rounding had taken off most of its droop. The check describes the exported part.
 
 **To fix an overhang,** add a straight slope of at least the limit. A round fillet doesn't work, because its top is still level.
 
 **What it doesn't cover**
 
-- **Voxels over about 0.1 mm** often leave narrow strips inconclusive. With a 45° limit, teardrop holes with sides of 47° to 65° passed 9 of 9 times at 0.1 mm, 2 of 4 at 0.125 mm and 0 of 12 at 0.2 mm. With sides of exactly 45° it was 4 of 28 at 0.1 mm and none above, so use at least 50°.
-- **Something thinner than about 2.5 voxels** may not be seen, even if it starts in mid-air.
-- **On a part turned to an odd angle,** a good teardrop hole can fail when rounding pinches its peak into a tube. This happened in 2 of 871 holes with steep sides. Try a slightly different voxel size. Also, edges can read up to about 7° too flat. A slope of up to about 52° can then be inconclusive at a 45° limit.
+- **Voxels over about 0.1 mm** often leave narrow strips inconclusive. With a 45° limit, teardrop holes with sides of 47° to 65° passed 10 of 11 times at 0.1 mm, 3 of 8 at 0.125 mm and 0 of 15 at 0.2 mm. With sides of exactly 45° it was 7 of 38 at 0.1 mm and none above, so use at least 50°.
+- **Something smaller than about 3 voxels** may not be seen, even if it starts in mid-air.
+- **On a part turned to an odd angle,** a good teardrop hole can fail when rounding pinches its peak into a tube. This happened in 2 of 1,508 holes with steep sides. Try a slightly different voxel size. Also, edges can read up to about 7° too flat. A slope of up to about 52° can then be inconclusive at a 45° limit.
 - **A recess in the base** less than a third of a voxel deep counts as standing on the plate.
 - **Lattices** with walls flatter than the limit fail, even where they would print. [#121](https://github.com/nabeel-w/Patina/issues/121) covers this.
 - **Heat, warping and the printer's own limits** aren't considered.
 
-On the 100 mm lattice above, at 0.25 mm voxels, the check took 23 s and memory reached 3.7 GB. Measured on one Windows x64 PC.
+On the 100 mm lattice above, at 0.25 mm voxels, the check took 24 s and memory reached 3.7 GB. Measured on one Windows x64 PC.
 
 ### Trapped powder
 

@@ -3,7 +3,7 @@ using PicoGK;
 
 namespace Patina.Geometry;
 
-public sealed class PicoGKPart : IPart
+public sealed class PicoGKPart : IPrintablePart
 {
     private readonly Library _library;
     private readonly Voxels _voxels;
@@ -11,7 +11,7 @@ public sealed class PicoGKPart : IPart
     private DistanceField? _field;
     private ThinPlaces? _thin;
     private Overhangs? _overhangs;
-    private (IReadOnlyList<PartPiece> Pieces, IReadOnlyList<PartPiece> Voids)? _surfaces;
+    private (IReadOnlyList<PartPiece> Pieces, IReadOnlyList<PartPiece> Voids, IReadOnlySet<int> Rounding)? _surfaces;
 
     private PicoGKPart(Library library, Voxels voxels) => (_library, _voxels) = (library, voxels);
 
@@ -81,9 +81,12 @@ public sealed class PicoGKPart : IPart
 
     public IReadOnlyList<PartPiece> FindSealedVoids() => Surfaces.Voids;
 
-    private (IReadOnlyList<PartPiece> Pieces, IReadOnlyList<PartPiece> Voids) Surfaces => _surfaces ??= SeparateSurfaces();
+    // Rounding leaves sealed bubbles and slivers with less volume than a voxel, often at the peak of a hole. The last of these
+    // has the corners of their triangles.
+    private (IReadOnlyList<PartPiece> Pieces, IReadOnlyList<PartPiece> Voids, IReadOnlySet<int> Rounding) Surfaces =>
+        _surfaces ??= SeparateSurfaces();
 
-    private (IReadOnlyList<PartPiece> Pieces, IReadOnlyList<PartPiece> Voids) SeparateSurfaces()
+    private (IReadOnlyList<PartPiece>, IReadOnlyList<PartPiece>, IReadOnlySet<int>) SeparateSurfaces()
     {
         if (Surface.nTriangleCount() == 0)
             throw new PartException("The part is empty.");
@@ -143,7 +146,10 @@ public sealed class PicoGKPart : IPart
             .ToList();
         if (voids.Any(it => !pieces.Any(piece => Encloses(piece, it.MinMm, it.MaxMm))))
             throw new PartException("Part of the surface is inside out, so its pieces can't be told apart.");
-        return (pieces, voids);
+        var voxel = Math.Pow(VoxelSizeMm, 3);
+        var small = surfaces.Where(it => it.Value.SixTimes < 0 && -it.Value.SixTimes / 6 < voxel).Select(it => it.Key).ToHashSet();
+        var rounding = small.Count == 0 ? [] : Enumerable.Range(0, points.Length).Where(it => small.Contains(Last(it))).ToHashSet();
+        return (pieces, voids, rounding);
     }
 
     public IReadOnlyList<ThinPlace> FindThinWalls(double limitMm) => FindThinPlaces(limitMm, gaps: false);
@@ -167,19 +173,9 @@ public sealed class PicoGKPart : IPart
         var length = up.Length();
         if (!float.IsFinite(length) || length == 0)
             throw new ArgumentOutOfRangeException(nameof(up), up, "The build direction needs a length and must be finite.");
-        FindPieces(); // As for thin places. In an inside-out surface, down would look like up.
-        var found = (_overhangs ??= new Overhangs(Field)).Find(Surface, (float)limitDegrees, up / length);
-        // Rounding leaves sealed bubbles and slivers with less volume than a voxel, often at the peak of a hole. Their ceilings
-        // aren't overhangs. They can't have more area than the box around the void, so an underside close by is kept.
-        var bubbles = FindSealedVoids().Where(it => it.VolumeMm3 < Math.Pow(VoxelSizeMm, 3)).ToList();
-        return bubbles.Count == 0 ? found : [.. found.Where(it => !bubbles.Any(bubble => IsInside(it, bubble)))];
-
-        static bool IsInside(Overhang it, PartPiece bubble)
-        {
-            var size = bubble.MaxMm - bubble.MinMm;
-            return Vector3.Clamp(it.PositionMm, bubble.MinMm, bubble.MaxMm) == it.PositionMm &&
-                it.AreaMm2 <= 2 * (size.X * size.Y + size.Y * size.Z + size.Z * size.X);
-        }
+        // As for thin places, this refuses a damaged surface. In an inside-out one, down would look like up.
+        var rounding = Surfaces.Rounding;
+        return (_overhangs ??= new Overhangs(Field)).Find(Surface, (float)limitDegrees, up / length, rounding);
     }
 
     private static bool Encloses(PartPiece piece, Vector3 min, Vector3 max) =>

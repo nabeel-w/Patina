@@ -383,6 +383,22 @@ public sealed class GeometryTests : IDisposable
         Assert.True(double.IsInfinity(tip.ReachMm));
     }
 
+    // Both stick out 0.3 mm from a post, with an underside that slopes at 25°, either down to the tip or down to the post.
+    [Theory]
+    [InlineData(-1, true)]
+    [InlineData(1, false)]
+    public void A_barb_that_droops_starts_in_mid_air(int slope, bool isInMidAir)
+    {
+        using var part = Reopen(0.05f, library => Shape(library, 3, p =>
+        {
+            var post = InBox(p, 1, 1, 4);
+            var barb = Math.Max(InBox(p - new Vector3(0.4f, 0, 0), 0.8f, 1, 1.5f), (slope * (p.X - 0.5f) * 0.4226f) - (p.Z * 0.9063f));
+            return Math.Min(post, barb);
+        }));
+
+        Assert.Equal(isInMidAir, double.IsInfinity(Assert.Single(part.FindOverhangs(45, Vector3.UnitZ)).ReachMm));
+    }
+
     // Both hang from an arm: a point 0.15 mm from a post, and a leg that ends 0.07 mm above the plate.
     [Theory]
     [InlineData(true)]

@@ -24,11 +24,18 @@ internal sealed class Overhangs(DistanceField field)
     private const float PlateVoxels = 0.3f;
     private const float BaseEdgeVoxels = 3;
 
+    // Something that starts in mid-air rises this far before it meets anything lower. Less could be roughness. The patches up
+    // to a few voxels above its lowest point belong to it.
+    private const float StartVoxels = 0.5f;
+    private const float AroundVoxels = 3;
+
     // The last search, because a check looks at the same surface with two limits.
-    private (Mesh Surface, Vector3 Up, float Plate, Vector3[] Points, Triangle[] Triangles, float[] Angles)? _last;
+    private (Mesh Surface, Vector3 Up, float Plate, Vector3[] Points, Triangle[] Triangles, float[] Angles,
+        List<(int Start, List<int> Around)> Starts)? _last;
 
     /// <param name="up">Points away from the build plate, with length 1.</param>
-    public IReadOnlyList<Overhang> Find(Mesh surface, float limitDegrees, Vector3 up)
+    /// <param name="leftOut">Corners of surfaces to ignore, because they are only rounding.</param>
+    public IReadOnlyList<Overhang> Find(Mesh surface, float limitDegrees, Vector3 up, IReadOnlySet<int> leftOut)
     {
         if (_last is not { } last || last.Surface != surface || last.Up != up)
             _last = last = Measure(surface, up);
@@ -45,7 +52,7 @@ internal sealed class Overhangs(DistanceField field)
         var flat = new List<int>();
         for (var i = 0; i < triangles.Length; i++)
         {
-            if (!(angles[i] < limitDegrees))
+            if (!(angles[i] < limitDegrees) || leftOut.Contains(triangles[i].A))
                 continue;
             flat.Add(i);
             var (a, b, c) = (triangles[i].A, triangles[i].B, triangles[i].C);
@@ -96,6 +103,20 @@ internal sealed class Overhangs(DistanceField field)
         var outwards = 1 / MathF.Tan(limitDegrees * MathF.PI / 180);
         var toSupport = Nearest(
             edge.Where(corner => IsHeldUp(points[corner], up, last.Plate, lowest[Last(corner)], outwards)), near, points);
+
+        // Patches near a point that starts in mid-air, and those points that aren't near any.
+        var hanging = new HashSet<int>();
+        var alone = new List<Overhang>();
+        foreach (var (start, around) in last.Starts)
+        {
+            if (leftOut.Contains(start))
+                continue;
+            var patches = around.Where(next.ContainsKey).Select(Last).ToHashSet();
+            hanging.UnionWith(patches);
+            if (patches.Count == 0)
+                alone.Add(new Overhang(0, 0, float.PositiveInfinity, points[start], 0));
+        }
+
         // PicoGK sometimes leaves a few triangles squeezed into one point, with no edge and no area.
         return [.. flat.GroupBy(i => Last(triangles[i].A))
             .Where(patch => patch.Any(i => Size(triangles[i]) > 0))
@@ -104,7 +125,7 @@ internal sealed class Overhangs(DistanceField field)
             .Where(it => it.Top >= last.Plate + field.VoxelSizeMm || it.Found.WidthMm > BaseEdgeVoxels * field.VoxelSizeMm ||
                 !it.IsOnBase)
             .Select(it => it.Found)
-            .OrderByDescending(it => it.AreaMm2)];
+            .OrderByDescending(it => it.AreaMm2), .. alone];
 
         Overhang Describe(IGrouping<int, int> patch)
         {
@@ -126,7 +147,8 @@ internal sealed class Overhangs(DistanceField field)
                 // A void of a voxel or two can look flat all round, so it has no edge. Use its size instead.
                 width = 2 * patch.Max(i => Vector3.Distance(Middle(triangles[i]), at));
             }
-            return new Overhang(Flattest(patch, area), width, reach, at, area);
+            return new Overhang(
+                Flattest(patch, area), width, hanging.Contains(patch.Key) ? float.PositiveInfinity : reach, at, area);
         }
 
         // A tenth of the area is flatter than this, so that a single triangle can't decide it.
@@ -159,7 +181,7 @@ internal sealed class Overhangs(DistanceField field)
             points[triangle.B] - points[triangle.A], points[triangle.C] - points[triangle.A]).Length() / 2;
     }
 
-    private (Mesh, Vector3, float, Vector3[], Triangle[], float[]) Measure(Mesh surface, Vector3 up)
+    private (Mesh, Vector3, float, Vector3[], Triangle[], float[], List<(int, List<int>)>) Measure(Mesh surface, Vector3 up)
     {
         var points = new Vector3[surface.nVertexCount()];
         var plate = float.PositiveInfinity;
@@ -188,7 +210,87 @@ internal sealed class Overhangs(DistanceField field)
                 ? 180
                 : MathF.Acos(Math.Clamp(-Vector3.Dot(outwards, up), -1, 1)) * 180 / MathF.PI;
         });
-        return (surface, up, plate, points, triangles, angles);
+        return (surface, up, plate, points, triangles, angles, FindStarts(points, triangles, up, plate));
+    }
+
+    /// <summary>
+    /// Where the part starts in mid-air when it is printed from the plate up: the lowest points of undersides that rise by
+    /// <see cref="StartVoxels"/> before they meet anything lower. Gives each with the points just above it.
+    /// </summary>
+    private List<(int Start, List<int> Around)> FindStarts(Vector3[] points, Triangle[] triangles, Vector3 up, float plate)
+    {
+        var heights = new float[points.Length];
+        for (var i = 0; i < points.Length; i++)
+            heights[i] = Vector3.Dot(points[i], up);
+        bool IsLower(int a, int b) => heights[a] < heights[b] || (heights[a] == heights[b] && a < b);
+
+        var isLowest = new bool[points.Length];
+        Array.Fill(isLowest, true);
+        foreach (var it in triangles)
+        {
+            isLowest[IsLower(it.A, it.B) ? it.B : it.A] = false;
+            isLowest[IsLower(it.B, it.C) ? it.C : it.B] = false;
+            isLowest[IsLower(it.C, it.A) ? it.A : it.C] = false;
+        }
+        var lowest = new List<int>();
+        for (var i = 0; i < points.Length; i++)
+        {
+            // The lowest point of a hollow faces up, and rests on what is under it.
+            if (isLowest[i] && heights[i] >= plate + PlateVoxels * field.VoxelSizeMm && Vector3.Dot(field.Normal(points[i]), up) <= 0)
+                lowest.Add(i);
+        }
+        if (lowest.Count == 0)
+            return [];
+
+        // The triangles at each point, one point after another.
+        var ends = new int[points.Length + 1];
+        foreach (var it in triangles)
+        {
+            ends[it.A]++;
+            ends[it.B]++;
+            ends[it.C]++;
+        }
+        for (var i = 1; i < ends.Length; i++)
+            ends[i] += ends[i - 1];
+        var at = new int[3 * triangles.Length];
+        for (var i = 0; i < triangles.Length; i++)
+        {
+            at[--ends[triangles[i].A]] = i;
+            at[--ends[triangles[i].B]] = i;
+            at[--ends[triangles[i].C]] = i;
+        }
+
+        var starts = new List<(int, List<int>)>();
+        foreach (var start in lowest)
+        {
+            // Rises from the lowest point like water, always over the lowest edge.
+            var (around, seen) = (new List<int>(), new HashSet<int> { start });
+            var waiting = new PriorityQueue<int, float>();
+            waiting.Enqueue(start, heights[start]);
+            var (level, meetsLower) = (heights[start], false);
+            while (waiting.TryDequeue(out var point, out var height) && height <= heights[start] + AroundVoxels * field.VoxelSizeMm)
+            {
+                level = MathF.Max(level, height);
+                if (point != start && IsLower(point, start))
+                {
+                    meetsLower = true;
+                    break;
+                }
+                around.Add(point);
+                for (var i = ends[point]; i < ends[point + 1]; i++)
+                {
+                    var it = triangles[at[i]];
+                    foreach (var other in (ReadOnlySpan<int>)[it.A, it.B, it.C])
+                    {
+                        if (seen.Add(other))
+                            waiting.Enqueue(other, heights[other]);
+                    }
+                }
+            }
+            if (!meetsLower || level - heights[start] > StartVoxels * field.VoxelSizeMm)
+                starts.Add((start, around));
+        }
+        return starts;
     }
 
     private bool IsHeldUp(Vector3 at, Vector3 up, float plate, float lowest, float outwards)
