@@ -261,7 +261,19 @@ describe("Patina's judgement", () => {
     await writeFile(join(folder, "Secret.cs"), "// secret\n");
     await symlink(join(folder, "Secret.cs"), join(path, "model", "Part.cs"));
     const judged = await judgeWith(standInBuild())(shelf, path, join(folder, "final"), signal());
-    expect(judged).toMatchObject({ kind: "no_model", message: expect.stringContaining("is a link") });
+    // A linked file isn't even listed as a model.
+    expect(judged).toMatchObject({ kind: "no_model", message: expect.stringContaining("There is no model") });
+    expect(existsSync(join(folder, "final"))).toBe(false);
+  });
+
+  test("never follows a linked folder", async () => {
+    const path = await project({});
+    await mkdir(join(folder, "elsewhere"));
+    await writeFile(join(folder, "elsewhere", "Part.cs"), "// secret\n");
+    await rm(join(path, "model"), { recursive: true });
+    await symlink(join(folder, "elsewhere"), join(path, "model"), "junction"); // Windows allows these to anyone.
+    const judged = await judgeWith(standInBuild())(shelf, path, join(folder, "final"), signal());
+    expect(judged).toEqual({ kind: "no_model", message: "model is a link, which Patina won't follow." });
     expect(existsSync(join(folder, "final"))).toBe(false);
   });
 });
