@@ -7,7 +7,11 @@ namespace Patina.Solver;
 public readonly record struct SurfacePatch(Vector3 MiddleMm, Vector3 AreaMm2);
 
 /// <summary>A named place on a part. Its patches are smaller than a voxel.</summary>
-public sealed record SurfaceRegion(string Name, IReadOnlyList<SurfacePatch> Patches);
+/// <param name="RimMm">
+/// The length of its edges, if it stays a voxel away from them, as the regions of Patina's building blocks do. A pressure
+/// then counts that strip too. If the region did reach its edges, the load comes out too high.
+/// </param>
+public sealed record SurfaceRegion(string Name, IReadOnlyList<SurfacePatch> Patches, double RimMm = 0);
 
 /// <summary>Either a total force, shared over the region by area, or a pressure into the surface. A negative pressure pulls.</summary>
 public sealed record RegionLoad(string Name, string Region, Triple? ForceN, double? PressureMPa);
@@ -28,11 +32,21 @@ public static class LoadCase
     /// <summary>The share of a region that may be too thin or too small for the voxels.</summary>
     private const double MostMissing = 0.05;
 
-    /// <summary>The share of a load that may land on a support, as along an edge that both regions share.</summary>
-    private const double MostHeld = 0.01;
+    /// <summary>
+    /// The share of a load that may land on held nodes, where it doesn't load the part. Along an edge that a load and a support
+    /// share, that is half a voxel's worth, and less with smaller voxels.
+    /// </summary>
+    private const double MostHeld = 0.05;
+
+    // In voxels, how wide the strip is that a region leaves out along its rim: 1 by design, and the rest because voxels bevel the
+    // edges of a part. Measured on flat faces at 0.25, 0.5 and 1 mm, it was 1.34 to 1.36.
+    private const double RimWidth = 1.4;
 
     // In voxels, from the real surface to a voxel that stands for it. Half a voxel is usual.
-    private const double Furthest = 1.5;
+    private const double Furthest = 1;
+
+    // In voxels, how far in front of the surface the middle of its voxel may be, as in a small hole. Another wall is further.
+    private const double MostInFront = 0.25;
 
     /// <summary>Throws <see cref="SolverException"/> if the load or a support can't be placed. The solver checks that the part is held.</summary>
     /// <param name="originMm">Where node (0, 0, 0) is.</param>
@@ -41,22 +55,20 @@ public static class LoadCase
         IReadOnlyList<RegionSupport> supports, RegionLoad load)
     {
         var held = new Dictionary<Node, int>();
-        var directions = new Dictionary<Vector3, int>(); // Which directions are held at each patch.
         foreach (var support in supports)
         {
             var axes = (support.X ? 1 : 0) | (support.Y ? 2 : 0) | (support.Z ? 4 : 0);
             foreach (var (patch, voxel, _, _) in Place(part, originMm, Find(regions, support.Region), "support"))
-            {
-                directions[patch.MiddleMm] = directions.GetValueOrDefault(patch.MiddleMm) | axes;
                 foreach (var node in FaceNodes(part, voxel, patch.AreaMm2))
                     held[node] = held.GetValueOrDefault(node) | axes;
-            }
         }
 
-        var placed = Place(part, originMm, Find(regions, load.Region), $"load \"{load.Name}\"");
+        var region = Find(regions, load.Region);
+        var placed = Place(part, originMm, region, $"load \"{load.Name}\"");
         var area = placed.Sum(it => it.Area);
+        var pressure = (load.PressureMPa ?? 0) * (1 + (region.RimMm * RimWidth * part.SizeMm / region.Patches.Sum(it => it.AreaMm2.Length())));
         // What small features lost is spread over the rest, so that the total stays what was asked for.
-        var lost = (load.PressureMPa ?? 0) * (Total(Find(regions, load.Region).Patches) - Total(placed.Select(it => it.Patch)));
+        var lost = pressure * (Total(region.Patches) - Total(placed.Select(it => it.Patch)));
         var forces = new Dictionary<Node, Vector3d>();
         var (all, onSupport) = (0.0, 0.0);
         foreach (var (patch, voxel, inside, size) in placed)
@@ -64,10 +76,8 @@ public static class LoadCase
             var share = size / area;
             var force = load.ForceN is { } total
                 ? new Vector3d(total.X, total.Y, total.Z) * share
-                : (new Vector3d(patch.AreaMm2) * -load.PressureMPa!.Value) - (lost * share);
+                : (new Vector3d(patch.AreaMm2) * -pressure) - (lost * share);
             all += force.Size;
-            var fixedHere = directions.GetValueOrDefault(patch.MiddleMm);
-            onSupport += new Vector3d((fixedHere & 1) != 0 ? force.X : 0, (fixedHere & 2) != 0 ? force.Y : 0, (fixedHere & 4) != 0 ? force.Z : 0).Size;
             for (var corner = 0; corner < 8; corner++)
             {
                 var (x, y, z) = (corner & 1, corner >> 1 & 1, corner >> 2);
@@ -76,12 +86,14 @@ public static class LoadCase
                     continue;
                 var node = new Node(voxel.X + x, voxel.Y + y, voxel.Z + z);
                 forces[node] = forces.GetValueOrDefault(node) + (force * weight);
+                var axes = held.GetValueOrDefault(node);
+                onSupport += new Vector3d((axes & 1) != 0 ? force.X : 0, (axes & 2) != 0 ? force.Y : 0, (axes & 4) != 0 ? force.Z : 0).Size * weight;
             }
         }
         if (onSupport > all * MostHeld)
             throw new SolverException(
                 Invariant($"{onSupport / all * 100:0}% of the load \"{load.Name}\" pushes on a place that a support holds still, so it would not load the part. ") +
-                "Mark the load and the support on different places.");
+                "Mark the load and the support on different places. If they only meet along an edge, use smaller voxels.");
         return new StressProblem(
             part, material,
             [.. held.OrderBy(it => (it.Key.Z, it.Key.Y, it.Key.X)).Select(it => new NodeSupport(
@@ -139,7 +151,9 @@ public static class LoadCase
                         continue;
                     var inside = Inside(at, i, j, k);
                     var distance = (at - (inside + new Vector3d(i, j, k))).Size;
-                    if (distance < least)
+                    var toMiddle = new Vector3d(i + 0.5, j + 0.5, k + 0.5) - at;
+                    var inFront = (toMiddle.X * outwards.X) + (toMiddle.Y * outwards.Y) + (toMiddle.Z * outwards.Z);
+                    if (distance < least && inFront <= MostInFront)
                         (least, best) = (distance, (new Node(i, j, k), inside));
                 }
         return best;

@@ -40,7 +40,7 @@ public class LoadCaseTests
         var part = Parts.Part((int)(12 / size), (int)(6 / size), (int)(6 / size), size, (x, _, z) =>
             Math.Pow(((x + 0.5) * size) - 6, 2) + Math.Pow((z + 0.5) * size, 2) < 25);
         var problem = Create(part, new RegionLoad("squeeze", "curve", null, pressure), Curve(200),
-            Flat("bottom", new(1, 0, 0), new(0, 6, 0), new(10, 0, 0)));
+            Flat("bottom", new(3, 0, 0), new(0, 6, 0), new(6, 0, 0))); // Away from the ends of the curve.
 
         var (force, _) = Total(problem);
         Near(new Triple(0, 0, -pressure * 60), force, pressure: true);
@@ -137,6 +137,45 @@ public class LoadCaseTests
         Parts.Box((int)(x / size), (int)(y / size), (int)(z / size), size);
 
     /// <summary>A flat face from a corner along two edges, facing first × second, in patches of 0.1 mm or so.</summary>
+    [Fact]
+    public void A_load_beside_a_support_counts_what_the_support_takes()
+    {
+        // They share an edge, but no patch. A narrow strip of load gives half of itself to the held nodes.
+        var held = new RegionSupport("left", true, true, true);
+        StressProblem Strip(float width, double size)
+        {
+            var part = Parts.Box((int)(20 / size), (int)(4 / size), (int)(2 / size), size);
+            return Create(part, new RegionLoad("push", "strip", new Triple(0, 0, -10), null),
+                [Flat("strip", new(0, 0, 2), new(width, 0, 0), new(0, 4, 0)), Flat("left", new(0, 0, 0), new(0, 0, 2), new(0, 4, 0))], [held]);
+        }
+
+        Assert.Contains("50% of the load \"push\"", Assert.Throws<SolverException>(() => Strip(1, 1)).Message);
+        Assert.Contains("use smaller voxels", Assert.Throws<SolverException>(() => Strip(5, 1)).Message);
+        Assert.Equal(-10, Strip(5, 0.25).Forces.Sum(it => it.ZN), 1e-9);
+    }
+
+    [Fact]
+    public void A_wall_that_the_voxels_lost_does_not_pass_its_load_to_another_one()
+    {
+        // The loaded sheet was at z = 1.6 to 2.4 and faces a block that starts at z = 3. No voxel stands for the sheet.
+        var part = Parts.Part(8, 4, 8, 1, (_, _, z) => z >= 3);
+        var problem = Refused(part, new RegionLoad("push", "sheet", new Triple(0, 0, -10), null),
+            [Flat("sheet", new(0, 0, 2.4f), new(8, 0, 0), new(0, 4, 0)), Flat("top", new(0, 0, 8), new(8, 0, 0), new(0, 4, 0))],
+            [new RegionSupport("top", true, true, true)]);
+        Assert.StartsWith("100% of the region sheet, for the load \"push\", is too thin or too small", problem);
+    }
+
+    [Fact]
+    public void A_pressure_counts_the_strip_that_a_region_leaves_out_along_its_edges()
+    {
+        // 6 × 2 mm in the middle of a face, and 1.4 voxels all around it.
+        var inner = Flat("top", new(1, 1, 2), new(6, 0, 0), new(0, 2, 0)) with { RimMm = 16 };
+        var part = Parts.Box(8, 4, 2);
+        Assert.Equal(-3 * (12 + (16 * 1.4)), Create(part, new RegionLoad("press", "top", null, 3), inner, BottomOf(8, 4)).Forces.Sum(it => it.ZN), 1e-4);
+        // A force is what was asked for either way.
+        Assert.Equal(-3, Create(part, new RegionLoad("push", "top", new Triple(0, 0, -3), null), inner, BottomOf(8, 4)).Forces.Sum(it => it.ZN), 1e-9);
+    }
+
     private static SurfaceRegion Flat(string name, Vector3 corner, Vector3 first, Vector3 second)
     {
         var (a, b) = ((int)MathF.Ceiling(first.Length() * 10), (int)MathF.Ceiling(second.Length() * 10));

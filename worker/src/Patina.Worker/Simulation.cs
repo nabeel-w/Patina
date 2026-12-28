@@ -32,7 +32,7 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath)
         _regions ??= regionsPath is null
             ? []
             : [.. part.FindRegionSurfaces(regionsPath).Select(region => new SurfaceRegion(
-                region.Name, [.. region.Patches.Select(patch => new SurfacePatch(patch.MiddleMm, patch.AreaMm2))]))];
+                region.Name, [.. region.Patches.Select(patch => new SurfacePatch(patch.MiddleMm, patch.AreaMm2))], region.RimMm))];
         return LoadCase.Create(
             grid, origin, material, _regions,
             [.. (requirements.Supports ?? []).Select(support => new RegionSupport(

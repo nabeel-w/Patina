@@ -72,7 +72,8 @@ public interface ISolidPart : IPart
 /// <param name="Solid">For each cube along x, then y, then z.</param>
 public sealed record SolidCubes(int CountX, int CountY, int CountZ, Vector3 OriginMm, bool[] Solid);
 
-public sealed record RegionSurface(string Name, IReadOnlyList<(Vector3 MiddleMm, Vector3 AreaMm2)> Patches);
+/// <param name="RimMm">The length of the region's edges on the surface. 0 if it goes all the way around.</param>
+public sealed record RegionSurface(string Name, IReadOnlyList<(Vector3 MiddleMm, Vector3 AreaMm2)> Patches, double RimMm);
 
 /// <summary>
 /// A named place that the model marked: the part's surface inside a shape. It is measured here, and only the name and the shape

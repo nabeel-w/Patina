@@ -176,7 +176,7 @@ Loads and supports attach to [**named regions**](architecture.md#named-regions) 
 - **The load comes from the real surface.** Voxels turn a slope into stairs, which have more area. So each small patch of the real surface passes its share to the nearest solid voxel, and the total is the same at any voxel size.
 - **A support holds the outer faces of the voxels** that stand for its region, in the directions you give.
 - **Each load acts alone,** together with every support. A design has to pass all of them.
-- **A pressure uses the region's measured area,** which is [up to a voxel or so low along each edge](architecture.md#named-regions). A force doesn't depend on it.
+- **A pressure uses the region's area on the real surface.** Marks [stay a voxel away from the edges of a face](architecture.md#named-regions), so a strip of 1.4 voxels is added along them. On a test plate at 0.25 to 1 mm voxels, the force on a large face was at most 0.3% low and 1.6% high, and in a hole 6 mm wide and 5 mm deep at most 4% low and 17% high. A mark you make yourself that does reach the edges gets too much. A force doesn't depend on any of this.
 
 | Type | Example | Applied as | Planned for |
 | --- | --- | --- | --- |
@@ -193,9 +193,11 @@ Checks before every run:
 1. Every region exists and contains solid voxels. Up to 5% of it may be too small for the voxels, and its share goes to the rest.
 2. Supports stop the part from sliding or spinning freely.
 3. The total applied force equals the requested force at every voxel size. This matters because a stepped voxel surface has more area than the real one.
-4. Loads and supports don't overlap. At most 1% of a load may push on a place that a support holds in that direction, as along an edge that both share.
+4. Loads and supports don't overlap. At most 5% of a load may land where a support holds the part in that direction, as along an edge that both share.
 
 If one fails, the run stops with an error that says what to change.
+
+**Not covered yet:** a wall or a gap thinner than a voxel or so can disappear from the voxels, and the part is then stiffer or weaker than it should be. [#46](https://github.com/nabeel-w/Patina/issues/46) has to report such a part as inconclusive before a simulated check can pass.
 
 ## Handling results
 

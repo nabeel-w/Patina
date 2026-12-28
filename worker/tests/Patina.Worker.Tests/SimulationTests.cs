@@ -42,16 +42,16 @@ public sealed class SimulationTests : IDisposable
     {
         using var part = Plate(voxel);
 
-        // On the top: the pressure times its area. Regions are up to a voxel low along each edge, as docs/architecture.md says.
+        // On the top: the pressure times its area, with the strip along each edge that the mark leaves out.
         var top = (40 * 30) - (Math.PI * 9);
         var down = -Problem(part, "press").Forces.Sum(it => it.ZN);
-        Assert.InRange(down, 2 * (top - (1.5 * voxel * (140 + (Math.PI * 6)))), 2 * top * 1.005);
+        Assert.InRange(down, 2 * top * 0.99, 2 * top * 1.02);
 
         // All around the hole it cancels out, although the stairs of the voxels don't look the same on every side.
         var around = Problem(part, "burst");
         var pushed = around.Forces.Sum(it => Math.Sqrt((it.XN * it.XN) + (it.YN * it.YN)));
-        // Large voxels also cut the corners of a hole, which makes it up to 5% smaller here.
-        Assert.InRange(pushed, 2 * Math.PI * 6 * (5 - (3 * voxel)) * 0.95, 2 * Math.PI * 6 * 5 * 1.01);
+        // The mark covers only 3 mm of its 5 mm depth at 1 mm voxels, so most of the difference is the strip that is added.
+        Assert.InRange(pushed, 2 * Math.PI * 6 * 5 * 0.95, 2 * Math.PI * 6 * 5 * 1.2);
         Assert.InRange(Math.Abs(around.Forces.Sum(it => it.XN)), 0, pushed * 0.01);
         Assert.InRange(Math.Abs(around.Forces.Sum(it => it.YN)), 0, pushed * 0.01);
         // Outwards from the middle of the hole at (10, 15), into the plate.
