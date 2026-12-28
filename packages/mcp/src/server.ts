@@ -2,6 +2,7 @@
 // prompts: no tool can approve a requirement or mark a design as passed.
 import { randomUUID } from "node:crypto";
 import { type CallToolResult, McpServer, type ServerContext } from "@modelcontextprotocol/server";
+import { VERSION } from "@patina/protocol";
 import { examplesFor, format, reference, search } from "@patina/reference";
 import {
   FINE_VOXEL_MM,
@@ -15,7 +16,6 @@ import {
 import { z } from "zod";
 import exampleBracket from "../../../examples/bracket/model/Bracket.cs" with { type: "text" };
 import materialList from "../../../worker/src/Patina.Checks/Materials/materials.yaml";
-import manifest from "../package.json" with { type: "json" };
 import { BLOCKS_GUIDE } from "./blocks-guide.ts";
 import {
   type ParameterValues,
@@ -80,6 +80,8 @@ export type FailureKind =
 
 /** What the tools need from the core. Passed in, so that this package doesn't start workers or read versions itself. */
 export interface Core {
+  /** What the user types in a terminal to run Patina. "patina" unless it says otherwise. */
+  command?: string;
   /** Builds the project's current model. Throws only for a mistake in Patina itself. */
   build(request: BuildRequest, onStage: (stage: Stage) => void, signal: AbortSignal): Promise<Built | BuildFailed>;
   /** Text describing what changed between two saved versions. Throws an error that says what to do if it can't. */
@@ -325,7 +327,7 @@ function partOf(text: string, fromLine: number): { text: string; last: number; t
 }
 
 /** requirements.yaml, and whether the user approved it as it is. Only the user can approve it, in the desktop app. */
-async function describeRequirements(store: RequirementsStore, mark: string): Promise<string[]> {
+async function describeRequirements(store: RequirementsStore, mark: string, command: string): Promise<string[]> {
   const link = await store.linkProblem();
   if (link) return [`The requirements can't be read. ${link.problem} ${link.fix}`];
   const text = await store.readApproved();
@@ -333,7 +335,7 @@ async function describeRequirements(store: RequirementsStore, mark: string): Pro
   if (state?.state === "none") return ["There are no approved requirements yet."];
   if (!text.trim())
     return [
-      "requirements.yaml is empty or gone, and the user didn't approve that. Ask them to look at it in Patina's desktop app, with patina review to see it.",
+      `requirements.yaml is empty or gone, and the user didn't approve that. Ask them to look at it in Patina's desktop app, with ${command} review to see it.`,
     ];
   const heading =
     state?.state === "approved" && state.hash === hashText(text)
@@ -343,8 +345,9 @@ async function describeRequirements(store: RequirementsStore, mark: string): Pro
 }
 
 export function createServer({ project, core }: ServerOptions): McpServer {
+  const command = core.command ?? "patina";
   const server = new McpServer(
-    { name: "patina", version: manifest.version },
+    { name: "patina", version: VERSION },
     {
       instructions:
         "Patina designs parts as C# models that use PicoGK. Start with read_project, which shows the model and the " +
@@ -390,7 +393,7 @@ export function createServer({ project, core }: ServerOptions): McpServer {
             "",
             values,
             "",
-            ...(await describeRequirements(requirements, mark)),
+            ...(await describeRequirements(requirements, mark, command)),
             "",
           );
         }
@@ -543,7 +546,7 @@ export function createServer({ project, core }: ServerOptions): McpServer {
           `Proposal ${id} is waiting for the user's approval. requirements.yaml has not changed.`,
           ...(described.length ? ["Changes:", ...described] : ["It changes nothing the checks use."]),
           ...blocked,
-          `Next: tell the user what you proposed and why, and ask them to approve or reject it in Patina's desktop app, with this project open: ${project}. "patina review --project" shows it in a terminal, where it can only be rejected. Until then, keep designing against the current requirements.`,
+          `Next: tell the user what you proposed and why, and ask them to approve or reject it in Patina's desktop app, with this project open: ${project}. "${command} review --project" shows it in a terminal, where it can only be rejected. Until then, keep designing against the current requirements.`,
         ]);
       }),
   );
@@ -639,7 +642,7 @@ export function createServer({ project, core }: ServerOptions): McpServer {
           const request = { voxelSizeMm: voxelSizeMm ?? DEFAULT_VOXEL_MM, parameters: parameters ?? {} };
           const result = await core.check(request, progress(context), context.mcpReq.signal);
           if (!result.ok) return describeBuild(result, saved, parameters ?? {});
-          return describeCheck(result, request.voxelSizeMm);
+          return describeCheck(result, request.voxelSizeMm, command);
         } finally {
           building = false;
         }
@@ -686,7 +689,7 @@ export function createServer({ project, core }: ServerOptions): McpServer {
         ]);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        return reply([message, 'Next: the user can list saved versions with "patina versions".'], true);
+        return reply([message, `Next: the user can list saved versions with "${command} versions".`], true);
       }
     },
   );
@@ -903,7 +906,7 @@ function simulatedAmong({ results = [] }: Checked): "none" | "some" | "all" {
   return !unsure.includes(true) ? "none" : unsure.includes(false) ? "some" : "all";
 }
 
-function describeCheck(result: Checked, askedMm: number): CallToolResult {
+function describeCheck(result: Checked, askedMm: number, command: string): CallToolResult {
   const lines = [result.described, "", result.summary, ...result.notes];
   if (result.regions.length)
     lines.push("Regions that the model marks, as Patina measured them:", ...result.regions.map((it) => `- ${it}`));
@@ -948,7 +951,7 @@ function describeCheck(result: Checked, askedMm: number): CallToolResult {
     );
   else if (passed)
     lines.push(
-      `Next: this saves nothing. Ask the user to save this version with "patina save --voxel ${result.voxelSizeMm}". Patina decides then whether the version passed.`,
+      `Next: this saves nothing. Ask the user to save this version with "${command} save --voxel ${result.voxelSizeMm}". Patina decides then whether the version passed.`,
     );
   else if (has("fail"))
     lines.push(

@@ -49,7 +49,7 @@ struct Open {
 
 struct App(Mutex<Open>, Arc<Mutex<Terminals>>);
 
-/// Where the bundled core is: beside the app's own program, where Tauri puts an external binary.
+/// Where the bundled `patina` command is, which is also the app's core: beside the app's own program, where Tauri puts an external binary.
 fn core_program() -> Result<PathBuf, String> {
     // Only a development build may run another core, such as one built from the repository.
     #[cfg(debug_assertions)]
@@ -60,9 +60,9 @@ fn core_program() -> Result<PathBuf, String> {
         std::env::current_exe().map_err(|error| format!("Patina can't find itself. {error}"))?;
     let folder = exe.parent().ok_or("Patina can't find its own folder.")?;
     Ok(folder.join(if cfg!(windows) {
-        "patina-core.exe"
+        "patina.exe"
     } else {
-        "patina-core"
+        "patina"
     }))
 }
 

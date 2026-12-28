@@ -3,10 +3,12 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import type { Region } from "@patina/protocol";
+import { hashText } from "@patina/requirements";
 import { explain, interruptible, parseNumber, parseParameters, printable, runBuild, UsageError } from "./build.ts";
-import { describeVerdict, exportPath, exportVersion, FORMATS, verdictOfVersion } from "./export.ts";
+import { describeVerdict, exportPath, exportVersion, FORMATS, nameOf, verdictOfVersion } from "./export.ts";
 import { readStartVoxel } from "./project.ts";
 import { describeRegionChange, describeRegions } from "./regions.ts";
+import { REPORT_FORMATS, writeReport } from "./report.ts";
 import { allPassed, describeNotCovered, describeResults, notCoveredBy, summarise } from "./requirements.ts";
 import { approvalOf, type Comparison, compareVersions, ProjectVersions, type SavedVersion } from "./versions.ts";
 import { PatinaError } from "./worker.ts";
@@ -20,12 +22,14 @@ export const VERSION_USAGE = `       patina check [--voxel <mm>] [--param <Name=
        patina rebuild <n>              Build a version again and check that it is identical
        patina export <n> [--format 3mf|vdb|stl] [--out <file>]
                                        Write a version's part, with its results where the format has room
+       patina report <n> [--format md|pdf] [--out <file>]
+                                       Write what was required, what was found and how, for another engineer
 
   These work on the project in this folder. Use --project <folder> for another.
   check and save start with 0.5 mm voxels, and use smaller ones if a check needs them to be sure. With --voxel, they
   use exactly that size`;
 
-const COMMANDS = ["check", "save", "versions", "compare", "restore", "rebuild", "export"] as const;
+const COMMANDS = ["check", "save", "versions", "compare", "restore", "rebuild", "export", "report"] as const;
 type Command = (typeof COMMANDS)[number];
 
 export const isVersionCommand = (name: string | undefined): name is Command => COMMANDS.includes(name as Command);
@@ -111,6 +115,7 @@ const ALLOWED: Record<Command, { numbers: number; options: string[] }> = {
   restore: { numbers: 1, options: ["discard"] },
   rebuild: { numbers: 1, options: [] },
   export: { numbers: 1, options: ["format", "out"] },
+  report: { numbers: 1, options: ["format", "out"] },
 };
 
 export function parseVersionCommand(command: Command, args: string[]) {
@@ -130,8 +135,13 @@ export function parseVersionCommand(command: Command, args: string[]) {
   if (!existsSync(project)) throw new UsageError(`There is no folder at ${project}.`);
   const voxelSizeMm = values.voxel === undefined ? readStartVoxel(project) : parseNumber(values.voxel, "--voxel");
   if (voxelSizeMm <= 0) throw new UsageError("--voxel must be more than 0.");
-  const format = FORMATS.find((it) => it === (values.format ?? "3mf").toLowerCase());
-  if (!format) throw new UsageError(`--format must be ${FORMATS.join(", ")}, not "${values.format}".`);
+  const wanted = values.format?.toLowerCase();
+  const format = FORMATS.find((it) => it === (wanted ?? "3mf"));
+  const reportFormat = REPORT_FORMATS.find((it) => it === (wanted ?? "md"));
+  if (!(command === "report" ? reportFormat : format) && wanted !== undefined)
+    throw new UsageError(
+      `--format must be ${(command === "report" ? REPORT_FORMATS : FORMATS).join(", ")}, not "${values.format}".`,
+    );
   return {
     project,
     versions,
@@ -141,7 +151,8 @@ export function parseVersionCommand(command: Command, args: string[]) {
     parameters: parseParameters(values.param ?? []),
     note: values.note ?? "",
     discardChanges: values.discard ?? false,
-    format,
+    format: format ?? "3mf",
+    reportFormat: reportFormat ?? "md",
     out: values.out,
   };
 }
@@ -241,6 +252,28 @@ export async function runVersionCommand(command: Command, args: string[]): Promi
         console.log(printable(`Checks  ${summarise(version.results.checks)}`));
         console.log(printable(`\n${describeVerdict(verdictOfVersion(version))}`));
         if (missing) console.log(missing);
+        return 0;
+      }
+      case "report": {
+        const { reportFormat, out } = options;
+        const version = await project.read(first);
+        const path = exportPath(project, version, reportFormat, out, `${nameOf(version)}-report`);
+        // The version keeps its own verdict, so a damaged history doesn't stop a report. It says that it can't tell.
+        const state = await approvalOf(options.project).catch((error) => {
+          if (!(error instanceof PatinaError)) throw error;
+          console.error(printable(error.message));
+          return undefined;
+        });
+        const approvedNow =
+          state &&
+          state.state === "approved" &&
+          version.requirements !== undefined &&
+          state.hash === hashText(version.requirements.toString("utf8"));
+        const written = await interruptible((signal) =>
+          writeReport(project, version, { format: reportFormat, path, approvedNow }, signal),
+        );
+        for (const file of written) console.log(printable(`Wrote   ${file}`));
+        console.log(printable(`\n${describeVerdict(verdictOfVersion(version))}`));
         return 0;
       }
     }

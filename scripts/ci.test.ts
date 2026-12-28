@@ -47,4 +47,9 @@ test("main fills the same caches that CI reads", () => {
       .map((it) => [it.with?.path, it.with?.key]);
   expect(caches("cache.yml", "fill")).toHaveLength(2);
   expect(caches("cache.yml", "fill")).toEqual(caches("ci.yml", "platform"));
+  expect(caches("cache.yml", "installer")).toHaveLength(1);
+  expect(caches("installers.yml", "build")).toEqual([
+    ...caches("cache.yml", "fill").slice(0, 1),
+    ...caches("cache.yml", "installer"),
+  ]);
 });

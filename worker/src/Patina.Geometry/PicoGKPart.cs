@@ -20,6 +20,7 @@ public sealed class PicoGKPart : IPrintablePart, ISolidPart
     /// <summary>Opens a VDB file, which may come from code we don't trust.</summary>
     public static PicoGKPart Open(string vdbPath, float voxelSizeMm)
     {
+        NativeFiles.Load();
         var library = new Library(voxelSizeMm);
         try
         {

@@ -1,0 +1,67 @@
+# Installing Patina
+
+> [!NOTE]
+> **Nothing has been released yet,** so there is nothing to download. The installers are built and tested, and this page describes them. Until the first release, [run Patina from source](../README.md#try-it).
+
+The files are called `patina-cad`, because other projects already use the name Patina. The app is called Patina, and the command is `patina`.
+
+| System | File | Needs |
+| --- | --- | --- |
+| macOS on Apple Silicon | `patina-cad-<version>-macos-arm64.dmg` | macOS 15 or later |
+| Windows x64 | `patina-cad-<version>-windows-x64.exe` | Windows 10 or later. If WebView2 is missing, the installer downloads it from Microsoft |
+| Linux x64 | `patina-cad-<version>-linux-x64.deb` | Debian 12, Ubuntu 22.04 or later. `apt` adds what is missing |
+
+**Only macOS can build and check parts so far.** On Windows and Linux the app opens and shows projects, but refuses to build a part, because Patina has no sandbox there yet ([#62](https://github.com/nabeel-w/Patina/issues/62), [#61](https://github.com/nabeel-w/Patina/issues/61)).
+
+.NET, PicoGK and everything else are inside. Patina needs no account and sends nothing about you to anyone. If you connect an AI model from a cloud provider, it gets what you write and what its tools show it.
+
+## Check the download first
+
+Every file is signed with [minisign](https://jedisct1.github.io/minisign/). The signature shows that a file comes from Patina's maintainer and hasn't changed. Get the file, the `.minisig` beside it, and `minisign.pub` from the top of this repository, which is added before the first release. Then:
+
+```sh
+minisign -V -p minisign.pub -m patina-cad-<version>-macos-arm64.dmg
+```
+
+It must say that the signature is verified, and name the version and the file. Install minisign with `brew install minisign`, `apt install minisign`, or on Windows `winget install jedisct1.minisign`.
+
+## Your computer will warn you
+
+Patina isn't signed with a paid Apple or Microsoft certificate yet ([#211](https://github.com/nabeel-w/Patina/issues/211)), so both systems warn that they don't know who made it. That is why checking the signature matters.
+
+**macOS**
+
+1. Open the `.dmg` and drag Patina to Applications.
+2. Open Patina. macOS says that it can't check it. Choose **Done**, not **Move to Bin**.
+3. Open **System Settings → Privacy & Security**, scroll down, and choose **Open Anyway** beside Patina.
+
+**Windows**
+
+1. Run the `.exe`. If SmartScreen says "Windows protected your PC", choose **More info**, then **Run anyway**.
+2. It installs only for you, and needs no administrator.
+
+**Linux**
+
+```sh
+sudo apt install ./patina-cad-<version>-linux-x64.deb
+```
+
+## Using the command
+
+The command comes with the app, for building, checking, saving and connecting agents. Requirements are [approved in the app](agent.md#approving-requirements).
+
+| System | The command |
+| --- | --- |
+| Linux | `patina` |
+| macOS | `/Applications/Patina.app/Contents/MacOS/patina`. To type only `patina`, run `sudo ln -s /Applications/Patina.app/Contents/MacOS/patina /usr/local/bin/patina` |
+| Windows | `& "$env:LOCALAPPDATA\Patina\patina.exe"` in PowerShell |
+
+## Updating and removing
+
+Install the new version over the old one. There are no automatic updates yet ([#65](https://github.com/nabeel-w/Patina/issues/65)).
+
+- **macOS:** move Patina from Applications to the Bin.
+- **Windows:** use **Settings → Apps → Installed apps**.
+- **Linux:** `sudo apt remove patina-cad`.
+
+Your projects are ordinary folders, and are never removed. Keys that you added with `patina keys set` stay in the system's keychain: remove them first with `patina keys remove`.

@@ -2,7 +2,7 @@
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Patina",
   "version": "0.0.0",
-  "identifier": "dev.patina.desktop",
+  "identifier": "io.github.nabeel-w.patina-cad",
   "build": {
     "frontendDist": "../out",
     "devUrl": "http://127.0.0.1:3517",
@@ -10,7 +10,15 @@
     "beforeBuildCommand": "bun run build"
   },
   "app": {
-    "windows": [{ "title": "Patina", "width": 1280, "height": 800, "minWidth": 720, "minHeight": 480 }],
+    "windows": [
+      {
+        "title": "Patina",
+        "width": 1280,
+        "height": 800,
+        "minWidth": 720,
+        "minHeight": 480
+      }
+    ],
     "security": {
       "csp": {
         "default-src": "'self'",
@@ -27,8 +35,23 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all",
-    "externalBin": ["binaries/patina-core"],
-    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"]
+    "externalBin": ["binaries/patina"],
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
+    "publisher": "The Patina contributors",
+    "homepage": "https://github.com/nabeel-w/Patina",
+    "copyright": "Copyright the Patina contributors. Licensed under Apache-2.0.",
+    "category": "GraphicsAndDesign",
+    "shortDescription": "Design parts with AI, checked against your requirements",
+    "macOS": {
+      "minimumSystemVersion": "15.0",
+      "signingIdentity": "-",
+      "hardenedRuntime": false
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "compression": "zlib"
+      }
+    }
   }
 }

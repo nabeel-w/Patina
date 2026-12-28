@@ -11,6 +11,7 @@ import {
   type BuildResult,
   HeatSimulation,
   type InitializeResult,
+  MaterialUsed,
   Parameter,
   Region,
   RequirementResult,
@@ -71,6 +72,8 @@ const Results = z.object({
   voxelsSha256: Sha256,
   /** Empty if there were no requirements, or the version was saved before Patina ran checks. */
   checks: z.array(RequirementResult),
+  /** Its values and sources as they were. Missing if no material was named, or in versions saved before #66. */
+  material: MaterialUsed.optional(),
   /** How each load was solved and what it did, or why it has no answer. Missing if nothing was simulated. */
   simulations: z.array(KeptSimulation).optional(),
   /** How the heat was solved and what it did, or why it has no answer. Missing if it wasn't simulated. */
@@ -406,6 +409,7 @@ export class ProjectVersions {
           surfaceSha256: await sha256OfFile(result.stlPath),
           voxelsSha256: await hashOfVoxels(result.vdbPath),
           checks: result.checks,
+          material: result.material,
           simulations: result.simulations?.map(({ vdbPath, ...it }, index) => ({
             ...it,
             file: vdbPath === undefined ? undefined : simulationFile(index),

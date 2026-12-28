@@ -194,7 +194,7 @@ public enum OpenBecause
 
 /// <summary>
 /// The checks that need a simulation. A number passes or fails only where it can be trusted, and only with
-/// <see cref="Spare"/>: see decision 37. A temperature is always inconclusive for now. docs/simulation.md shows how far off they
+/// <see cref="Spare"/>: see decision 40. A temperature is always inconclusive for now. docs/simulation.md shows how far off they
 /// can be.
 /// </summary>
 public static class SimulationChecks

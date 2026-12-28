@@ -108,6 +108,7 @@ public static class Builder
                 },
                 Regions = found.Regions,
                 Checks = found.Checks,
+                Material = MaterialRecord.Of(request.Requirements?.Material),
                 StressFields = stressFields.Count == 0 ? null : stressFields,
                 Simulations = simulations.Count == 0 ? null : simulations,
                 TemperatureField = temperatures,

@@ -70,6 +70,7 @@ const built: Built = {
 
 /** A core that records what it was asked, and builds whatever `next` says. */
 class FakeCore implements Core {
+  command?: string;
   requests: BuildRequest[] = [];
   signals: AbortSignal[] = [];
   next: (onStage: (stage: Stage) => void, signal: AbortSignal) => Promise<Awaited<ReturnType<Core["build"]>>> = async (
@@ -366,6 +367,17 @@ describe("read_docs", () => {
 
 describe("propose_requirements", () => {
   beforeEach(() => writeFile(join(project, "requirements.yaml"), approved));
+
+  test("gives the command that works on this computer, where installing Patina doesn't add it", async () => {
+    core.command = "'/Applications/Patina.app/Contents/MacOS/patina'";
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await createServer({ project, core }).connect(serverSide);
+    await client.close();
+    client = new Client({ name: "test", version: "1" });
+    await client.connect(clientSide);
+    const { text } = await call("propose_requirements", { text: looser, reason: "Lighter" });
+    expect(text).toContain(`"'/Applications/Patina.app/Contents/MacOS/patina' review --project" shows it`);
+  });
 
   test("keeps the proposal for the user and never touches requirements.yaml", async () => {
     const { text, isError } = await call("propose_requirements", { text: looser, reason: "The plate needs more mass" });

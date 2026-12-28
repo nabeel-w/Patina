@@ -317,18 +317,42 @@ API keys are stored in the system keychain and never reach the geometry worker.
 
 ## Packaging
 
-- PicoGK, .NET and the core are bundled. Users should not need to install .NET. **Built** for the geometry worker, as described below. The core and the apps are not packaged yet.
+- PicoGK, .NET and the core are bundled. Users don't need to install .NET.
 - The desktop interface is a static Next.js export, which Tauri requires. It therefore has no API routes or server actions, and that logic lives in the core.
 - Generated C# needs .NET's reference assemblies at run time, so the worker ships as a folder rather than a single file.
-- macOS and Windows builds need code signing before a public release.
 
-`bun run package` writes `dist/patina-<system>/`, which holds the worker, the .NET runtime it was tested with, the sandbox launcher and the licences. The worker's own folder and the .NET folder look the same inside as in a source checkout, so the sandbox rules don't change. The folder can be moved anywhere. `patina build` still always uses the source checkout. The apps will choose the packaged copy in code, and there is deliberately no setting for it, because that could be used to replace the sandbox launcher.
+### Installers
+
+**Built** ([#64](https://github.com/nabeel-w/Patina/issues/64)), and not released yet. `bun run installer` makes the one for the system it runs on: a `.dmg`, a setup `.exe` or a `.deb`. [Installing](installing.md) is the page for users.
+
+| Inside | What it is |
+| --- | --- |
+| `patina-desktop` | The window |
+| `patina` | The whole core, compiled into one program with Bun. The window starts it as `patina serve`, and it is also the command for the terminal |
+| `worker`, `dotnet`, `patina-sandbox` | The folder that `bun run package` writes, described below |
+| `licences` | The notices of everything above. `scripts/licences.ts` collects them from what was really built in, and stops at a licence that nobody has agreed to |
+
+- **The command looks for the worker only in fixed places:** beside itself on Windows, in the app's `Resources` on macOS, and in `/usr/lib/patina-cad` on Linux. There is deliberately no setting for it, because that could be used to replace the sandbox launcher.
+- **Each installer is installed and used on CI before a release can be published.** `.github/workflows/installers.yml` installs it without questions, runs the command with none of our tools in reach, opens the window, and uninstalls it. macOS also builds the example bracket, saves it and writes its report. Windows and Linux must refuse to build.
+- **Release files are signed with [minisign](https://jedisct1.github.io/minisign/),** in a job that builds nothing. There is no Apple or Windows certificate yet ([#211](https://github.com/nabeel-w/Patina/issues/211)). On macOS the app has only an "ad hoc" signature, which Apple Silicon needs to run it at all, and Apple's hardened runtime is off.
+
+| System | Installer | Making it on CI, with nothing compiled before |
+| --- | --- | --- |
+| macOS ARM64 | 99 MB | 3 to 4 min |
+| Windows x64 | 111 MB | 6 min. With LZMA it was 83 MB and took 8 min |
+| Linux x64 | 110 MB | 3 min |
+
+The three are made at the same time. The [cache workflow](../.github/workflows/cache.yml) keeps the compiled Rust parts of the app on `main`, so a release doesn't compile them again.
+
+### The worker's folder
+
+`bun run package` writes `dist/patina-<system>/`, which holds the worker, the .NET runtime it was tested with, the sandbox launcher and the licences. The worker's own folder and the .NET folder look the same inside as in a source checkout, so the sandbox rules don't change. The folder can be moved anywhere. In a source checkout, `patina` always uses the checkout's own worker.
 
 | System | To download | Unpacked | Also needs |
 | --- | --- | --- | --- |
 | macOS ARM64 | 50 MB | 138 MB | macOS 15 or later |
 | Linux x64 | 46 MB | 120 MB | glibc 2.34 or later, `libstdc++` and OpenSSL (`libssl`) |
-| Windows x64 | 49 MB | 120 MB | The Microsoft Visual C++ runtime, which a new computer may not have. The installer will add it ([#64](https://github.com/nabeel-w/Patina/issues/64)) |
+| Windows x64 | 49 MB | 120 MB | Nothing. It has its own copy of the Microsoft Visual C++ runtime, which a new computer may not have |
 
 The macOS and Linux needs are what PicoGK's files ask for, and .NET needs OpenSSL to compile a model on Linux. The tests copy the folder elsewhere, and check that .NET and PicoGK are loaded from it. They run on GitHub's computers, which have many tools installed.
 
@@ -338,10 +362,12 @@ So when the package's contents change, `.github/workflows/clean-computer.yml` al
 | --- | --- |
 | Ubuntu 22.04 and AlmaLinux 9, as bare containers with no network | Builds |
 | Debian 12 slim, in the same way | Builds once `libssl3` is installed, the only thing missing |
-| Windows Server Core 2022, as a container with no network | Builds with the Visual C++ runtime. Without it, PicoGK can't load |
+| Windows Server Core 2022, as a container with no network and no Visual C++ runtime | Builds with the copy of the runtime that Patina brings, three times, each from a new copy |
 | A GitHub Mac, with Xcode, Homebrew and .NET moved away | Builds, in the sandbox |
 
-On Linux and Windows the real worker starts and refuses to build, because there is no sandbox yet, so the test worker does the build with the same files. **Not tried:** a new Mac or a home edition of Windows, as someone would unpack them. macOS may also block a downloaded copy until it is signed.
+**On Windows, the runtime is beside PicoGK's own file, and Patina loads it by its full path** (`NativeFiles.cs`). Left to Windows, the first build from a new copy failed 23 times out of 24 on a computer without the runtime, and later ones mostly worked. We don't know why Windows misses the files. Loaded by path, 72 builds from 24 new copies all worked.
+
+On Linux and Windows the real worker starts and refuses to build, because there is no sandbox yet, so the test worker does the build with the same files. **Not tried:** a new Mac or a home edition of Windows.
 
 ## Depending on PicoGK
 

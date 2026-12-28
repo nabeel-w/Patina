@@ -2,7 +2,7 @@
 //!
 //! Anything with a shell can start `patina serve` or run `patina review`, so neither approves. When the person presses
 //! Approve in the window, the shell asks its own core for a plan of what approving would write
-//! (`patina-core approval-plan`), which writes nothing, and then writes it here, in the window's own process, after
+//! (`patina approval-plan`), which writes nothing, and then writes it here, in the window's own process, after
 //! checking that it approves exactly the text that was shown. This stops a Patina command or tool from approving for an
 //! agent. It doesn't stop a program of the same user from writing the
 //! same files, or from pressing the button for the person: docs/decisions.md says so.

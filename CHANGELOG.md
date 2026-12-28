@@ -29,6 +29,8 @@ Use only the headings you need, in this order:
 
 ### Added
 
+- Installers for macOS, Windows and Linux, called `patina-cad`, with the desktop app, the `patina` command, .NET and PicoGK inside. Each file is signed with minisign. macOS and Windows still warn about them, because they have no paid certificate (#64, #70).
+- `patina report` writes a saved version up as Markdown or PDF: every requirement with its result, method and voxel size, the material's values with their sources, the assumptions, and how to repeat it. Whatever isn't certain comes first (#66).
 - [docs/simulation.md](docs/simulation.md#compared-with-calculix) shows how the stress simulation compares with CalculiX, an established program, on three whole parts, one with a lattice (#48).
 - `requirements.yaml` can say where heat goes in and out, with a `heat` list of regions kept at a temperature, heated, or cooled by air or a liquid, and a `max_temperature` check. `patina check` and `patina save` simulate it and give the highest temperature, always as inconclusive for now, and the desktop app can colour the part by the temperature (#57).
 - `patina export` writes a saved version as 3MF, VDB or STL. A 3MF states its unit, and 3MF and VDB files carry the version, its verdict and each result (#67).

@@ -2,6 +2,7 @@
 // voxels itself.
 using System.Reflection;
 using System.Text.Json;
+using Patina.Geometry;
 using Patina.Runner;
 using Patina.Sdk;
 using PicoGK;
@@ -33,6 +34,7 @@ AppDomain.CurrentDomain.UnhandledException += (_, args) =>
 
 try
 {
+    NativeFiles.Load();
     var type = Assembly.LoadFrom(job.AssemblyPath).GetType(job.TypeName, throwOnError: true)!;
     var design = (IDesign)Activator.CreateInstance(type)!;
     foreach (var (name, value) in job.Parameters)

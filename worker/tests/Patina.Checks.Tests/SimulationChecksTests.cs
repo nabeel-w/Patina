@@ -107,7 +107,7 @@ public sealed class SimulationChecksTests
     [InlineData(100, Outcome.Fail)]
     public void A_number_passes_or_fails_only_with_a_tenth_to_spare(double share, Outcome expected)
     {
-        Assert.Equal(1.1, SimulationChecks.Spare); // Decision 37.
+        Assert.Equal(1.1, SimulationChecks.Spare); // Decision 40.
         var results = AllFour(100 * share, share, Whole);
         Assert.Equal(["safety_factor", "max_stress", "deflection", "stiffness"], results.Select(it => it.Check));
         Assert.All(results, it => Assert.Equal(expected, it.Outcome));
