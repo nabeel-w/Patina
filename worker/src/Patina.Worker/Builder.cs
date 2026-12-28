@@ -37,9 +37,9 @@ public static class Builder
         }
     }
 
-    internal static BuildException OutOfMemory(string activity, double memoryMb, string? log = null) => new(FailureKind.OutOfMemory,
-        $"The build was stopped because {activity} needed more than {memoryMb} MB of memory. Use a larger voxel size, " +
-        "simplify the model, or raise the project's memory limit.")
+    internal static BuildException OutOfMemory(string activity, MaxSize size, double voxelSizeMm, double memoryMb, string? log = null) => new(FailureKind.OutOfMemory,
+        $"The build was stopped because {activity} needed more than {memoryMb} MB of memory. Try a voxel size of " +
+        $"{SizeLimit.LargerVoxelSize(size, voxelSizeMm, memoryMb)} mm or more, simplify the model, or raise the project's memory limit.")
     {
         Log = log,
     };
@@ -73,7 +73,7 @@ public static class Builder
             var vdb = Path.Combine(run, "part.vdb");
             var log = await RunModel(
                 programs,
-                new Job(assembly, model.TypeName, vdb, voxelSize, parameters.ToDictionary(it => it.Name, it => it.Value)), run, memoryMb, cancel);
+                new Job(assembly, model.TypeName, vdb, voxelSize, parameters.ToDictionary(it => it.Name, it => it.Value)), run, model.MaxSize, memoryMb, cancel);
             var buildSeconds = Lap(clock);
 
             progress(Stage.Measure);
@@ -121,11 +121,11 @@ public static class Builder
 
     /// <summary>Returns what the model printed. Nothing in it is trusted.</summary>
     private static async Task<string> RunModel(
-        ChildProcess programs, Job job, string folder, double memoryMb, CancellationToken cancel)
+        ChildProcess programs, Job job, string folder, MaxSize size, double memoryMb, CancellationToken cancel)
     {
         var result = await programs.Run("patina-runner", [], JsonSerializer.Serialize(job), folder, [job.AssemblyPath], cancel);
         if (result.OutOfMemory || result.ExitCode == RunnerExitCodes.OutOfMemory)
-            throw OutOfMemory("the model", memoryMb, result.Output + result.Errors);
+            throw OutOfMemory("the model", size, job.VoxelSizeMm, memoryMb, result.Output + result.Errors);
         if (result.ExitCode == RunnerExitCodes.ModelError)
         {
             throw new BuildException(FailureKind.ModelError, $"The model stopped with an error.\n{result.Errors.TrimEnd()}")

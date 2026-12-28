@@ -96,20 +96,22 @@ limits:
 - **Time** covers the whole build, from compiling to the finished STL.
 - **Memory** is checked every 25 ms, or every 100 ms on Linux, so a fast allocation can go over the limit briefly before it is stopped. On macOS and Linux it includes programs that the model starts. On Windows it covers only the model's own process.
 - **Everything stops together.** On macOS and Linux the runner has its own process group, which is stopped whenever a build ends, for any reason. A program that moves itself to another group, and whose parent has already ended, would escape that. The macOS sandbox prevents it by not allowing new programs at all.
-- **Size is checked first.** Each model declares the largest box it can fill with `[MaxSize(x, y, z)]`. Before running anything, the worker works out how many voxels that box could hold. It refuses if they would not fit in the memory limit even for a plain solid, at 9 bytes each, and suggests a voxel size with more room, at 40 bytes each. A finished part larger than its declared size is an error.
+- **Size is checked first.** Each model declares the largest box it can fill with `[MaxSize(x, y, z)]`. Before running anything, the worker works out how many voxels that box could hold. It refuses only if they could not fit even in a part that is mostly empty, at half a byte each, and suggests a voxel size with more room, at 40 bytes each. Anything else is tried, and the memory limit stops it if needed. A solid cube of 320 or 600 mm at 0.25 mm was stopped after 9 s. A finished part larger than its declared size is an error.
 
-Peak memory for each voxel in the largest box, at 0.25 mm on one Apple Silicon Mac:
+Peak memory for each voxel in the largest box, at 0.25 mm unless it says otherwise, on one Apple Silicon Mac:
 
 | Part | Building | Measuring | Measuring, with the wall and gap checks |
 | --- | --- | --- | --- |
 | Solid cube, 100 mm | 10.2 bytes | 7.5 | |
 | Solid cube, 200 mm | 9.1 | 5.5 | |
 | Sphere, 100 mm across | 1.7 | 2.6 | |
+| Sphere, 200 mm across | 0.7 | 1.4 | |
+| The same at 0.125 mm | 0.3 | 0.6 | |
 | Gyroid cube, 10 mm cells and 1.6 mm walls, 100 mm | 15 | 34 | 54 |
 | The same with 5 mm cells and 1 mm walls | 15 | 61 | 94 |
 | Four gyroids joined together, 100 mm | 41 | 30 | |
 
-So a detailed part that passes the first check may still reach the memory limit. A rounded or mostly empty part can need far less than a solid block, and is [refused although it would fit](https://github.com/nabeel-w/Patina/issues/130).
+A sphere needs memory for its surface and not its inside, so each voxel costs less as it gets larger. A solid block or a detailed part that passes the first check may still reach the memory limit. The error then names a larger voxel size to try, which isn't sure to fit.
 
 What a model prints is returned as a log and is never treated as a result.
 
