@@ -13,7 +13,7 @@ Patina turns a C# model that uses PicoGK into a part, and checks it against the 
 4. **Build.** Use `build` with 0.5 mm voxels while the shape is changing.
 5. **Check.** Use `check`, and read the number, the limit and the position for each requirement that did not pass. For each load it also says where the stress and the movement are highest, near which region, and how the numbers changed since the version saved last. Use that to decide what to change, but not a number that it says can't be trusted. It is never a result, and an error there says nothing about the design.
 6. **Look.** Use `render` to see that the shape is what the user asked for. It draws the part from the latest build or check, and says which one. After any change, build or check again before you render. Go through each thing under `not_covered`, because no check would notice if it was gone.
-7. **Revise.** Change parameters with `set_params`, or the model with `write_model`, then build and check again.
+7. **Revise.** Change parameters with `set_params`, or the model with `write_model`, then build and check again. If `check` says that an earlier design did better, `restore_best` goes back to it, so that you can try something else.
 8. **Confirm.** Check once more at 0.25 mm voxels before telling the user about the result. Only a check at 0.25 mm or finer can pass a version, and Patina decides that when the user saves it. `check` also builds again by itself with smaller voxels if a result needs them, and says which size it ended with.
 
 Stop and explain what is in the way when three attempts in a row bring no improvement. Offer choices, such as a thicker wall, another material or a different limit, and let the user decide.
@@ -31,6 +31,8 @@ loads:
 supports:
   - region: bolt_holes
     fixed: all
+regions:
+  - { region: load_face, min_area_mm2: 1000, within_mm: [[0, 0, 40], [30, 40, 40]] }
 requirements:
   - { check: mass, max: 60, unit: g }
   - { check: size, max: [60, 40, 40], unit: mm }
@@ -47,6 +49,7 @@ not_covered:
 
 - `material` is an id from Patina's list. If one is wrong, the error suggests the closest.
 - `region` is a name that you choose for a place on the part, such as `bolt_holes`. The model has to mark it. Patina measures its area and shows it to the user. Never make a region smaller or move it to get a better result. If it has to change, say so. `min_wall` and `min_gap` can name one, and then check only the walls directly behind its surface, or the gaps directly in front of it. The rest of the part isn't checked, so add a line without a region for the least that the whole part needs.
+- `regions` holds a place where it is: its least area, and the lowest and highest corner of the box it has to stay in. If a region breaks its limits, no result that depends on it can pass or fail, so put it back or ask the user. Give an entry for each region with a load, a support or heat if the user said where it is. If not, `check` gives the lines to propose after its first simulation. Tell the user what they mean.
 - `size` limits x, y and z in the model's own directions, so model the part the same way round.
 - Patina can check `mass`, `size`, `single_body`, `min_wall`, `min_gap`, `through_holes`, `overhang_angle` and `trapped_powder`. It simulates `safety_factor`, `max_stress`, `deflection` and `stiffness`, which need a load and a support. They pass or fail only with 10% to spare, and are "Inconclusive" where the simulation can't be trusted, such as a stress beside a sharp inside corner or at the edge of a support. If a stress stays there after one change, stop and tell the user that Patina can't confirm it. It also simulates `max_temperature`, but always as "Inconclusive" for now, so say that too. That one needs a `heat` list instead of a load: one entry per region, with exactly one of `temperature`, `heat_flow` or `convection` (with `fluid` and `fluid_unit`), and at least one region with a temperature or convection. `read_docs` has examples.
 - Give a `through_holes` line for every size of round hole the user needs, such as screw holes. `count` is the fewest there may be. Leave room round the size, such as 4.4 to 4.7 for 4.5 mm. It doesn't check where the holes are, and doesn't count blind holes, threads or slots, so list those under `not_covered`.

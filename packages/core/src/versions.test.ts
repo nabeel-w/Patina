@@ -563,6 +563,18 @@ test("a rebuild says what came out differently, and puts missing voxels back whe
   expect(readdirSync(at("versions"))).toEqual(["0001"]);
 });
 
+test("a rebuild doesn't measure the whole area of a region as a check does, and that is no difference", async () => {
+  const simulated: RunBuild = async (params) => {
+    const { result, versions } = await build(params);
+    const regions = result.regions.map((it) => ({ ...it, wholeAreaMm2: it.areaMm2 + 10 }));
+    return { versions, result: { ...result, regions: params.requirements ? regions : result.regions } };
+  };
+  await write("requirements.yaml", "requirements:\n  - { check: mass, max: 1, unit: kg }\n");
+  await project.save({ parameters: {}, voxelSizeMm: 0.5 }, simulated);
+  expect((await project.read(1)).results.regions?.[0]?.wholeAreaMm2).toBeGreaterThan(0);
+  expect(await project.rebuild(1, build)).toEqual({ differences: [], replaced: [] });
+});
+
 test("a rebuild with the same surface but other voxels is not identical", async () => {
   await save();
   await rm(at("versions/0001/part.vdb"));

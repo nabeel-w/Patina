@@ -6,7 +6,7 @@
 import { z } from "zod";
 
 /** Both sides must use the same version. `initialize` checks it. */
-export const PROTOCOL_VERSION = 12;
+export const PROTOCOL_VERSION = 13;
 
 /** Checks have no method of their own. They run as part of a build, on the same part that it saves. */
 export const METHODS = {
@@ -148,6 +148,21 @@ export const HeatEntry = define(
 );
 export type HeatEntry = z.infer<typeof HeatEntry>;
 
+export const Point = define("Point", "A position in mm.", z.object({ x: z.number(), y: z.number(), z: z.number() }));
+export type Point = z.infer<typeof Point>;
+
+export const RegionLock = define(
+  "RegionLock",
+  "What a region has to keep to. If it doesn't, no result that depends on the region can pass or fail.",
+  z.object({
+    region: z.string(),
+    minAreaMm2: z.number().describe("The least surface it may have, up to the edges of the faces it is on."),
+    minMm: Point.describe("The lowest corner of the box that its surface has to stay in."),
+    maxMm: Point.describe("The highest corner."),
+  }),
+);
+export type RegionLock = z.infer<typeof RegionLock>;
+
 export const Requirements = define(
   "Requirements",
   "What the part has to meet. Read from the approved file, never supplied by a model or an agent.",
@@ -167,6 +182,10 @@ export const Requirements = define(
       .array(z.string())
       .optional()
       .describe("Every region that the file refers to. The build fails if the model doesn't mark one of them."),
+    locks: z
+      .array(RegionLock)
+      .optional()
+      .describe("The regions that can't shrink or move. An older worker would ignore them."),
   }),
 );
 export type Requirements = z.infer<typeof Requirements>;
@@ -177,9 +196,6 @@ export const Outcome = define(
   z.enum(["pass", "fail", "inconclusive", "not_checked"]),
 );
 export type Outcome = z.infer<typeof Outcome>;
-
-export const Point = define("Point", "A position in mm.", z.object({ x: z.number(), y: z.number(), z: z.number() }));
-export type Point = z.infer<typeof Point>;
 
 export const ResultPlace = define(
   "ResultPlace",
@@ -272,6 +288,12 @@ export const Region = define(
   z.object({
     name: z.string(),
     areaMm2: z.number().describe("Off by up to a voxel or so along each edge, so smaller voxels measure it better."),
+    wholeAreaMm2: z
+      .number()
+      .optional()
+      .describe(
+        "Up to the edges of the faces it is on. Only for a region with a load, a support or heat that was simulated.",
+      ),
     bounds: Bounds,
   }),
 );

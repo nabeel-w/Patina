@@ -15,9 +15,11 @@ import { linkTo, markdownOf } from "./report-md.ts";
 import {
   approvedAtVerdict,
   describeLimit,
+  describeOpenRegions,
   describeValues,
   LABELS,
   notCoveredBy,
+  openRegionsIn,
   sourcesOf,
   summarise,
 } from "./requirements.ts";
@@ -215,6 +217,25 @@ export function reportOf(version: SavedVersion, { image, noImage, approvedNow }:
           asked.supports.map((it) => [it.region, it.fixed.join(", "), it.source ?? "Not stated"]),
         ),
       );
+  }
+
+  const loose = openRegionsIn(text);
+  if (asked && (asked.regions.length || loose.length)) {
+    blocks.push(heading(2, "Regions that can't shrink or move"));
+    if (asked.regions.length)
+      blocks.push(
+        table(
+          ["Region", "Least area", "Stays between", "Comes from"],
+          [0.2, 0.15, 0.4, 0.25],
+          asked.regions.map((it) => [
+            it.region,
+            `${it.minAreaMm2} mm²`,
+            `(${it.withinMm.min.join(", ")}) and (${it.withinMm.max.join(", ")}) mm`,
+            it.source ?? "Not stated",
+          ]),
+        ),
+      );
+    if (loose.length) blocks.push(paragraph(describeOpenRegions(loose)));
   }
 
   if (asked?.heat.length)

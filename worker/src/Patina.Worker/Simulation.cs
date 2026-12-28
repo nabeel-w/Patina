@@ -108,13 +108,30 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
     /// large part.
     /// </summary>
     private IEnumerable<SurfaceRegion> WithWhole(params string[] names) => Regions.Zip(Marked, (region, marked) =>
+        names.Contains(region.Name) ? region with { Whole = Whole(region, marked) } : region);
+
+    private SurfacePatch[] Whole(SurfaceRegion region, RegionSurface marked) => _whole.TryGetValue(region.Name, out var found) ? found
+        : _whole[region.Name] = [.. region.Patches.Zip(part.FindWholeAreas(marked, new Triangles(Surface), Deadline), (it, area) => it with { AreaMm2 = area })];
+
+    /// <summary>
+    /// The area of a region, up to the edges of the faces it is on. Null if it isn't marked, or if there is no time left to
+    /// measure it.
+    /// </summary>
+    public double? WholeAreaMm2(string name)
     {
-        if (!names.Contains(region.Name))
-            return region;
-        if (!_whole.TryGetValue(region.Name, out var whole))
-            _whole[region.Name] = whole = [.. region.Patches.Zip(part.FindWholeAreas(marked, new Triangles(Surface), Deadline), (it, area) => it with { AreaMm2 = area })];
-        return region with { Whole = whole };
-    });
+        // Reading the surface for the first time can't be stopped half way, and what is left of the time is for saving the part.
+        if (Deadline.IsCancellationRequested && !_whole.ContainsKey(name))
+            return null;
+        try
+        {
+            return Regions.Zip(Marked).Where(it => it.First.Name == name)
+                .Select(it => (double?)Whole(it.First, it.Second).Sum(patch => (double)patch.AreaMm2.Length())).FirstOrDefault();
+        }
+        catch (OperationCanceledException) when (Deadline.IsCancellationRequested)
+        {
+            return null;
+        }
+    }
 
     /// <summary>Where a stress could keep growing with smaller voxels, for any load.</summary>
     public SharpPlaces Sharp(Requirements requirements) => _sharp ??= new SharpPlaces(

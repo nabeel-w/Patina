@@ -18,6 +18,7 @@ import {
   type Refused,
   type Rendered,
   type RenderRequest,
+  type RestoredBest,
   type Stage,
 } from "./index.ts";
 import { revisionOf } from "./project.ts";
@@ -112,6 +113,14 @@ class FakeCore implements Core {
     return this.estimateResult;
   }
 
+  restored = 0;
+  restoreResult: RestoredBest | Refused = { ok: false, message: "No design is kept yet." };
+
+  async restoreBest() {
+    this.restored++;
+    return this.restoreResult;
+  }
+
   renders: RenderRequest[] = [];
   renderSignals: AbortSignal[] = [];
   renderResult: () => Promise<Rendered | Refused> = async () => ({
@@ -179,7 +188,7 @@ function holdBuild() {
 const readModel = (file = "Bracket.cs") => readFile(join(project, "model", file), "utf8");
 
 describe("the tool list", () => {
-  test("offers all ten tools in the agent document, each described", async () => {
+  test("offers all the tools in the agent document, each described", async () => {
     const { tools } = await client.listTools();
     expect(tools.map((tool) => tool.name)).toEqual([
       "read_project",
@@ -189,6 +198,7 @@ describe("the tool list", () => {
       "build",
       "check",
       "set_params",
+      "restore_best",
       "compare",
       "estimate",
       "render",
@@ -956,6 +966,27 @@ describe("build", () => {
   });
 });
 
+test("a check that is called beside restore_best or set_params waits for it, so it reads the new model", async () => {
+  const order: string[] = [];
+  core.restoreBest = async () => {
+    await Bun.sleep(20);
+    order.push("restored");
+    return { ok: false, message: "No design is kept yet." };
+  };
+  core.checkResult = async () => {
+    order.push("checked");
+    return CHECKED;
+  };
+  const [, , both] = await Promise.all([
+    call("restore_best"),
+    call("set_params", { values: { Thickness: 6 } }),
+    call("set_params", { values: { Width: 40 } }),
+    call("check"),
+  ]);
+  expect(order).toEqual(["restored", "checked"]);
+  expect(both.text).toContain("Thickness=6 Width=40");
+});
+
 describe("set_params", () => {
   const saved = async () => JSON.parse(await readFile(join(project, "params.json"), "utf8"));
 
@@ -1319,6 +1350,25 @@ describe("check", () => {
     expect((await call("check")).text).not.toContain("Since version");
   });
 
+  test("warns about a region that nothing holds, and about an earlier design that did better", async () => {
+    const plain = (await call("check")).text;
+    expect(plain).not.toContain("shrink or move");
+    expect(plain).not.toContain("restore_best");
+    const limits = "{ region: top, min_area_mm2: 2100, within_mm: [[0, 0, 50], [60, 40, 50]] }";
+    core.checkResult = async () => ({
+      ...CHECKED,
+      openRegions: [
+        { name: "top", limits },
+        { name: "back", limits: undefined },
+      ],
+      better: { summary: "3 of 4 requirements passed: 1 failed.", voxelSizeMm: 0.25 },
+    });
+    const { text } = await call("check");
+    expect(text).toContain(`propose these lines under "regions"`);
+    expect(text).toContain(`- ${limits}\n- back, whose area couldn't be measured yet`);
+    expect(text).toContain("An earlier design did better, with a check at 0.25 mm voxels: 3 of 4 requirements passed");
+  });
+
   test("progress only goes up when Patina builds again, and says with which voxels", async () => {
     core.finer = [0.25, 0.125];
     const progress: { progress: number; total?: number; message?: string }[] = [];
@@ -1479,6 +1529,7 @@ test("the guided mode offers blocks instead of C#, and the same rules", async ()
     "read_project",
     "remove_piece",
     "requirements_format",
+    "restore_best",
   ]);
   // Nothing it reads may send it to a tool that isn't there.
   const missing = /write_model|set_params|read_docs|render|compare|estimate/;

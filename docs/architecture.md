@@ -91,9 +91,9 @@ public sealed class Bracket : IDesign
 
 **Built** (#20). A region is a named place on the part, such as `bolt_holes` or `load_face`, that `requirements.yaml` can refer to. The model marks it with a shape, and the region is the part's surface inside that shape. It therefore follows the model when a parameter changes.
 
-- **Patina measures it,** in the same step and on the same surface as the volume. The model gives only the name and the shape. Every build, check and saved version shows each region's area and the middle of the box around it, and `patina compare` shows what changed, so a load face can't shrink unseen.
+- **Patina measures it,** in the same step and on the same surface as the volume. The model gives only the name and the shape. Every build, check and saved version shows each region's area and the middle of the box around it, and `patina compare` shows what changed, so a load face can't shrink unseen. The user can also [hold a region in place](simulation.md#holding-a-region-in-place).
 - **An empty region stops the build.** So does a region that `requirements.yaml` names but the model doesn't mark, in `patina check` and `patina save`.
-- **The area is off by up to a voxel or so along each edge,** low at the ends of a face, and high where something stands on it.
+- **The area is off by up to 1.5 voxels along each edge,** low at the ends of a face, and high where something stands on it.
 - **It takes little time.** Six whole faces of a 100 mm lattice at 0.25 mm voxels added about 1.5 s to 19 s.
 
 [Loads and supports](simulation.md#boundary-conditions) act on regions, and a stress or a movement can be read on one. `min_wall` and `min_gap` can be [limited to one](verification.md#in-one-region).
@@ -214,6 +214,8 @@ bracket/
   .patina/session.db     chat and tool history (not committed)
   .patina/proposals/     requirement changes waiting for approval (not committed)
   .patina/last-check.json  results of the latest check, only for the terminal app to show (not committed)
+  .patina/best.json      the best design so far, to go back to (not committed)
+  .patina/replaced/      what was there each time an agent went back to it (not committed)
   .patina/last-build.*     the last part built, its record and its stress, only for showing (not committed)
 ```
 
@@ -346,7 +348,7 @@ The three are made at the same time. The [cache workflow](../.github/workflows/c
 
 ### Updates
 
-**Built** ([#65](https://github.com/nabeel-w/Patina/issues/65)), and not used yet, because nothing is released. [Installing](installing.md#updating-and-removing) says what the person sees, and row 41 in [decisions](decisions.md) why.
+**Built** ([#65](https://github.com/nabeel-w/Patina/issues/65)), and not used yet, because nothing is released. [Installing](installing.md#updating-and-removing) says what the person sees, and row 42 in [decisions](decisions.md) why.
 
 - **The list.** After signing, `release.yml` writes `latest.json` with `scripts/latest.mjs`: the version, its notes, each file's signature, and what every release so far says under "Check results" in the changelog. The window reads it from GitHub's newest release that isn't a pre-release.
 - **The check.** `updates.rs` in the window's shell uses Tauri's updater, with the key in `minisign.pub`. It requires the version in the signature's signed comment, so an old release can't be passed off as a new one. The list itself isn't signed: someone who could change it at GitHub could change the notes, but not install anything of theirs.

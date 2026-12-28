@@ -43,6 +43,7 @@ export async function openTools(
     compare: (...args) => core.compare(...args),
     estimate: (...args) => core.estimate(...args),
     render: (...args) => core.render(...args),
+    restoreBest: () => core.restoreBest(),
     async check(...args) {
       const result = await core.check(...args);
       onChecked(result);

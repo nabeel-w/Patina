@@ -14,6 +14,7 @@ export type {
   Rendered,
   RenderRequest,
   RenderView,
+  RestoredBest,
   ServerOptions,
   Stage,
   Stopped,

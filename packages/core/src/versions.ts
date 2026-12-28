@@ -20,11 +20,20 @@ import {
 } from "@patina/protocol";
 import { RequirementsStore } from "@patina/requirements";
 import { z } from "zod";
+import { BEST, BestDesign, isBetter, isSameDesign, pickBest, REPLACED } from "./best.ts";
 import { keptTemperature } from "./kept-fields.ts";
 import { readLimits } from "./project.ts";
 import { buildUntilSure, type Refine, Untrusted } from "./refine.ts";
 import { compareRegions, type RegionChange } from "./regions.ts";
-import { answersAll, notCoveredBy, requirementsFrom, verdictOf } from "./requirements.ts";
+import {
+  answersAll,
+  notCoveredBy,
+  openRegionsIn,
+  requirementsFrom,
+  verdictOf,
+  withoutSimulated,
+  withSimulatedOpen,
+} from "./requirements.ts";
 import { PatinaError } from "./worker.ts";
 
 /** Runs one build. Passed in, so that this file doesn't depend on how a build is started or shown. */
@@ -129,6 +138,9 @@ const Values = z.record(z.string(), z.number());
 const sha256 = (data: string | Buffer) => createHash("sha256").update(data).digest("hex");
 const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 const same = (a: Buffer | undefined, b: Buffer | undefined) => (a && b ? a.equals(b) : a === b);
+/** A rebuild asks for no checks, and only a check that simulates something measures the whole area. */
+const regionsText = (regions: Results["regions"]) =>
+  JSON.stringify(regions?.map(({ wholeAreaMm2: _, ...rest }) => rest));
 const failed = (message: string) => new PatinaError({ message });
 
 /** Hashes a file, treating the bytes from `skip[0]` up to `skip[1]` as zeros. */
@@ -308,7 +320,8 @@ export class ProjectVersions {
   /**
    * Builds the current model and checks it against requirements.yaml. Keeps nothing, so there are no files to point to.
    * With `refine`, the voxel size is only the first to try, and `refine` is told about every other. `keep` can copy
-   * the files of the part that was checked, and gets the model it was built from.
+   * the files of the part that was checked, and gets the model it was built from. `withoutSimulation` leaves every
+   * simulated check open without running it, so nothing can pass by it.
    * `requirementsSha256` is of the text that was checked, so a caller can tell whether that text was approved.
    */
   async check(
@@ -318,11 +331,14 @@ export class ProjectVersions {
       refine?: Refine | undefined;
       signal?: AbortSignal;
       keep?: (result: BuildResult, model: Buffer) => Promise<void>;
+      withoutSimulation?: boolean;
     },
     build: RunBuild,
   ): Promise<
     Omit<BuildResult, "stlPath" | "vdbPath"> & {
       notCovered: string[] | undefined;
+      /** Those that carry a load, a support or heat, and that a model may shrink or move. */
+      openRegions: string[];
       requirementsSha256: string;
       requirements: Requirements;
       picogkVersion: string;
@@ -347,18 +363,23 @@ export class ProjectVersions {
       build,
       async ({ result, versions }) => {
         await options.keep?.(result, model.text);
-        if (!options.signal?.aborted) await this.#keepLastCheck(result, model.text, requirements.text);
+        const checks = options.withoutSimulation
+          ? withSimulatedOpen(toCheck, result.checks, result.voxelSizeMm)
+          : result.checks;
+        if (!options.signal?.aborted) await this.#keepLastCheck({ ...result, checks }, model.text, requirements.text);
         const { stlPath: _, vdbPath: __, ...rest } = result;
         return {
           ...rest,
+          checks,
           notCovered: notCoveredBy(requirements.text.toString("utf8")),
+          openRegions: options.withoutSimulation ? [] : openRegionsIn(requirements.text.toString("utf8")),
           requirementsSha256: sha256(requirements.text),
           requirements: toCheck,
           picogkVersion: versions.picogkVersion,
           workerVersion: versions.workerVersion,
         };
       },
-      toCheck,
+      options.withoutSimulation ? withoutSimulated(toCheck) : toCheck,
       { say: options.refine, signal: options.signal },
     );
   }
@@ -608,17 +629,24 @@ export class ProjectVersions {
         "The current model or its parameters have changes that are not in any version. Save them first, or discard them.",
       );
     }
+    await this.#putBack(version.results.modelFile, version.model, version.parameters, version.results.parameters);
+    const requirements = await readIfPresent(join(this.folder, "requirements.yaml"));
+    return { requirementsDiffer: !same(requirements, version.requirements) };
+  }
+
+  /** Makes this the current model, with these parameters. If a step fails, everything is as it was. */
+  async #putBack(modelFile: string, model: Buffer, parameters: Parameters, definitions: BestDesign["parameters"]) {
     const folder = join(this.folder, "model");
     const parametersFile = join(this.folder, "params.json");
     const oldParameters = await readIfPresent(parametersFile);
     await mkdir(folder, { recursive: true });
-    const target = join(folder, version.results.modelFile);
+    const target = join(folder, modelFile);
     const id = randomUUID();
     const fresh = join(folder, `${id}.new`);
     const aside: { path: string; keptAs: string }[] = [];
     let placed = false;
     try {
-      await writeFile(fresh, version.model);
+      await writeFile(fresh, model);
       // Moved aside instead of deleted, so that they can be put back if a later step fails.
       for (const file of await this.#modelFiles()) {
         const path = join(folder, file);
@@ -628,7 +656,7 @@ export class ProjectVersions {
       }
       await move(fresh, target);
       placed = true;
-      await this.#writeParameters(version.parameters, version.results.parameters);
+      await this.#writeParameters(parameters, definitions);
     } catch (error) {
       await remove(fresh);
       if (placed) await remove(target);
@@ -638,9 +666,86 @@ export class ProjectVersions {
       throw error;
     }
     for (const { keptAs } of aside)
-      await remove(keptAs).catch(warn(`The version was restored, but ${keptAs} is left over.`));
+      await remove(keptAs).catch(warn(`The model was put back, but ${keptAs} is left over.`));
+  }
+
+  async #readBest(): Promise<BestDesign | undefined> {
+    await refuseLink(join(this.folder, ".patina"));
+    await refuseLink(join(this.folder, BEST));
+    const data = await readIfPresent(join(this.folder, BEST));
+    if (!data) return undefined;
+    try {
+      const parsed = BestDesign.safeParse(JSON.parse(data.toString("utf8")));
+      return parsed.success ? parsed.data : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * Remembers a design that was just checked, if it is the best one so far for these requirements. Returns an earlier
+   * one that did better. Undefined if there is none, or it can't be kept: the check itself must not fail for that.
+   */
+  async keepBest(design: Omit<BestDesign, "format" | "checkedAt" | "model"> & { model: Buffer }) {
+    const model = design.model.toString("utf8");
+    // Going back must give the very same file, so one that isn't UTF-8 isn't kept.
+    if (!Buffer.from(model).equals(design.model)) return undefined;
+    const next: BestDesign = { ...design, format: 1, checkedAt: new Date().toISOString(), model };
+    try {
+      const before = await this.#readBest();
+      const best = pickBest(next, before);
+      if (best === next) await replaceFile(join(this.folder, BEST), json(next));
+      // A coarser check of the kept design does worse than its finer one, but it isn't another design to go back to.
+      return !isSameDesign(best, next) && isBetter(best, next) ? best : undefined;
+    } catch (error) {
+      console.error(`The best design so far couldn't be kept. ${messageOf(error)}`);
+      return undefined;
+    }
+  }
+
+  /**
+   * Makes the best design so far current again. What it replaces goes to a new folder in .patina/replaced, because the
+   * user may have changed it. `replacedIn` is that folder, or undefined when the project already has the best one.
+   */
+  async restoreBest(): Promise<{ best: BestDesign; replacedIn?: string }> {
+    await this.#refuseLinks();
+    const best = await this.#readBest();
+    if (!best) throw failed("No design is kept yet. Patina keeps the best one each time a part is checked.");
     const requirements = await readIfPresent(join(this.folder, "requirements.yaml"));
-    return { requirementsDiffer: !same(requirements, version.requirements) };
+    if (!requirements || sha256(requirements) !== best.requirementsSha256)
+      throw failed(
+        "The best design so far was found for other requirements, so it may not be the best one now. Check the current design first.",
+      );
+    const current = await this.currentModel().catch(() => undefined);
+    const saved = await this.currentParameters().catch(() => undefined);
+    const model = Buffer.from(best.model);
+    if (
+      current?.file === best.modelFile &&
+      current.text.equals(model) &&
+      saved &&
+      !valuesDiffer(best.parameters, saved)
+    )
+      return { best };
+    const replacedIn = await this.#setAside();
+    const values = Object.fromEntries(best.parameters.map((it) => [it.name, it.value]));
+    await this.#putBack(best.modelFile, model, values, best.parameters);
+    return { best, replacedIn };
+  }
+
+  /** Copies the model and its parameters to a folder of their own, never over an earlier copy. Returns its path here. */
+  async #setAside(): Promise<string> {
+    await refuseLink(join(this.folder, REPLACED));
+    await mkdir(join(this.folder, REPLACED), { recursive: true });
+    const taken = (await readdir(join(this.folder, REPLACED))).map(Number).filter(Number.isInteger);
+    const aside = join(REPLACED, String(Math.max(0, ...taken) + 1));
+    // Not recursive, so it fails if something else just made the same one.
+    await mkdir(join(this.folder, aside));
+    // Every C# file, because going back moves all of them away, also when there are too many to build.
+    for (const file of await this.#modelFiles())
+      await copyFile(join(this.folder, "model", file), join(this.folder, aside, file));
+    const parameters = await readIfPresent(join(this.folder, "params.json"));
+    if (parameters) await writeFile(join(this.folder, aside, "params.json"), parameters);
+    return aside;
   }
 
   /**
@@ -661,7 +766,7 @@ export class ProjectVersions {
         const reason = samePart ? " The part itself is the same, so Patina now measures volume in another way." : "";
         differences.push(`The volume is ${result.volumeMm3} mm³ instead of ${saved.volumeMm3} mm³.${reason}`);
       }
-      if (saved.regions && JSON.stringify(result.regions) !== JSON.stringify(saved.regions))
+      if (saved.regions && regionsText(result.regions) !== regionsText(saved.regions))
         differences.push("The regions that the model marks are different.");
       if (differences.length) {
         for (const [name, now, before] of [
@@ -816,7 +921,7 @@ export class ProjectVersions {
   }
 
   /** Leaves out defaults, so that a later change to a default in the model still takes effect. */
-  async #writeParameters(values: Parameters, definitions: Parameter[]) {
+  async #writeParameters(values: Parameters, definitions: BestDesign["parameters"]) {
     const path = join(this.folder, "params.json");
     const defaults = new Map(definitions.map((it) => [it.name, it.default]));
     const changed = Object.entries(values).filter(([name, value]) => value !== defaults.get(name));

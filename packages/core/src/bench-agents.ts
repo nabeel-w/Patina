@@ -21,6 +21,7 @@ export const TOOLS = [
   "read_docs",
   "read_project",
   "render",
+  "restore_best",
   "set_params",
   "write_model",
 ];
@@ -30,10 +31,15 @@ const PATINA_TOOL = new RegExp(`^(?:mcp__patina__|patina(?:_|: |\\.|/))(?:${TOOL
 export const isPatinaTool = (title: string) => PATINA_TOOL.test(title);
 
 /** Patina's tools, as another agent starts them, with a record of each check. */
-export const toolsFor = ({ project, checksFolder }: Pick<Task, "project" | "checksFolder">) => [
+export const toolsFor = ({
+  project,
+  checksFolder,
+  withoutSimulation,
+}: Pick<Task, "project" | "checksFolder" | "withoutSimulation">) => [
   ...serverCommand(project),
   "--record-checks",
   checksFolder,
+  ...(withoutSimulation ? ["--without-simulation"] : []),
 ];
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -52,13 +58,13 @@ const ENDED: Record<Stop["kind"], Ended["kind"]> = {
 
 /** Patina's own agent, with the same tools, loop and limits as "patina chat". */
 export const builtInAgent = (model: Model, core: typeof projectCore = projectCore, guided = false): BenchAgent => ({
-  async work({ project, prompt, checksFolder, signal, budgetUsd, log }): Promise<Worked> {
+  async work({ project, prompt, checksFolder, withoutSimulation, signal, budgetUsd, log }): Promise<Worked> {
     const store = new SessionStore(project);
     let agent: Agent | undefined;
     try {
       agent = await Agent.start({
         project,
-        core: recordChecks(core(project), project, checksFolder),
+        core: recordChecks(core(project, undefined, undefined, withoutSimulation), project, checksFolder),
         model,
         store,
         guided,
@@ -171,7 +177,10 @@ const ClaudeLine = z.discriminatedUnion("type", [
 ]);
 
 /** What starts Claude Code with only Patina's tools, and only ever with an API key: "--bare" never reads a login. */
-export function claudeArguments(task: Pick<Task, "project" | "checksFolder" | "budgetUsd">, model: string): string[] {
+export function claudeArguments(
+  task: Pick<Task, "project" | "checksFolder" | "withoutSimulation" | "budgetUsd">,
+  model: string,
+): string[] {
   const [command, ...args] = toolsFor(task);
   return [
     "--bare",
