@@ -69,7 +69,7 @@ export function answersAll(asked: Requirements | undefined, results: Requirement
 }
 
 // Never by colour alone. See docs/design.md.
-const LABELS: Record<Outcome, string> = {
+export const LABELS: Record<Outcome, string> = {
   pass: "✓ Pass",
   fail: "✕ Fail",
   inconclusive: "? Inconclusive",
@@ -78,14 +78,24 @@ const LABELS: Record<Outcome, string> = {
 
 const plain = (value: number) => Number(value.toPrecision(6)).toString();
 
-function describeRequirement({ check, min, max, load, region }: Requirement): string {
+/** What a requirement asks for, without its name. Empty for a check without a limit, such as single_body. */
+export function describeLimit({ check, min, max, load, region }: Requirement): string {
   const dimension = checks[check]?.dimension;
   const grams = dimension === "mass";
   const unit = grams ? "g" : dimension ? workingUnits[dimension] : "";
   const limit = (word: string, values: number[] | undefined) =>
     values && `${word} ${values.map((it) => plain(grams ? it * 1000 : it)).join(" × ")}${unit && ` ${unit}`}`;
   const parts = [limit("at least", min), limit("at most", max), load && `under "${load}"`, region && `in ${region}`];
-  return [check, parts.filter(Boolean).join(", ")].filter(Boolean).join(": ");
+  return parts.filter(Boolean).join(", ");
+}
+
+const describeRequirement = (it: Requirement) => [it.check, describeLimit(it)].filter(Boolean).join(": ");
+
+/** What was measured, in the units of its limit. Empty if there is no answer. */
+export function describeValues({ values, unit }: RequirementResult): string {
+  const grams = unit === "kg";
+  const text = values.map((it) => plain(grams ? it * 1000 : it)).join(" × ");
+  return [text, text && (grams ? "g" : unit)].filter(Boolean).join(" ");
 }
 
 const count = (results: RequirementResult[], outcome: Outcome) => results.filter((it) => it.outcome === outcome).length;

@@ -78,6 +78,26 @@ export type Rebuilt = { differences: string[]; voxelsReplaced: boolean };
 
 export type UnreadableVersion = { number: number; problem: string };
 
+/** Where the results of the latest check go, for showing only. No version's verdict ever comes from this file. */
+export const LAST_CHECK = join(".patina", "last-check.json");
+
+/** With what the results belong to, so that they are never shown as the results of another part. */
+const LastCheck = z.object({
+  format: z.literal(1),
+  checkedAt: z.iso.datetime(),
+  voxelSizeMm: z.number().positive(),
+  modelSha256: Sha256,
+  requirementsSha256: Sha256,
+  parameters: z.array(z.object({ name: z.string(), value: z.number(), default: z.number() })),
+  checks: z.array(RequirementResult),
+});
+export type LastCheck = z.infer<typeof LastCheck>;
+
+/** Whether the next build would use other values than the ones in `used`, from what params.json holds now. */
+export const valuesDiffer = (used: LastCheck["parameters"], saved: Parameters) =>
+  used.some((it) => (saved[it.name] ?? it.default) !== it.value) ||
+  Object.keys(saved).some((name) => !used.some((it) => it.name === name));
+
 const Values = z.record(z.string(), z.number());
 
 const sha256 = (data: string | Buffer) => createHash("sha256").update(data).digest("hex");
@@ -269,6 +289,7 @@ export class ProjectVersions {
       build,
       async ({ result }) => {
         await options.keep?.(result, model.text);
+        if (!options.signal?.aborted) await this.#keepLastCheck(result, model.text, requirements.text);
         const { stlPath: _, vdbPath: __, ...rest } = result;
         return {
           ...rest,
@@ -340,6 +361,7 @@ export class ProjectVersions {
         const current = { ...(await this.currentParameters()), ...options.parameters };
         if (options.signal?.aborted) throw failed("The save was cancelled.");
         const published = await this.#publish(saving);
+        if (requirements && result.checks.length) await this.#keepLastCheck(result, model.text, requirements);
         // Keeps the project in step with what was just saved.
         if (options.parameters && Object.keys(options.parameters).length)
           await this.#writeParameters(current, result.parameters).catch(
@@ -354,6 +376,49 @@ export class ProjectVersions {
       return await this.read(number);
     } finally {
       await remove(saving);
+    }
+  }
+
+  /** Showing the results later is an extra, so a failure here must not make the check look failed. */
+  async #keepLastCheck(result: BuildResult, model: Buffer, requirements: Buffer) {
+    const record: LastCheck = {
+      format: 1,
+      checkedAt: new Date().toISOString(),
+      voxelSizeMm: result.voxelSizeMm,
+      modelSha256: sha256(model),
+      requirementsSha256: sha256(requirements),
+      parameters: result.parameters.map(({ name, value, default: fallback }) => ({ name, value, default: fallback })),
+      checks: result.checks,
+    };
+    const write = async () => {
+      await refuseLink(join(this.folder, ".patina"));
+      await mkdir(join(this.folder, ".patina"), { recursive: true });
+      await replaceFile(join(this.folder, LAST_CHECK), json(record));
+    };
+    await write().catch(warn("The results couldn't be kept for the terminal app."));
+  }
+
+  /**
+   * The latest check, and what changed since, in words. Undefined if there is none, or its file can't be read. Only for
+   * showing: the file sits in the project, so anything that can edit files there could change it.
+   */
+  async lastCheck(): Promise<(LastCheck & { changed: string[] }) | undefined> {
+    try {
+      await refuseLink(join(this.folder, ".patina"));
+      await refuseLink(join(this.folder, LAST_CHECK));
+      const data = await readIfPresent(join(this.folder, LAST_CHECK));
+      if (!data) return undefined;
+      const record = parseJson(LastCheck, data, LAST_CHECK);
+      const model = await this.currentModel().catch(() => undefined);
+      const saved = await this.currentParameters().catch(() => undefined);
+      const requirements = await readIfPresent(join(this.folder, "requirements.yaml"));
+      const changed: string[] = [];
+      if (!model || sha256(model.text) !== record.modelSha256) changed.push("the model");
+      if (!saved || valuesDiffer(record.parameters, saved)) changed.push("the parameter values");
+      if (!requirements || sha256(requirements) !== record.requirementsSha256) changed.push("the requirements");
+      return { ...record, changed };
+    } catch {
+      return undefined;
     }
   }
 

@@ -1,5 +1,6 @@
-// The terminal app (#38): the conversation with Patina's own agent, on the whole screen. It only shows the work and
-// passes on what the person types. Approving requirements stays in "patina review", which it can start but not answer.
+// The terminal app (#38, #39): the conversation with Patina's own agent, beside the requirements and versions. Without
+// a conversation it shows only those, for work that another agent does. It shows what the core gives it and passes on
+// what the person types. Only the core approves anything, and only for an answer typed on the review screen.
 import { basename } from "node:path";
 import {
   BoxRenderable,
@@ -14,6 +15,9 @@ import {
 } from "@opentui/core";
 import type { AgentEvent, Message, SessionInfo, Stop, Usage } from "@patina/agent";
 import { Conversation, clean } from "./conversation.ts";
+import { Panels, WIDE } from "./panels.ts";
+import type { ProjectView, Review } from "./project.ts";
+import { ReviewScreen } from "./review.ts";
 import { type Colours, chooseColours, type Theme, themeFor } from "./theme.ts";
 
 /** The part of the agent that the app uses. */
@@ -25,20 +29,27 @@ export type AppAgent = {
   close(): Promise<void>;
 };
 
-export type AppOptions = {
-  project: string;
+export type Chat = {
   model: string;
   /** What the person reads before a conversation starts. */
   intro: string;
-  /** Undefined to choose by the terminal. */
-  colours: Colours | undefined;
   /** The conversation to open first. A new one without it. */
   resume?: number;
   /** Starts the agent, on a saved conversation or a new one. */
   open(session: number | undefined, onEvent: (event: AgentEvent) => void): Promise<AppAgent>;
   sessions(): SessionInfo[];
-  /** Runs "patina review" in the ordinary terminal, while the app is away from the screen. */
-  review(): Promise<void>;
+};
+
+export type AppOptions = {
+  project: string;
+  /** Undefined to choose by the terminal. */
+  colours: Colours | undefined;
+  /** Without it, the app only shows the project. */
+  chat?: Chat;
+  /** Calls `show` with the project now and after every change to it, until the returned function is called. */
+  watch(show: (view: ProjectView) => void): () => void;
+  /** The changes that wait for the person. Called only when they ask for the review. */
+  review(): Promise<Review>;
   /** For tests. */
   renderer?: CliRenderer;
 };
@@ -76,7 +87,7 @@ async function openScreen(theme: Theme): Promise<CliRenderer> {
     });
   } catch (error) {
     throw new Error(
-      `The full-screen chat can't run on this system. Add --plain to use lines of text. It said: ${message(error)}`,
+      `The full-screen app can't run on this system. For lines of text, use "patina chat --plain", or "patina review" and "patina versions". It said: ${message(error)}`,
     );
   }
 }
@@ -89,6 +100,11 @@ class App {
   readonly #input: TextareaRenderable;
   readonly #status: TextRenderable;
   readonly #root: BoxRenderable;
+  readonly #middle: BoxRenderable;
+  readonly #panels: Panels;
+  readonly #stopWatching: () => void;
+  #panelsHidden = false;
+  #review: { screen: ReviewScreen; close: () => void } | undefined;
   #agent: AppAgent | undefined;
   #tokens = 0;
   #working: { stop: AbortController; since: number; done: Promise<void> } | undefined;
@@ -123,6 +139,10 @@ class App {
       wrapMode: "none",
     });
     this.#conversation = new Conversation(renderer, theme);
+    this.#panels = new Panels(renderer, theme, !options.chat);
+    this.#middle = new BoxRenderable(renderer, { flexGrow: 1, flexShrink: 1, minHeight: 0 });
+    if (options.chat) this.#middle.add(this.#conversation.view);
+    this.#middle.add(this.#panels.view);
     const box = new BoxRenderable(renderer, { flexShrink: 0, border: true, borderColor: theme.divider });
     // It grows with the message, and keeps the lines of a pasted one.
     this.#input = new TextareaRenderable(renderer, {
@@ -150,21 +170,39 @@ class App {
       flexShrink: 0,
       wrapMode: "none",
     });
-    for (const part of [header, this.#conversation.view, box, this.#status]) root.add(part);
+    for (const part of [header, this.#middle, ...(options.chat ? [box] : []), this.#status]) root.add(part);
     renderer.root.add(root);
     renderer.keyInput.on("keypress", this.#key);
     renderer.once("destroy", this.#leave);
+    renderer.on("resize", this.#arrange);
+    this.#arrange();
     this.#input.focus();
     this.#clock = setInterval(() => this.#drawStatus(), 1000);
     this.#drawStatus();
+    this.#stopWatching = options.watch((view) => {
+      if (renderer.isDestroyed) return;
+      this.#panels.show(view);
+      this.#drawStatus();
+    });
   }
 
+  /** docs/design.md: beside the conversation, or below it in a narrow window. */
+  readonly #arrange = () => {
+    if (this.renderer.isDestroyed) return;
+    const wide = this.renderer.width >= WIDE;
+    this.#middle.flexDirection = wide ? "row" : "column";
+    this.#panels.view.visible = !this.#panelsHidden;
+    this.#panels.place(this.options.chat ? (wide ? "beside" : "below") : "alone");
+    this.#review?.screen.resized();
+  };
+
   async start() {
-    await this.#open(this.options.resume);
+    if (this.options.chat) await this.#open(this.options.chat.resume);
   }
 
   async close() {
     clearInterval(this.#clock);
+    this.#stopWatching();
     this.renderer.keyInput.off("keypress", this.#key);
     this.#working?.stop.abort();
     // The agent saves the conversation as it stops, so leaving waits for that.
@@ -172,9 +210,23 @@ class App {
     await this.#agent?.close();
   }
 
-  readonly #actions: Action[] = [
+  get #actions(): Action[] {
+    return this.options.chat ? this.#chatActions : this.#watchActions;
+  }
+
+  readonly #watchActions: Action[] = [
+    { name: "Review the changes that wait for you", key: "Ctrl+R", run: () => this.#startReview() },
+    { name: "Scroll up", key: "PageUp", run: () => this.#panels.scroll(-1) },
+    { name: "Scroll down", key: "PageDown", run: () => this.#panels.scroll(1) },
+    { name: "Leave", key: "Ctrl+C", run: () => this.#leave() },
+  ];
+
+  readonly #chatActions: Action[] = [
     { name: "Stop the agent, or leave when it isn't working", key: "Ctrl+C", run: () => this.#interrupt() },
-    { name: "Review what the agent proposed", key: "/review", run: () => this.#review() },
+    { name: "Review the changes that wait for you, as /review does", key: "Ctrl+R", run: () => this.#startReview() },
+    { name: "Hide or show the requirements and versions", key: "Ctrl+P", run: () => this.#togglePanels() },
+    { name: "Scroll the requirements and versions up", key: "Alt+Up", run: () => this.#panels.scroll(-0.5) },
+    { name: "Scroll the requirements and versions down", key: "Alt+Down", run: () => this.#panels.scroll(0.5) },
     { name: "Open a saved conversation", key: "Ctrl+L", run: () => this.#pickSession() },
     { name: "Start a new conversation", key: "Ctrl+N", run: () => this.#open(undefined) },
     { name: "Open or close every tool step", key: "Ctrl+T", run: () => this.#conversation.toggleAll() },
@@ -190,19 +242,36 @@ class App {
   ];
 
   readonly #key = (key: KeyEvent) => {
-    const name = `${key.ctrl ? "ctrl+" : ""}${key.shift ? "shift+" : ""}${key.name}`;
+    const name = `${key.ctrl ? "ctrl+" : ""}${key.meta || key.option ? "alt+" : ""}${key.shift ? "shift+" : ""}${key.name}`;
     const act = (run: () => void | Promise<void>) => {
       key.preventDefault();
       this.#closeMenu();
       void run();
     };
+    if (this.#review) {
+      // The review has every key. What isn't here is typed into its own box.
+      if (name === "ctrl+c" || name === "escape") act(() => this.#review?.close());
+      else if (name === "pageup") act(() => this.#review?.screen.scroll(-1));
+      else if (name === "pagedown") act(() => this.#review?.screen.scroll(1));
+      return;
+    }
     if (name === "ctrl+c") return act(() => this.#interrupt());
     if (this.#menu) {
       // The open menu has the keys, apart from the ones that close it.
       if (name === "escape" || name === "ctrl+k") act(() => {});
       return;
     }
-    if (name === "ctrl+k") act(() => this.#commands());
+    if (name === "ctrl+k") return act(() => this.#commands());
+    if (name === "ctrl+r") return act(() => this.#startReview());
+    if (!this.options.chat) {
+      if (name === "pageup") act(() => this.#panels.scroll(-1));
+      else if (name === "pagedown") act(() => this.#panels.scroll(1));
+      else key.preventDefault();
+      return;
+    }
+    if (name === "ctrl+p") act(() => this.#togglePanels());
+    else if (name === "alt+up") act(() => this.#panels.scroll(-0.5));
+    else if (name === "alt+down") act(() => this.#panels.scroll(0.5));
     else if (name === "ctrl+l") act(() => this.#pickSession());
     else if (name === "ctrl+n") act(() => this.#open(undefined));
     else if (name === "ctrl+t") act(() => this.#conversation.toggleAll());
@@ -220,7 +289,7 @@ class App {
     if (!text) return;
     const commands: Record<string, () => void | Promise<void>> = {
       "/exit": () => this.#leave(),
-      "/review": () => this.#review(),
+      "/review": () => this.#startReview(),
       "/sessions": () => this.#pickSession(),
       "/new": () => this.#open(undefined),
       "/help": () => this.#commands(),
@@ -295,25 +364,25 @@ class App {
   };
 
   async #open(session: number | undefined) {
-    if (!this.#isFree()) return;
+    const { chat } = this.options;
+    if (!chat || !this.#isFree()) return;
     this.#busy = "Opening the conversation.";
     this.#drawStatus();
     try {
-      const earlier =
-        session === undefined ? undefined : this.options.sessions().find((it) => it.id === session)?.model;
-      const agent = await this.options.open(session, this.#event);
+      const earlier = session === undefined ? undefined : chat.sessions().find((it) => it.id === session)?.model;
+      const agent = await chat.open(session, this.#event);
       const last = this.#agent;
       this.#agent = agent;
       await last?.close();
       this.#tokens = tokensOf(agent.usage);
       this.#conversation.clear();
-      this.#conversation.patina(this.options.intro);
+      this.#conversation.patina(chat.intro);
       this.#conversation.restore(agent.messages);
       if (session !== undefined)
         this.#conversation.patina(
           `This is conversation ${session}, with ${agent.messages.length} messages.` +
-            (earlier && earlier !== this.options.model
-              ? ` It was started with ${earlier}, and carries on now with ${this.options.model}.`
+            (earlier && earlier !== chat.model
+              ? ` It was started with ${earlier}, and carries on now with ${chat.model}.`
               : ""),
         );
     } catch (error) {
@@ -326,22 +395,32 @@ class App {
     }
   }
 
-  async #review() {
+  async #startReview() {
     if (!this.#isFree()) return;
     this.#busy = "Reviewing.";
+    let close = () => {};
+    const closed = new Promise<void>((resolve) => {
+      close = resolve;
+    });
+    this.renderer.once("destroy", close);
+    const screen = new ReviewScreen(this.renderer, this.#theme);
+    // From here on, the keys belong to the review.
+    this.#review = { screen, close };
+    this.#root.add(screen.box);
+    let problem: string | undefined;
     try {
-      await this.renderer.suspend();
-      try {
-        await this.options.review();
-      } finally {
-        await this.renderer.resume();
-      }
+      await screen.run(await this.options.review(), closed);
     } catch (error) {
-      this.#conversation.patina(`The review stopped. ${message(error)}`);
+      problem = `The review stopped. ${message(error)}`;
     } finally {
+      this.#review = undefined;
       this.#busy = undefined;
-      this.#input.focus();
-      this.#drawStatus();
+      this.renderer.off("destroy", close);
+      if (!this.renderer.isDestroyed) {
+        screen.box.destroyRecursively();
+        this.#input.focus();
+        this.#drawStatus(problem);
+      }
     }
   }
 
@@ -354,7 +433,9 @@ class App {
 
   #pickSession() {
     if (!this.#isFree()) return;
-    const all = this.options.sessions().filter((it) => it.messages > 0 && it.id !== this.#agent?.sessionId);
+    const all = (this.options.chat?.sessions() ?? []).filter(
+      (it) => it.messages > 0 && it.id !== this.#agent?.sessionId,
+    );
     if (!all.length) return this.#drawStatus("There are no other saved conversations.");
     this.#openMenu(
       " Saved conversations ",
@@ -411,8 +492,22 @@ class App {
     this.#input.focus();
   }
 
+  #togglePanels() {
+    this.#panelsHidden = !this.#panelsHidden;
+    this.#arrange();
+  }
+
   #drawStatus(notice?: string) {
     if (this.renderer.isDestroyed) return;
+    const { waiting } = this.#panels;
+    const review = waiting
+      ? `  │  ${waiting === 1 ? "1 change waits" : `${waiting} changes wait`} for you: Ctrl+R`
+      : "";
+    this.#status.fg = waiting ? this.#theme.warning : this.#theme.secondary;
+    if (!this.options.chat) {
+      this.#status.content = ` ${notice ?? this.#busy ?? "Watching"}${review}  │  Ctrl+K commands  │  Ctrl+C leaves`;
+      return;
+    }
     const working = this.#working;
     const state =
       notice ??
@@ -424,7 +519,7 @@ class App {
         : "Ready");
     const session = this.#agent ? `  │  Conversation ${this.#agent.sessionId}` : "";
     // The state and the way to the commands come first, because a narrow window cuts off the end.
-    this.#status.content = ` ${state}  │  Ctrl+K commands  │  ${this.#tokens.toLocaleString("en-GB")} tokens  │  ${clean(this.options.model)}${session}`;
+    this.#status.content = ` ${state}${review}  │  Ctrl+K commands  │  ${this.#tokens.toLocaleString("en-GB")} tokens  │  ${clean(this.options.chat.model)}${session}`;
   }
 }
 

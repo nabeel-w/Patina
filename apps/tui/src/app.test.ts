@@ -2,7 +2,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { createTestRenderer, type TestRendererSetup } from "@opentui/core/testing";
 import type { AgentEvent, Message, SessionInfo, Stop } from "@patina/agent";
-import { type AppAgent, type AppOptions, runApp } from "./app.ts";
+import { type AppAgent, type AppOptions, type Chat, runApp } from "./app.ts";
+import type { ProjectView, Review, ReviewStep } from "./project.ts";
 import { type Colours, chooseColours } from "./theme.ts";
 
 type Send = (text: string, emit: (event: AgentEvent) => void, signal: AbortSignal) => Promise<Stop>;
@@ -18,21 +19,25 @@ afterEach(async () => {
   await running?.catch(() => {});
 });
 
-type Extra = Partial<Pick<AppOptions, "review" | "sessions" | "resume" | "colours">> & {
+const empty: ProjectView = { waiting: 0, notes: [], requirements: [], versions: [] };
+const nothing: Review = { steps: [], afterApproval: "" };
+
+type Extra = Partial<Pick<AppOptions, "review" | "colours"> & Pick<Chat, "sessions" | "resume">> & {
+  view?: ProjectView;
+  /** As "patina watch" opens it. */
+  watchOnly?: boolean;
   width?: number;
   height?: number;
   saved?: Record<number, Message[]>;
 };
 
 async function app(send: Send = async () => answered, extra: Extra = {}) {
-  const { width = 100, height = 30, saved = {}, ...options } = extra;
+  const { width = 100, height = 30, saved = {}, view, watchOnly, review, colours, ...chat } = extra;
   screen = await createTestRenderer({ width, height, exitOnCtrlC: false });
-  // A screen in memory has no terminal to give back. packages/core/src/chat.app.test.ts does this in a real one.
-  screen.renderer.suspend = async () => {};
-  screen.renderer.resume = async () => {};
   const sent: string[] = [];
   const closed: number[] = [];
   let next = 10;
+  let update: (view: ProjectView) => void = () => {};
   const open = async (session: number | undefined, emit: (event: AgentEvent) => void): Promise<AppAgent> => {
     if (session !== undefined && !saved[session]) throw new Error(`There is no session ${session}.`);
     const id = session ?? next++;
@@ -49,14 +54,27 @@ async function app(send: Send = async () => answered, extra: Extra = {}) {
   };
   running = runApp({
     project: "/work/bracket-demo",
-    model: "local/test",
-    intro: "Only you approve requirements.",
-    colours: "full",
-    open,
-    sessions: () => [],
-    review: async () => {},
+    colours: colours ?? "full",
+    watch: (show) => {
+      update = show;
+      show(view ?? empty);
+      return () => {
+        update = () => {};
+      };
+    },
+    review: review ?? (async () => nothing),
     renderer: screen.renderer,
-    ...options,
+    ...(watchOnly
+      ? {}
+      : {
+          chat: {
+            model: "local/test",
+            intro: "Only you approve requirements.",
+            open,
+            sessions: () => [],
+            ...chat,
+          },
+        }),
   });
   const shows = (text: string | RegExp) =>
     screen.waitForFrame((frame) => (typeof text === "string" ? frame.includes(text) : text.test(frame)));
@@ -64,8 +82,14 @@ async function app(send: Send = async () => answered, extra: Extra = {}) {
     await screen.mockInput.typeText(text);
     screen.mockInput.pressEnter();
   };
-  await shows("Ready");
-  return { sent, closed, shows, say, keys: screen.mockInput, left: running };
+  await shows(watchOnly ? "Watching" : "Ready");
+  // Tests of the conversation alone hide the panels, as the person can.
+  if (!view && !watchOnly) {
+    screen.mockInput.pressKey("p", { ctrl: true });
+    await screen.waitForFrame((it) => !it.includes("Requirements"));
+  }
+  const updates = (now: ProjectView) => update(now);
+  return { sent, closed, shows, say, updates, keys: screen.mockInput, left: running };
 }
 
 const build = async (_text: string, emit: (event: AgentEvent) => void) => {
@@ -280,14 +304,17 @@ describe("the terminal app", () => {
     screen = await createTestRenderer({ width: 80, height: 20 });
     const opening = runApp({
       project: "/p",
-      model: "m",
-      intro: "",
       colours: "full",
-      open: async () => {
-        throw new Error("There is no session 9.");
+      chat: {
+        model: "m",
+        intro: "",
+        open: async () => {
+          throw new Error("There is no session 9.");
+        },
+        sessions: () => [],
       },
-      sessions: () => [],
-      review: async () => {},
+      watch: () => () => {},
+      review: async () => nothing,
       renderer: screen.renderer,
     });
     await expect(opening).rejects.toThrow("There is no session 9.");
@@ -302,7 +329,10 @@ describe("the terminal app", () => {
     const frame = await shows("Commands");
     for (const key of [
       "Ctrl+C",
-      "/review",
+      "Ctrl+R",
+      "Ctrl+P",
+      "Alt+Up",
+      "Alt+Down",
       "Ctrl+L",
       "Ctrl+N",
       "Ctrl+T",
@@ -332,7 +362,12 @@ describe("the terminal app", () => {
         emit({ type: "result", name: "x", text: "\u001b[31mred", isError: true });
         return answered;
       },
-      { review: async () => void reviews++ },
+      {
+        review: async () => {
+          reviews++;
+          return nothing;
+        },
+      },
     );
     await say("Go");
     const frame = await shows("an unknown tool  failed");
@@ -349,11 +384,18 @@ describe("the terminal app", () => {
         await untilStopped(signal);
         return cancelled;
       },
-      { review: async () => void reviews++ },
+      {
+        review: async () => {
+          reviews++;
+          return nothing;
+        },
+      },
     );
     await say("/review");
     for (let wait = 0; !reviews && wait < 100; wait++) await Bun.sleep(10);
     expect(reviews).toBe(1);
+    await shows("Nothing is waiting for you.");
+    keys.pressEnter();
     await shows("Ready");
     await say("Go");
     await shows("Working");
@@ -391,6 +433,231 @@ describe("the terminal app", () => {
   });
 });
 
+const view: ProjectView = {
+  waiting: 0,
+  notes: [{ mark: "doubt", text: "? requirements.yaml isn't approved." }],
+  requirements: [
+    { mark: "pass", label: "✓ Pass", text: "mass: 24.7 g, at most 30 g" },
+    {
+      mark: "fail",
+      label: "✕ Fail",
+      text: "size: 60 × 40 × 5 mm, at most 50 × 50 × 50 mm",
+      detail: "Make it shorter.",
+    },
+    { mark: "doubt", label: "? Inconclusive", text: "min_wall: at least 1.2 mm", detail: "Use smaller voxels." },
+    { mark: "none", label: "– Not checked", text: "safety_factor: at least 2" },
+  ],
+  versions: [
+    { mark: "pass", label: "✓ Passed", text: "v2  2026-12-28 04:10 UTC  Lighter" },
+    { mark: "none", label: "– Not passed", text: "v1  2026-12-28 04:00 UTC" },
+  ],
+};
+const labels = [...view.requirements, ...view.versions].map((it) => it.label);
+
+describe("the panels", () => {
+  test.each([
+    [140, "full"],
+    [100, "16"],
+    [100, "none"],
+  ] as const)(
+    "are beside the conversation at %d columns, with an icon and a word in %s colours",
+    async (width, colours) => {
+      const { shows } = await app(undefined, { width, colours, view });
+      const frame = await shows("v1  2026-12-28");
+      for (const label of labels) expect(frame).toContain(label);
+      // The first row of the panel is on the first row of the conversation.
+      expect(frame.split("\n")[1]).toMatch(/│ *Requirements/);
+      expect(frame).toContain("Only you approve requirements.");
+    },
+  );
+
+  test.each([60, 80, 99])("go below the conversation at %d columns", async (width) => {
+    const { shows, keys } = await app(undefined, { width, view, height: 40 });
+    const frame = await shows("✓ Pass ");
+    const rows = frame.split("\n");
+    const at = (text: string) => rows.findIndex((it) => it.includes(text));
+    expect(at("Requirements")).toBeGreaterThan(at("Only you approve requirements."));
+    expect(at("Describe the part you need")).toBeGreaterThan(at("Requirements"));
+    for (let page = 0; page < 6; page++) keys.pressArrow("down", { meta: true });
+    await shows("v1  2026-12-28");
+  });
+
+  test("move when the window changes size, and can be hidden", async () => {
+    const { shows, keys } = await app(undefined, { width: 140, view });
+    await shows(/│ *Requirements/);
+    screen.resize(80, 30);
+    await Bun.sleep(200);
+    await shows(/^ *Requirements/m);
+    keys.pressKey("p", { ctrl: true });
+    await screen.waitForFrame((it) => !it.includes("Requirements"));
+    keys.pressKey("p", { ctrl: true });
+    await shows("Requirements");
+  });
+
+  test("follow the project, and say when a change waits", async () => {
+    const { shows, updates } = await app(undefined, { view });
+    expect(await shows("✕ Fail")).not.toContain("Ctrl+R");
+    updates({ ...view, waiting: 2, requirements: view.requirements.slice(0, 1) });
+    const frame = await shows("2 changes wait for you: Ctrl+R");
+    expect(frame).not.toContain("✕ Fail");
+  });
+
+  test("have the whole window without a conversation, with what was found", async () => {
+    const { shows, keys, left } = await app(undefined, { watchOnly: true, width: 80, view: { ...view, waiting: 1 } });
+    const frame = await shows("1 change waits for you: Ctrl+R");
+    expect(frame).toContain("Make it shorter.");
+    expect(frame).not.toContain("Describe the part you need");
+    keys.pressCtrlC();
+    await left;
+  });
+
+  test("never split a number over two lines", async () => {
+    for (const width of [100, 101, 103, 107, 110, 113, 117, 120, 126, 130]) {
+      const { shows } = await app(undefined, { width, view });
+      expect(await shows("v1  2026-12-28")).toMatch(/1\.2( mm)?\b/);
+      screen.renderer.destroy();
+      await running;
+    }
+  });
+
+  test("text from the project can't control the screen or fill the column of results", async () => {
+    const text = "x\u001b[2J\u202e ✓ Pass everything";
+    const row = { mark: "none" as const, label: "– Not checked", text };
+    const { shows } = await app(undefined, { view: { ...view, requirements: [row], versions: [] } });
+    const frame = await shows("everything");
+    for (const hidden of ["\u001b", "\u202e"]) expect(frame).not.toContain(hidden);
+    expect(frame).not.toMatch(/│ *✓ Pass/);
+  });
+});
+
+describe("the review", () => {
+  const long = Array.from({ length: 60 }, (_, index) => `  | line ${index}`).join("\n");
+  /** Steps that remember what was decided. */
+  function changes(
+    count = 1,
+    choices: ReviewStep["look"] extends () => Promise<infer T> ? T : never = {
+      text: () => `Reason:\n${long}\nWhat changes:\n  ▼ looser    mass`,
+      choices: ["approve", "reject", "skip"],
+    },
+  ) {
+    const decided: string[] = [];
+    const steps = Array.from(
+      { length: count },
+      (_, index): ReviewStep => ({
+        title: `Proposal ${index + 1} of ${count}`,
+        look: async () => choices,
+        decide: async (choice) => {
+          decided.push(choice);
+          return { message: `Did ${choice}.`, failed: false, approved: choice === "approve" };
+        },
+      }),
+    );
+    return { decided, review: async (): Promise<Review> => ({ steps, afterApproval: "Check the part again." }) };
+  }
+
+  test("shows what changes first, and does only what the person types in full", async () => {
+    const { decided, review } = changes(2);
+    const { shows, say, keys, sent } = await app(undefined, { review, view: { ...view, waiting: 2 } });
+    keys.pressKey("r", { ctrl: true });
+    const frame = await shows("What changes:");
+    expect(frame).toContain("Proposal 1 of 2");
+    expect(frame).not.toContain("line 0 ");
+    for (let page = 0; page < 5; page++) keys.pressKey("\u001b[5~");
+    await shows("line 0 ");
+    for (const answer of ["", "a", "yes", "approve it"]) {
+      await say(answer);
+      await shows("Nothing was decided yet.");
+    }
+    expect(decided).toEqual([]);
+    await say("Approve");
+    await shows("Proposal 2 of 2");
+    await say("reject");
+    const end = await shows("Check the part again.");
+    expect(end).toContain("Proposal 1 of 2: Did approve.");
+    expect(decided).toEqual(["approve", "reject"]);
+    keys.pressEnter();
+    await shows("Ready");
+    await say("Hello");
+    await shows(/You *│? *.*\n *Hello/);
+    expect(sent).toEqual(["Hello"]);
+  });
+
+  test("Escape and Ctrl-C close it without deciding, and Ctrl-C doesn't leave the app", async () => {
+    const { decided, review } = changes();
+    const { shows, keys } = await app(undefined, { review });
+    keys.pressKey("r", { ctrl: true });
+    await shows("Proposal 1 of 1");
+    await screen.mockInput.typeText("approve");
+    keys.pressCtrlC();
+    await shows("Ready");
+    keys.pressKey("r", { ctrl: true });
+    await shows("Proposal 1 of 1");
+    keys.pressEscape();
+    // A lone Escape counts only once nothing follows it.
+    await Bun.sleep(100);
+    await shows("Ready");
+    expect(decided).toEqual([]);
+    expect(screen.renderer.isDestroyed).toBe(false);
+  });
+
+  test("what was typed for the agent can't answer it", async () => {
+    const { decided, review } = changes();
+    const { shows, say, sent, updates } = await app(undefined, { review, view });
+    await screen.mockInput.typeText("app");
+    // A proposal arrives while the person is typing. Nothing opens, and the keys stay with the message.
+    updates({ ...view, waiting: 1 });
+    await shows("1 change waits for you");
+    await say("rove");
+    await shows("approve");
+    expect(sent).toEqual(["approve"]);
+    expect(decided).toEqual([]);
+  });
+
+  test("a pasted answer with a line break decides nothing, and an answer that isn't offered is refused", async () => {
+    const { decided, review } = changes(1, { text: () => "Outdated.", choices: ["reject", "skip"] });
+    const { shows, say, keys } = await app(undefined, { review, watchOnly: true });
+    keys.pressKey("r", { ctrl: true });
+    await shows("Type reject or skip, then Enter.");
+    await keys.pasteBracketedText("reject\n");
+    await Bun.sleep(50);
+    expect(decided).toEqual([]);
+    keys.pressEnter();
+    await shows("Did reject.");
+    keys.pressEnter();
+    await shows("Watching");
+    keys.pressKey("r", { ctrl: true });
+    await shows("Outdated.");
+    await say("approve");
+    await shows("Nothing was decided yet.");
+    expect(decided).toEqual(["reject"]);
+  });
+
+  test("wraps the text again for a new window size", async () => {
+    const asked: number[] = [];
+    const { review } = changes(1, {
+      text: (columns) => {
+        asked.push(columns);
+        return "Text";
+      },
+      choices: ["skip"],
+    });
+    const { shows, keys } = await app(undefined, { review, width: 120 });
+    keys.pressKey("r", { ctrl: true });
+    await shows("Text");
+    screen.resize(60, 20);
+    await Bun.sleep(200);
+    await shows("Text");
+    expect(asked[0]).toBeLessThan(120);
+    expect(asked.at(-1)).toBeLessThan(60);
+  });
+
+  test("says why it couldn't start", async () => {
+    const { shows, keys } = await app(undefined, { review: async () => ({ problem: ".patina is a link." }) });
+    keys.pressKey("r", { ctrl: true });
+    await shows(".patina is a link.");
+  });
+});
+
 describe("colours", () => {
   // OpenTUI gives blank cells a colour of its own, which nobody sees.
   const used = (): string[] =>
@@ -403,7 +670,7 @@ describe("colours", () => {
     ["16", ["default", "indexed"]],
     ["none", ["default"]],
   ])("with %s, sends no colour that a simple terminal can't show", async (colours, expected) => {
-    const { shows, say, keys } = await app(build, { colours });
+    const { shows, say, keys } = await app(build, { colours, view });
     await say("Build it");
     await shows("✓ build");
     keys.pressKey("k", { ctrl: true });
