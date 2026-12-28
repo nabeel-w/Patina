@@ -96,6 +96,7 @@ Use only the headings you need, in this order:
 
 ### Fixed
 
+- `patina agent` no longer leaves the agent running when Patina is ended from outside or its terminal window is closed, and a second Ctrl-C no longer hangs when the agent refuses to stop (#189).
 - `patina agent codex` no longer lets Codex change files in the project without asking. Patina sets Codex to its read-only mode first, so it now also asks before it uses Patina's tools that change something (#188).
 - `patina bench` with Codex in its read-only mode no longer refuses Patina's own tools (#188).
 - A pressure in a round hole was simulated too high: by 8% in a deep one that lies exactly on the voxels, and by up to 27% in one only a few voxels deep. Patina now measures how much of a face a mark leaves out along its edges, instead of estimating it (#187).

@@ -228,7 +228,7 @@ Tried on macOS on Apple Silicon in December 2026, on copies of the example brack
 
 - **What the two brackets passed:** mass, size, single body, minimum wall, through holes and overhang, at 0.0625 mm voxels. Patina checked both again afterwards, with the same results. The safety factor was not confirmed for either, so neither meets every requirement.
 - **A second Ctrl-C** ended the conversation while OpenCode 1.19.6 was running a command, and closing the terminal window left nothing behind. No agent refused to stop, so that case is covered only by a test with a stand-in.
-- **After `kill`,** OpenCode was once left running, which couldn't be repeated ([#189](https://github.com/nabeel-w/Patina/issues/189)).
+- **After `kill`,** OpenCode was once left running. Patina now ends the agent when it is ended from outside or its window is closed, and forces it after 2 seconds ([#189](https://github.com/nabeel-w/Patina/issues/189)). That is tested with a stand-in that ignores the first request. `kill -9` gives Patina no chance to do it.
 - **OpenCode 2** reaches Patina's tools through its own `execute` tool. It connected to all ten, but no model has used them that way yet.
 - **Copilot** also uses a GitHub CLI login if there is one, without `/login`. If your plan or organisation doesn't allow Copilot CLI, Patina shows only "not authorized to use this Copilot feature".
 - **The sign-in commands** that Patina names exist in each program. Nobody signed in with them during the trial.

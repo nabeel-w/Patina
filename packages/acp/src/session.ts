@@ -204,8 +204,12 @@ export async function talk({ agent, project, tools, conversation, signal }: Talk
       const event = describe(update);
       if (event) conversation.show(event);
     });
-  const end = () => running.kill();
-  signal?.addEventListener("abort", end, { once: true });
+  // Ending the conversation doesn't wait for the agent to agree. Below, it gets a moment to exit, and is then forced.
+  const { promise: ended, reject: end } = Promise.withResolvers<never>();
+  ended.catch(() => {});
+  const abort = () => end(new Ended());
+  signal?.addEventListener("abort", abort, { once: true });
+  if (signal?.aborted) abort();
   try {
     const work = app.connectWith(ndJsonStream(input, running.stdout), (agentSide) =>
       converse(agentSide, { agent, project, command, args, conversation, turn, steps }),
@@ -214,7 +218,7 @@ export async function talk({ agent, project, tools, conversation, signal }: Talk
     const exited = running.exited.then(() => {
       throw new AgentExited();
     });
-    return await Promise.race([work, exited]);
+    return await Promise.race([work, exited, ended]);
   } catch (error) {
     if (signal?.aborted) return { ok: true };
     // A closed connection usually means the agent is exiting, so give it a moment to say why.
@@ -228,15 +232,19 @@ export async function talk({ agent, project, tools, conversation, signal }: Talk
       };
     return { ok: false, message: `${agent.name} gave an error: ${message(error)}` };
   } finally {
-    signal?.removeEventListener("abort", end);
+    signal?.removeEventListener("abort", abort);
     running.kill();
     await Promise.race([running.exited, Bun.sleep(2000)]);
-    if (running.exitCode === null) running.kill("SIGKILL");
+    if (running.exitCode === null && running.signalCode === null) {
+      running.kill("SIGKILL");
+      await running.exited;
+    }
     await reading.catch(() => {});
   }
 }
 
 class AgentExited extends Error {}
+class Ended extends Error {}
 
 async function converse(
   agentSide: ClientContext,

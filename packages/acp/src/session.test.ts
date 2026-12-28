@@ -294,4 +294,16 @@ describe("talking to an agent", () => {
     controller.abort();
     expect(await talking).toEqual({ ok: true });
   });
+
+  test("forces an agent that ignores a polite stop, and doesn't wait for it", async () => {
+    const controller = new AbortController();
+    const it = person(["pid", "wait"]);
+    const talking = run(it.conversation, ["--stubborn"], controller.signal);
+    while (!it.text().includes("waiting")) await Bun.sleep(5);
+    const pid = Number(/pid (\d+)\./.exec(it.text())?.[1]);
+    expect(process.kill(pid, 0)).toBe(true);
+    controller.abort();
+    expect(await talking).toEqual({ ok: true });
+    expect(() => process.kill(pid, 0)).toThrow();
+  }, 10_000);
 });
