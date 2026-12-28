@@ -551,3 +551,107 @@ describe("what no check covers", () => {
     expect(needs('not_covered: ["a\\nWhat changes:"]\n')?.[0]).toContain("line breaks");
   });
 });
+
+describe("heat", () => {
+  const withHeat = (heat: string, requirement = "{ check: max_temperature, max: 80, unit: degC }") =>
+    `material: alsi10mg-lpbf-as-built\nheat:\n${heat}\nrequirements:\n  - ${requirement}\n`;
+  const cooled = "  - { region: base, temperature: 25, unit: degC }";
+
+  test("reads each kind of entry, in °C, W and W/(m² K)", () => {
+    const value = parsed(
+      withHeat(
+        [
+          "  - { region: heater, heat_flow: 0.015, unit: kW, source: the chip's data sheet }",
+          "  - { region: base, temperature: 298.15, unit: K }",
+          "  - { region: fins, convection: 25, unit: W/(m^2*K), fluid: 68, fluid_unit: degF }",
+        ].join("\n"),
+        "{ check: max_temperature, max: 176, unit: degF, region: heater }",
+      ),
+    );
+    const [heater, base, fins] = value.heat;
+    expect(heater).toEqual({
+      region: "heater",
+      kind: "heat_flow",
+      heatFlow: { value: 0.015, unit: "kW", working: 15 },
+      source: "the chip's data sheet",
+      line: 3,
+    });
+    expect(base?.kind === "temperature" && base.temperature.working).toBeCloseTo(25, 12);
+    expect(fins?.kind === "convection" && fins.coefficient.working).toBe(25);
+    expect(fins?.kind === "convection" && fins.fluid.working).toBeCloseTo(20, 12);
+    const [check] = value.requirements;
+    expect(check?.region).toBe("heater");
+    expect(check?.max && !Array.isArray(check.max.working) && check.max.working).toBeCloseTo(80, 12);
+  });
+
+  test("a heat flow can be negative, taking heat out", () => {
+    const value = parsed(withHeat(`${cooled}\n  - { region: cold_plate, heat_flow: -5, unit: W }`));
+    expect(value.heat[1]).toMatchObject({ kind: "heat_flow", heatFlow: { working: -5 } });
+  });
+
+  test("files without heat read as before", () => {
+    expect(parsed(valid).heat).toEqual([]);
+  });
+
+  test("the maximum temperature check needs a heat list", () => {
+    const error = only("requirements:\n  - { check: max_temperature, max: 80, unit: degC }\n");
+    expect(error.problem).toBe('The "max_temperature" check needs to know where heat goes in and out.');
+    expect(error.fix).toContain('Add a "heat" list');
+  });
+
+  test("something has to set the temperature", () => {
+    const error = only(withHeat("  - { region: heater, heat_flow: 15, unit: W }"));
+    expect(error.path).toBe("heat");
+    expect(error.problem).toContain("Nothing in the heat list sets the part's temperature");
+  });
+
+  test.each([
+    ["  - { region: base }", "doesn't say what happens to the heat"],
+    ["  - { region: base, temperature: 25, heat_flow: 5, unit: W }", 'both "temperature" and "heat_flow"'],
+    ["  - { region: base, temperature: 25 }", "unit is missing. The value is a temperature"],
+    ["  - { region: base, temperature: 25, unit: W }", '"W" is a unit of heat flow, but this value is a temperature'],
+    ["  - { region: base, temperature: -300, unit: degC }", "-300 degC is colder than absolute zero"],
+    ["  - { region: base, temperature: 0, unit: K }", "0 K is colder than absolute zero"],
+    ["  - { region: base, temperature: 25, unit: degC, fluid: 20 }", '"fluid" is only for convection'],
+    ["  - { region: base, convection: 25, unit: W/(m^2*K) }", "doesn't say how warm the air or liquid is"],
+    ["  - { region: base, convection: 0, unit: W/(m^2*K), fluid: 20, fluid_unit: degC }", "can't be 0"],
+    ["  - { region: base, convection: 25, unit: W/(m^2*K), fluid: 20 }", "fluid's unit is missing"],
+    ["  - { region: base, convection: 25, unit: W/(m^2*K), fluid: 20, fluid_unit: W }", "unit of heat flow"],
+    [
+      "  - { region: base, temperature: 25, unit: degC, colour: red }",
+      '"colour" isn\'t something a heat entry can have',
+    ],
+  ])("%s is refused", (entry, problem) => {
+    expect(only(withHeat(entry)).problem).toContain(problem);
+  });
+
+  test("a zero heat flow is refused, and the missing cooling isn't reported on top", () => {
+    const error = only(withHeat("  - { region: heater, heat_flow: 0, unit: W }"));
+    expect(error.problem).toBe("The heat flow is zero.");
+  });
+
+  test("a region can be in the list once", () => {
+    const error = only(withHeat(`${cooled}\n  - { region: base, heat_flow: 5, unit: W }`));
+    expect(error.problem).toBe('The region "base" is in the heat list twice.');
+  });
+
+  test("regions must be ones the model marks", () => {
+    const error = only(withHeat(cooled), { regions: ["bace"] });
+    expect(error.problem).toBe('There is no region called "base".');
+  });
+
+  test("the limit must be above absolute zero, and the check doesn't take a load", () => {
+    expect(only(withHeat(cooled, "{ check: max_temperature, max: -280, unit: degC }")).problem).toContain(
+      "nothing is colder than absolute zero",
+    );
+    expect(only(withHeat(cooled, "{ check: max_temperature, max: 80, unit: degC, load: shelf }")).problem).toBe(
+      'The "max_temperature" check doesn\'t use a load case.',
+    );
+  });
+
+  test("heat must be a list", () => {
+    expect(only(`heat: hot\n${withLoad("{ check: mass, max: 1, unit: kg }")}`).problem).toBe(
+      '"heat" must be a list of heat entries.',
+    );
+  });
+});

@@ -271,6 +271,34 @@ public class RequirementTests
         Assert.Throws<BuildException>(() => RequirementChecks.EnsureValid(new() { List = [Need(check, [min], [max], count: count)] }));
 
     [Fact]
+    public void A_temperature_limit_may_be_below_zero_but_not_at_absolute_zero()
+    {
+        RequirementChecks.EnsureValid(new() { List = [Need("max_temperature", null, [-40])] });
+        Assert.Throws<BuildException>(() => RequirementChecks.EnsureValid(new() { List = [Need("max_temperature", null, [-273.15])] }));
+        Assert.Throws<BuildException>(() => RequirementChecks.EnsureValid(new() { List = [Need("max_temperature", null, [80], "shelf load")] }));
+    }
+
+    public static TheoryData<HeatEntry> UnusableHeat => new()
+    {
+        new HeatEntry { Region = "a" },
+        new HeatEntry { Region = "a", Celsius = 20, Watts = 5 },
+        new HeatEntry { Region = "a", Celsius = -300 },
+        new HeatEntry { Region = "a", Celsius = double.NaN },
+        new HeatEntry { Region = "a", Watts = 0 },
+        new HeatEntry { Region = "a", Convection = new Convection { WattsPerM2K = 0, FluidCelsius = 20 } },
+        new HeatEntry { Region = "a", Convection = new Convection { WattsPerM2K = 10, FluidCelsius = -274 } },
+    };
+
+    [Theory]
+    [MemberData(nameof(UnusableHeat))]
+    public void Heat_that_the_solver_could_not_use_is_refused(HeatEntry heat)
+    {
+        var error = Assert.Throws<BuildException>(() => RequirementChecks.EnsureValid(new() { List = [], Heat = [heat] }));
+        Assert.Contains("The heat on the region \"a\" can't be used", error.Message);
+        RequirementChecks.EnsureValid(new() { List = [], Heat = [new HeatEntry { Region = "a", Watts = -5 }] });
+    }
+
+    [Fact]
     public async Task A_part_that_lost_a_hole_fails()
     {
         // A plate with a 6 mm hole, made as a model makes it.

@@ -78,18 +78,28 @@ const table = (head: string[], widths: number[], rows: string[][]): Block => ({
 /** What every result takes for granted. Only what applies to the checks that ran. */
 function assumptionsOf(checks: RequirementResult[], voxelSizeMm: number): string[] {
   const ran = (...names: string[]) => checks.some((it) => it.method && names.includes(it.requirement.check));
-  const simulated = checks.some((it) => it.method && isSimulated(it.requirement.check));
+  const heated = ran("max_temperature");
+  const stressed = checks.some(
+    (it) => it.method && isSimulated(it.requirement.check) && it.requirement.check !== "max_temperature",
+  );
   return [
     `Every result is about the exported part, built with ${voxelSizeMm} mm voxels. A detail that is too small for the voxels is missing from the part, so no check can find it.`,
     "The part is printed exactly as exported. Shrinkage, warping, surface roughness and printing faults are not included.",
     ...(ran("mass") ? ["The material is solid and has the same density everywhere, without pores."] : []),
     ...(ran("overhang_angle", "trapped_powder") ? ["The part is printed with z upwards."] : []),
-    ...(simulated
+    ...(stressed
       ? [
-          "The simulation is linear: the material doesn't yield, and movements are small.",
+          "The simulation of stress is linear: the material doesn't yield, and movements are small.",
           "The material is equally stiff and strong in every direction, with the values listed under Material.",
           "Each load acts alone, together with every support, and doesn't change over time.",
-          "Contact, bolt preload, buckling, vibration, fatigue, impact, temperature and stress left from printing are not included.",
+          "Contact, bolt preload, buckling, vibration, fatigue, impact, stress from temperature and stress left from printing are not included.",
+        ]
+      : []),
+    ...(heated
+      ? [
+          "The temperatures are the ones that no longer change. How long that takes, and hotter moments before it, are not included.",
+          "The material conducts heat equally well in every direction and at every temperature, with the value listed under Material.",
+          "A surface that isn't in the heat list lets no heat through. Heat that the part radiates, or that air inside it carries, is not included.",
         ]
       : []),
   ];
@@ -206,6 +216,24 @@ export function reportOf(version: SavedVersion, { image, noImage, approvedNow }:
         ),
       );
   }
+
+  if (asked?.heat.length)
+    blocks.push(
+      heading(2, "Heat"),
+      table(
+        ["Region", "What happens there", "Comes from"],
+        [0.25, 0.45, 0.3],
+        asked.heat.map((it) => [
+          it.region,
+          it.kind === "temperature"
+            ? `Kept at ${it.temperature.working} °C`
+            : it.kind === "heat_flow"
+              ? `${Math.abs(it.heatFlow.working)} W of heat goes ${it.heatFlow.working < 0 ? "out" : "in"}`
+              : `A fluid at ${it.fluid.working} °C flows past, ${it.coefficient.working} W/(m² K)`,
+          it.source ?? "Not stated",
+        ]),
+      ),
+    );
 
   if (checks.length) blocks.push(heading(2, "Assumptions"), list(assumptionsOf(checks, voxelSizeMm)));
 

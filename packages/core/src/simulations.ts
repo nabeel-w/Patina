@@ -1,6 +1,14 @@
 // What each load did to the part, in a few lines for an agent, which can't use millions of numbers. The whole fields stay
 // on disk. Nothing here is a result: only the checks say what passes. See "What the agent sees" in docs/simulation.md.
-import type { Requirement, RequirementResult, Requirements, SimulatedPlace, SimulationRun } from "@patina/protocol";
+import type {
+  HeatSimulation,
+  Requirement,
+  RequirementResult,
+  Requirements,
+  SimulatedPlace,
+  SimulationRun,
+} from "@patina/protocol";
+import { checks } from "@patina/requirements";
 import { describeValues, requirementsFrom } from "./requirements.ts";
 import type { SavedVersion } from "./versions.ts";
 
@@ -17,21 +25,36 @@ function describePlace({ atMm, region, regionMm }: SimulatedPlace, voxelSizeMm: 
     : `${at}, ${digits(regionMm)} mm from region ${region}`;
 }
 
-/** One line for each load. A load without an answer says that this isn't about the design. */
-export function describeSimulations(runs: SimulationRun[]): string[] {
-  return runs.map((it) => {
-    if (it.error !== undefined)
-      return `${it.load}: error, no answer. ${it.error} This says nothing about whether the design is strong enough.`;
-    const found = [
-      it.stressMpa && `highest stress ${digits(it.stressMpa.value)} MPa ${describePlace(it.stressMpa, it.voxelSizeMm)}`,
-      it.movementMm &&
-        `largest movement ${digits(it.movementMm.value)} mm ${describePlace(it.movementMm, it.voxelSizeMm)}`,
-    ].filter(Boolean);
-    const doubts = it.doubts ?? [];
-    if (!found.length && !doubts.length)
-      return `${it.load}: solved, but there was no time left to read where the stress is highest.`;
-    return `${it.load}: ${[...(found.length ? [`${found.join("; ")}.`] : []), ...doubts].join(" ")}`;
-  });
+/** One line for each load, then one for the heat. A run without an answer says that this isn't about the design. */
+export function describeSimulations(runs: SimulationRun[], heat?: HeatSimulation): string[] {
+  return [...runs.map(describeRun), ...(heat ? [describeHeat(heat)] : [])];
+}
+
+function describeHeat(it: HeatSimulation): string {
+  if (it.error !== undefined)
+    return `heat: error, no answer. ${it.error} This says nothing about whether the design stays cool enough.`;
+  const found = it.hottestCelsius
+    ? [
+        `highest temperature ${digits(it.hottestCelsius.value)} degC ${describePlace(it.hottestCelsius, it.voxelSizeMm)}.`,
+      ]
+    : [];
+  const doubts = it.doubts ?? [];
+  if (!found.length && !doubts.length) return "heat: solved, but there was no time left to read where it is hottest.";
+  return `heat: ${[...found, ...doubts].join(" ")}`;
+}
+
+function describeRun(it: SimulationRun): string {
+  if (it.error !== undefined)
+    return `${it.load}: error, no answer. ${it.error} This says nothing about whether the design is strong enough.`;
+  const found = [
+    it.stressMpa && `highest stress ${digits(it.stressMpa.value)} MPa ${describePlace(it.stressMpa, it.voxelSizeMm)}`,
+    it.movementMm &&
+      `largest movement ${digits(it.movementMm.value)} mm ${describePlace(it.movementMm, it.voxelSizeMm)}`,
+  ].filter(Boolean);
+  const doubts = it.doubts ?? [];
+  if (!found.length && !doubts.length)
+    return `${it.load}: solved, but there was no time left to read where the stress is highest.`;
+  return `${it.load}: ${[...(found.length ? [`${found.join("; ")}.`] : []), ...doubts].join(" ")}`;
 }
 
 type Measured = {
@@ -43,6 +66,7 @@ type Measured = {
   /** Undefined if there were none, or they can't be read. */
   requirements: Requirements | undefined;
   simulations?: { load: string; solver: string }[] | undefined;
+  heat?: { solver: string } | undefined;
 };
 type Before = Measured & { number: number };
 
@@ -60,6 +84,7 @@ export function measuredIn({ number, folder, results, requirements }: SavedVersi
 /** What a requirement's number depends on, besides the part. It says these only by name, or not at all. */
 function conditionsOf({ check, load }: Requirement, all: Requirements | undefined) {
   if (load !== undefined) return [all?.material, all?.loads?.find((it) => it.name === load), all?.supports];
+  if (checks[check]?.heat) return [all?.material, all?.heat];
   return check === "mass" ? [all?.material] : [];
 }
 
@@ -68,6 +93,7 @@ function settingsOf(it: Measured, other: Measured): string[] {
   const solvers = (it.simulations ?? [])
     .filter((run) => other.simulations?.some((that) => that.load === run.load))
     .map((run) => run.solver);
+  if (it.heat && other.heat) solvers.push(it.heat.solver);
   return [
     `${it.voxelSizeMm} mm voxels`,
     `PicoGK ${it.picogkVersion}`,
@@ -90,7 +116,7 @@ export function describeProgress(before: Before | undefined, now: Measured): str
     const conditions = [before, now].map((that) => conditionsOf(it.requirement, that.requirements));
     if (!Bun.deepEquals(conditions[0], conditions[1]))
       return [
-        `${what}: not compared, because ${load ? "its load, the supports or the material" : "the material"} changed`,
+        `${what}: not compared, because ${load ? "its load, the supports or the material" : checks[check]?.heat ? "the heat or the material" : "the material"} changed`,
       ];
     const [from, to] = [describeValues(old), describeValues(it)];
     return [`${what}: ${from === to ? `${to}, same` : `${from} → ${to}`}`];

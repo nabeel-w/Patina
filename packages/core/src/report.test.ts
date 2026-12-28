@@ -213,6 +213,23 @@ test("says whether the requirements were approved, then and now", async () => {
   expect(markdownOf(reportOf(approved), "")).toContain("Not recorded whether they were approved");
 });
 
+test("says where heat goes, and what a temperature takes for granted", async () => {
+  const text = `material: ti-6al-4v-lpbf-as-built
+heat:
+  - { region: chip, heat_flow: 15, unit: W, source: "The data sheet" }
+  - { region: base, temperature: 20, unit: degC }
+  - { region: fins, convection: 25, unit: W/(m^2 K), fluid: 30, fluid_unit: degC }
+requirements:
+  - { check: max_temperature, max: 80, unit: degC }
+`;
+  const report = await markdown(buildWith({ material, outcomes: ["inconclusive"] }), text);
+  expect(report).toContain("| chip | 15 W of heat goes in | The data sheet |");
+  expect(report).toContain("| base | Kept at 20 °C | Not stated |");
+  expect(report).toContain("| fins | A fluid at 30 °C flows past, 25 W/(m² K) | Not stated |");
+  expect(report).toContain("lets no heat through");
+  expect(report).not.toContain("doesn't yield");
+});
+
 test("a version that passed says so, and still says what no check covers", async () => {
   const text = await markdown(buildWith({ material, outcomes: ["pass", "pass", "pass", "pass"] }), REQUIREMENTS, true);
   expect(text).toContain("**✓ Passed. Every requirement passed at 0.25 mm voxels.**");
