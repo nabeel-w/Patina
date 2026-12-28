@@ -611,7 +611,7 @@ describe("a whole run", () => {
     expect(errors.pop()).toContain("isn't installed");
     expect(await runBenchCommand(claude, deps({ findClaude: () => "/bin/claude" }))).toBe(1);
     expect(errors.pop()).toContain("never with your Claude plan");
-    const keyless = deps({ model: (options) => openModel(options, memorySecrets()) });
+    const keyless = deps({ model: async (options) => (await openModel(options, memorySecrets())).model });
     const cloud = ["--provider", "anthropic", "--model", "claude-sonnet-5-6", "--max-cost", "1"];
     await expect(runBenchCommand(cloud, keyless)).rejects.toThrow("no Anthropic key yet");
     await expect(runBenchCommand(["--model", "m", "--problem", "77"], deps())).rejects.toThrow('no problem "77"');

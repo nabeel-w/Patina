@@ -130,6 +130,11 @@ function connectionFrom(values: Values): Run["connection"] {
     if (cost === undefined) throw new UsageError(NEEDS_LIMIT);
     return { kind: "key", name: `Claude Code with ${model}`, options: { agent, model } };
   }
+  // A ChatGPT plan would run with nobody at the keyboard, which needs OpenAI's terms read first, as bench/README.md says.
+  if (provider === "chatgpt")
+    throw new UsageError(
+      "The benchmark doesn't use ChatGPT plans yet, because it runs with nobody at the keyboard. Use an OpenAI API key with --provider openai.",
+    );
   // A model whose price isn't known gets its own message here, because the limit can't be left out.
   if (isProvider(provider)) {
     if (model && !canEstimateCost(provider, model))
@@ -151,6 +156,7 @@ function connectionFrom(values: Values): Run["connection"] {
       name: `Patina's agent with ${chosen.model}`,
       options: { model: model ?? "", url: chosen.url },
     };
+  if (!isProvider(chosen.provider)) throw new UsageError(`The benchmark can't use the provider "${chosen.provider}".`);
   return {
     kind: "key",
     name: `Patina's agent with ${chosen.model} at ${PROVIDERS[chosen.provider].label}`,
@@ -270,7 +276,7 @@ const real: BenchDeps = {
       System: `${process.platform}-${process.arch}`,
     };
   },
-  model: (options) => openModel(options, keychain()),
+  model: async (options) => (await openModel(options, keychain())).model,
   findAgents: () => findAgents(),
   findClaude: () => Bun.which("claude"),
   hasKey: () => hasAnthropicKey(),
