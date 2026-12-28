@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { type CallToolResult, Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { hashText, RequirementsStore } from "@patina/requirements";
+import { readProject } from "./project-view.ts";
 
 const root = join(import.meta.dir, "../../..");
 let folder: string;
@@ -109,6 +110,10 @@ test.if(process.platform === "darwin")(
     const checked = await call("check");
     expect(text(checked)).toContain("This is about the part built with 0.5 mm voxels");
     expect(text(checked)).toMatch(/✓ Pass\s+size/);
+    // What the terminal app shows for this agent's check, from another process.
+    const view = await readProject(folder);
+    expect(view.requirements[0]).toMatchObject({ mark: "pass", label: "✓ Pass" });
+    expect(view.requirements[0]?.text).toMatch(/^size: [\d.]+ × [\d.]+ × [\d.]+ mm, at most 70 × 50 × 70 mm$/);
   },
   240_000,
 );

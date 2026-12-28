@@ -14,7 +14,7 @@ import { explain, runBuild, UsageError } from "./build.ts";
 import { readLimits } from "./project.ts";
 import { describeResults, requirementsFrom, summarise } from "./requirements.ts";
 import { describeComparison } from "./version-commands.ts";
-import { approvalOf, compareVersions, ProjectVersions } from "./versions.ts";
+import { approvalOf, compareVersions, ProjectVersions, valuesDiffer } from "./versions.ts";
 import { GeometryWorker, PatinaError } from "./worker.ts";
 
 export const MCP_USAGE = `       patina mcp [--project <folder>]  Serve Patina's tools to an agent such as Claude Code, over MCP`;
@@ -87,12 +87,7 @@ async function describeLastBuild(record: LastBuild, versions: ProjectVersions): 
   const model = await versions.currentModel().catch(() => undefined);
   if (!model || sha256(model.text) !== record.modelSha256) changed.push("the model");
   const saved = await versions.currentParameters().catch(() => undefined);
-  const known = new Set(record.parameters.map((it) => it.name));
-  const differs =
-    !saved ||
-    record.parameters.some((it) => (saved[it.name] ?? it.default) !== it.value) ||
-    Object.keys(saved).some((name) => !known.has(name));
-  if (differs) changed.push("params.json");
+  if (!saved || valuesDiffer(record.parameters, saved)) changed.push("params.json");
   const { from, voxelSizeMm, sizeMm, parameters } = record;
   return {
     from,

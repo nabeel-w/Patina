@@ -1,0 +1,299 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { RequirementResult } from "@patina/protocol";
+import { hashText, RequirementsStore } from "@patina/requirements";
+import type { ProjectView } from "@patina/tui";
+import { UsageError } from "./build.ts";
+import { readProject, watchProject } from "./project-view.ts";
+import { reviewInApp } from "./review.ts";
+import { LAST_CHECK, ProjectVersions, type RunBuild } from "./versions.ts";
+import { parseWatch } from "./watch.ts";
+
+const FILE = `material: pla-fdm
+requirements:
+  - { check: mass, max: 30, unit: g }
+  - { check: size, max: [70, 50, 70], unit: mm }
+not_covered: [Two screw holes]
+`;
+let folder: string;
+const at = (...names: string[]) => join(folder, ...names);
+
+beforeEach(async () => {
+  folder = await mkdtemp(join(tmpdir(), "patina-view-"));
+  await mkdir(at("model"));
+  await writeFile(at("model", "Part.cs"), "// part\n");
+});
+afterEach(() => rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
+
+async function approve(text: string) {
+  await writeFile(at("requirements.yaml"), text);
+  const result = await new RequirementsStore(folder).approveAsIs({ approvedBy: "user", shownTextHash: hashText(text) });
+  if (!result.ok) throw new Error(result.problem);
+}
+
+/** A worker's answer, with the mass passing or failing. */
+const build =
+  (outcome: RequirementResult["outcome"] = "pass"): RunBuild =>
+  async (params) => {
+    const [stlPath, vdbPath] = [join(params.outputFolder, "part.stl"), join(params.outputFolder, "part.vdb")];
+    await writeFile(stlPath, "solid");
+    await writeFile(vdbPath, "v".repeat(100));
+    const checks = (params.requirements?.list ?? []).map(
+      (requirement): RequirementResult => ({
+        requirement,
+        ...(requirement.check === "mass"
+          ? { outcome, values: [0.0247], unit: "kg" }
+          : { outcome: "pass", values: [60, 40, 5], unit: "mm" }),
+        explanation: "What was found.",
+        method: "Measured",
+        voxelSizeMm: params.voxelSizeMm,
+      }),
+    );
+    return {
+      result: {
+        volumeMm3: 1200,
+        bounds: { min: { x: 0, y: 0, z: 0 }, max: { x: 60, y: 40, z: 5 } },
+        voxelSizeMm: params.voxelSizeMm,
+        parameters: [{ name: "Plate", label: "Plate", default: 4, value: params.parameters.Plate ?? 4 }],
+        vdbPath,
+        stlPath,
+        timings: { compileSeconds: 0, buildSeconds: 0, measureSeconds: 0 },
+        checks,
+        log: "",
+      },
+      versions: { protocolVersion: 3, workerVersion: "0", dotnetVersion: "10", picogkVersion: "2.4.1" },
+    };
+  };
+const check = (outcome?: RequirementResult["outcome"], voxelSizeMm = 0.5) =>
+  new ProjectVersions(folder).check({ voxelSizeMm }, build(outcome));
+const notes = ({ notes }: ProjectView) => notes.map((it) => it.text).join("\n");
+const passes = (view: ProjectView) => view.requirements.filter((it) => it.mark === "pass" || /pass/i.test(it.label));
+
+test("an empty project says so", async () => {
+  const view = await readProject(folder);
+  expect(view).toMatchObject({ waiting: 0, requirements: [], versions: [] });
+  expect(notes(view)).toContain("There are no requirements yet.");
+});
+
+test("requirements without a check are listed as not checked", async () => {
+  await approve(FILE);
+  const view = await readProject(folder);
+  expect(notes(view)).toBe("You approved these requirements.\nThe part hasn't been checked yet.");
+  expect(view.requirements).toEqual([
+    { mark: "none", label: "– Not checked", text: "mass: at most 30 g" },
+    { mark: "none", label: "– Not checked", text: "size: at most 70 × 50 × 70 mm" },
+    { mark: "none", label: "– No check", text: "Two screw holes (look at it yourself)" },
+  ]);
+});
+
+test("the latest check shows each value beside its limit, and what its voxel size is worth", async () => {
+  await approve(FILE);
+  await check("fail");
+  const view = await readProject(folder);
+  expect(view.requirements.slice(0, 2)).toEqual([
+    { mark: "fail", label: "✕ Fail", text: "mass: 24.7 g, at most 30 g", detail: "What was found." },
+    { mark: "pass", label: "✓ Pass", text: "size: 60 × 40 × 5 mm, at most 70 × 50 × 70 mm" },
+  ]);
+  expect(notes(view)).toContain("Latest check, not a saved version: 0.5 mm voxels");
+  expect(notes(view)).toContain("A version needs 0.25 mm or finer to pass.");
+  await check("pass", 0.25);
+  expect(notes(await readProject(folder))).not.toContain("or finer to pass");
+});
+
+test("a number of holes is shown beside the number and size that are needed", async () => {
+  await approve(
+    "requirements:\n  - { check: through_holes, count: 4, min: 3.9, max: 4.3, unit: mm }\nnot_covered: []\n",
+  );
+  await new ProjectVersions(folder).check({ voxelSizeMm: 0.25 }, async (params) => {
+    const built = await build()(params);
+    const checks = built.result.checks.map((it) => ({ ...it, values: [4], unit: "" }));
+    return { ...built, result: { ...built.result, checks } };
+  });
+  expect((await readProject(folder)).requirements).toEqual([
+    { mark: "pass", label: "✓ Pass", text: "through_holes: 4, at least 4, from 3.9 mm to 4.3 mm" },
+  ]);
+});
+
+test.each([
+  ["the model", () => writeFile(at("model", "Part.cs"), "// another part\n")],
+  ["the parameter values", () => writeFile(at("params.json"), '{ "Plate": 6 }')],
+  ["the requirements", () => writeFile(at("requirements.yaml"), FILE.replace("30", "20"))],
+])("a check no longer counts after a change to %s", async (what, change) => {
+  await approve(FILE);
+  await check();
+  expect(passes(await readProject(folder))).toHaveLength(2);
+  await change();
+  const view = await readProject(folder);
+  expect(notes(view)).toContain(`? Out of date. Changed since the latest check: ${what}.`);
+  expect(passes(view)).toEqual([]);
+});
+
+test("a result is never shown from a file that is damaged or doesn't answer every requirement", async () => {
+  await approve(FILE);
+  await check();
+  const saved = JSON.parse(await readFile(at(LAST_CHECK), "utf8"));
+  for (const text of [
+    "{",
+    JSON.stringify({ ...saved, checks: saved.checks.slice(1) }),
+    JSON.stringify({ format: 1 }),
+  ]) {
+    await writeFile(at(LAST_CHECK), text);
+    expect(passes(await readProject(folder))).toEqual([]);
+  }
+});
+
+test("a cancelled check isn't kept", async () => {
+  await approve(FILE);
+  const stop = new AbortController();
+  await new ProjectVersions(folder)
+    .check({ voxelSizeMm: 0.5, signal: stop.signal }, async (params) => {
+      stop.abort();
+      return build()(params);
+    })
+    .catch(() => {});
+  expect(await Bun.file(at(LAST_CHECK)).exists()).toBe(false);
+});
+
+test("versions are newest first, and only a real pass says so", async () => {
+  await approve(FILE);
+  const versions = new ProjectVersions(folder);
+  await versions.save({ voxelSizeMm: 0.5, note: "First\u001b[2J\n✓ Passed" }, build());
+  await versions.save({ voxelSizeMm: 0.25, note: "Fine" }, build());
+  await versions.save({ voxelSizeMm: 0.25, note: "Forged" }, build("fail"));
+  const results = join(versions.pathOf(3), "results.json");
+  await writeFile(results, (await readFile(results, "utf8")).replace('"passed": false', '"passed": true'));
+
+  const { versions: rows } = await readProject(folder);
+  expect(rows.map((it) => [it.mark, it.label])).toEqual([
+    ["doubt", "? Not readable"],
+    ["pass", "✓ Passed"],
+    ["none", "– Not passed"],
+  ]);
+  expect(rows[2]?.text).toMatch(/^v1 {2}\S+ \S+ UTC {2}First�\[2J ✓ Passed$/);
+});
+
+test("saving a version ignores a forged check file", async () => {
+  await approve(FILE);
+  await check("pass", 0.25);
+  const saved = await new ProjectVersions(folder).save({ voxelSizeMm: 0.25 }, build("fail"));
+  expect(saved.results.verdict?.passed).toBe(false);
+  // What was saved last is also the latest check.
+  expect((await readProject(folder)).requirements[0]).toMatchObject({ label: "✕ Fail" });
+});
+
+test("counts every change that waits, with one made outside Patina, and none after the review", async () => {
+  await approve(FILE);
+  await writeFile(at("requirements.yaml"), FILE.replace("30", "40"));
+  await new RequirementsStore(folder).propose(FILE.replace("30", "50"), { proposedBy: "agent", reason: "Why" });
+  const view = await readProject(folder);
+  expect(view.waiting).toBe(2);
+  expect(notes(view)).toContain("isn't approved. No version can pass until you approve it.");
+
+  const review = await reviewInApp(folder);
+  if ("problem" in review) throw new Error(review.problem);
+  expect(review.steps.map((it) => it.title)).toEqual(["Change 1 of 2", "Proposal 2 of 2"]);
+  for (const step of review.steps) {
+    expect((await step.look()).choices).toContain("approve");
+    expect(await step.decide("approve")).toMatchObject({ approved: true });
+  }
+  expect((await readProject(folder)).waiting).toBe(0);
+  expect(await readFile(at("requirements.yaml"), "utf8")).toContain("max: 50");
+});
+
+test("the review approves only what it showed", async () => {
+  const store = new RequirementsStore(folder);
+  const proposed = await store.propose(FILE, { proposedBy: "agent", reason: "Why" });
+  if (!proposed.ok) throw new Error(proposed.problem);
+  const review = await reviewInApp(folder);
+  if ("problem" in review) throw new Error(review.problem);
+  const [step] = review.steps;
+  await step?.look();
+  const path = at(".patina/proposals", `${proposed.proposal.id}.json`);
+  await writeFile(path, (await readFile(path, "utf8")).replaceAll("max: 30", "max: 9000"));
+  expect(await step?.decide("approve")).toMatchObject({ failed: true, approved: false });
+  expect(await Bun.file(at("requirements.yaml")).exists()).toBe(false);
+});
+
+test("never goes through a link, and says so", async () => {
+  await mkdir(at("elsewhere"));
+  await symlink(at("elsewhere"), at(".patina"), "junction"); // Windows needs no special rights for this kind.
+  await writeFile(at("requirements.yaml"), FILE);
+  const view = await readProject(folder);
+  expect(notes(view)).toContain("is a link");
+  expect(view.requirements).toEqual([]);
+  expect(await reviewInApp(folder)).toMatchObject({ problem: expect.stringContaining("is a link") });
+  await check();
+  expect(await Bun.file(at("elsewhere", "last-check.json")).exists()).toBe(false);
+});
+
+test("a mistake in the requirements is shown with its line, and the versions stay", async () => {
+  await approve(FILE);
+  await new ProjectVersions(folder).save({ voxelSizeMm: 0.5 }, build());
+  await writeFile(at("requirements.yaml"), "requirements:\n  - { check: mass, max: 30, unit: parsec }\n");
+  const view = await readProject(folder);
+  expect(notes(view)).toContain("The requirements have a mistake");
+  // The review lists this change too, so the panel has to say that it waits.
+  expect(view.waiting).toBe(1);
+  expect(notes(view)).toContain("requirements.yaml isn't approved.");
+  expect(view.versions).toHaveLength(1);
+});
+
+test("watching shows the project at once, then again only after a change", async () => {
+  await approve(FILE);
+  const seen: ProjectView[] = [];
+  const stop = watchProject(folder, (view) => seen.push(view), 20);
+  const until = async (count: number) => {
+    for (const end = Date.now() + 10_000; seen.length < count && Date.now() < end; ) await Bun.sleep(10);
+    expect(seen).toHaveLength(count);
+  };
+  try {
+    await until(1);
+    await Bun.sleep(150);
+    expect(seen).toHaveLength(1);
+    await check();
+    for (const end = Date.now() + 10_000; !passes(seen.at(-1) as ProjectView).length && Date.now() < end; )
+      await Bun.sleep(10);
+    expect(passes(seen.at(-1) as ProjectView)).toHaveLength(2);
+  } finally {
+    stop();
+  }
+  await Bun.sleep(60);
+  const count = seen.length;
+  await writeFile(at("params.json"), "{}");
+  await Bun.sleep(100);
+  expect(seen).toHaveLength(count);
+});
+
+test("a check file that can't be read for a moment is read again, although nothing changed", async () => {
+  await approve(FILE);
+  await check();
+  const { lastCheck } = ProjectVersions.prototype;
+  let failures = 2;
+  ProjectVersions.prototype.lastCheck = async function () {
+    if (failures-- > 0) throw Object.assign(new Error("EBUSY: resource busy"), { code: "EBUSY" });
+    return lastCheck.call(this);
+  };
+  const seen: ProjectView[] = [];
+  const stop = watchProject(folder, (view) => seen.push(view), 20);
+  try {
+    for (const end = Date.now() + 10_000; seen.length < 2 && Date.now() < end; ) await Bun.sleep(10);
+    await Bun.sleep(100);
+  } finally {
+    stop();
+    ProjectVersions.prototype.lastCheck = lastCheck;
+  }
+  // The same trouble twice is shown once.
+  expect(seen).toHaveLength(2);
+  expect(notes(seen[0] as ProjectView)).toContain("The latest check can't be read. EBUSY");
+  expect(passes(seen[0] as ProjectView)).toEqual([]);
+  expect(passes(seen[1] as ProjectView)).toHaveLength(2);
+});
+
+test("patina watch refuses a wrong command", () => {
+  expect(parseWatch(["--project", folder, "--colours", "16"])).toEqual({ project: folder, colours: "16" });
+  expect(() => parseWatch(["--project", at("nowhere")])).toThrow("There is no folder");
+  expect(() => parseWatch(["--colours", "blue"])).toThrow(UsageError);
+  expect(() => parseWatch(["extra"])).toThrow(UsageError);
+});

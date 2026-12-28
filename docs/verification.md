@@ -42,7 +42,7 @@ This settles what the voxels hide, not what is truly at the limit. A 1.5 mm wall
 **Built**, as part of `patina save`. Code decides this when the version is saved, and keeps the verdict, with its reason, in `results.json`. A version passes only when all of these are true:
 
 - There is at least one requirement.
-- `requirements.yaml` is the file you last approved with `patina review`.
+- `requirements.yaml` is the file you last approved with `patina review`, or on the same screen in the terminal app.
 - Every requirement passed. An inconclusive or not checked result is not a pass.
 - The check ran at 0.25 mm voxels or finer, the fine voxel size in [decision 23](decisions.md). Coarser sizes are for quick looks.
 

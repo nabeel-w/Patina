@@ -1,6 +1,6 @@
 # Design
 
-> **Status:** the logo and colours are final. The screens are mock-ups. Of these, only the conversation in the [terminal app](../apps/tui/README.md) is built so far. See [what works today](../README.md#what-works-today).
+> **Status:** the logo and colours are final. The screens are mock-ups. Of these, only the [terminal app](../apps/tui/README.md) is built so far: the conversation, requirements and versions, without previews. See [what works today](../README.md#what-works-today).
 
 Patina is the film that forms on metal as it ages: copper turning green, iron turning to rust. The interface is dark and warm, and uses colour sparingly so that a failed check stands out.
 
@@ -81,6 +81,7 @@ What changes from the mock-up:
 - Borders use Seam, so rust is reserved for what matters.
 - The status bar shows the AI model in use, and cost.
 - The model's words are labelled "Agent", with a line beside them, not "Patina", so that they can't pass for a result.
+- Each result comes before the name of its requirement, in a column of its own, so that no name or note can look like a result.
 - A finished tool step isn't in Verdigris, because "done" doesn't mean that the part passed.
 
 ## Writing style

@@ -36,6 +36,7 @@ import type { AppOptions, Colours } from "@patina/tui";
 import { printable, UsageError } from "./build.ts";
 import { projectCore } from "./mcp.ts";
 import { review } from "./review.ts";
+import { appFor, parseColours } from "./watch.ts";
 
 export const CHAT_USAGE = `       patina chat --model <name> [--url <server>] [--project <folder>] [--resume [<session>]]
                                        Design a part with Patina's own agent, using a local model such as one from Ollama
@@ -62,8 +63,6 @@ export type ChatOptions = {
   /** Undefined to choose by the terminal. */
   colours: Colours | undefined;
 };
-
-const COLOURS: readonly string[] = ["full", "16", "none"] satisfies Colours[];
 
 export function parseChat(args: string[]): ChatOptions {
   let parsed: ReturnType<typeof parse>;
@@ -144,9 +143,6 @@ export function parseChat(args: string[]): ChatOptions {
         `Patina doesn't know the price of ${values.model} on ${PROVIDERS[provider].label}, so it can't keep to a cost limit. Leave out --max-cost, or pick a model whose price it knows. The token limit still applies.`,
       );
   }
-  const { colours } = values;
-  if (colours !== undefined && !COLOURS.includes(colours))
-    throw new UsageError(`--colours takes full, 16 or none, not "${colours}".`);
   return {
     project,
     model: values.model,
@@ -156,7 +152,7 @@ export function parseChat(args: string[]): ChatOptions {
     resume,
     sessions: values.sessions,
     plain: values.plain,
-    colours: colours as Colours | undefined,
+    colours: parseColours(values.colours),
   };
 }
 
@@ -358,23 +354,6 @@ const terminal: ChatDeps = {
 /** The real width, so that the review can mark every row of an agent's text, also those that would wrap. */
 const columns = () => process.stdout.columns || 80;
 
-/** "patina review" on the ordinary screen, while the app is away. Only the person at the terminal can answer it. */
-async function reviewAtTerminal(project: string, deps: ChatDeps) {
-  const lines = deps.open();
-  const reader = lineReader(lines);
-  lines.on("SIGINT", () => reader.cancel());
-  try {
-    const ask = (question: string) => {
-      reader.drop();
-      return reader.ask(question);
-    };
-    await review(project, ask, (line) => deps.write(`${line}\n`), columns());
-    await ask("\nPress Enter to go back to the conversation. ");
-  } finally {
-    lines.close();
-  }
-}
-
 export async function runChat(args: string[], deps: ChatDeps = terminal): Promise<number> {
   const options = parseChat(args);
   const store = new SessionStore(options.project);
@@ -414,24 +393,25 @@ export async function runChat(args: string[], deps: ChatDeps = terminal): Promis
     // A "dumb" terminal can't move its cursor, so nothing could be drawn there.
     if (deps.interactive && deps.app && !options.plain && process.env.TERM !== "dumb") {
       await deps.app({
-        project: options.project,
-        model: model.name,
-        intro: `${notice}${beforeYouStart(model.name, where, options.project, true)}`,
-        spent: (usage, costUnknown) => spentShort(usage, options.provider, costUnknown),
+        ...appFor(options.project),
         colours: options.colours,
-        ...(sessionId === undefined ? {} : { resume: sessionId }),
-        open: (id, onEvent) =>
-          Agent.start({
-            project: options.project,
-            core: deps.core(options.project),
-            model,
-            store,
-            onEvent,
-            ...limits,
-            ...(id === undefined ? {} : { sessionId: id }),
-          }),
-        sessions: () => store.list(),
-        review: () => reviewAtTerminal(options.project, deps),
+        chat: {
+          model: model.name,
+          intro: `${notice}${beforeYouStart(model.name, where, options.project, true)}`,
+          spent: (usage, costUnknown) => spentShort(usage, options.provider, costUnknown),
+          ...(sessionId === undefined ? {} : { resume: sessionId }),
+          open: (id, onEvent) =>
+            Agent.start({
+              project: options.project,
+              core: deps.core(options.project),
+              model,
+              store,
+              onEvent,
+              ...limits,
+              ...(id === undefined ? {} : { sessionId: id }),
+            }),
+          sessions: () => store.list(),
+        },
       });
       return 0;
     }
