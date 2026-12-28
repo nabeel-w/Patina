@@ -1,0 +1,44 @@
+namespace Patina.Solver.Tests;
+
+/// <summary>Small parts, and ways to hold and load them.</summary>
+internal static class Parts
+{
+    public static readonly ElasticMaterial Steel = new(200_000, 0.3);
+
+    public static VoxelGrid Box(int x, int y, int z, double sizeMm = 1) => Part(x, y, z, sizeMm, (_, _, _) => true);
+
+    public static VoxelGrid Part(int x, int y, int z, double sizeMm, Func<int, int, int, bool> isSolid)
+    {
+        var part = new VoxelGrid(x, y, z, sizeMm);
+        foreach (var (i, j, k) in Places(x, y, z))
+            part[i, j, k] = isSolid(i, j, k);
+        return part;
+    }
+
+    /// <summary>Every place in a box, from (0, 0, 0) up to but not including the numbers given.</summary>
+    public static IEnumerable<(int X, int Y, int Z)> Places(int x, int y, int z) =>
+        from k in Enumerable.Range(0, z)
+        from j in Enumerable.Range(0, y)
+        from i in Enumerable.Range(0, x)
+        select (i, j, k);
+
+    public static IEnumerable<Node> Nodes(VoxelGrid part) =>
+        Places(part.CountX + 1, part.CountY + 1, part.CountZ + 1).Select(it => new Node(it.X, it.Y, it.Z));
+
+    public static NodeSupport Fixed(Node node) => new(node, 0, 0, 0);
+
+    /// <summary>Shares a force over the end of a box at the highest x, as an even pressure would: less at edges and corners.</summary>
+    public static IEnumerable<NodeForce> OnEnd(VoxelGrid part, double x, double y, double z) =>
+        from node in Nodes(part)
+        where node.X == part.CountX
+        let share = Share(node.Y, part.CountY) * Share(node.Z, part.CountZ)
+        select new NodeForce(node, x * share, y * share, z * share);
+
+    private static double Share(int at, int count) => (at == 0 || at == count ? 0.5 : 1) / count;
+}
+
+/// <summary>Reports at once and on the same thread, unlike Progress.</summary>
+internal sealed class Report(Action<SolverProgress> then) : IProgress<SolverProgress>
+{
+    void IProgress<SolverProgress>.Report(SolverProgress value) => then(value);
+}

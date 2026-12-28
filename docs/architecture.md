@@ -223,7 +223,9 @@ Each result records the PicoGK version, voxel size, solver version and a hash of
 - **Restoring** brings back the model and parameters. It refuses if that would lose changes that no version has. It **never changes `requirements.yaml`**, because only the user can change a requirement. It says so when the version was made for different ones.
 - **Git.** The first save adds lines to `.gitignore` and `.gitattributes`. Voxels are left out because they are large, at 2 MB and 14 MB for the example, and `patina rebuild` puts them back. Line ending conversion is turned off for saved files, or every version would look edited on Windows.
 
-## Simulation (proposed)
+## Simulation (being built)
+
+Only the [stress solver](simulation.md#the-stress-solver) itself exists, in `Patina.Solver`, and nothing calls it yet.
 
 FEA runs in the geometry worker, next to the voxels it needs. Generated code never runs in the same process as the solver.
 

@@ -69,7 +69,8 @@ Patina closes that loop. You state what the part must do, the agent writes a Pic
 | A benchmark that gives models ten bracket problems and compares them | **Built**, as [`patina bench`](bench/README.md), on macOS. It has only been tested with stand-ins for the models, so there are no results yet. No problem can count as solved until Patina can check a safety factor |
 | ChatGPT plans for the built-in agent | **Built**, as [`patina chatgpt sign-in`](docs/agent.md#chatgpt), following OpenAI's flow for open-source apps. Tested only against a stand-in, and OpenAI may limit it to selected partners |
 | The other checks | Planned, [M1](docs/roadmap.md#m1-design-loop) |
-| FEA, and refining designs from its results | Proposed, [M2](docs/roadmap.md#m2-simulation) |
+| A stress solver that works directly on voxels | **Built**, as a [library with tests](docs/simulation.md#the-stress-solver). Nothing uses it yet |
+| Checking parts with FEA, and refining designs from its results | Planned, [M2](docs/roadmap.md#m2-simulation) |
 | Desktop app | Planned, [M3](docs/roadmap.md#m3-desktop-app) |
 
 ## Try it
@@ -113,7 +114,7 @@ macOS on Apple Silicon, Windows x64 and Linux x64. These are the platforms PicoG
 | [Architecture](docs/architecture.md) | Processes, languages, sandboxing, file formats |
 | [Agent](docs/agent.md) | The design loop, tools, and model providers |
 | [Verification](docs/verification.md) | Every check, its formula, and its limits |
-| [Simulation](docs/simulation.md) | Proposed FEA loop: solvers, materials, loads and results |
+| [Simulation](docs/simulation.md) | The FEA loop, partly built: solvers, materials, loads and results |
 | [Design](docs/design.md) | Logo, colours, screens and terminal layout |
 | [Roadmap](docs/roadmap.md) | Milestones and what finishes each one |
 | [Landscape](docs/landscape.md) | Similar projects and what we learned from them |

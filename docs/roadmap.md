@@ -26,7 +26,7 @@ Three epics:
 
 Epic: [#5](https://github.com/nabeel-w/Patina/issues/5)
 
-**Proposed.** Patina runs FEA on each design and uses the results to improve it. The full plan is in [simulation](simulation.md).
+**Started.** Patina runs FEA on each design and uses the results to improve it. The full plan is in [simulation](simulation.md).
 
 1. **Solve.** Stress and heat on voxels, with loads and supports from named regions.
 2. **Prove.** Validation cases, the two-resolution test and inconclusive results. Nothing after this step starts until it passes.

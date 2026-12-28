@@ -87,6 +87,7 @@ Use only the headings you need, in this order:
 - `patina watch` shows the same while another agent, such as your own Claude Code, works on the project. It says when a change waits for you, and lets you approve or reject it (#39).
 - Type `/concerns` in `patina chat` to have the model look for gaps in the design, such as a missing load, another material than you asked for, or a requirement that is missing. It gives a reason for each. It is only an opinion, and can't change a result or a limit. `patina bench reviewer` measures how many planted gaps a model notices (#37).
 - `patina bench` gives an AI model ten bracket problems with nobody at the keyboard, saves every try, and reports what passed, false passes, checks, time and cost. `patina bench compare` puts two runs side by side. It works with local models, your own API key, Codex, and Claude Code with an API key, on macOS (#40).
+- A stress solver that works directly on voxels, as a library with tests. No command uses it yet (#42).
 
 ### Fixed
 

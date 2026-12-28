@@ -1,0 +1,61 @@
+namespace Patina.Solver;
+
+/// <summary>What a stress solver is given. Lengths are in mm, forces in N and stresses in MPa.</summary>
+/// <param name="Supports">Nodes that can't move freely. A direction may be given once for each node.</param>
+/// <param name="Forces">Forces on nodes. Several on one node are added up.</param>
+public sealed record StressProblem(
+    VoxelGrid Part, ElasticMaterial Material, IReadOnlyList<NodeSupport> Supports, IReadOnlyList<NodeForce> Forces);
+
+/// <summary>A material that behaves the same in every direction, and springs back when it is unloaded.</summary>
+public sealed record ElasticMaterial(double YoungsModulusMPa, double PoissonsRatio);
+
+/// <summary>The number of a node in each direction. See <see cref="VoxelGrid"/>.</summary>
+public readonly record struct Node(int X, int Y, int Z)
+{
+    public override string ToString() => $"({X}, {Y}, {Z})";
+}
+
+/// <summary>Holds a node in some directions. Null leaves it free, 0 holds it still, and another value moves it that far.</summary>
+public readonly record struct NodeSupport(Node Node, double? XMm, double? YMm, double? ZMm);
+
+public readonly record struct NodeForce(Node Node, double XN, double YN, double ZN);
+
+/// <param name="Tolerance">
+/// It stops when the forces that aren't balanced yet are this share of the load, counting what the supports push back with. In
+/// long, thin parts rounding alone leaves more, and up to <see cref="VoxelStressSolver.MostUnbalanced"/> is then accepted. This
+/// isn't the error of the stress, which mostly comes from the voxels.
+/// </param>
+/// <param name="MostIterations">It gives up after this many.</param>
+/// <param name="MostBytes">It doesn't start if it would need more memory than this. Null sets no limit.</param>
+/// <param name="Threads">Null uses every processor. The answer is the same for any number.</param>
+public sealed record SolverOptions(
+    double Tolerance = 1e-8, int MostIterations = 50_000, long? MostBytes = null, int? Threads = null);
+
+/// <summary>How far a run is.</summary>
+/// <param name="Share">From 0 to 1. A rough guess, because the last steps can be slower or faster than the first.</param>
+public readonly record struct SolverProgress(int Iteration, double Unbalanced, double Share);
+
+/// <summary>What a run would need. The memory leaves out the <see cref="VoxelGrid"/>, which exists already.</summary>
+public sealed record SolverEstimate(int Elements, int Nodes, long Bytes);
+
+/// <summary>A stress solver. Another one can take its place without changes to what uses it.</summary>
+public interface IStressSolver
+{
+    string Name { get; }
+
+    string Version { get; }
+
+    /// <summary>Counts the elements and the memory. Takes far less time and memory than a run.</summary>
+    SolverEstimate Estimate(VoxelGrid part);
+
+    /// <summary>
+    /// Throws <see cref="SolverException"/> if there is no answer to trust, and <see cref="OperationCanceledException"/> if it
+    /// was cancelled.
+    /// </summary>
+    StressSolution Solve(
+        StressProblem problem, SolverOptions? options = null, IProgress<SolverProgress>? progress = null,
+        CancellationToken cancel = default);
+}
+
+/// <summary>The solver has no answer. This says nothing about the design. The message is written for the user.</summary>
+public sealed class SolverException(string message) : Exception(message);
