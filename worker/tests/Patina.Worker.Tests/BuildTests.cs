@@ -34,10 +34,11 @@ public class BuildTests
 
         Assert.Equal((5, 5), (normal.Parameters[0].Default, normal.Parameters[0].Value));
         Assert.Equal((5, 6), (thicker.Parameters[0].Default, thicker.Parameters[0].Value));
-        Assert.Equal(["Plate", "Cell", "Wall"], normal.Parameters.Select(it => it.Name));
-        Assert.Equal(1.6, normal.Parameters[2].Default);
+        Assert.Equal(["Plate", "Hole", "Cell", "Wall"], normal.Parameters.Select(it => it.Name));
+        Assert.Equal(1.6, normal.Parameters[3].Default);
+        Assert.Equal(["bolt_holes", "load_face"], normal.Regions.Select(it => it.Name));
         // Exact volume of two t mm plates sharing an edge is 40 (60 t + t (60 - t)). The web between them is 40 (35 - t)²,
-        // partly filled by the lattice. The share it fills is the same for both, so the first build predicts the second.
+        // partly filled by the lattice. The two holes take away less than 0.6% together, so they are left out. The share it fills is the same for both, so the first build predicts the second.
         static double Plates(double t) => 40 * (60 * t + t * (60 - t));
         static double Web(double t) => 40 * (35 - t) * (35 - t);
         var filled = (normal.VolumeMm3 - Plates(5)) / Web(5);
@@ -73,6 +74,10 @@ public class BuildTests
     [InlineData("[MaxSize(1, 1, 1)] class A : IDesign { [Param(\"X\", Min = 5)] public float X = 1; public Voxels Build(Library l) => null; }", "PATINA004", "outside")]
     [InlineData("[MaxSize(1, 1, 1)] class A : IDesign { [Param(\"X\")] float X = 1; public Voxels Build(Library l) => null; }", "PATINA004", "public")]
     [InlineData("class A : IDesign { public Voxels Build(Library l) => null; }", "PATINA005", "[MaxSize(60, 40, 60)]")]
+    [InlineData("[MaxSize(1, 1, 1)] class A : IDesign { public Regions Regions = new(); public Voxels Build(Library l) => null; }", "PATINA007", "public Regions Regions { get; } = new();")]
+    [InlineData("[MaxSize(1, 1, 1)] class A : IDesign { Regions Regions { get; } = new(); public Voxels Build(Library l) => null; }", "PATINA007", "can't see these regions")]
+    [InlineData("[MaxSize(1, 1, 1)] class A : IDesign { public Regions Places { get; } = new(); public Voxels Build(Library l) => null; }", "PATINA007", "can't see these regions")]
+    [InlineData("[MaxSize(1, 1, 1)] class A : IDesign { public Voxels Build(Library l) { var it = new Regions(); return null; } }", "PATINA007", "can't see these regions")]
     [InlineData("[MaxSize(10, 0, 10)] class A : IDesign { public Voxels Build(Library l) => null; }", "PATINA005", "largest box")]
     public void Models_that_break_the_rules_are_explained(string source, string code, string expected)
     {

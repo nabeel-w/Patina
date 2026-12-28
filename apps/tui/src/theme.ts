@@ -28,6 +28,10 @@ const PALETTE = {
   pass: ["#5DAE98", 10],
   fail: ["#EF5B5B", 9],
   warning: ["#D9A441", 11],
+  /** docs/design.md: the logo's own colours, used for nothing else. Its verdigris is deeper than a pass. */
+  logoRust: ["#E06C36", 3],
+  logoCore: ["#F2E6D5", 15],
+  logoVerdigris: ["#4F9E89", 6],
 } as const satisfies Record<string, readonly [string, number | undefined]>;
 
 export type Theme = Record<keyof typeof PALETTE, RGBA>;

@@ -31,7 +31,7 @@ not_covered:                      # optional
 - Every limit has a `unit`, except a safety factor, which is a plain number.
 - `source` is optional free text on loads, supports and requirements, saying where a value came from.
 - `not_covered` lists what the part needs that no check looks at, such as where the holes are, one short line each. It never changes a result. `patina check`, `patina save` and the `check` tool repeat it, so that nobody forgets to look. An agent must give it when it proposes a file, as a list or as `[]`.
-- Regions and materials are names only. A material is referred to by its id in the [material list](../../worker/src/Patina.Checks/Materials/materials.yaml). When the model's regions or the material ids are passed in, unknown names are errors, with the closest real names suggested.
+- Regions and materials are names only. A model has to mark every region that the file names, or `patina check` and `patina save` stop. A region's name has at most 64 characters. A material is referred to by its id in the [material list](../../worker/src/Patina.Checks/Materials/materials.yaml). When the model's regions or the material ids are passed in, unknown names are errors, with the closest real names suggested.
 
 ### Checks
 

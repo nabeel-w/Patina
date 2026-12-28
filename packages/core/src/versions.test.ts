@@ -39,6 +39,15 @@ const answer = (requirements?: Requirements): RequirementResult[] =>
     voxelSizeMm: 0.5,
   }));
 
+/** The model marks its top, which gets smaller as the plate gets thicker. */
+const marked = (plate: number) => [
+  {
+    name: "load_face",
+    areaMm2: 2400 - plate,
+    bounds: { min: { x: 0, y: 0, z: plate }, max: { x: 60, y: 40, z: plate } },
+  },
+];
+
 /** The "part" depends on the model and its two parameters, as a real one would. */
 const build: RunBuild = async ({ modelPath, outputFolder, voxelSizeMm, parameters, requirements }) => {
   const defaults = { Plate: 5, Wall: 1.6 };
@@ -61,6 +70,7 @@ const build: RunBuild = async ({ modelPath, outputFolder, voxelSizeMm, parameter
       vdbPath,
       stlPath,
       timings: { compileSeconds: 0, buildSeconds: 0, measureSeconds: 0 },
+      regions: marked(plate),
       checks: answer(requirements),
       log: "",
     },
@@ -437,6 +447,7 @@ test("compares two versions", async () => {
     parameters: [{ name: "Plate", from: 5, to: 6 }],
     volumeMm3: { from: 500, to: 600 },
     sizeMm: { from: [60, 40, 5], to: [60, 40, 6] },
+    regions: [{ name: "load_face", from: marked(5)[0], to: marked(6)[0] }],
     notComparable: ["Voxel size in mm: 0.5 and 0.25"],
   });
   expect(compareVersions(first, first).notComparable).toEqual([]);
@@ -454,6 +465,7 @@ test("a rebuild says what came out differently, and puts missing voxels back whe
   expect(differences).toEqual([
     "The surface is different.",
     "The volume is 650 mm³ instead of 600 mm³.",
+    "The regions that the model marks are different.",
     "PicoGK is 2.5.0. The version was saved with 2.4.1.",
   ]);
   expect(existsSync(at("versions/0001/part.vdb"))).toBe(false);

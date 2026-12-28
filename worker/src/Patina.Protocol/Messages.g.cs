@@ -9,7 +9,7 @@ namespace Patina.Protocol;
 
 public static class ProtocolVersion
 {
-    public const int Current = 7;
+    public const int Current = 8;
 }
 
 public static class Methods
@@ -137,6 +137,10 @@ public sealed record Requirements
 
     [JsonPropertyName("list")]
     public required IReadOnlyList<Requirement> List { get; init; }
+
+    [JsonPropertyName("regions")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? Regions { get; init; }
 }
 
 /// <summary>Only <c>pass</c> means that a requirement is met. <c>not_checked</c> means that Patina has no check for it yet.</summary>
@@ -272,6 +276,19 @@ public sealed record Timings
     public required double MeasureSeconds { get; init; }
 }
 
+/// <summary>The part's surface inside a shape that the model marked. The model gives the name and the shape, and the worker measures it.</summary>
+public sealed record Region
+{
+    [JsonPropertyName("name")]
+    public required string Name { get; init; }
+
+    [JsonPropertyName("areaMm2")]
+    public required double AreaMm2 { get; init; }
+
+    [JsonPropertyName("bounds")]
+    public required Bounds Bounds { get; init; }
+}
+
 /// <summary>Measured by the worker from the saved voxels, never reported by the model.</summary>
 public sealed record BuildResult
 {
@@ -295,6 +312,9 @@ public sealed record BuildResult
 
     [JsonPropertyName("timings")]
     public required Timings Timings { get; init; }
+
+    [JsonPropertyName("regions")]
+    public required IReadOnlyList<Region> Regions { get; init; }
 
     [JsonPropertyName("checks")]
     public required IReadOnlyList<RequirementResult> Checks { get; init; }
@@ -512,6 +532,9 @@ public enum FailureKind
 
     [JsonStringEnumMemberName("invalid_output")]
     InvalidOutput,
+
+    [JsonStringEnumMemberName("missing_region")]
+    MissingRegion,
 
     [JsonStringEnumMemberName("sandbox_unavailable")]
     SandboxUnavailable,

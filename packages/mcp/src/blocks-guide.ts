@@ -1,0 +1,50 @@
+// What read_docs tells an agent about Patina's building blocks and regions (#20, #21). A test compares it with the C# code in
+// worker/src/Patina.Sdk, so it can't fall behind.
+
+export const BLOCKS_GUIDE = `Building blocks for models. Use these before writing your own shapes: their sizes are tested, and they know their own faces.
+Each is in Patina.Sdk, needs no "using" beyond "using Patina.Sdk;", and gives a Voxels when you call Build(lib). Sizes are in mm.
+Walls need at least 3 voxels, so 1.5 mm at 0.5 mm voxels. A size outside the valid range stops the build and says what to change.
+
+- new Plate(Vector3 min, Vector3 max) { CornerRadius = 0 }
+  A box. CornerRadius rounds the four corners of its two largest faces, up to half the shorter side.
+  Face(lib, direction): one flat face, where direction is an axis such as Vector3.UnitZ for the top.
+- new BoltHole(Vector3 start, Vector3 axis, float diameter, float length) { Teardrop = false, TeardropAngle = 50, Past = 0 }
+  A round hole to subtract. It cuts a little past both ends. Give length the full thickness that it goes through.
+  Teardrop gives a hole on its side a pointed top, which prints without supports. TeardropAngle is from 40 to 80.
+  Past makes it reach further past both ends. If a face isn't square to the hole, use half the diameter × tan(slant) or more.
+  Wall(lib): the wall of the hole.
+- new Boss(Vector3 foot, Vector3 axis, float diameter, float height) { Hole = 0, Root = 1 }
+  A round post. Hole is the diameter of a hole down its middle, of at least 3 voxels, which ends at the foot.
+  End(lib): its flat end. Side(lib): its round outside.
+- new Rib(Vector3 corner, Vector3 first, Vector3 second, float thickness) { Root = 1 }
+  A triangle between two square faces. first and second go from the corner to its two ends, and corner is in the middle of
+  its thickness. For a shelf printed level, make the sloping edge at least as steep as the overhang limit.
+  Edge(lib): the sloping face.
+- new Fillet(Vector3 start, Vector3 edge, Vector3 first, Vector3 second, float radius) { Root = 1 }
+  Rounds an inside edge. edge runs from start to the other end. first and second point away from it along the two faces.
+  Don't use it to support an overhang: it is level at the top.
+  Curve(lib): the rounded face.
+- new GyroidInfill(float cell, float wall) { Origin = Vector3.Zero }
+  Fill(shape) gives a gyroid inside any shape. wall is at most 0.35 of cell. It can leave loose pieces and sealed pockets, so
+  let the shape reach 1 mm into solid material, and check single_body and trapped_powder.
+- new GyroidBlock(Vector3 min, Vector3 max, float cell, float wall) { Rim = 2, Drain = 2, DrainAxis = 0 }
+  A box of gyroid with a solid rim and holes that let powder out. Drain is their diameter. DrainAxis is 0, 1 or 2 for x, y or z.
+  Face(lib, direction): one face of the rim.
+- new BeamLattice(Vector3 min, Vector3 max, float cell, float beam) { Angle = 50 }
+  A box of crossed round beams, open everywhere. beam is at most 0.35 of cell. Angle is the least angle to the build plate,
+  from 20 to 75. One cell is about cell × 1.41 × tan(Angle) high, and at least one has to fit.
+  Face(lib, direction): the ends of the beams in one face.
+
+Root is how far a block reaches into the parts it stands on, so that they join. Keep it below their thickness.
+
+Regions are named places on the part, which loads, supports and limits in requirements.yaml refer to:
+
+  public Regions Regions { get; } = new();              // in the class, exactly like this, or the marks are lost
+  ...
+  Regions.Mark("bolt_holes", hole.Wall(lib));           // in Build. The same name again adds to it.
+  Regions.Mark("load_face", plate.Face(lib, Vector3.UnitZ));
+
+- Mark every region that requirements.yaml names, where the user means it to be. A check fails to start without them.
+- A region is the part's final surface inside the shape you give. Your own shape has to reach a little to both sides of the
+  surface. Patina measures the area and position itself and shows the user both, and any change between versions.
+- Keep a region the same place when you change the design. If it has to get smaller or move, tell the user.`;

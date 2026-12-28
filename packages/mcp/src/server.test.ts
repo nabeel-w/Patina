@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/client";
 import { type CallToolResult, InMemoryTransport } from "@modelcontextprotocol/server";
 import { checks, hashText, RequirementsStore } from "@patina/requirements";
+import { BLOCKS_GUIDE } from "./blocks-guide.ts";
 import {
   type BuildRequest,
   type Built,
@@ -44,6 +45,7 @@ const CHECKED: Checked = {
   notes: [],
   outcomes: ["fail"],
   notCovered: [],
+  regions: ["load_face: 2400.0 mm² around (30.0, 20.0, 5.0)"],
   log: "",
 };
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
@@ -57,6 +59,7 @@ const built: Built = {
   seconds: 2.345,
   stlPath: "/project/.patina/last-build.stl",
   parameters: [{ name: "Thickness", value: 6 }],
+  regions: ["load_face: 2400.0 mm² around (30.0, 20.0, 5.0)"],
   log: "",
 };
 
@@ -891,7 +894,7 @@ describe("build", () => {
       codes: ["PATINA005"],
     });
     const { text } = await call("build");
-    expect(text).toContain("Next: follow the rules for IDesign, [MaxSize] and [Param]");
+    expect(text).toContain("Next: follow the rules for IDesign, [MaxSize], [Param] and Regions");
   });
 
   test("gives the usual advice for a bad value when params.json is empty", async () => {
@@ -989,6 +992,82 @@ describe("compare", () => {
   test("refuses version numbers that can't exist", async () => {
     expect((await call("compare", { from: 0, to: 1 })).isError).toBe(true);
     expect((await call("compare", { from: 1.5, to: 2 })).isError).toBe(true);
+  });
+});
+
+describe("blocks and regions", () => {
+  const sdk = join(import.meta.dir, "../../../worker/src/Patina.Sdk");
+  const source = (name: string) => readFileSync(join(sdk, `${name}.cs`), "utf8");
+  const blocks = readdirSync(sdk)
+    .filter((file) => file.endsWith(".cs"))
+    .map((file) => file.slice(0, -3))
+    .filter((name) => /public (Voxels|Regions) (Build|Fill)\(/.test(source(name)) && name !== "IDesign")
+    .sort();
+
+  test("the guide lists every block exactly as the C# code has it", () => {
+    expect(blocks).toEqual([
+      "BeamLattice",
+      "BoltHole",
+      "Boss",
+      "Fillet",
+      "GyroidBlock",
+      "GyroidInfill",
+      "Plate",
+      "Rib",
+    ]);
+    for (const name of blocks) {
+      const code = source(name);
+      const [, sizes] = new RegExp(`public sealed class ${name}\\(([^)]*)\\)`).exec(code) ?? [];
+      const about = BLOCKS_GUIDE.split("\n- new ").find((it) => it.startsWith(`${name}(`)) ?? "";
+      expect(about).toStartWith(`${name}(${sizes})`);
+      const options = [...code.matchAll(/^ {4}public \S+ (\w+) \{ get; init; \}/gm)].map((it) => it[1]);
+      const named = /^[^\n]*\) \{ (.*) \}/.exec(about)?.[1] ?? "";
+      expect(
+        named
+          .split(", ")
+          .map((it) => it.split(" = ")[0])
+          .filter(Boolean)
+          .sort(),
+      ).toEqual(options.sort() as string[]);
+      const parts = [...code.matchAll(/^ {4}public Voxels (\w+)\(/gm)]
+        .map((it) => it[1])
+        .filter((it) => it !== "Build");
+      for (const part of parts) expect(about).toContain(`${part}(`);
+    }
+  });
+
+  test("the guide has the limits of the C# code", () => {
+    expect(source("Solid")).toContain("LeastVoxelsAcross = 3;");
+    expect(source("GyroidSurface")).toContain("MostWall = 0.35f;");
+    expect(source("BeamLattice")).toContain("MostBeam = 0.35f;");
+    expect(source("BeamLattice")).toContain("Angle is >= 20 and <= 75");
+    expect(source("BeamLattice")).toContain("Angle { get; init; } = 50;");
+    expect(source("BoltHole")).toContain("TeardropAngle is >= 40 and <= 80");
+    expect(source("BoltHole")).toContain("TeardropAngle { get; init; } = 50;");
+  });
+
+  test("read_docs finds the blocks, and keeps what PicoGK has too", async () => {
+    for (const query of ["blocks", "building blocks", "bolt hole", "fillet", "regions", "teardrop"])
+      expect((await call("read_docs", { query })).text).toStartWith("Building blocks for models.");
+    expect((await call("read_docs", { query: "blocks" })).text).not.toContain("In the PicoGK reference:");
+    for (const query of ["offset voxels", "beam", "lattice"])
+      expect((await call("read_docs", { query })).text).not.toContain("Building blocks for models.");
+    expect((await call("read_docs", { query: "lattice" })).text).toContain('ask for "blocks"');
+    expect((await call("read_docs", { query: "offset voxels" })).text).not.toContain('ask for "blocks"');
+  });
+
+  test("shows the regions after a build and a check", async () => {
+    core.next = async () => built;
+    expect((await call("build")).text).toContain("Region      load_face: 2400.0 mm² around (30.0, 20.0, 5.0)");
+    expect((await call("check")).text).toContain("- load_face: 2400.0 mm² around (30.0, 20.0, 5.0)");
+  });
+
+  test("says what to do when a region isn't marked", async () => {
+    core.next = async () => ({ ok: false, message: "The model doesn't mark it.", kind: "missing_region", codes: [] });
+    const { text, isError } = await call("build");
+    expect(isError).toBe(true);
+    expect(text).toContain("correct the marks in Build as the message says");
+    expect(text).toContain("Don't mark some other place");
   });
 });
 

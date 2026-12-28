@@ -27,6 +27,10 @@ Use only the headings you need, in this order:
 
 ### Added
 
+- The terminal app opens on the Patina logo, shows the model's Markdown formatted, lists every command in a searchable Ctrl+K menu with hints for slash commands, brings back earlier messages with Up, and shows which tool is running (#171, #174, #175, #176).
+- `patina chat` with no `--model` lets you pick a local model, a cloud model for each key, or your ChatGPT plan from a list, and `/model` changes the model during a conversation. The next conversation starts with the model you picked last (#172).
+- The terminal app can show the last part built, as an image in terminals that can show one and in block characters elsewhere, with Ctrl+G or `/view` (#173).
+- Saved versions can be opened in the terminal app, with their results and what changed from the version before, with Ctrl+Y or `/versions` (#177).
 - Product, architecture, agent, verification and design documents, with a roadmap from M0 to M5.
 - Logo, colour palette, and mock-ups for the desktop and terminal apps.
 - Contribution guide, issue forms, and guides for coding agents.
@@ -57,6 +61,8 @@ Use only the headings you need, in this order:
 - `patina check` can check that a part has its round through holes, with `through_holes`, a count and the smallest and largest diameter. It lists the size and position of each, but doesn't check where they are. A part that lost a screw hole now fails instead of passing (#145).
 - `patina check` and `patina save` build again with smaller voxels when that could settle an inconclusive result, up to twice and within the project's limits. The part that was checked is the part that is saved. With `--voxel` they use exactly that size (#122). The agent's `check` tool does the same, shows its progress, and gives a next step that fits why it stopped (#151).
 - `patina check` and `patina save` run the overhang and trapped powder checks. `strip_mm` and `bridge_mm` in `requirements.yaml` set how wide a flat strip may still be, 0.5 mm and 2 mm if you leave them out. An overhang limit of 0° is now refused, because every part would meet it (#135).
+- Models can use building blocks for plates, bolt holes, bosses, ribs, fillets, gyroid infill and a beam lattice. Each has a tested size and says what to change when a size can't work. Agents find them with `read_docs "blocks"` (#21).
+- Models can name places on the part, such as `bolt_holes` or `load_face`. `patina build`, `check` and `save` show the measured area and position of each, and `patina compare` shows how they changed. If `requirements.yaml` names a region that the model doesn't mark, `patina check` and `patina save` now stop and say which, also for projects made earlier (#20).
 - Release workflow that builds, checksums and publishes assets when a version is tagged.
 - `requirements.yaml` is read and validated, with the line and a suggested fix for each mistake, units converted in one place, and agent proposals kept apart until the user approves them (#19).
 - Ten bracket problems for the benchmark, from easy to hard, two of which can't be solved as stated. Every load, limit and material value has a source or a hand calculation (#41).

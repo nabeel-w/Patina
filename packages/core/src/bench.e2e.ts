@@ -33,7 +33,10 @@ test("the command refuses, before anything starts, where Patina can't build", as
 test.if(process.platform === "darwin")(
   "a try with the example bracket is built, judged by Patina and built again with finer voxels",
   async () => {
-    const code = readFileSync(join(root, "examples/bracket/model/Bracket.cs"), "utf8");
+    // The example marks its regions under other names than problem 01 uses.
+    const code = readFileSync(join(root, "examples/bracket/model/Bracket.cs"), "utf8")
+      .replace('"load_face"', '"shelf_face"')
+      .replace('"bolt_holes"', '"wall_holes"');
     const reply = (text: string, name?: string, input: Record<string, unknown> = {}): Reply => ({
       text,
       toolCalls: name ? [{ id: name, name, input }] : [],

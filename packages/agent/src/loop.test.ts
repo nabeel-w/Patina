@@ -44,6 +44,7 @@ function fakeCore(masses: number[]): Core & { checks: number; notCovered: string
         seconds: 0,
         stlPath: "part.stl",
         parameters: [],
+        regions: [],
         log: "",
       };
     },
@@ -59,6 +60,7 @@ function fakeCore(masses: number[]): Core & { checks: number; notCovered: string
         results: [result],
         notes: [],
         notCovered: core.notCovered,
+        regions: [],
         log: "",
       };
     },

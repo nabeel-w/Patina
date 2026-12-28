@@ -23,7 +23,7 @@ public sealed class PicoGKPart : IPrintablePart
         var library = new Library(voxelSizeMm);
         try
         {
-            var file = new OpenVdbFile(library, vdbPath);
+            using var file = new OpenVdbFile(library, vdbPath);
             if (file.nFieldCount() != 1 || file.eFieldType(0) != OpenVdbFile.EFieldType.Voxels)
                 throw new PartException("The voxel file must contain exactly one part.");
             var voxels = file.voxGet(0);
@@ -55,6 +55,37 @@ public sealed class PicoGKPart : IPrintablePart
             throw new PartException("The part is empty.");
         var bounds = Surface.oBoundingBox();
         return new PartSize(SurfaceVolume(bounds.vecCenter()), bounds.vecMin, bounds.vecMax);
+    }
+
+    /// <summary>
+    /// Measures the regions in a file that the model saved, in its order. A region without any of the part's surface has no area.
+    /// </summary>
+    public IReadOnlyList<PartRegion> FindRegions(string vdbPath)
+    {
+        var regions = RegionFile.Read(_library, vdbPath);
+        var found = new (double Area, Vector3 Min, Vector3 Max)[regions.Count];
+        Array.Fill(found, (0, new(float.PositiveInfinity), new(float.NegativeInfinity)));
+        // Asking for one point is slow, and most regions are small.
+        var boxes = regions.Select(it => it.Where.oCalculateBoundingBox()).ToArray();
+        var count = Surface.nTriangleCount();
+        for (var i = 0; i < count; i++)
+        {
+            Surface.GetTriangle(i, out var a, out var b, out var c);
+            var middle = (a + b + c) / 3;
+            for (var r = 0; r < found.Length; r++)
+            {
+                var (min, max) = (boxes[r].vecMin, boxes[r].vecMax);
+                if (Vector3.Min(middle, min) != min || Vector3.Max(middle, max) != max || !regions[r].Where.bIsInside(middle))
+                    continue;
+                found[r] = (
+                    found[r].Area + (Vector3.Cross(b - a, c - a).Length() / 2),
+                    Vector3.Min(found[r].Min, Vector3.Min(a, Vector3.Min(b, c))),
+                    Vector3.Max(found[r].Max, Vector3.Max(a, Vector3.Max(b, c))));
+            }
+        }
+        return [.. regions.Zip(found, (region, it) => it.Area > 0
+            ? new PartRegion(region.Name, it.Area, it.Min, it.Max)
+            : new PartRegion(region.Name, 0, Vector3.Zero, Vector3.Zero))];
     }
 
     /// <summary>

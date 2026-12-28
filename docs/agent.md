@@ -47,7 +47,7 @@ Other agents, such as your own Claude Code, have no `/concerns`, because Patina 
 | Tool | What it does |
 | --- | --- |
 | `read_project` | Returns the model, its saved parameters and the requirements, with whether you approved them |
-| `read_docs` | Searches bundled PicoGK and ShapeKernel references |
+| `read_docs` | Searches the bundled PicoGK reference, and explains models, building blocks, regions and requirements |
 | `estimate` | Runs a formula from the verification library |
 | `propose_requirements` | Suggests changes to the requirements, which need your approval |
 | `write_model` | Creates or edits model code. To replace a whole model, the agent must give the revision it read |
@@ -61,12 +61,12 @@ The same tools are offered over MCP, which is how Claude Code uses them.
 
 ## Helping models write PicoGK code
 
-PicoGK is a small, specialised library, so we expect models to invent methods that don't exist. Four defences. The first three are built in [packages/reference](../packages/reference/README.md), and `patina build` adds its suggestions under compile errors:
+PicoGK is a small, specialised library, so we expect models to invent methods that don't exist. Four defences. All are built, the first three in [packages/reference](../packages/reference/README.md), and `patina build` adds its suggestions under compile errors:
 
 - **A compact API reference** generated from the installed PicoGK package, so it always matches the version in use
 - **Working examples** for common patterns, each compiled in our own tests
 - **Compiler errors** returned with the closest real method names
-- **Building blocks** such as plates, bolt holes, ribs, gyroid infill and channels, so that most parts need little raw geometry code
+- **[Building blocks](architecture.md#building-blocks)** such as plates, bolt holes, ribs and gyroid infill, so that most parts need little raw geometry code
 
 ### What a model can use
 
@@ -217,6 +217,7 @@ Not tested yet: a design from a request to a checked part with either agent, whi
 
 ```sh
 ollama pull qwen3
+bun run patina chat --project /path/to/project                  # pick the model from a list
 bun run patina chat --model qwen3 --project /path/to/project
 bun run patina chat --sessions --project /path/to/project       # the saved conversations
 bun run patina chat --model qwen3 --plain --project /path/to/project    # lines of text only
@@ -228,6 +229,7 @@ bun run patina keys list                    # which providers have a key, never 
 bun run patina keys remove anthropic
 ```
 
+- **Picking the model.** Without `--model`, the app lists the models Ollama has, the cloud models for each key added with `patina keys set`, with their prices where Patina knows them, and your ChatGPT plan once you're signed in. `/model` or Ctrl+O changes the model during a conversation, which carries on as `--resume` does. The next conversation starts with the model picked last. That is kept with the keys, not in the project, because a project can come from someone else and must not choose where messages go. Lines of text (`--plain`) still need `--model`.
 - **The same tools as other agents.** It uses Patina's own MCP server, in the same process, so every rule that the tools enforce holds.
 - **Code decides when to stop**, as [the loop](#the-loop) describes. The limits are in [packages/agent](../packages/agent/README.md).
 - **You approve requirements** by typing `/review`, or with Ctrl+R in the app. The model can't do either.

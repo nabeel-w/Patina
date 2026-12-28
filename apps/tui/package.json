@@ -6,6 +6,7 @@
   "exports": "./src/index.ts",
   "dependencies": {
     "@opentui/core": "0.8.0",
-    "@patina/agent": "workspace:*"
+    "@patina/agent": "workspace:*",
+    "marked": "17.0.1"
   }
 }

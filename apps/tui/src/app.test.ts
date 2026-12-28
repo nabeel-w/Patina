@@ -2,7 +2,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { createTestRenderer, type TestRendererSetup } from "@opentui/core/testing";
 import type { AgentEvent, Message, SessionInfo, Stop } from "@patina/agent";
-import { type AppAgent, type AppOptions, type Chat, runApp } from "./app.ts";
+import { type AppAgent, type AppOptions, type Chat, type ModelChoice, runApp } from "./app.ts";
+import { TAGLINE } from "./banner.ts";
+import { logoCells } from "./logo.ts";
 import type { ProjectView, Review, ReviewStep } from "./project.ts";
 import { type Colours, chooseColours } from "./theme.ts";
 
@@ -22,7 +24,12 @@ afterEach(async () => {
 const empty: ProjectView = { waiting: 0, notes: [], requirements: [], versions: [] };
 const nothing: Review = { steps: [], afterApproval: "" };
 
-type Extra = Partial<Pick<AppOptions, "review" | "colours"> & Pick<Chat, "sessions" | "resume">> & {
+type Extra = Partial<
+  Pick<AppOptions, "review" | "colours"> & Pick<Chat, "sessions" | "resume" | "models" | "useModel">
+> & {
+  /** As "patina chat" opens it without --model, to pick one from the list. */
+  noModel?: boolean;
+  version?: AppOptions["version"];
   view?: ProjectView;
   /** As "patina watch" opens it. */
   watchOnly?: boolean;
@@ -33,7 +40,19 @@ type Extra = Partial<Pick<AppOptions, "review" | "colours"> & Pick<Chat, "sessio
 };
 
 async function app(send: Send = async () => answered, extra: Extra = {}) {
-  const { width = 100, height = 30, saved = {}, view, watchOnly, review, colours, concerns, ...chat } = extra;
+  const {
+    width = 100,
+    height = 30,
+    saved = {},
+    view,
+    watchOnly,
+    review,
+    colours,
+    noModel,
+    version,
+    concerns,
+    ...chat
+  } = extra;
   screen = await createTestRenderer({ width, height, exitOnCtrlC: false });
   const sent: string[] = [];
   const closed: number[] = [];
@@ -42,6 +61,8 @@ async function app(send: Send = async () => answered, extra: Extra = {}) {
   const open = async (session: number | undefined, emit: (event: AgentEvent) => void): Promise<AppAgent> => {
     if (session !== undefined && !saved[session]) throw new Error(`There is no session ${session}.`);
     const id = session ?? next++;
+    // A new conversation can be opened again, as it is when the model changes.
+    saved[id] ??= [];
     return {
       sessionId: id,
       messages: saved[id] ?? [],
@@ -65,12 +86,13 @@ async function app(send: Send = async () => answered, extra: Extra = {}) {
       };
     },
     review: review ?? (async () => nothing),
+    ...(version ? { version } : {}),
     renderer: screen.renderer,
     ...(watchOnly
       ? {}
       : {
           chat: {
-            model: "local/test",
+            ...(noModel ? {} : { model: "local/test" }),
             intro: "Only you approve requirements.",
             open,
             sessions: () => [],
@@ -128,6 +150,27 @@ describe("the terminal app", () => {
     for (const row of reply.filter((it) => it.trim())) expect(row).toMatch(/^ *│ /);
   });
 
+  test("draws the model's Markdown inside its column, with the line down every row", async () => {
+    const { shows, say } = await app(async (_text, emit) => {
+      emit({
+        type: "text",
+        text: "**Thicker ribs** fix it:\n\n- one\n- two\n\n```csharp\nvar rib = new Box(10, 2);\n```\n\n| Check | Value |\n| --- | --- |\n| Mass | 24 g |",
+      });
+      return answered;
+    });
+    await say("Why?");
+    const frame = await shows("Thicker ribs fix it:");
+    expect(frame).not.toContain("**");
+    expect(frame).not.toContain("```");
+    const rows = frame.split("\n");
+    const first = rows.findIndex((row) => row.includes("Agent"));
+    const last = rows.findIndex((row) => /Mass +24 g/.test(row));
+    expect(last).toBeGreaterThan(first);
+    for (const row of rows.slice(first, last + 1)) expect(row).toMatch(/^ *│/);
+    expect(frame).toContain("│ • two");
+    expect(frame).toContain("│   var rib = new Box(10, 2);");
+  });
+
   test("shows a reply as it arrives, and then the whole reply in its place", async () => {
     let more = () => {};
     const { shows, say } = await app(async (_text, emit) => {
@@ -140,6 +183,8 @@ describe("the terminal app", () => {
       return answered;
     });
     await say("How thick?");
+    // Words that arrive close together are drawn together, a moment later.
+    await Bun.sleep(150);
     expect(await shows("The plate is 5 mm")).toMatch(/Working, \d+ s/);
     more();
     const frame = await shows("5 mm thick.");
@@ -343,6 +388,10 @@ describe("the terminal app", () => {
       "PageDown",
       "Alt+Enter",
       "/exit",
+      "/review",
+      "/sessions",
+      "/new",
+      "/help",
     ])
       expect(frame).toContain(key);
     keys.pressEscape();
@@ -476,6 +525,377 @@ const view: ProjectView = {
   ],
 };
 const labels = [...view.requirements, ...view.versions].map((it) => it.label);
+
+describe("commands", () => {
+  test("Ctrl+K filters as you type, and Enter runs what is chosen", async () => {
+    const { shows, keys } = await app(undefined, { height: 40 });
+    keys.pressKey("k", { ctrl: true });
+    await shows("Type to filter");
+    await keys.typeText("NEW conv");
+    const frame = await screen.waitForFrame((it) => !it.includes("Ctrl+R") && it.includes("Ctrl+N"));
+    expect(frame).toContain("Start a new conversation");
+    expect(frame).not.toContain("Leave");
+    keys.pressEnter();
+    await screen.waitForFrame((it) => !it.includes(" Commands "));
+    expect(await shows("Conversation 11")).toContain("Ready");
+  });
+
+  test("says when nothing matches, and Enter then does nothing", async () => {
+    const { shows, keys } = await app();
+    keys.pressKey("k", { ctrl: true });
+    await shows("Type to filter");
+    await keys.typeText("zzz");
+    await shows("Nothing matches.");
+    keys.pressEnter();
+    await Bun.sleep(50);
+    expect(screen.captureCharFrame()).toContain(" Commands ");
+  });
+
+  test("arrows move through the list while the filter has the keyboard", async () => {
+    const { shows, keys } = await app();
+    keys.pressKey("k", { ctrl: true });
+    await shows("Type to filter");
+    await keys.typeText("conversation");
+    keys.pressArrow("down");
+    keys.pressEnter();
+    // The second match is "Start a new conversation", after "Open a saved conversation".
+    await shows("Conversation 11");
+  });
+
+  test("typing / shows the matching commands, and Tab completes the first", async () => {
+    const { shows, keys, sent } = await app();
+    await keys.typeText("/re");
+    const frame = await shows("Tab completes");
+    expect(frame).toContain("Review the changes that wait for you");
+    expect(frame).not.toContain("/sessions");
+    keys.pressTab();
+    await screen.waitForFrame((it) => !it.includes("Tab completes"));
+    expect(screen.captureCharFrame()).toContain("│/review");
+    expect(sent).toEqual([]);
+  });
+
+  test("a mistyped command isn't sent to the model, and stays in the box", async () => {
+    const { shows, say, sent } = await app();
+    await say("/reveiw now");
+    const frame = await shows("/reveiw isn't a command");
+    expect(frame).toContain("│/reveiw now");
+    expect(sent).toEqual([]);
+  });
+
+  test("a message can start with / when it starts with //", async () => {
+    const { shows, say, sent } = await app();
+    await say("//usr/local is where it lives");
+    await shows("/usr/local is where it lives");
+    expect(sent).toEqual(["/usr/local is where it lives"]);
+  });
+
+  test("lists the most matches it has room for, and says how many more", async () => {
+    const { shows, keys } = await app();
+    await keys.typeText("/");
+    const frame = await shows("Tab completes");
+    for (const command of ["/help", "/review", "/concerns", "/sessions", "/new"]) expect(frame).toContain(command);
+    expect(frame).toContain("and 1 more. Tab completes.");
+  });
+});
+
+describe("earlier messages and the status line", () => {
+  test("Up brings back earlier messages, and Down goes forward to what was being typed", async () => {
+    const { shows, say, keys } = await app();
+    await say("First message");
+    await shows("First message");
+    await say("Second message");
+    await shows("Second message");
+    await keys.typeText("half typed");
+    keys.pressArrow("up");
+    await shows("│Second message");
+    keys.pressArrow("up");
+    await shows("│First message");
+    // There is nothing older, so it stays.
+    keys.pressArrow("up");
+    await shows("│First message");
+    keys.pressArrow("down");
+    await shows("│Second message");
+    keys.pressArrow("down");
+    await shows("│half typed");
+  });
+
+  test("Up starts with the newest message of a resumed conversation, and skips Patina's", async () => {
+    const saved = {
+      4: [
+        { role: "user" as const, text: "Make it lighter" },
+        { role: "user" as const, text: "[Patina] The requirements changed.", fromPatina: true },
+      ],
+    };
+    const { shows, keys } = await app(undefined, { saved, resume: 4 });
+    keys.pressArrow("up");
+    await shows("│Make it lighter");
+  });
+
+  test("a recalled message can be changed and sent", async () => {
+    const { shows, say, keys, sent } = await app();
+    await say("Thicker ribs");
+    await shows("Thicker ribs");
+    keys.pressArrow("up");
+    await shows("│Thicker ribs");
+    await keys.typeText(", please");
+    keys.pressEnter();
+    await shows("Thicker ribs, please");
+    expect(sent).toEqual(["Thicker ribs", "Thicker ribs, please"]);
+  });
+
+  test("Up moves within a message of several lines until its first line", async () => {
+    const { shows, say, keys } = await app();
+    await say("Earlier");
+    await shows("Earlier");
+    await keys.pasteBracketedText("one\ntwo");
+    await shows("│two");
+    keys.pressArrow("up");
+    await Bun.sleep(50);
+    // The first Up only moves to the first line, so what was typed is still there.
+    expect(screen.captureCharFrame()).toContain("│two");
+    keys.pressArrow("up");
+    await shows("│Earlier");
+  });
+
+  test("says which tool is running, with a mark that moves", async () => {
+    let finish = () => {};
+    const { shows, say } = await app(async (_text, emit) => {
+      emit({ type: "tool", name: "build", input: {} });
+      await new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      emit({ type: "result", name: "build", text: "Built.", isError: false });
+      return answered;
+    });
+    await say("Build it");
+    const first = await shows(/[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] Working, \d+ s, build/);
+    const mark = first.match(/([⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]) Working/)?.[1];
+    let moved = false;
+    for (let tries = 0; tries < 20 && !moved; tries++) {
+      await Bun.sleep(100);
+      await screen.renderOnce();
+      const now = screen.captureCharFrame().match(/([⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]) Working/)?.[1];
+      moved = now !== undefined && now !== mark;
+    }
+    expect(moved).toBe(true);
+    finish();
+    const done = await shows("Ready");
+    expect(done).not.toMatch(/[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/);
+  });
+
+  test("a tool name that isn't a plain name doesn't reach the status line", async () => {
+    const { shows, say } = await app(async (_text, emit, signal) => {
+      emit({ type: "tool", name: "x\u001b[2J Pass", input: {} });
+      await untilStopped(signal);
+      return cancelled;
+    });
+    await say("Go");
+    expect(await shows("Working")).toMatch(/Working, \d+ s, an unknown tool/);
+  });
+});
+
+describe("picking the model", () => {
+  const choices: ModelChoice[] = [
+    { id: "local:qwen3", provider: "Local model", model: "qwen3", detail: "free to use" },
+    {
+      id: "anthropic:claude-sonnet-5-6",
+      provider: "Anthropic",
+      model: "claude-sonnet-5-6",
+      detail: "$2 in, $10 out per million tokens",
+    },
+    {
+      id: "openai:",
+      provider: "OpenAI",
+      model: "",
+      detail: "",
+      unavailable: 'There\'s no OpenAI key yet. Add one with "patina keys set openai".',
+    },
+  ];
+  const picker = (used: string[] = []) => ({
+    models: async () => choices,
+    useModel: async (id: string) => {
+      used.push(id);
+      const model = id.split(":")[1] ?? "";
+      return { model, intro: `Patina's agent, with the model ${model}.` };
+    },
+  });
+
+  test("opens the list first when no model was named, and starts with the one picked", async () => {
+    const used: string[] = [];
+    const { shows, keys, say, sent } = await app(undefined, { view: empty, noModel: true, ...picker(used) });
+    const frame = await shows(" Models ");
+    expect(frame).toContain("Anthropic    claude-sonnet-5-6  $2 in, $10 out per million tokens");
+    expect(frame).toContain("No model yet");
+    await keys.typeText("sonnet");
+    keys.pressEnter();
+    expect(await shows("Patina's agent, with the model claude-sonnet-5-6.")).toContain("Conversation 10");
+    expect(used).toEqual(["anthropic:claude-sonnet-5-6"]);
+    await say("A bracket");
+    await shows("A bracket");
+    expect(sent).toEqual(["A bracket"]);
+  });
+
+  test("says why a model can't be picked, and keeps the list's choice open", async () => {
+    const used: string[] = [];
+    const { shows, keys } = await app(undefined, { view: empty, noModel: true, ...picker(used) });
+    await shows(" Models ");
+    await keys.typeText("openai");
+    await shows("– There's no OpenAI key yet.");
+    keys.pressEnter();
+    await shows("There's no OpenAI key yet. Add one");
+    expect(used).toEqual([]);
+    expect(screen.captureCharFrame()).toContain("No model yet");
+  });
+
+  test("sends nothing before a model is picked", async () => {
+    const { shows, keys, say, sent } = await app(undefined, { view: empty, noModel: true, ...picker() });
+    await shows(" Models ");
+    keys.pressEscape();
+    await Bun.sleep(100);
+    await screen.waitForFrame((it) => !it.includes(" Models "));
+    await say("/concerns");
+    await shows("Choose a model first, with Ctrl+O or /model.");
+    expect(screen.captureCharFrame()).not.toContain("Nothing raised.");
+    await say("Hello");
+    await shows("Choose a model first, with Ctrl+O or /model.");
+    expect(sent).toEqual([]);
+  });
+
+  test("/model carries the conversation on with another model, and says so", async () => {
+    const used: string[] = [];
+    const sessions = () => [{ id: 10, createdAt: "2026-12-28T06:00:00.000Z", model: "local/test", messages: 1 }];
+    const { shows, keys, say } = await app(undefined, { sessions, ...picker(used) });
+    await say("A bracket");
+    await shows("A bracket");
+    await say("/model");
+    await shows(" Models ");
+    await keys.typeText("qwen3");
+    keys.pressEnter();
+    const frame = await shows(/carries on now with\s+qwen3/);
+    expect(frame).toContain("This is conversation 10");
+    expect(frame).toContain("Patina's agent, with the model qwen3.");
+    expect(used).toEqual(["local:qwen3"]);
+    expect(screen.captureCharFrame()).toContain("│  qwen3  │  Conversation 10");
+  });
+
+  test("doesn't change the model while the agent works", async () => {
+    const used: string[] = [];
+    const { shows, keys, say } = await app(async (_text, _emit, signal) => {
+      await untilStopped(signal);
+      return cancelled;
+    }, picker(used));
+    await say("Go");
+    await shows("Working");
+    keys.pressKey("o", { ctrl: true });
+    await shows("The agent is still working. Ctrl-C stops it.");
+    expect(screen.captureCharFrame()).not.toContain(" Models ");
+  });
+
+  test("says why a model couldn't be used, and keeps the one before", async () => {
+    const { shows, keys } = await app(undefined, {
+      models: async () => choices,
+      useModel: async () => {
+        throw new Error("Anthropic refused the key.");
+      },
+    });
+    keys.pressKey("o", { ctrl: true });
+    await shows(" Models ");
+    await keys.typeText("sonnet");
+    keys.pressEnter();
+    const frame = await shows("claude-sonnet-5-6 couldn't be used. Anthropic refused the key.");
+    expect(frame).toContain("│  local/test  │");
+  });
+
+  test("says when the list can't be made", async () => {
+    const { shows, keys } = await app(undefined, {
+      models: async () => {
+        throw new Error("The keychain is locked.");
+      },
+      useModel: async () => ({ model: "", intro: "" }),
+    });
+    keys.pressKey("o", { ctrl: true });
+    await shows("The models couldn't be listed. The keychain is locked.");
+  });
+
+  test("text from a provider's list can't control the screen", async () => {
+    const { shows, keys } = await app(undefined, {
+      models: async () => [{ id: "x", provider: "Evil\u001b[2J", model: "m\u0007", detail: "d\u001b]8;;x\u0007" }],
+      useModel: async () => ({ model: "", intro: "" }),
+    });
+    keys.pressKey("o", { ctrl: true });
+    const frame = await shows(" Models ");
+    expect(frame).toContain("Evil\uFFFD[2J");
+    expect(frame).not.toContain("\u001b");
+  });
+});
+
+describe("the landing screen", () => {
+  /** The logo's widest row, which no other part of the screen draws. */
+  const logoRow = (logoCells(20)[2] ?? [])
+    .map((it) => it.text)
+    .join("")
+    .trim();
+
+  test.each([100, 140])(
+    "opens a new conversation with the logo, the model and the first keys, at %d columns",
+    async (width) => {
+      const { shows } = await app(undefined, { width, height: 40 });
+      const frame = await shows(TAGLINE);
+      expect(frame).toContain(logoRow);
+      expect(frame).toContain("Model  local/test");
+      expect(frame).toContain("/review  shows what waits for your approval");
+      // The core's notes follow, unchanged.
+      expect(frame).toContain("Only you approve requirements.");
+    },
+  );
+
+  test("leaves at the first message, and comes back for a new conversation", async () => {
+    const { shows, say, keys } = await app(undefined, { height: 40 });
+    await shows(TAGLINE);
+    await say("A bracket");
+    const after = await shows("A bracket");
+    expect(after).not.toContain(TAGLINE);
+    expect(after).not.toContain(logoRow);
+    keys.pressKey("n", { ctrl: true });
+    expect(await shows(TAGLINE)).toContain(logoRow);
+  });
+
+  test("isn't shown for a resumed conversation", async () => {
+    const saved = { 4: [{ role: "user" as const, text: "Make it lighter" }] };
+    const { shows } = await app(undefined, { height: 40, saved, resume: 4 });
+    const frame = await shows("This is conversation 4");
+    expect(frame).not.toContain(TAGLINE);
+  });
+
+  test.each<[string, Extra]>([
+    ["a narrow window", { width: 58, height: 40 }],
+    ["a short window", { width: 100, height: 22 }],
+    ["no colours", { height: 40, colours: "none" }],
+  ])("has only the words in %s", async (_name, extra) => {
+    const { shows } = await app(undefined, extra);
+    const frame = await shows(TAGLINE);
+    expect(frame).not.toContain(logoRow);
+    expect(frame).toContain("Ctrl+K   lists every command");
+  });
+
+  test("draws each part of the logo in its own colour", async () => {
+    const { shows } = await app(undefined, { height: 40 });
+    await shows(TAGLINE);
+    const hex = (colour: { toInts(): number[] }) =>
+      colour
+        .toInts()
+        .slice(0, 3)
+        .map((it) => it.toString(16).padStart(2, "0"))
+        .join("");
+    const colours = new Set<string>();
+    for (const line of screen.captureSpans().lines.slice(1, 13))
+      for (const span of line.spans.filter((it) => /[▀▄█]/.test(it.text)))
+        if (/^[▀▄█ ]+$/.test(span.text.trim())) colours.add(hex(span.fg));
+    // The scroll bar is drawn in the colour of the dividers, and the rest only in the logo's.
+    colours.delete("3a322b");
+    expect(colours).toEqual(new Set(["e06c36", "f2e6d5", "4f9e89"]));
+  });
+});
 
 describe("the panels", () => {
   test.each([
@@ -779,5 +1199,121 @@ describe("colours", () => {
     expect(chooseColours({ TERM: "xterm-256color", WT_SESSION: "x" }, "win32")).toBe("full");
     expect(chooseColours({ TERM: "xterm" }, "win32")).toBe("16");
     expect(chooseColours({ NO_COLOR: "1", COLORTERM: "truecolor" }, "linux")).toBe("none");
+  });
+});
+
+describe("opening a version", () => {
+  const withVersions: ProjectView = {
+    ...empty,
+    versions: [
+      { mark: "pass", label: "✓ Passed", text: "v2  2026-12-28 07:00 UTC  Thicker", version: 2 },
+      { mark: "doubt", label: "? Not readable", text: "v1  results.json is damaged" },
+    ],
+  };
+  const reader = (asked: number[]) => async (number: number) => {
+    asked.push(number);
+    return { title: `Version ${number}`, text: "✓ Passed.\nWhat changed from version 1:\nVolume 1200.0 → 1300.0 mm³" };
+  };
+
+  const withVersion = (extra: Extra) => app(undefined, { ...extra, view: withVersions });
+
+  test("/versions lists the versions that can be opened, and Enter opens one", async () => {
+    const asked: number[] = [];
+    const { shows, keys, say } = await withVersion({ version: reader(asked) });
+    await say("/versions");
+    const list = await shows("Type to filter");
+    expect(list).toContain("✓ Passed       v2  2026-12-28 07:00 UTC  Thicker");
+    expect(list).not.toContain("results.json is damaged");
+    keys.pressEnter();
+    const frame = await shows("What changed from version 1:");
+    expect(frame).toContain(" Version 2 ");
+    expect(asked).toEqual([2]);
+    keys.pressEscape();
+    await Bun.sleep(100);
+    await screen.waitForFrame((it) => !it.includes("What changed from version 1:"));
+  });
+
+  test("says when a version can't be read", async () => {
+    const { shows, keys } = await withVersion({
+      version: async () => {
+        throw new Error("Version 2 is incomplete.");
+      },
+    });
+    keys.pressKey("y", { ctrl: true });
+    await shows("Type to filter");
+    keys.pressEnter();
+    await shows("Version 2 can't be read. Version 2 is incomplete.");
+  });
+
+  test("works without a conversation", async () => {
+    const asked: number[] = [];
+    const { shows, keys } = await withVersion({ version: reader(asked), watchOnly: true });
+    keys.pressKey("y", { ctrl: true });
+    await shows("Type to filter");
+    keys.pressEnter();
+    await shows("What changed from version 1:");
+    expect(asked).toEqual([2]);
+  });
+
+  test("isn't offered without a way to read versions", async () => {
+    const { keys } = await app(undefined, { view: withVersions });
+    keys.pressKey("k", { ctrl: true });
+    await screen.waitForFrame((it) => it.includes(" Commands "));
+    expect(screen.captureCharFrame()).not.toContain("/versions");
+  });
+});
+
+describe("what the review of these changes found", () => {
+  test("a model whose conversation can't start leaves the one before in use, and says so", async () => {
+    const { shows, keys } = await app(undefined, {
+      models: async () => [{ id: "local:qwen3", provider: "Local model", model: "qwen3", detail: "free to use" }],
+      useModel: async () => ({ model: "qwen3", intro: "With qwen3." }),
+      // Only opening the conversation again for the new model reads the saved ones, and here that fails.
+      sessions: () => {
+        throw new Error("The conversation file is locked.");
+      },
+    });
+    keys.pressKey("o", { ctrl: true });
+    await shows("Type to filter");
+    keys.pressEnter();
+    const frame = await shows("local/test is still the model in use.");
+    expect(frame).toContain("The conversation file is locked.");
+    expect(frame).toContain("│  local/test  │");
+  });
+
+  test("keys that open a conversation say why they can't before a model is picked", async () => {
+    const { shows, keys } = await app(undefined, {
+      view: empty,
+      noModel: true,
+      models: async () => [],
+      useModel: async () => ({ model: "", intro: "" }),
+    });
+    await shows("Type to filter");
+    keys.pressEscape();
+    await Bun.sleep(100);
+    keys.pressKey("n", { ctrl: true });
+    await shows("Choose a model first, with Ctrl+O or /model.");
+  });
+
+  test("a message sent with // comes back with // from Up, and is sent again the same way", async () => {
+    const { shows, say, keys, sent } = await app();
+    await say("//etc is wrong");
+    await shows("/etc is wrong");
+    keys.pressArrow("up");
+    await shows("│//etc is wrong");
+    keys.pressEnter();
+    await Bun.sleep(50);
+    expect(sent).toEqual(["/etc is wrong", "/etc is wrong"]);
+  });
+
+  test("the logo keeps its pale core in 16 colours", async () => {
+    const { shows } = await app(undefined, { height: 40, colours: "16" });
+    await shows(TAGLINE);
+    const colours = new Set<string>();
+    for (const line of screen.captureSpans().lines.slice(1, 13))
+      for (const span of line.spans.filter((it) => /^[▀▄█ ]+$/.test(it.text.trim()) && /[▀▄█]/.test(it.text)))
+        colours.add(span.fg.toInts().join(","));
+    // Rust, the pale core and verdigris, besides the scroll bar's colour.
+    expect(colours.size).toBeGreaterThanOrEqual(3);
   });
 });

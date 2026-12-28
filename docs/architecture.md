@@ -42,37 +42,61 @@ A small trial on an Apple Silicon Mac with PicoGK 2.4.1 and .NET 9. The sphere t
 | Is volume accurate? | A 10 mm radius sphere at 0.5 mm voxels measured 4182.4 mm³. Exact is 4188.8, so the error is 0.15% |
 | Can we compile generated C# while running? | Yes. A small script compiled and ran in 383 ms |
 | Are compile errors useful to an agent? | Yes. An invented method returned its position, error code and a clear message |
-| How long does a lattice bracket take? | The example below built in 0.24 s at 0.5 mm voxels and 1.0 s at 0.25 mm |
+| How long does a lattice bracket take? | An earlier version of the example below built in 0.24 s at 0.5 mm voxels and 1.0 s at 0.25 mm |
 
 These are single runs on one machine. The sphere test also runs on macOS ARM64, Windows x64 and Linux x64 for every pull request, which prints the measured volume for each.
 
 ## A Patina model
 
-The agent writes a class that builds a part. Fields marked `[Param]` become sliders. This example was compiled and run in the trial. `IDesign` and `[Param]` are ours; the rest is PicoGK.
+The agent writes a class that builds a part. Fields marked `[Param]` become sliders. This is [the example](../examples/bracket/model/Bracket.cs), a little shortened. `Voxels` and `Library` are PicoGK's. The rest is ours, in `Patina.Sdk`.
 
 ```csharp
 [MaxSize(60, 40, 60)]   // the largest it can ever be, in mm
 public sealed class Bracket : IDesign
 {
     [Param("Plate thickness", Unit = "mm", Min = 3, Max = 10)] public float Plate = 5f;
-    [Param("Gyroid cell",     Unit = "mm", Min = 5, Max = 20)] public float Cell  = 10f;
-    [Param("Gyroid wall",     Unit = "mm", Min = 1, Max = 4)]  public float Wall  = 1.6f;
+    [Param("Screw hole",      Unit = "mm", Min = 3, Max = 8)]  public float Hole  = 4.5f;
+
+    public Regions Regions { get; } = new();
 
     public Voxels Build(Library lib)
     {
-        var part = Box(lib, new(0, 0, 0), new(60, 40, Plate));       // base plate
-        part.BoolAdd(Box(lib, new(0, 0, 0), new(Plate, 40, 60)));    // upright plate
+        var shelf = new Plate(new(0, 0, 0), new(60, 40, Plate));
+        var part = shelf.Build(lib);
+        part.BoolAdd(new Plate(new(0, 0, 0), new(Plate, 40, 60)).Build(lib));
 
         // Lattice-filled web. It starts 1 mm inside the plates, because shapes that only touch stay separate pieces.
-        var web = Box(lib, new(Plate - 1, 0, Plate - 1), new(35, 40, 35));
-        web.IntersectImplicit(new Gyroid(Cell, Wall));
-        part.BoolAdd(web);
+        var web = new Plate(new(Plate - 1, 0, Plate - 1), new(35, 40, 35));
+        part.BoolAdd(new GyroidInfill(cell: 10, wall: 1.6f).Fill(web.Build(lib)));
+
+        foreach (var y in new[] { 10f, 30f })
+        {
+            var hole = new BoltHole(new(0, y, 48), Vector3.UnitX, Hole, Plate) { Teardrop = true };
+            part.BoolSubtract(hole.Build(lib));
+            Regions.Mark("bolt_holes", hole.Wall(lib));
+        }
+        Regions.Mark("load_face", shelf.Face(lib, Vector3.UnitZ));
         return part;
     }
 }
 ```
 
-`Box` and `Gyroid` are short helpers that Patina will supply. Until then, [the example](../examples/bracket/model/Bracket.cs) carries its own. Models will also mark named regions, such as "bolt holes" or "load face", so that loads attach to the geometry instead of being picked by hand.
+### Building blocks
+
+**Built** (#21): `Plate`, `BoltHole`, `Boss`, `Rib`, `Fillet`, `GyroidInfill`, `GyroidBlock` and `BeamLattice`. Sizes are in mm, and each documents its valid range. A size outside it stops the build with an error that says what to change. Walls need at least 3 voxels. Tests compare the volumes and faces of the new blocks with hand calculations, most of them at 0.5, 0.25 and 0.125 mm voxels. Agents get the list from `read_docs "blocks"`, which a test compares with the C# code.
+
+`BeamLattice` passes the [overhang check](verification.md#overhangs) for 45° in tests with cells of 4, 5 and 10 mm and its beams at about 50°. Nobody has printed one yet.
+
+### Named regions
+
+**Built** (#20). A region is a named place on the part, such as `bolt_holes` or `load_face`, that `requirements.yaml` can refer to. The model marks it with a shape, and the region is the part's surface inside that shape. It therefore follows the model when a parameter changes.
+
+- **Patina measures it,** in the same step and on the same surface as the volume. The model gives only the name and the shape. Every build, check and saved version shows each region's area and the middle of the box around it, and `patina compare` shows what changed, so a load face can't shrink unseen.
+- **An empty region stops the build.** So does a region that `requirements.yaml` names but the model doesn't mark, in `patina check` and `patina save`.
+- **The area is off by up to a voxel or so along each edge,** low at the ends of a face, and high where something stands on it.
+- **It takes little time.** Six whole faces of a 100 mm lattice at 0.25 mm voxels added about 1.5 s to 19 s.
+
+Regions don't change any result yet. Loads and supports will act on them once there is a solver, and `min_wall` and `min_gap` can't be limited to one yet.
 
 ## The geometry worker
 
@@ -80,8 +104,8 @@ public sealed class Bracket : IDesign
 
 1. **Compiles** the file. The model can use .NET, PicoGK and `Patina.Sdk`, and nothing else of ours. Reference assemblies are copied into `refs/` next to the worker. Calls that a model has no use for are [refused here](#running-generated-code-safely).
 2. **Reads the parameters** from the compiler's view of the code, and checks names and limits. Nothing has run yet, so a model can't misreport them. This is why a parameter must start with a constant.
-3. **Runs** the model in a new `patina-runner` process, which saves the voxels to a VDB file. That process starts with an almost empty environment, so it can't see keys or tokens.
-4. **Measures** that file in a second, short-lived copy of the worker, which also writes the STL and [checks the part](verification.md#checking-a-part) against any requirements. The file comes from generated code and is read by native code, so a corrupt one could crash whatever opens it. Only our code runs in that copy, so a model can't report its own results.
+3. **Runs** the model in a new `patina-runner` process, which saves the voxels to a VDB file, and the shapes of its [named regions](#named-regions) to another. That process starts with an almost empty environment, so it can't see keys or tokens.
+4. **Measures** those files in a second, short-lived copy of the worker, which also writes the STL and [checks the part](verification.md#checking-a-part) against any requirements. They come from generated code and are read by native code, so a corrupt one could crash whatever opens it. Links are refused, and so are regions with a bad name, another voxel size or more than 100 of them. Only our code runs in that copy, so a model can't report its own results.
 
 ### Limits
 
@@ -115,7 +139,7 @@ A sphere needs memory for its surface and not its inside, so each voxel costs le
 
 What a model prints is returned as a log and is never treated as a result.
 
-| Example bracket, `Plate` = 6 mm | 0.5 mm voxels | 0.25 mm voxels |
+| Earlier example bracket, `Plate` = 6 mm | 0.5 mm voxels | 0.25 mm voxels |
 | --- | --- | --- |
 | Compile, first build of a worker | 0.48 s | |
 | Compile, later builds | 0.02 s | 0.02 s |
@@ -136,7 +160,7 @@ It reads the STL from a build and draws a PNG in plain C#, without PicoGK or a g
 
 An image has no text, so whatever shows it must add the word "Fail" and the numbers. Images are only for looking at: no check uses them.
 
-| Example bracket, `Plate` = 6 mm | 0.5 mm voxels | 0.25 mm voxels |
+| Earlier example bracket, `Plate` = 6 mm | 0.5 mm voxels | 0.25 mm voxels |
 | --- | --- | --- |
 | Triangles | 324,168 | 1,331,840 |
 | Draw at 800 × 600 | 0.15 s or less | 0.2 s or less |
@@ -244,7 +268,7 @@ Patina compiles and runs code written by an AI model, on your computer. That cod
 
 **What it doesn't cover:** a model can still fill the disk through its own build folder until it reaches the time limit. It can see whether the folders that contain its files exist, and facts about the machine such as the macOS version and number of cores. Seatbelt has no public documentation from Apple, so a macOS update could change how it behaves. A fault in macOS itself could also let a model out.
 
-| Example bracket, median of 21 builds | Sandboxed | Not sandboxed |
+| Earlier example bracket, median of 21 builds | Sandboxed | Not sandboxed |
 | --- | --- | --- |
 | Build at 0.5 mm | 0.097 s | 0.095 s |
 | Measure at 0.5 mm | 0.271 s | 0.274 s |

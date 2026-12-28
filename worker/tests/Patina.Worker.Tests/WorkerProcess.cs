@@ -142,6 +142,6 @@ public sealed class WorkerProcess : IAsyncDisposable
     {
         await Close();
         _process.Dispose();
-        Directory.Delete(_folder, recursive: true);
+        TemporaryFolder.Delete(_folder);
     }
 }

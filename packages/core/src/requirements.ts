@@ -13,12 +13,14 @@ export function requirementsFrom(text: string, path: string): Requirements | und
       message: `The requirements have a mistake, so nothing was checked. Correct it and try again.\n${formatErrors(parsed.errors, path)}`,
     });
   }
-  const { material, requirements } = parsed.value;
+  const { material, requirements, loads, supports } = parsed.value;
   const list = requirements.map(({ check, count, min, max, stripMm, bridgeMm, load, region }): Requirement => {
     const limit = (it: typeof min) => (it ? [it.working].flat() : undefined);
     return { check, count, min: limit(min), max: limit(max), stripMm, bridgeMm, load, region };
   });
-  return { material, list };
+  // The build fails if the model doesn't mark one of these, because a load on a place that isn't there means nothing.
+  const regions = [...loads, ...supports, ...requirements].flatMap((it) => it.region ?? []);
+  return { material, list, regions: [...new Set(regions)] };
 }
 
 /** What the file says the part needs that no check looks at. Undefined when it doesn't say, or can't be read. */

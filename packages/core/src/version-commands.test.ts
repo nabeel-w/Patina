@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
+import type { Region } from "@patina/protocol";
 import { UsageError } from "./build.ts";
+import { compareRegions } from "./regions.ts";
 import { describeComparison, parseVersionCommand } from "./version-commands.ts";
 
 test("reads version numbers and options", () => {
@@ -41,6 +43,7 @@ test("shows a comparison, with a warning when settings differ", () => {
     parameters: [{ name: "Plate\u001b[2J", from: 5, to: undefined }],
     volumeMm3: { from: 500, to: 600 },
     sizeMm: { from: [60, 40, 5], to: [60, 40, 6] },
+    regions: undefined,
     notComparable: ["Voxel size in mm: 0.5 and 0.25", "PicoGK: 2.4.1 and \u001b[2J"],
   });
 
@@ -50,4 +53,46 @@ test("shows a comparison, with a warning when settings differ", () => {
   expect(text).toContain("60.0 × 40.0 × 5.0 mm → 60.0 × 40.0 × 6.0 mm");
   expect(text).toContain("Voxel size in mm: 0.5 and 0.25");
   expect(text).not.toContain("\u001b");
+});
+
+test("shows how each region changed", () => {
+  const region = (name: string, areaMm2: number, x = 0) => ({
+    name,
+    areaMm2,
+    bounds: { min: { x, y: 0, z: 5 }, max: { x: x + 10, y: 10, z: 5 } },
+  });
+  const show = (from: Region[] | undefined, to: Region[] | undefined) =>
+    describeComparison({
+      modelChanged: true,
+      requirementsChanged: false,
+      parameters: [],
+      volumeMm3: { from: 1, to: 1 },
+      sizeMm: { from: [1, 1, 1], to: [1, 1, 1] },
+      regions: compareRegions(from, to),
+      notComparable: [],
+    })
+      .split("\n")
+      .filter((line) => line.startsWith("Region"));
+
+  expect(
+    show(
+      [region("load_face", 1200), region("bolt_holes", 70), region("rim", 5), region("gone", 9)],
+      [region("load_face", 900), region("bolt_holes", 70, 2), region("rim", 5), region("new", 3)],
+    ),
+  ).toEqual([
+    "Region        load_face: 1200.0 mm² → 900.0 mm² (-25.0%)",
+    "Region        bolt_holes: moved from (5.0, 5.0, 5.0) to (7.0, 5.0, 5.0)",
+    "Region        rim: 5.0 mm², same",
+    "Region        gone: 9.0 mm² → not marked",
+    "Region        new: not marked → 3.0 mm²",
+  ]);
+  expect(show([], [])).toEqual([]);
+  const apart = { ...region("bolt_holes", 70), bounds: { min: { x: -5, y: 0, z: 5 }, max: { x: 15, y: 10, z: 5 } } };
+  expect(show([region("bolt_holes", 70)], [apart])).toEqual([
+    "Region        bolt_holes: now spreads over 20.0 × 10.0 × 0.0 mm instead of 10.0 × 10.0 × 0.0 mm",
+  ]);
+  // Saved before Patina measured regions.
+  expect(show(undefined, [region("rim", 5)])).toEqual([
+    "Regions       not known, because one of these was saved before Patina measured them",
+  ]);
 });

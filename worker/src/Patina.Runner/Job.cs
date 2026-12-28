@@ -5,6 +5,7 @@ public sealed record Job(
     string AssemblyPath,
     string TypeName,
     string VdbPath,
+    string RegionsPath,
     float VoxelSizeMm,
     IReadOnlyDictionary<string, double> Parameters);
 
