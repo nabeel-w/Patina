@@ -1,6 +1,8 @@
 // "Continue with ChatGPT" against a stand-in for OpenAI's sign-in service and API, which answers as OpenAI's
 // documentation says it does. No real account, browser or network is used.
 import { beforeAll, describe, expect, test } from "bun:test";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   API_URL,
   authorizeUrl,
@@ -9,6 +11,7 @@ import {
   chatGptModel,
   DISCOVERY_URL,
   describeChatGpt,
+  folderLock,
   ISSUER,
   listModels,
   loadAccount,
@@ -53,7 +56,17 @@ const REFRESH = "refresh-token-0123456789";
 type Seen = { url: string; method: string; form: URLSearchParams; headers: Headers };
 
 /** OpenAI's sign-in service and API, as a stand-in for fetch. */
-function openAi(options: { scope?: string; tokenError?: string; revokeStatus?: number; sub?: string } = {}) {
+function openAi(
+  options: {
+    scope?: string;
+    tokenError?: string;
+    tokenStatus?: number;
+    revokeStatus?: number;
+    sub?: string;
+    /** The client_id the browser comes back with on a later sign-in, to try a mismatch. */
+    otherClient?: string;
+  } = {},
+) {
   const seen: Seen[] = [];
   let nonce = "";
   let refreshes = 0;
@@ -73,7 +86,7 @@ function openAi(options: { scope?: string; tokenError?: string; revokeStatus?: n
     if (url === `${ISSUER}/oauth/revoke`) return new Response("", { status: options.revokeStatus ?? 200 });
     if (url === TOKEN_URL) {
       const form = new URLSearchParams(body);
-      if (options.tokenError) return json({ error: options.tokenError }, 400);
+      if (options.tokenError) return json({ error: options.tokenError }, options.tokenStatus ?? 400);
       if (form.get("grant_type") === "refresh_token") refreshes++;
       return json({
         id_token: await idToken({
@@ -119,6 +132,7 @@ function openAi(options: { scope?: string; tokenError?: string; revokeStatus?: n
         back.searchParams.set("code", "the-code");
         if (url.searchParams.get("client_id") === "dynamic_agent_client")
           back.searchParams.set("client_id", "oaiapp_123");
+        else if (options.otherClient) back.searchParams.set("client_id", options.otherClient);
       }
       await globalThis.fetch(back);
       return true;
@@ -307,6 +321,116 @@ describe("Continue with ChatGPT", () => {
     expect(await loadAccount(secrets)).toBeUndefined();
   });
 
+  test("a brief problem at OpenAI, or a client it doesn't know, keeps the sign-in", async () => {
+    const secrets = memorySecrets();
+    const stand = openAi();
+    const account = await signIn({ secrets, fetch: stand.fetch, openBrowser: stand.browser(), say: quiet, port: 0 });
+    for (const [tokenError, tokenStatus, kind] of [
+      ["server_error", 503, "unavailable"],
+      ["invalid_client", 401, "other"],
+    ] as const) {
+      const session = new ChatGptSession(secrets, account, openAi({ tokenError, tokenStatus }).fetch);
+      const error = await session.accessToken(account.expiresAt).catch((it) => it);
+      expect(error).toMatchObject({ kind });
+      expect((await loadAccount(secrets))?.refreshToken).toBe(`${REFRESH}-0`);
+    }
+  });
+
+  test("two Patinas that refresh at once use one refresh, and neither signs the other out", async () => {
+    const secrets = memorySecrets();
+    const stand = openAi();
+    const account = await signIn({ secrets, fetch: stand.fetch, openBrowser: stand.browser(), say: quiet, port: 0 });
+    const lock = folderLock(join(tmpdir(), `patina-lock-test-${Math.random()}`));
+    const one = new ChatGptSession(secrets, account, stand.fetch, lock);
+    const two = new ChatGptSession(secrets, account, stand.fetch, lock);
+    const later = account.expiresAt - 30_000;
+    expect(await Promise.all([one.accessToken(later), two.accessToken(later)])).toEqual([`${ACCESS}-1`, `${ACCESS}-1`]);
+    expect(stand.refreshes()).toBe(1);
+  });
+
+  test("a used-up refresh token is cleared only if no other Patina has replaced it", async () => {
+    const secrets = memorySecrets();
+    const stand = openAi();
+    const account = await signIn({ secrets, fetch: stand.fetch, openBrowser: stand.browser(), say: quiet, port: 0 });
+    // Another Patina refreshed first, so this one's copy is old.
+    await new ChatGptSession(secrets, account, stand.fetch).accessToken(account.expiresAt);
+    const old = new ChatGptSession(secrets, account, openAi({ tokenError: "refresh_token_reused" }).fetch);
+    expect(await old.accessToken(account.expiresAt - 30_000)).toBe(`${ACCESS}-1`);
+    expect((await loadAccount(secrets))?.refreshToken).toBe(`${REFRESH}-1`);
+  });
+
+  test("signing out and in again reuses the registration, and the welcome is shown only once", async () => {
+    const secrets = memorySecrets();
+    const stand = openAi();
+    const account = await signIn({ secrets, fetch: stand.fetch, openBrowser: stand.browser(), say: quiet, port: 0 });
+    expect(await new ChatGptSession(secrets, account, stand.fetch).welcome()).toBe(true);
+    await signOut(secrets, stand.fetch, async () => {});
+    const opened: string[] = [];
+    const again = openAi();
+    const browse = again.browser();
+    const back = await signIn({
+      secrets,
+      fetch: again.fetch,
+      openBrowser: async (url) => {
+        opened.push(url);
+        return browse(url);
+      },
+      say: quiet,
+      port: 0,
+    });
+    expect(new URL(opened[0] ?? "").searchParams.get("client_id")).toBe("oaiapp_123");
+    expect(new URL(opened[0] ?? "").searchParams.get("login_hint")).toBe("maker@example.com");
+    expect(await new ChatGptSession(secrets, back, again.fetch).welcome()).toBe(false);
+    // Another account is a new registration, only when asked for.
+    const third = openAi({ sub: "user-2" });
+    const added: string[] = [];
+    const browseThird = third.browser();
+    await signOut(secrets, third.fetch, async () => {});
+    await signIn({
+      secrets,
+      fetch: third.fetch,
+      newAccount: true,
+      openBrowser: async (url) => {
+        added.push(url);
+        return browseThird(url);
+      },
+      say: quiet,
+      port: 0,
+    });
+    expect(new URL(added[0] ?? "").searchParams.get("client_id")).toBe("dynamic_agent_client");
+  });
+
+  test("a sign-in that comes back for another registration keeps nothing", async () => {
+    const secrets = memorySecrets();
+    const stand = openAi();
+    await signIn({ secrets, fetch: stand.fetch, openBrowser: stand.browser(), say: quiet, port: 0 });
+    const other = openAi({ otherClient: "oaiapp_999" });
+    await expect(
+      signIn({ secrets, fetch: other.fetch, openBrowser: other.browser(), say: quiet, port: 0 }),
+    ).rejects.toThrow("another registration");
+    expect(other.seen.some((it) => it.url === TOKEN_URL)).toBe(false);
+  });
+
+  test("when plan usage isn't granted, the registration is still kept for the next try", async () => {
+    const secrets = memorySecrets();
+    const stand = openAi({ scope: "openid profile email" });
+    await signIn({ secrets, fetch: stand.fetch, openBrowser: stand.browser(), say: quiet, port: 0 }).catch(() => {});
+    const opened: string[] = [];
+    const again = openAi();
+    const browse = again.browser();
+    await signIn({
+      secrets,
+      fetch: again.fetch,
+      openBrowser: async (url) => {
+        opened.push(url);
+        return browse(url);
+      },
+      say: quiet,
+      port: 0,
+    });
+    expect(new URL(opened[0] ?? "").searchParams.get("client_id")).toBe("oaiapp_123");
+  });
+
   test("signing out revokes the refresh token at OpenAI, then clears it here", async () => {
     const secrets = memorySecrets();
     const stand = openAi();
@@ -425,5 +549,41 @@ describe("the ChatGPT model", () => {
     expect(JSON.stringify(sent?.body.input)).not.toContain('"role":"developer"');
     for (const field of ["temperature", "top_p", "max_output_tokens", "user", "truncation", "previous_response_id"])
       expect(sent?.body).not.toHaveProperty(field);
+  });
+});
+
+describe("the ChatGPT model's errors", () => {
+  const ask = (model: ReturnType<typeof chatGptModel>) =>
+    model.generate({
+      system: "s",
+      messages: [{ role: "user", text: "Go" }],
+      tools: [],
+      signal: new AbortController().signal,
+    });
+
+  test("a refused token is refreshed once and the request sent again, and a usage limit is never retried", async () => {
+    const secrets = memorySecrets();
+    const stand = openAi();
+    const account = await signIn({ secrets, fetch: stand.fetch, openBrowser: stand.browser(), say: quiet, port: 0 });
+    const session = new ChatGptSession(
+      secrets,
+      account,
+      stand.fetch,
+      folderLock(join(tmpdir(), `patina-lock-${Math.random()}`)),
+    );
+    const tokens: string[] = [];
+    const limited = (async (_input: string | URL | Request, init?: RequestInit) => {
+      tokens.push(new Headers(init?.headers).get("authorization") ?? "");
+      if (tokens.length === 1)
+        return Response.json({ error: { message: "expired", type: "invalid_request_error" } }, { status: 401 });
+      return Response.json(
+        { error: { message: "Usage limit", type: "usage", code: "subscription_sharing_usage_limit_exceeded" } },
+        { status: 429 },
+      );
+    }) as typeof globalThis.fetch;
+    const error = await ask(chatGptModel({ session, model: "gpt-6.2-sol", fetch: limited })).catch((it) => it);
+    expect(tokens).toEqual([`Bearer ${ACCESS}-0`, `Bearer ${ACCESS}-1`]);
+    expect((error as Error).message).toContain("usage limit in this app for now");
+    expect((error as Error).message).toContain("https://chatgpt.com/settings/usage");
   });
 });

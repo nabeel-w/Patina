@@ -15,7 +15,8 @@ import {
 } from "@patina/agent";
 import { printable, UsageError } from "./build.ts";
 
-export const CHATGPT_USAGE = `       patina chatgpt sign-in          Continue with ChatGPT, so that Patina's own agent can use your ChatGPT plan
+export const CHATGPT_USAGE = `       patina chatgpt sign-in [--new-account]
+                                       Continue with ChatGPT, so that Patina's own agent can use your ChatGPT plan
        patina chatgpt status           Show the account, and the models it may use
        patina chatgpt sign-out         Sign out, and revoke the sign-in at OpenAI`;
 
@@ -46,14 +47,22 @@ export type ChatGptDeps = {
 
 export async function runChatGpt(args: string[], deps?: Partial<ChatGptDeps>): Promise<number> {
   let positionals: string[];
+  let newAccount: boolean;
   try {
-    ({ positionals } = parseArgs({ args, allowPositionals: true, options: {} }));
+    const parsed = parseArgs({
+      args,
+      allowPositionals: true,
+      options: { "new-account": { type: "boolean", default: false } },
+    });
+    positionals = parsed.positionals;
+    newAccount = parsed.values["new-account"];
   } catch (error) {
     throw new UsageError(error instanceof Error ? error.message : String(error));
   }
   const [action, ...rest] = positionals;
   if ((action !== "sign-in" && action !== "sign-out" && action !== "status") || rest.length)
     throw new UsageError(`"patina chatgpt" takes sign-in, status or sign-out, not "${positionals.join(" ")}".`);
+  if (newAccount && action !== "sign-in") throw new UsageError("--new-account goes with sign-in.");
   const options: ChatGptDeps = {
     secrets: deps?.secrets ?? keychain(),
     write: deps?.write ?? ((text) => process.stdout.write(text)),
@@ -72,6 +81,7 @@ export async function runChatGpt(args: string[], deps?: Partial<ChatGptDeps>): P
           openBrowser: options.openBrowser,
           say,
           signal: stop.signal,
+          newAccount,
           ...(options.fetch ? { fetch: options.fetch } : {}),
         });
         say(`✓ Signed in to ChatGPT as ${printable(account.email)}. The sign-in is kept in this computer's keychain.`);

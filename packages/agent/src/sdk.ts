@@ -65,6 +65,10 @@ export type SdkModelOptions = {
   describeError: (error: unknown) => string;
   /** What one reply cost in US dollars, or undefined when Patina can't tell. */
   costOf?: (usage: Usage, metadata: ProviderMetadata | undefined) => number | undefined;
+  /** How many times a failed request is tried again. One unless given. */
+  retries?: number;
+  /** Sends the system prompt only through `providerOptions`, for a provider that refuses system messages. */
+  systemAsInstructions?: boolean;
   /** Options for the provider, such as asking OpenRouter for the cost. A function gets the system prompt. */
   providerOptions?: ProviderOptions | ((system: string) => ProviderOptions);
 };
@@ -77,11 +81,11 @@ export function sdkModel(options: SdkModelOptions): Model {
       const request = async () => {
         const reply = streamText({
           model: options.languageModel,
-          system,
+          ...(options.systemAsInstructions ? {} : { system }),
           messages: toModelMessages(messages),
           tools: toTools(tools),
           abortSignal: signal,
-          maxRetries: 1,
+          maxRetries: options.retries ?? 1,
           ...(options.providerOptions
             ? {
                 providerOptions:
