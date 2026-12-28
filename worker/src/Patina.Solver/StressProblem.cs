@@ -33,6 +33,12 @@ public readonly record struct NodeForce(Node Node, double XN, double YN, double 
 public sealed record SolverOptions(
     double Tolerance = 1e-8, int MostIterations = 50_000, long? MostBytes = null, int? Threads = null)
 {
+    /// <summary>
+    /// After this many steps it stops using <see cref="Multigrid"/>, which normally needs a tenth of them, and goes on more
+    /// slowly but surely without it. 0 never uses it.
+    /// </summary>
+    internal int MostGuesses { get; init; } = 500;
+
     /// <summary>Whether a run of this size may start.</summary>
     internal void Check(SolverEstimate size)
     {
@@ -62,7 +68,7 @@ public interface IStressSolver
     string Version { get; }
 
     /// <summary>Counts the elements and the memory. Takes far less time and memory than a run.</summary>
-    SolverEstimate Estimate(VoxelGrid part);
+    SolverEstimate Estimate(StressProblem problem);
 
     /// <summary>
     /// Throws <see cref="SolverException"/> if there is no answer to trust, and <see cref="OperationCanceledException"/> if it

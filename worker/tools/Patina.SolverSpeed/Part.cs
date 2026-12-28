@@ -54,22 +54,24 @@ internal sealed record Part(
     }
 
     /// <summary>Returns how many steps it took.</summary>
-    public Func<SolverOptions, IProgress<SolverProgress>, CancellationToken, int> Stress(VoxelGrid grid)
+    public (SolverEstimate, Func<SolverOptions, IProgress<SolverProgress>, CancellationToken, int>) Stress(VoxelGrid grid)
     {
         var (held, loaded) = (Nodes(grid, IsHeld), Nodes(grid, IsLoaded));
         var problem = new StressProblem(
             grid, new ElasticMaterial(110_000, 0.3), [.. held.Select(it => new NodeSupport(it, 0, 0, 0))],
             [.. loaded.Select(it => new NodeForce(it, 0, 0, -100.0 / loaded.Count))]);
-        return (options, progress, cancel) => new VoxelStressSolver().Solve(problem, options, progress, cancel).Iterations;
+        var solver = new VoxelStressSolver();
+        return (solver.Estimate(problem), (options, progress, cancel) => solver.Solve(problem, options, progress, cancel).Iterations);
     }
 
     /// <summary>Returns how many steps it took.</summary>
-    public Func<SolverOptions, IProgress<SolverProgress>, CancellationToken, int> Heat(VoxelGrid grid)
+    public (SolverEstimate, Func<SolverOptions, IProgress<SolverProgress>, CancellationToken, int>) Heat(VoxelGrid grid)
     {
         var (held, loaded) = (Nodes(grid, IsHeld), Nodes(grid, IsLoaded));
         var problem = new HeatProblem(
             grid, 7, [.. held.Select(it => new NodeTemperature(it, 20))], [.. loaded.Select(it => new NodeHeat(it, 10.0 / loaded.Count))], []);
-        return (options, progress, cancel) => new VoxelHeatSolver().Solve(problem, options, progress, cancel).Iterations;
+        var solver = new VoxelHeatSolver();
+        return (solver.Estimate(grid), (options, progress, cancel) => solver.Solve(problem, options, progress, cancel).Iterations);
     }
 
     private static List<Node> Nodes(VoxelGrid grid, Func<double, double, double, double, bool> isWanted)

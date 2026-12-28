@@ -180,7 +180,7 @@ public sealed class VoxelHeatSolverTests
     public void Needs_far_less_memory_than_a_stress_run()
     {
         var part = Parts.Box(40, 40, 40);
-        Assert.InRange(new VoxelHeatSolver().Estimate(part).Bytes, 1, new VoxelStressSolver().Estimate(part).Bytes / 1.5);
+        Assert.InRange(new VoxelHeatSolver().Estimate(part).Bytes, 1, new VoxelStressSolver().Estimate(new StressProblem(part, Parts.Steel, [], [])).Bytes / 1.5);
     }
 
     private static HeatSolution Solve(HeatProblem problem, SolverOptions? options = null) =>
