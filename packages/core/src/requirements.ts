@@ -14,9 +14,9 @@ export function requirementsFrom(text: string, path: string): Requirements | und
     });
   }
   const { material, requirements } = parsed.value;
-  const list = requirements.map(({ check, count, min, max, load, region }): Requirement => {
+  const list = requirements.map(({ check, count, min, max, stripMm, bridgeMm, load, region }): Requirement => {
     const limit = (it: typeof min) => (it ? [it.working].flat() : undefined);
-    return { check, count, min: limit(min), max: limit(max), load, region };
+    return { check, count, min: limit(min), max: limit(max), stripMm, bridgeMm, load, region };
   });
   return { material, list };
 }
@@ -79,7 +79,7 @@ export const LABELS: Record<Outcome, string> = {
 const plain = (value: number) => Number(value.toPrecision(6)).toString();
 
 /** What a requirement asks for, without its name. Empty for a check without a limit, such as single_body. */
-export function describeLimit({ check, count, min, max, load, region }: Requirement): string {
+export function describeLimit({ check, count, min, max, stripMm, bridgeMm, load, region }: Requirement): string {
   const dimension = checks[check]?.dimension;
   const grams = dimension === "mass";
   const unit = grams ? "g" : dimension ? workingUnits[dimension] : "";
@@ -89,7 +89,16 @@ export function describeLimit({ check, count, min, max, load, region }: Requirem
     count === undefined
       ? [limit("at least", min), limit("at most", max)]
       : [`at least ${count}`, `${limit("from", min)} ${limit("to", max)}`];
-  return [...limits, load && `under "${load}"`, region && `in ${region}`].filter(Boolean).join(", ");
+  const allowed = (what: string, widthMm: number | undefined) =>
+    widthMm !== undefined && (widthMm > 0 ? `${what} up to ${plain(widthMm)} mm wide` : `no ${what}`);
+  const parts = [
+    ...limits,
+    allowed("flat strips", stripMm),
+    allowed("bridges", bridgeMm),
+    load && `under "${load}"`,
+    region && `in ${region}`,
+  ];
+  return parts.filter(Boolean).join(", ");
 }
 
 const describeRequirement = (it: Requirement) => [it.check, describeLimit(it)].filter(Boolean).join(": ");

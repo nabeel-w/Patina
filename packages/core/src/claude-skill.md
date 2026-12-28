@@ -38,6 +38,8 @@ requirements:
   - { check: min_wall, min: 2, unit: mm }
   - { check: min_gap, min: 1, unit: mm }
   - { check: through_holes, count: 2, min: 4.4, max: 4.7, unit: mm }
+  - { check: overhang_angle, min: 45, unit: deg }
+  - { check: trapped_powder }
   - { check: safety_factor, min: 2, load: shelf }
 not_covered:
   - The two screw holes are 24 mm apart
@@ -45,8 +47,9 @@ not_covered:
 
 - `material` is an id from Patina's list. If one is wrong, the error suggests the closest.
 - `size` limits x, y and z in the model's own directions, so model the part the same way round.
-- Patina can check only `mass`, `size`, `single_body`, `min_wall`, `min_gap` and `through_holes` so far. It also accepts `overhang_angle`, `trapped_powder`, `safety_factor`, `max_stress`, `deflection` and `stiffness`, and reports them as "Not checked". Include the ones the user needs anyway, and say that Patina can't confirm them yet. The last four need a load and a support.
+- Patina can check only `mass`, `size`, `single_body`, `min_wall`, `min_gap`, `through_holes`, `overhang_angle` and `trapped_powder` so far. It also accepts `safety_factor`, `max_stress`, `deflection` and `stiffness`, and reports them as "Not checked". Include the ones the user needs anyway, and say that Patina can't confirm them yet. They need a load and a support.
 - Give a `through_holes` line for every size of round hole the user needs, such as screw holes. `count` is the fewest there may be. Leave room round the size, such as 4.4 to 4.7 for 4.5 mm. It doesn't check where the holes are, and doesn't count blind holes, threads or slots, so list those under `not_covered`.
+- Give `overhang_angle` for a part that is printed without supports, and `trapped_powder` for one printed in a bed of powder. Ask how it is made if you don't know. The build plate is under the model's lowest z, so model the part the way up it is printed. A round hole on its side has a level ceiling: give it a pointed top, a teardrop, with sides of at least 50°. Under anything else that is too flat, add a straight slope, not a round fillet. `strip_mm` and `bridge_mm` say how wide a flat strip may still be. Leave them out, which means 0.5 and 2, unless the user asks for something else.
 - `not_covered` lists what the user needs that no check looks at, such as where the holes are, mounting faces and clearances. A part can pass every check without them. It is required when you propose, and `[]` means that there is nothing.
 
 ## Rules
@@ -56,4 +59,4 @@ not_covered:
 - **Never write to `requirements.yaml`, `requirements-history.jsonl`, `versions/` or `.patina/`,** not with your own file tools either. If a requirement can't be met, say so and propose a change.
 - **Never drop a feature silently.** If a change removes something that was there, such as a hole, ask first or say so clearly.
 - **Never compile or run the model yourself,** for example with `dotnet` in a shell. Patina runs it in a sandbox. Your shell is outside it.
-- **Saving is the user's step.** When a design is worth keeping, suggest `patina save --voxel 0.25`. Patina then decides whether the version passed.
+- **Saving is the user's step.** When a design is worth keeping, suggest the `patina save --voxel` command that the last `check` gives. Its voxel size can be below 0.25 mm, and a check that needed it can't pass with larger voxels. Patina then decides whether the version passed.

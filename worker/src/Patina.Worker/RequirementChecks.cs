@@ -14,7 +14,7 @@ namespace Patina.Worker;
 internal static class RequirementChecks
 {
     /// <summary>How many numbers each limit of a check has. Zero means that the check doesn't use that limit.</summary>
-    private sealed record Limits(int Min, int Max, bool Either = false, bool Counted = false);
+    private sealed record Limits(int Min, int Max, bool Either = false, bool Counted = false, bool FlatStrips = false);
 
     private static readonly Dictionary<string, Limits> Built = new()
     {
@@ -24,6 +24,8 @@ internal static class RequirementChecks
         ["min_wall"] = new(1, 0),
         ["min_gap"] = new(1, 0),
         ["through_holes"] = new(1, 1, Counted: true),
+        ["overhang_angle"] = new(1, 0, FlatStrips: true),
+        ["trapped_powder"] = new(0, 0),
     };
 
     /// <summary>
@@ -37,8 +39,8 @@ internal static class RequirementChecks
             if (Built.TryGetValue(it.Check, out var limits) && !Fits(it, limits))
             {
                 throw new BuildException(FailureKind.InvalidParameter,
-                    $"The requirement \"{it.Check}\" has limits that its check can't use: one is missing, not needed, zero or far too " +
-                    "large. Correct it in requirements.yaml and try again.");
+                    $"The requirement \"{it.Check}\" has limits that its check can't use: one is missing, not needed, zero or out of " +
+                    "range. Correct it in requirements.yaml and try again.");
             }
         }
     }
@@ -49,11 +51,16 @@ internal static class RequirementChecks
             given is null ? count == 0 || limits.Either : given.Count == count && given.All(value => float.IsFinite((float)value) && (float)value > 0); // Sizes are compared in single precision.
         return it.Load is null && Matches(it.Min, limits.Min) && Matches(it.Max, limits.Max)
             && !(limits.Either && it.Min is null && it.Max is null)
-            && (limits.Counted ? it.Count >= 1 && (float)it.Min![0] < (float)it.Max![0] : it.Count is null);
+            && (limits.Counted ? it.Count >= 1 && (float)it.Min![0] < (float)it.Max![0] : it.Count is null)
+            && (limits.FlatStrips ? it.Min![0] <= 90 && IsWidth(it.StripMm) && IsWidth(it.BridgeMm) && it.BridgeMm >= it.StripMm : it.StripMm is null && it.BridgeMm is null);
     }
 
+    // Never filled in here: the core always gives both, so that the result says which widths were used.
+    // A bridge is a flat strip too, so allowing less for bridges would say something that the check doesn't do.
+    private static bool IsWidth(double? mm) => mm >= 0 && float.IsFinite((float)mm.Value);
+
     /// <summary>One result for each requirement, in the same order.</summary>
-    public static IReadOnlyList<RequirementResult> Run(IPart part, PartSize size, Requirements? requirements)
+    public static IReadOnlyList<RequirementResult> Run(IPrintablePart part, PartSize size, Requirements? requirements)
     {
         if (requirements is not { List.Count: > 0 })
             return [];
@@ -62,7 +69,7 @@ internal static class RequirementChecks
         string? damaged = null;
         try
         {
-            pieces = [.. part.FindPieces().Select(it => new Piece(it.VolumeMm3, it.MinMm, it.MaxMm))];
+            pieces = [.. part.FindPieces().Select(Piece)];
         }
         catch (PartException error)
         {
@@ -118,7 +125,7 @@ internal static class RequirementChecks
         };
     }
 
-    private static CheckResult Check(Requirement it, IPart part, PartSize size, IReadOnlyList<Piece> pieces, string? material)
+    private static CheckResult Check(Requirement it, IPrintablePart part, PartSize size, IReadOnlyList<Piece> pieces, string? material)
     {
         double voxel = part.VoxelSizeMm;
         return it.Check switch
@@ -133,9 +140,17 @@ internal static class RequirementChecks
                     hole.NarrowestMm, hole.WidestMm, hole.CentreMm, hole.Axis, hole.LengthMm, hole.StraightShare, hole.RoundDegrees, hole.OffRound,
                     hole.ClearMm, hole.IsOpenAtSide, hole.IsSealed))],
                 limit => Places(part.FindThinWalls(limit)), voxel, it.Count!.Value, it.Min![0], it.Max![0]),
+            // The part is built upwards along z. requirements.yaml has no other direction yet.
+            "overhang_angle" => PartChecks.OverhangAngle(
+                (limit, bridge) => [.. part.FindOverhangs(limit, Vector3.UnitZ, bridge).Select(found => new Checks.Overhang(
+                    found.AngleDegrees, found.WidthMm, found.ReachMm, found.UnbridgedMm, found.PositionMm))],
+                voxel, it.Min![0], it.StripMm!.Value, it.BridgeMm!.Value),
+            "trapped_powder" => PartChecks.TrappedPowder([.. part.FindSealedVoids().Select(Piece)], voxel),
             _ => throw new InvalidOperationException($"{it.Check} is listed as built, but nothing runs it."),
         };
     }
+
+    private static Piece Piece(PartPiece it) => new(it.VolumeMm3, it.MinMm, it.MaxMm);
 
     private static List<Checks.ThinPlace> Places(IReadOnlyList<Geometry.ThinPlace> places) => [.. places.Select(it => new Checks.ThinPlace(
         it.TypicalMm, it.NarrowMm, it.WideMm, it.PositionMm, it.MinMm, it.MaxMm, it.AreaMm2, it.IsParallel))];

@@ -38,6 +38,12 @@
             "count": 4,
             "min": [3.9],
             "max": [4.3]
+          },
+          {
+            "check": "overhang_angle",
+            "min": [45],
+            "stripMm": 0.5,
+            "bridgeMm": 2
           }
         ]
       }

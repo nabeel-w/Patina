@@ -334,6 +334,20 @@ export function diffRequirements(before: Requirements, after: Requirements): Cha
         direction: current.count < old.count ? "looser" : "stricter",
       });
     }
+    for (const [key, name] of [
+      ["stripMm", "allowed flat strips"],
+      ["bridgeMm", "allowed bridges"],
+    ] as const) {
+      const [a, b] = [old[key], current[key]];
+      if (a === undefined || b === undefined || a === b) continue;
+      changes.push({
+        kind: "changed",
+        section: "requirements",
+        item: label(old),
+        description: `${label(old)}: ${name} changed from ${upTo(a)} to ${upTo(b)}`,
+        direction: b > a ? "looser" : "stricter",
+      });
+    }
     for (const limit of ["min", "max"] as const) {
       const a = old[limit];
       const b = current[limit];
@@ -532,9 +546,13 @@ function describeLimits(requirement: Requirement): string {
   const parts = [
     requirement.min ? `minimum ${formatQuantity(requirement.min)}` : "",
     requirement.max ? `maximum ${formatQuantity(requirement.max)}` : "",
+    requirement.stripMm === undefined ? "" : `flat strips ${upTo(requirement.stripMm)}`,
+    requirement.bridgeMm === undefined ? "" : `bridges ${upTo(requirement.bridgeMm)}`,
   ].filter(Boolean);
   return parts.length > 0 ? `, ${parts.join(", ")}` : "";
 }
+
+const upTo = (widthMm: number) => (widthMm > 0 ? `up to ${widthMm} mm wide` : "not allowed");
 
 /** Written the same way. A limit rewritten in another unit still counts as a change, so the user sees it. */
 function sameQuantity(a: Quantity | VectorQuantity, b: Quantity | VectorQuantity): boolean {

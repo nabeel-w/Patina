@@ -52,7 +52,7 @@ internal static class Measurement
         Reply reply;
         try
         {
-            using IPart part = PicoGKPart.Open(job.VdbPath, job.VoxelSizeMm);
+            using IPrintablePart part = PicoGKPart.Open(job.VdbPath, job.VoxelSizeMm);
             var size = part.Measure();
             var bounds = new Bounds { Min = Point(size.MinMm), Max = Point(size.MaxMm) };
             // The builder refuses a part that is too large. Checking it first could run out of time or memory, which would
