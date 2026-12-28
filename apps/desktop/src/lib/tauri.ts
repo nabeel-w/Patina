@@ -15,7 +15,7 @@ export const tauriBridge: Bridge = {
 /** Opens a project folder. Resolves with the folder as the app found it, or fails with a message for the person. */
 export const openProject = (path: string) => invoke<string>("open_project", { path });
 export const restartCore = () => invoke<void>("restart_core");
-/** The window's own Approve (decision 35). Resolves with what was done, or fails with why nothing was approved. */
+/** The window's own Approve (decision 36). Resolves with what was done, or fails with why nothing was approved. */
 export const approveChange = (target: string, textHash: string) =>
   invoke<string>("approve_change", { target, textHash });
 /** Makes the example project in a new or empty folder, then opens it (#59). Resolves with the folder. */

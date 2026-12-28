@@ -1,4 +1,4 @@
-//! Approving a change to the requirements, in the window only (decision 35, for now).
+//! Approving a change to the requirements, in the window only (decision 36, for now).
 //!
 //! Anything with a shell can start `patina serve` or run `patina review`, so neither approves. When the person presses
 //! Approve in the window, the shell asks its own core for a plan of what approving would write

@@ -1037,7 +1037,7 @@ describe("the review", () => {
     expect(frame).not.toContain("line 0 ");
     for (let page = 0; page < 5; page++) keys.pressKey("\u001b[5~");
     await shows("line 0 ");
-    // Approving is done only in the desktop window (decision 35), so it isn't an answer here.
+    // Approving is done only in the desktop window (decision 36), so it isn't an answer here.
     for (const answer of ["", "s", "yes", "skip it", "approve", "Approve"]) {
       await say(answer);
       await shows("Nothing was decided yet.");

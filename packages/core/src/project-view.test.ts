@@ -247,7 +247,7 @@ test("counts every change that waits, with one made outside Patina, and none aft
   expect(view.waiting).toBe(2);
   expect(notes(view)).toContain("isn't approved. No version can pass until you approve it.");
 
-  // The terminal app can only reject or skip, and says where approving is done (decision 35).
+  // The terminal app can only reject or skip, and says where approving is done (decision 36).
   const review = await reviewInApp(folder);
   if ("problem" in review) throw new Error(review.problem);
   expect(review.steps.map((it) => it.title)).toEqual(["Change 1 of 2", "Proposal 2 of 2"]);

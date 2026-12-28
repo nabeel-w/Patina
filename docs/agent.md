@@ -138,7 +138,7 @@ An external agent also has its own tools, such as a shell, which run under that 
 
 ### Approving requirements
 
-**Built**, in the review of the [desktop app](../apps/desktop/README.md), for now ([decision 35](decisions.md)). `patina review` and the review in the [terminal app](#watching-a-project) show the same changes, but can only reject or skip them.
+**Built**, in the review of the [desktop app](../apps/desktop/README.md), for now ([decision 36](decisions.md)). `patina review` and the review in the [terminal app](#watching-a-project) show the same changes, but can only reject or skip them.
 
 ```sh
 bun run patina review --project /path/to/project

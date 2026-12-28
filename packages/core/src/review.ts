@@ -1,5 +1,5 @@
 // "patina review" (#137): the user reads each proposed change to the requirements, and can reject it. Approving is done
-// only in the desktop window, for now (decision 35): the window writes the approval itself, from a plan made here.
+// only in the desktop window, for now (decision 36): the window writes the approval itself, from a plan made here.
 import { statSync } from "node:fs";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
@@ -241,7 +241,7 @@ export async function reviewInWindow(project: string, by: string) {
 }
 
 /**
- * What approving one change would write, worked out but not written (decision 35). Only the desktop window asks for
+ * What approving one change would write, worked out but not written (decision 36). Only the desktop window asks for
  * it, and writes it itself after the person presses Approve. `textHash` is the hash of the text that the window
  * showed, so that a change made since is refused.
  */
@@ -341,7 +341,7 @@ export const APPROVAL_PLAN_USAGE = `       patina-core approval-plan --project <
                                        For the desktop window only: what approving one change would write, as JSON`;
 
 /**
- * Prints the plan for the desktop window, which writes it itself (decision 35). Nothing is written here, so running it
+ * Prints the plan for the desktop window, which writes it itself (decision 36). Nothing is written here, so running it
  * approves nothing. Returns the exit code.
  */
 export async function runApprovalPlan(args: string[], print = (line: string) => console.log(line)): Promise<number> {

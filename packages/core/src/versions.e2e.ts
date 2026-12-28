@@ -71,9 +71,21 @@ onMac(
     const rebuilt = await patina("rebuild", "1");
     expect(rebuilt.code).toBe(0);
     expect(rebuilt.output).toContain("is identical");
-    expect(rebuilt.output).toContain("have been replaced");
+    expect(rebuilt.output).toContain("Replaced, because missing or damaged: its saved voxels.");
     expect((await patina("rebuild", "1")).output).toBe("Version 1 was rebuilt, and is identical.\n");
     expect(await Bun.file(join(folder, "versions/0001/part.vdb")).exists()).toBe(true);
+
+    for (const format of ["3mf", "vdb", "stl"]) {
+      const exported = await patina("export", "1", "--format", format);
+      expect(exported.code).toBe(0);
+      expect(exported.output).toContain("Not passed. There are no requirements, so nothing can pass.");
+      expect(exported.output.includes("no room for")).toBe(format === "stl");
+      expect(exported.output).not.toContain("needs a sandbox");
+      expect(Bun.file(join(folder, `Bracket-v1.${format}`)).size).toBeGreaterThan(10_000);
+    }
+    // PicoGK wrote these beside the voxels.
+    const voxels = await Bun.file(join(folder, "Bracket-v1.vdb")).bytes();
+    expect(Buffer.from(voxels).includes("patina_verdict")).toBe(true);
   },
   90_000,
 );

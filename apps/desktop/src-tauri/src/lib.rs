@@ -232,7 +232,7 @@ fn make_example(app: AppHandle, state: State<'_, App>, path: String) -> Result<S
     Ok(folder)
 }
 
-/// Approves one change to the requirements, when the person presses Approve in the window (decision 35). The shell asks a
+/// Approves one change to the requirements, when the person presses Approve in the window (decision 36). The shell asks a
 /// one-off copy of the core what approving would write, which writes nothing, then writes it itself, so that nothing an
 /// agent can run or reach approves. `target` and `text_hash` say which change, and the text that was shown.
 #[tauri::command(async)]

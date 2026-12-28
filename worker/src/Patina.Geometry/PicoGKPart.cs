@@ -65,7 +65,7 @@ public sealed class PicoGKPart : IPrintablePart, ISolidPart
         var regions = RegionFile.Read(_library, vdbPath);
         var found = new (double Area, Vector3 Min, Vector3 Max)[regions.Count];
         Array.Fill(found, (0, new(float.PositiveInfinity), new(float.NegativeInfinity)));
-        InRegions(regions, (r, a, b, c) => found[r] = (
+        InRegions(regions, (r, _, a, b, c) => found[r] = (
             found[r].Area + (Vector3.Cross(b - a, c - a).Length() / 2),
             Vector3.Min(found[r].Min, Vector3.Min(a, Vector3.Min(b, c))),
             Vector3.Max(found[r].Max, Vector3.Max(a, Vector3.Max(b, c)))));
@@ -79,7 +79,7 @@ public sealed class PicoGKPart : IPrintablePart, ISolidPart
         FindPieces(); // Refuses a surface that is inside out, where a pressure would pull.
         var regions = RegionFile.Read(_library, vdbPath);
         var found = regions.Select(_ => new List<(Vector3, Vector3)>()).ToArray();
-        InRegions(regions, (r, a, b, c) => found[r].Add(((a + b + c) / 3, Vector3.Cross(b - a, c - a) / 2)));
+        InRegions(regions, (r, _, a, b, c) => found[r].Add(((a + b + c) / 3, Vector3.Cross(b - a, c - a) / 2)));
         return [.. regions.Select((region, r) => new RegionSurface(region.Name, found[r]))];
     }
 
@@ -157,8 +157,25 @@ public sealed class PicoGKPart : IPrintablePart, ISolidPart
         return patches;
     }
 
-    /// <summary>Calls back with every triangle of the part's surface that a region covers, and the number of that region.</summary>
-    private void InRegions(IReadOnlyList<(string Name, Voxels Where)> regions, Action<int, Vector3, Vector3, Vector3> found)
+    public MarkedSurface FindMarked(string vdbPath, string name)
+    {
+        var region = RegionFile.Read(_library, vdbPath).Where(it => it.Name == name).ToList();
+        if (region.Count == 0)
+            throw new PartException($"The model doesn't mark a region called {name}.");
+        var places = new MarkedSurface.Place[Surface.nTriangleCount()];
+        var areas = new List<(int Triangle, double Mm2)>();
+        InRegions(region, (_, i, a, b, c) =>
+        {
+            places[i] = MarkedSurface.Place.Inside;
+            areas.Add((i, Vector3.Cross(b - a, c - a).Length() / 2));
+        });
+        RegionEdge.Find(Surface, places, VoxelSizeMm);
+        var clear = areas.Where(it => places[it.Triangle] == MarkedSurface.Place.Inside).Sum(it => it.Mm2);
+        return new MarkedSurface(name, areas.Sum(it => it.Mm2), clear, places);
+    }
+
+    /// <summary>Calls back with every triangle of the part's surface that a region covers: the number of the region, and of the triangle.</summary>
+    private void InRegions(IReadOnlyList<(string Name, Voxels Where)> regions, Action<int, int, Vector3, Vector3, Vector3> found)
     {
         // Asking for one point is slow, and most regions are small.
         var boxes = regions.Select(it => it.Where.oCalculateBoundingBox()).ToArray();
@@ -171,7 +188,7 @@ public sealed class PicoGKPart : IPrintablePart, ISolidPart
             {
                 var (min, max) = (boxes[r].vecMin, boxes[r].vecMax);
                 if (Vector3.Min(middle, min) == min && Vector3.Max(middle, max) == max && regions[r].Where.bIsInside(middle))
-                    found(r, a, b, c);
+                    found(r, i, a, b, c);
             }
         }
     }
@@ -274,18 +291,22 @@ public sealed class PicoGKPart : IPrintablePart, ISolidPart
         return (pieces, voids, rounding);
     }
 
-    public IReadOnlyList<ThinPlace> FindThinWalls(double limitMm, CancellationToken cancel = default) => FindThinPlaces(limitMm, gaps: false, cancel);
+    public IReadOnlyList<ThinPlace> FindThinWalls(double limitMm, CancellationToken cancel = default, MarkedSurface? region = null) =>
+        FindThinPlaces(limitMm, gaps: false, cancel, region);
 
-    public IReadOnlyList<ThinPlace> FindNarrowGaps(double limitMm, CancellationToken cancel = default) => FindThinPlaces(limitMm, gaps: true, cancel);
+    public IReadOnlyList<ThinPlace> FindNarrowGaps(double limitMm, CancellationToken cancel = default, MarkedSurface? region = null) =>
+        FindThinPlaces(limitMm, gaps: true, cancel, region);
 
-    private IReadOnlyList<ThinPlace> FindThinPlaces(double limitMm, bool gaps, CancellationToken cancel)
+    private IReadOnlyList<ThinPlace> FindThinPlaces(double limitMm, bool gaps, CancellationToken cancel, MarkedSurface? region)
     {
         if (!double.IsFinite(limitMm) || limitMm <= 0)
             throw new ArgumentOutOfRangeException(nameof(limitMm), limitMm, "A limit must be a number greater than zero.");
         // Finding nothing must mean that there is nothing thin. This refuses a surface that is empty, has holes or is inside
         // out, where a wall would look like a gap.
         FindPieces();
-        return Thin.Find(Surface, (float)limitMm, gaps, cancel);
+        if (region is not null && region.Places.Length != Surface.nTriangleCount())
+            throw new ArgumentException("The region belongs to another part.", nameof(region));
+        return Thin.Find(Surface, (float)limitMm, gaps, cancel, region);
     }
 
     public IReadOnlyList<Overhang> FindOverhangs(double limitDegrees, Vector3 up, double bridgeMm = 0)
@@ -367,6 +388,34 @@ public sealed class PicoGKPart : IPrintablePart, ISolidPart
     private static long Edge(long from, long to) => unchecked(from * to * (from - to));
 
     public void SaveStl(string path) => Surface.SaveToStlFile(path, Mesh.EStlUnit.MM);
+
+    /// <summary>
+    /// Saves the voxels again, with text beside them that other programs can read. The voxels stay as they are. A model can
+    /// store text there too, which could look like Patina's own, so everything that PicoGK didn't store itself is removed.
+    /// </summary>
+    public void SaveVdb(string path, IReadOnlyDictionary<string, string> notes)
+    {
+        var stored = new StoredText(_voxels);
+        foreach (var name in stored.Names().ToList().Where(it => !IsPicoGKs(StoredText.Read(it))))
+            stored.Remove(name);
+        foreach (var (name, text) in notes)
+            stored.Set(name, text);
+        _voxels.SaveToVdbFile(path);
+    }
+
+    /// <summary>The names of everything stored beside the voxels.</summary>
+    public IReadOnlyList<string> NoteNames => [.. new StoredText(_voxels).Names().Select(StoredText.Read)];
+
+    /// <summary>
+    /// Whether PicoGK, or OpenVDB inside it, stores this itself. PicoGK lets nobody set or remove these, by the same rule,
+    /// and a test checks that. A list wouldn't do, because each system's library stores different ones.
+    /// </summary>
+    public static bool IsPicoGKs(string name) =>
+        name.StartsWith("PicoGK.", StringComparison.OrdinalIgnoreCase) || name.StartsWith("file_", StringComparison.OrdinalIgnoreCase)
+        || name.Equals("class", StringComparison.OrdinalIgnoreCase) || name.Equals("name", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The text saved beside the voxels under this name, or null.</summary>
+    public string? NoteOf(string name) => new StoredText(_voxels).Get(name);
 
     public void Dispose()
     {

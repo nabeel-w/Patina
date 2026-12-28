@@ -86,7 +86,7 @@ internal static partial class Measurement
                 job.KeepFields ? Path.GetDirectoryName(job.StlPath) : null);
             // Checks can take much longer than this, and a load on nothing would leave their results without meaning.
             var regionError = fits ? RegionProblems.Find(regions, job.Requirements?.Regions ?? []) : null;
-            var checks = fits && regionError is null ? RequirementChecks.Run(part, size, job.Requirements, simulation) : [];
+            var checks = fits && regionError is null ? RequirementChecks.Run(part, size, job.Requirements, simulation, job.RegionsPath) : [];
             part.SaveStl(job.StlPath);
             reply = new Reply(size.VolumeMm3, bounds, [.. regions.Select(Region)], checks, null, regionError, WriteFields(simulation, Path.GetDirectoryName(job.StlPath)!), simulation.Runs);
         }

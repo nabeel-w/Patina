@@ -22,11 +22,13 @@ Use only the headings you need, in this order:
 
 ### Check results
 
+- `min_wall` and `min_gap` can be limited to one named region, such as a thicker wall behind a load face. The result names the region and its area. These requirements were listed as "Not checked" before (#170).
 - The volume of a part with a sealed void no longer counts the void as solid. A 10 mm radius sphere with a 6 mm radius void measured 27% too high (#101).
 - Volume is now measured on the exported surface, so other parts measure slightly lower, by 0.1% to 0.6% for a sphere, cube or 2 mm plate at 0.5 mm voxels, and by up to about 4% for parts or walls only a few voxels thick. `patina rebuild` says so for versions saved earlier (#101).
 
 ### Added
 
+- `patina export` writes a saved version as 3MF, VDB or STL. A 3MF states its unit, and 3MF and VDB files carry the version, its verdict and each result (#67).
 - `patina save` keeps the stress and movement of each load in a VDB file, and how it was solved in `results.json`. `check` tells agents where the stress and the movement are highest, near which region, and what changed since the version saved last (#88).
 - The errors of the stress and heat solvers on problems with an exact answer are published in the [simulation document](docs/simulation.md#validation-cases), and CI fails if they change. Simulated checks still can't pass a part (#47).
 - A first desktop app, built from source: a window that runs Patina's core beside it over standard input and output, with no network port, and starts it again if it stops. It shows the requirements with each result's method, voxel size and source, the changes waiting for review, and the versions, in Patina's colours. Edited limits wait in the review like an agent's, and approving stays in `patina review` (#50, #51, #54).
@@ -112,6 +114,7 @@ Use only the headings you need, in this order:
 
 ### Fixed
 
+- `patina rebuild` also puts back a version's surface if it is missing or damaged, so the desktop app can show versions from a cloned project again (#67).
 - `patina check` no longer leaves a good teardrop hole inconclusive when it chooses the voxel size itself. For an overhang it now tries 0.5, 0.2 and 0.1 mm instead of 0.5, 0.25 and 0.125 mm. The last build has about twice as many voxels, so a large part reaches its time or memory limit sooner (#166).
 - `patina agent` no longer leaves the agent running when Patina is ended from outside or its terminal window is closed, and a second Ctrl-C no longer hangs when the agent refuses to stop (#189).
 - `patina agent codex` no longer lets Codex change files in the project without asking. Patina sets Codex to its read-only mode first, so it now also asks before it uses Patina's tools that change something (#188).

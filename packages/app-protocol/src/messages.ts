@@ -50,7 +50,7 @@ export const ProjectView = z.object({
 export type ProjectView = z.infer<typeof ProjectView>;
 
 /**
- * What the person may decide through the core. Never approval (decision 35): anything with a shell can start
+ * What the person may decide through the core. Never approval (decision 36): anything with a shell can start
  * "patina serve" and write to it, so the window writes an approval itself, from a plan that the shell asks for.
  */
 export const Choice = z.enum(["reject", "skip"]);

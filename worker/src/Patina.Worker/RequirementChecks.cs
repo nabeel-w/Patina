@@ -22,8 +22,8 @@ internal static class RequirementChecks
         ["mass"] = new(1, 1, Either: true),
         ["size"] = new(0, 3),
         ["single_body"] = new(0, 0),
-        ["min_wall"] = new(1, 0),
-        ["min_gap"] = new(1, 0),
+        ["min_wall"] = new(1, 0, Region: true),
+        ["min_gap"] = new(1, 0, Region: true),
         ["through_holes"] = new(1, 1, Counted: true),
         ["overhang_angle"] = new(1, 0, FlatStrips: true),
         ["trapped_powder"] = new(0, 0),
@@ -66,7 +66,8 @@ internal static class RequirementChecks
 
     /// <summary>One result for each requirement, in the same order.</summary>
     /// <param name="simulation">For the checks that need one. It does nothing until one asks for a load.</param>
-    public static IReadOnlyList<RequirementResult> Run(IPrintablePart part, PartSize size, Requirements? requirements, Simulation? simulation = null)
+    /// <param name="regionsPath">The regions that the model saved, or null if it marked none.</param>
+    public static IReadOnlyList<RequirementResult> Run(IPrintablePart part, PartSize size, Requirements? requirements, Simulation? simulation = null, string? regionsPath = null)
     {
         if (requirements is not { List.Count: > 0 })
             return [];
@@ -84,6 +85,7 @@ internal static class RequirementChecks
 
         // Simulations go last. They stop when most of the time is used, so the other checks still get theirs. Those of one load
         // follow each other, so that only one has to be kept.
+        var marked = new Dictionary<string, MarkedSurface>(); // A wall and a gap often ask for the same one.
         var results = new RequirementResult[requirements.List.Count];
         foreach (var (index, it) in requirements.List.Index().OrderBy(it => it.Item.Load is not null).ThenBy(it => it.Item.Load, StringComparer.Ordinal))
             results[index] = Result(it);
@@ -113,12 +115,21 @@ internal static class RequirementChecks
             {
                 return Answer(it, limits.Load
                     ? Simulated(it, part, simulation!, requirements)
-                    : Check(it, part, size, pieces, requirements.Material));
+                    : Check(it, part, size, pieces, requirements.Material, Marked(it.Region)));
             }
             catch (PartException error)
             {
                 return Unanswered(it, Outcome.Inconclusive, error.Message);
             }
+        }
+
+        MarkedSurface? Marked(string? name)
+        {
+            if (name is null)
+                return null;
+            if (!marked.TryGetValue(name, out var found))
+                marked[name] = found = part.FindMarked(regionsPath ?? throw new PartException($"The model doesn't mark a region called {name}."), name);
+            return found;
         }
 
         RequirementResult Answer(Requirement it, CheckResult found) => new()
@@ -155,16 +166,17 @@ internal static class RequirementChecks
         };
     }
 
-    private static CheckResult Check(Requirement it, IPrintablePart part, PartSize size, IReadOnlyList<Piece> pieces, string? material)
+    private static CheckResult Check(Requirement it, IPrintablePart part, PartSize size, IReadOnlyList<Piece> pieces, string? material, MarkedSurface? marked)
     {
         double voxel = part.VoxelSizeMm;
+        var region = marked is null ? null : new CheckedRegion(marked.Name, marked.AreaMm2, marked.ClearAreaMm2);
         return it.Check switch
         {
             "mass" => PartChecks.Mass(size.VolumeMm3, voxel, MaterialList.Starter.Find(material!), it.Min?[0], it.Max?[0]),
             "size" => PartChecks.Size(size.MaxMm - size.MinMm, voxel, new Vector3((float)it.Max![0], (float)it.Max[1], (float)it.Max[2])),
             "single_body" => PartChecks.SingleBody(pieces, voxel),
-            "min_wall" => PartChecks.MinWall(limit => Places(part.FindThinWalls(limit)), voxel, it.Min![0]),
-            "min_gap" => PartChecks.MinGap(limit => Places(part.FindNarrowGaps(limit)), voxel, it.Min![0]),
+            "min_wall" => PartChecks.MinWall(limit => Places(part.FindThinWalls(limit, region: marked)), voxel, it.Min![0], region),
+            "min_gap" => PartChecks.MinGap(limit => Places(part.FindNarrowGaps(limit, region: marked)), voxel, it.Min![0], region),
             "through_holes" => HoleChecks.ThroughHoles(
                 (from, to) => [.. part.FindRoundHoles(from, to).Select(hole => new Checks.RoundHole(
                     hole.NarrowestMm, hole.WidestMm, hole.CentreMm, hole.Axis, hole.LengthMm, hole.StraightShare, hole.RoundDegrees, hole.OffRound,
@@ -265,8 +277,14 @@ internal static class RequirementChecks
 
     private static Piece Piece(PartPiece it) => new(it.VolumeMm3, it.MinMm, it.MaxMm);
 
-    internal static List<Checks.ThinPlace> Places(IReadOnlyList<Geometry.ThinPlace> places) => [.. places.Select(it => new Checks.ThinPlace(
-        it.TypicalMm, it.NarrowMm, it.WideMm, it.PositionMm, it.MinMm, it.MaxMm, it.AreaMm2, it.IsParallel))];
+    internal static List<Checks.ThinPlace> Places(IReadOnlyList<Geometry.ThinPlace> places) => [.. places.Select(Place)];
+
+    private static Checks.ThinPlace Place(Geometry.ThinPlace it) => new(
+        it.TypicalMm, it.NarrowMm, it.WideMm, it.PositionMm, it.MinMm, it.MaxMm, it.AreaMm2, it.IsParallel)
+    {
+        Whole = it.Whole is null ? null : Place(it.Whole),
+        ClearAreaMm2 = it.ClearAreaMm2,
+    };
 
     // PicoGK keeps the size in single precision, where 0.2 is 0.200000003.
     internal static double Rounded(float voxelSizeMm) => double.Parse(voxelSizeMm.ToString("R", System.Globalization.CultureInfo.InvariantCulture), System.Globalization.CultureInfo.InvariantCulture);

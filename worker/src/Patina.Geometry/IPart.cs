@@ -21,10 +21,15 @@ public interface IPart : IDisposable
     /// Walls thinner than the limit, largest first. Walls too thin for the voxels are missing from the part, so they aren't
     /// found. Throws <see cref="PartException"/> if the part is empty, damaged or has holes.
     /// </summary>
-    IReadOnlyList<ThinPlace> FindThinWalls(double limitMm, CancellationToken cancel = default);
+    /// <param name="region">Only what lies behind this part of the surface. Marking one side of a wall is enough.</param>
+    IReadOnlyList<ThinPlace> FindThinWalls(double limitMm, CancellationToken cancel = default, MarkedSurface? region = null);
 
     /// <summary>Gaps, slots and holes narrower than the limit, largest first.</summary>
-    IReadOnlyList<ThinPlace> FindNarrowGaps(double limitMm, CancellationToken cancel = default);
+    /// <param name="region">Only what lies in front of this part of the surface.</param>
+    IReadOnlyList<ThinPlace> FindNarrowGaps(double limitMm, CancellationToken cancel = default, MarkedSurface? region = null);
+
+    /// <summary>The part's surface in one region of a file that the model saved, to look for walls or gaps only there.</summary>
+    MarkedSurface FindMarked(string vdbPath, string name);
 
     /// <summary>
     /// Round holes about this wide, whichever way they point. Blind ones are included, and <see cref="RoundHole.ClearMm"/>
@@ -87,6 +92,25 @@ public readonly record struct FieldValue(Vector3 AtMm, float StressMPa, Vector3 
 /// <param name="Fill">For each cube along x, then y, then z: from 0 for empty to 255 for solid all through.</param>
 public sealed record SolidCubes(int CountX, int CountY, int CountZ, Vector3 OriginMm, byte[] Fill);
 
+/// <summary>Which of the part's surface a region covers. Only for the part that it came from.</summary>
+public sealed class MarkedSurface
+{
+    internal enum Place : byte { Outside, NearEdge, Inside }
+
+    internal MarkedSurface(string name, double areaMm2, double clearAreaMm2, Place[] places) =>
+        (Name, AreaMm2, ClearAreaMm2, Places) = (name, areaMm2, clearAreaMm2, places);
+
+    public string Name { get; }
+
+    public double AreaMm2 { get; }
+
+    /// <summary>As much of it as is more than about a voxel from its edge.</summary>
+    public double ClearAreaMm2 { get; }
+
+    /// <summary>For each triangle of the surface.</summary>
+    internal Place[] Places { get; }
+}
+
 public sealed record RegionSurface(string Name, IReadOnlyList<(Vector3 MiddleMm, Vector3 AreaMm2)> Patches);
 
 /// <summary>
@@ -114,7 +138,19 @@ public sealed class PartException(string message, Exception? inner = null) : Exc
 /// <param name="IsParallel">False for a blade, whose faces are 15° to 30° apart.</param>
 public sealed record ThinPlace(
     double TypicalMm, double NarrowMm, double WideMm, Vector3 PositionMm, Vector3 MinMm, Vector3 MaxMm,
-    double AreaMm2, bool IsParallel);
+    double AreaMm2, bool IsParallel)
+{
+    /// <summary>
+    /// When only one region was searched, the whole place, which may go on outside it. Everything else here is then about the part
+    /// in the region.
+    /// </summary>
+    public ThinPlace? Whole { get; init; }
+
+    /// <summary>
+    /// How much of <see cref="AreaMm2"/> is more than a voxel from the region's edge. The edge itself isn't known any better than that.
+    /// </summary>
+    public double ClearAreaMm2 { get; init; }
+}
 
 /// <summary>An underside flatter than an angle to the build plate.</summary>
 /// <param name="AngleDegrees">To the build plate. A tenth of the area is flatter.</param>

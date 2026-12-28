@@ -131,7 +131,7 @@ export class RequirementsStore {
 
   /**
    * What approving requirements.yaml as it is would write, without writing it, so that the desktop window can write it
-   * itself (decision 35). `currentHash` is the file's hash now, which the writer checks again just before.
+   * itself (decision 36). `currentHash` is the file's hash now, which the writer checks again just before.
    */
   async planApproveAsIs(by: { approvedBy: string; shownTextHash: string; now?: Date }): Promise<ApprovalPlanResult> {
     const link = await this.linkProblem();
@@ -262,7 +262,7 @@ export class RequirementsStore {
   }
 
   /**
-   * What approving a proposal would write, without writing it, for the desktop window (decision 35): the new
+   * What approving a proposal would write, without writing it, for the desktop window (decision 36): the new
    * requirements.yaml, the record, and the proposal to remove.
    */
   async planApprove(

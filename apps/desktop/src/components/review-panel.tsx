@@ -9,7 +9,7 @@ export type ReviewApi = {
   look(id: number): Promise<ReviewLook>;
   decide(id: number, choice: Choice): Promise<Decided>;
   /**
-   * The window's own Approve (decision 35): the shell writes the approval itself, never the core. Resolves with what
+   * The window's own Approve (decision 36): the shell writes the approval itself, never the core. Resolves with what
    * was done, or fails with why nothing was approved.
    */
   approve?(target: string, textHash: string): Promise<string>;
@@ -35,7 +35,7 @@ function Said({ said }: { said?: { text: string; failed: boolean } }) {
 
 /**
  * What waits for the person: proposals from agents, their own edits, and a requirements.yaml changed outside Patina.
- * They can approve, reject or skip each here. Approving is done only in this window, for now (decision 35): the shell
+ * They can approve, reject or skip each here. Approving is done only in this window, for now (decision 36): the shell
  * writes it itself, because anything with a shell could reach the core that this window talks to.
  */
 export function ReviewPanel({ waiting, api, ready = true }: { waiting: number; api: ReviewApi; ready?: boolean }) {

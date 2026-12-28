@@ -180,7 +180,7 @@ test("fills the screen, streams a reply, lets the person reject but not approve,
   app.type("\r");
   await app.shows("Proposal 1 of 1");
   await app.shows("Type reject or skip");
-  // Approving is done only in the desktop window (decision 35).
+  // Approving is done only in the desktop window (decision 36).
   await app.shows("desktop app");
   app.type("approve\r");
   await app.shows("Nothing was decided yet.");

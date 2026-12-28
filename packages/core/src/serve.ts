@@ -121,7 +121,7 @@ export function handlersFor(
       review = found.steps;
       return { steps: review.map((it, id) => ({ id, title: it.title })), afterApproval: found.afterApproval };
     },
-    // Never approval (decision 35). Anything with a shell can start "patina serve" and write to it, so an approval here
+    // Never approval (decision 36). Anything with a shell can start "patina serve" and write to it, so an approval here
     // could come from an agent. The look only says which change the window's own Approve would be for.
     "review.look": async ({ id, columns }) => {
       const { text, choices, approval } = await step(id).look();

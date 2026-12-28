@@ -386,7 +386,7 @@ mod tests {
     #[test]
     fn only_these_panels_exist() {
         assert_eq!(Kind::parse("claude"), Ok(Kind::Claude));
-        // The window approves itself (decision 35), so the review needs no panel.
+        // The window approves itself (decision 36), so the review needs no panel.
         assert!(Kind::parse("review").unwrap_err().contains("no panel"));
         assert_eq!(Kind::parse("keys-set:openai"), Ok(Kind::KeysSet("openai")));
         assert_eq!(

@@ -2,6 +2,8 @@
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
+  type AnnotateParams,
+  AnnotateResult,
   type BuildParams,
   BuildResult,
   type EstimateParams,
@@ -164,6 +166,12 @@ export class GeometryWorker {
   /** Draws images of a part from its STL file. Runs no model code. */
   render(params: RenderParams): { result: Promise<RenderResult>; cancel: () => void } {
     const { id, answer } = this.#ask(METHODS.render, params, RenderResult);
+    return { result: answer, cancel: () => this.#send({ method: METHODS.cancel, params: { requestId: id } }) };
+  }
+
+  /** Writes a part's voxels to a new file with text beside them. Runs no model code. */
+  annotate(params: AnnotateParams): { result: Promise<AnnotateResult>; cancel: () => void } {
+    const { id, answer } = this.#ask(METHODS.annotate, params, AnnotateResult);
     return { result: answer, cancel: () => this.#send({ method: METHODS.cancel, params: { requestId: id } }) };
   }
 

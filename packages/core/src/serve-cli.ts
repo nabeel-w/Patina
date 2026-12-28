@@ -14,7 +14,7 @@ import { runServe, SERVE_USAGE } from "./serve.ts";
 /**
  * What the app runs: the window's core, the built-in conversation, the review, Patina's tools for Claude Code, keys and
  * the ChatGPT sign-in for the settings, the example project for a first run, and the plan of an approval that the window
- * writes itself (decision 35).
+ * writes itself (decision 36).
  */
 export const SIDECAR_COMMANDS = [
   "serve",
