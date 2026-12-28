@@ -29,6 +29,9 @@ Use only the headings you need, in this order:
 
 ### Added
 
+- `requirements.yaml` can hold the places that carry loads and supports where they are, with a `regions` list of least areas and boxes. If a model shrinks or moves one, the results that depend on it are inconclusive, so an agent can't pass by changing the problem. Without the list, results count with a warning (#89).
+- Patina keeps the best design so far, and an agent can go back to it with the new `restore_best` tool. What was there before is kept too (#89).
+- `patina bench --without-simulation` keeps the simulated results from the agent, to measure what they are worth (#89).
 - Installers for macOS, Windows and Linux, called `patina-cad`, with the desktop app, the `patina` command, .NET and PicoGK inside. Each file is signed with minisign. macOS and Windows still warn about them, because they have no paid certificate (#64, #70).
 - `patina report` writes a saved version up as Markdown or PDF: every requirement with its result, method and voxel size, the material's values with their sources, the assumptions, and how to repeat it. Whatever isn't certain comes first (#66).
 - [docs/simulation.md](docs/simulation.md#compared-with-calculix) shows how the stress simulation compares with CalculiX, an established program, on three whole parts, one with a lattice (#48).

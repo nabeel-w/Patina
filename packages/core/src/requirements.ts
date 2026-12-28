@@ -1,7 +1,15 @@
 // Turns requirements.yaml into what the worker checks, and its results into text. See docs/verification.md.
 import { materialIds } from "@patina/mcp";
 import type { Outcome, Requirement, RequirementResult, Requirements } from "@patina/protocol";
-import { checks, FINE_VOXEL_MM, formatErrors, parseRequirements, workingUnits } from "@patina/requirements";
+import {
+  checks,
+  FINE_VOXEL_MM,
+  formatErrors,
+  isSimulated,
+  openRegions,
+  parseRequirements,
+  workingUnits,
+} from "@patina/requirements";
 import { PatinaError } from "./worker.ts";
 
 /** What the worker has to check, in Patina's working units. Undefined if the file says nothing, not even a mistake. */
@@ -13,7 +21,7 @@ export function requirementsFrom(text: string, path: string): Requirements | und
       message: `The requirements have a mistake, so nothing was checked. Correct it and try again.\n${formatErrors(parsed.errors, path)}`,
     });
   }
-  const { material, requirements, loads, supports, heat } = parsed.value;
+  const { material, requirements, loads, supports, heat, regions: limited } = parsed.value;
   const list = requirements.map(({ check, count, min, max, stripMm, bridgeMm, load, region }): Requirement => {
     const limit = (it: typeof min) => (it ? [it.working].flat() : undefined);
     return { check, count, min: limit(min), max: limit(max), stripMm, bridgeMm, load, region };
@@ -44,6 +52,16 @@ export function requirementsFrom(text: string, path: string): Requirements | und
         }
       : {}),
     regions: [...new Set(regions)],
+    ...(limited.length
+      ? {
+          locks: limited.map(({ region, minAreaMm2, withinMm: { min, max } }) => ({
+            region,
+            minAreaMm2,
+            minMm: { x: min[0], y: min[1], z: min[2] },
+            maxMm: { x: max[0], y: max[1], z: max[2] },
+          })),
+        }
+      : {}),
   };
 }
 
@@ -65,6 +83,42 @@ export function describeNotCovered(needs: string[] | undefined): string {
     return 'requirements.yaml doesn\'t say what no check covers, such as where the holes are. Look at the part yourself, and list them under "not_covered".';
   if (!needs.length) return "";
   return ["No check covers these, so look at the part yourself:", ...needs.map((need) => `  - ${need}`)].join("\n");
+}
+
+/** The regions with a load, a support or heat on them that the file lets a model shrink or move. Empty if it can't be read. */
+export function openRegionsIn(text: string): string[] {
+  const parsed = parseRequirements(text, { materials: materialIds() });
+  return parsed.ok ? openRegions(parsed.value) : [];
+}
+
+/** For people. It is about the requirements, not a result, so it never says that something passed or failed. */
+export const describeOpenRegions = (names: string[]): string =>
+  names.length
+    ? `The requirements don't hold ${names.join(", ")} in place. A model could get a better result by shrinking or moving a place that carries a load or a support. Ask your agent to propose limits for them under "regions", and look at their areas and positions yourself until then.`
+    : "";
+
+/** `asked` without what needs a simulation, for a benchmark run that keeps the simulation from the agent (#89). */
+export const withoutSimulated = (asked: Requirements): Requirements => ({
+  ...asked,
+  list: asked.list.filter((it) => !isSimulated(it.check)),
+});
+
+/** Puts back what `withoutSimulated` left out, as not checked, so that nothing can pass by being left out. */
+export function withSimulatedOpen(asked: Requirements, results: RequirementResult[], voxelSizeMm: number) {
+  const rest = [...results];
+  return asked.list.map((requirement): RequirementResult => {
+    const found = isSimulated(requirement.check) ? undefined : rest.shift();
+    if (found) return found;
+    return {
+      requirement,
+      outcome: "not_checked",
+      values: [],
+      unit: "",
+      explanation: "This run keeps the simulation from you, so there is no result for it.",
+      method: "",
+      voxelSizeMm,
+    };
+  });
 }
 
 /** Whether a version passed as a whole, and why. Only code decides this, from the results themselves (#31). */

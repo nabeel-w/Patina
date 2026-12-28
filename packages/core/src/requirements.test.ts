@@ -6,8 +6,10 @@ import {
   allPassed,
   answersAll,
   describeNotCovered,
+  describeOpenRegions,
   describeResults,
   notCoveredBy,
+  openRegionsIn,
   requirementsFrom,
   summarise,
 } from "./requirements.ts";
@@ -57,6 +59,23 @@ requirements:
     // From the loads, the supports and the wall, each once.
     regions: ["face", "holes", "foot"],
   });
+});
+
+test("the limits on regions go to the worker, which needs those regions marked", () => {
+  const text = `loads: [{ name: a, region: top, force: [0, 0, -1], unit: N }]
+supports: [{ region: back, fixed: all }]
+regions:
+  - { region: top, min_area_mm2: 2100, within_mm: [[0, 0, 50], [60, 40, 50]] }
+requirements: [{ check: deflection, max: 1, unit: mm, load: a }]
+`;
+  const asked = requirementsFrom(text, "requirements.yaml");
+  expect(asked?.locks).toEqual([
+    { region: "top", minAreaMm2: 2100, minMm: { x: 0, y: 0, z: 50 }, maxMm: { x: 60, y: 40, z: 50 } },
+  ]);
+  expect(asked?.regions).toEqual(["top", "back"]);
+  expect(openRegionsIn(text)).toEqual(["back"]);
+  expect(describeOpenRegions(["back"])).toContain("don't hold back in place");
+  expect(describeOpenRegions([])).toBe("");
 });
 
 test("the heat goes to the worker in °C, W and W/(m² K), with its regions", () => {

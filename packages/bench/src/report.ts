@@ -99,6 +99,9 @@ export function report(run: Run, tries: Try[]): string {
     [
       `Started ${run.startedAt}. ${of(counted.filter((it) => !isCutShort(it.ended)).length, planned)} tries finished, with up to ${run.minutes} minutes each.`,
       ...(run.note ? [`Note: ${line(run.note)}`] : []),
+      ...(run.withoutSimulation
+        ? ["The agent got no simulated results. Patina judged each final model with them all the same."]
+        : []),
       ...(all.cutShort
         ? [
             `${triesOf(all.cutShort)} cut short by an error, a stop or the cost limit. They count as not solved until the run is carried on.`,
@@ -178,6 +181,10 @@ export function differences(a: Run, b: Run): string[] {
   const ids = (run: Run) => run.problems.map((it) => it.id);
   const only = [...ids(a).filter((id) => !ids(b).includes(id)), ...ids(b).filter((id) => !ids(a).includes(id))];
   if (only.length) found.push(`Only one run has these problems, so they are left out: ${only.join(", ")}.`);
+  if (a.withoutSimulation !== b.withoutSimulation)
+    found.push(
+      `Only run ${a.withoutSimulation ? "B" : "A"} gave the agent the simulated results. If nothing else is listed here, the difference shows what they are worth.`,
+    );
   if (a.minutes !== b.minutes) found.push(`The time limits differ: ${a.minutes} and ${b.minutes} minutes.`);
   if (a.repeats !== b.repeats) found.push(`The runs repeat each problem ${a.repeats} and ${b.repeats} times.`);
   const settings = (run: Run): Record<string, string> => ({ ...run.setup, ...stringsOf(run.limits) });

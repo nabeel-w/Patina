@@ -104,6 +104,18 @@ export interface Requirement extends Sourced {
   region?: string;
 }
 
+/**
+ * What a region has to keep to while the design changes, so that a load can't be made easier to carry by moving or
+ * shrinking the place it acts on (#89).
+ */
+export interface RegionLock extends Sourced {
+  region: string;
+  /** The least surface it may have. */
+  minAreaMm2: number;
+  /** The box that its surface has to stay in, from its lowest corner to its highest. A flat face can have no thickness. */
+  withinMm: { min: Vector; max: Vector };
+}
+
 export interface Requirements {
   /** Id of the material the limits were set for, from the material list. Its properties live there, never here. */
   material?: string;
@@ -111,6 +123,8 @@ export interface Requirements {
   supports: Support[];
   /** Where heat goes in and out, all at once, for the temperature checks. Empty when the file doesn't say. */
   heat: Heat[];
+  /** The regions that can't shrink or move without the user's approval. */
+  regions: RegionLock[];
   requirements: Requirement[];
   /**
    * What the part needs that no check looks at, such as where the holes are. It never affects a result. Undefined when the file
@@ -128,10 +142,11 @@ export interface ParseOptions {
 
 export type ParseResult = { ok: true; value: Requirements } | { ok: false; errors: RequirementsError[] };
 
-const topLevelKeys = ["material", "loads", "supports", "heat", "requirements", "not_covered"];
+const topLevelKeys = ["material", "loads", "supports", "heat", "regions", "requirements", "not_covered"];
 const loadKeys = ["name", "region", "force", "pressure", "unit", "source"];
 const supportKeys = ["region", "fixed", "source"];
 const heatKeys = ["region", "temperature", "heat_flow", "convection", "unit", "fluid", "fluid_unit", "source"];
+const regionKeys = ["region", "min_area_mm2", "within_mm", "source"];
 const requirementKeys = ["check", "count", "min", "max", "unit", "strip_mm", "bridge_mm", "load", "region", "source"];
 const axes: Axis[] = ["x", "y", "z"];
 // The same as in Patina.Sdk and Patina.Geometry, so that a model can mark every region a file names.
@@ -329,6 +344,8 @@ function hint(what: string): string {
       return "{ region: bolt_holes, fixed: all }";
     case "heat entry":
       return "{ region: heater, heat_flow: 15, unit: W }";
+    case "region entry":
+      return "{ region: shelf_face, min_area_mm2: 2100, within_mm: [[0, 0, 50], [60, 40, 50]] }";
     case "requirement":
       return "{ check: mass, max: 120, unit: g }";
     default:
@@ -381,7 +398,7 @@ export function parseRequirements(text: string, options: ParseOptions = {}): Par
   if (!top) return { ok: false, errors: sorted(reader.errors) };
 
   const regions = setOf(options.regions);
-  const result: Requirements = { loads: [], supports: [], heat: [], requirements: [] };
+  const result: Requirements = { loads: [], supports: [], heat: [], regions: [], requirements: [] };
 
   if (top.has("material")) {
     const material = reader.name(top.get("material"), root, "material", "material", setOf(options.materials));
@@ -427,6 +444,8 @@ export function parseRequirements(text: string, options: ParseOptions = {}): Par
       regions,
     );
   }
+
+  result.regions = readRegions(reader, top.get("regions"), root, regions, result, reader.errors.length > 0);
 
   if (top.has("not_covered")) {
     result.notCovered = readNotCovered(reader, top.get("not_covered"), root);
@@ -725,6 +744,97 @@ function readHeat(reader: Reader, node: Node | null | undefined, root: Node, reg
     );
   }
   return heat;
+}
+
+/** @param broken Whether something else in the file has a mistake, so that a region may only seem to be unused. */
+function readRegions(
+  reader: Reader,
+  node: Node | null | undefined,
+  root: Node,
+  regions: Set<string> | undefined,
+  used: Requirements,
+  broken: boolean,
+): RegionLock[] {
+  const items = reader.list(node, root, "regions", "region entry");
+  if (!items) return [];
+  const names = new Set(
+    [...used.loads, ...used.supports, ...used.heat, ...used.requirements].flatMap((it) => it.region ?? []),
+  );
+  const locks: RegionLock[] = [];
+  const seen = new Set<string>();
+  items.forEach((item, index) => {
+    const path = `regions[${index}]`;
+    const before = reader.errors.length;
+    const fields = reader.entries(item, path, regionKeys, "region entry");
+    // After an unknown key, the rest of this entry would only give confusing follow-on errors.
+    if (!fields || reader.errors.length > before) return;
+    const region = reader.name(fields.get("region"), item, `${path}.region`, "region", regions);
+    const source = optionalText(reader, fields, item, path);
+    if (region !== undefined && seen.has(region)) {
+      reader.error(
+        fields.get("region"),
+        item,
+        `${path}.region`,
+        `The region "${region}" is in the regions list twice.`,
+        "Keep one of them.",
+      );
+      return;
+    }
+    if (region !== undefined) seen.add(region);
+    if (region !== undefined && !names.has(region) && !broken) {
+      reader.error(
+        fields.get("region"),
+        item,
+        `${path}.region`,
+        `No load, support, heat entry or requirement is on "${region}", so limiting it would do nothing.`,
+        didYouMean(region, names) || "Correct the name, or remove the entry.",
+      );
+      return;
+    }
+    const areaNode = fields.get("min_area_mm2");
+    const minAreaMm2 = reader.number(areaNode, item, `${path}.min_area_mm2`);
+    if (minAreaMm2 !== undefined && !(minAreaMm2 > 0))
+      reader.error(
+        areaNode,
+        item,
+        `${path}.min_area_mm2`,
+        `The smallest area can't be ${minAreaMm2}.`,
+        "Give the least surface that the region may have, in mm², such as 2100.",
+      );
+    const withinMm = readBox(reader, fields.get("within_mm"), item, `${path}.within_mm`);
+    if (region === undefined || minAreaMm2 === undefined || withinMm === undefined) return;
+    if (reader.errors.length > before) return;
+    const line = reader.lines.linePos(item.range?.[0] ?? 0).line;
+    locks.push({ region, minAreaMm2, withinMm, ...withSource(source), line });
+  });
+  return locks;
+}
+
+function readBox(
+  reader: Reader,
+  node: Node | null | undefined,
+  parent: Node,
+  path: string,
+): RegionLock["withinMm"] | undefined {
+  if (!isSeq(node) || node.items.length !== 2) {
+    const fix = 'Write its lowest and its highest corner, in mm, as in "within_mm: [[0, 0, 50], [60, 40, 50]]".';
+    reader.error(node, parent, path, "The box that the region has to stay in needs two corners.", fix);
+    return undefined;
+  }
+  const [min, max] = (node.items as Node[]).map((item, index) => reader.vector(item, node, `${path}[${index}]`));
+  if (!min || !max) return undefined;
+  const wrong = axes.filter((_, axis) => (min[axis] as number) > (max[axis] as number));
+  if (wrong.length) {
+    reader.error(
+      node,
+      parent,
+      path,
+      `The first corner is above the second in ${wrong.join(" and ")}, so nothing could be in the box.`,
+      "Give the lowest corner first, with the smallest x, y and z.",
+    );
+    return undefined;
+  }
+  return { min, max };
 }
 
 function aboveAbsoluteZero(

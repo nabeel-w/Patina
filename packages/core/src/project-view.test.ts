@@ -96,7 +96,9 @@ test("a simulated pass still says what it doesn't cover", async () => {
       "loads:\n  - { name: shelf, region: top, force: [0, 0, -30], unit: N }\nsupports:\n  - { region: root, fixed: all }\n",
   );
   await check("pass");
-  const [size, deflection] = (await readProject(folder)).requirements;
+  const view = await readProject(folder);
+  const [size, deflection] = view.requirements;
+  expect(notes(view)).toContain("? The requirements don't hold top, root in place");
   expect(size).not.toHaveProperty("detail");
   expect(deflection).toMatchObject({ mark: "pass", detail: "What was found." });
 });

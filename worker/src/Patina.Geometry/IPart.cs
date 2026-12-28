@@ -117,7 +117,11 @@ public sealed record RegionSurface(string Name, IReadOnlyList<(Vector3 MiddleMm,
 /// A named place that the model marked: the part's surface inside a shape. It is measured here, and only the name and the shape
 /// come from the model. The area is off by up to a voxel or so along each edge: low at the ends of a face, and high where something stands on it.
 /// </summary>
-public sealed record PartRegion(string Name, double AreaMm2, Vector3 MinMm, Vector3 MaxMm);
+public sealed record PartRegion(string Name, double AreaMm2, Vector3 MinMm, Vector3 MaxMm)
+{
+    /// <summary>The area up to the edges of its faces, as <see cref="ISolidPart.FindWholeAreas"/> finds it. Null if nobody asked.</summary>
+    public double? WholeAreaMm2 { get; init; }
+}
 
 public sealed record PartSize(double VolumeMm3, Vector3 MinMm, Vector3 MaxMm);
 

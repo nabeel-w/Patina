@@ -11,6 +11,8 @@ bun run patina bench --provider anthropic --model claude-sonnet-5-6 --max-cost 5
 bun run patina bench --agent codex --note "the model it uses"
 bun run patina bench --agent claude --model claude-sonnet-5-6 --max-cost 5
 
+bun run patina bench --model qwen3 --repeat 3 --without-simulation   # to see what the simulation is worth
+
 bun run patina bench --resume 2026-12-28-1530-qwen3             # carry on with a run that stopped
 bun run patina bench report 2026-12-28-1530-qwen3
 bun run patina bench compare 2026-12-28-1530-qwen3 2026-12-29-0900-qwen3
@@ -31,6 +33,15 @@ bun run patina bench compare 2026-12-28-1530-qwen3 2026-12-29-0900-qwen3
 - **The finer build isn't an independent analysis.** It uses the same checks, so it finds passes that depended on the voxel size, not mistakes in a check. When it is inconclusive or runs out of time or memory, the pass is "not confirmed".
 - **One try says little,** because a model gives a different answer each time. Use `--repeat`, and don't read much into a difference of one or two tries.
 - `compare` warns when the problems, limits, instructions or versions differ, and leaves out problems that only one run has.
+
+## What the simulation is worth
+
+`--without-simulation` keeps every simulated result from the agent: `safety_factor`, `max_stress`, `deflection`, `stiffness` and `max_temperature` stay "Not checked" for it, and no simulation runs while it works. Patina still judges the final model with them. Run the same model with and without it, and `compare` puts the two side by side.
+
+- **Without the simulation, a check takes less time,** so the agent can fit in more of them. That is part of what is compared.
+- **Patina's own agent then never stops because everything passed,** since those checks stay open. It stops at its other limits.
+- **Nobody has done this with a real model yet,** so we don't know the answer ([#89](https://github.com/nabeel-w/Patina/issues/89)).
+- The problems don't [hold their regions in place](../docs/simulation.md#holding-a-region-in-place), because each agent chooses where its part sits. An agent could therefore pass by marking a larger or a closer place for a load. Look at the regions of a part that passed.
 
 ## How a try works
 

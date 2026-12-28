@@ -93,7 +93,14 @@ internal static partial class Measurement
                 job.KeepFields ? Path.GetDirectoryName(job.StlPath) : null);
             // Checks can take much longer than this, and a load on nothing would leave their results without meaning.
             var regionError = fits ? RegionProblems.Find(regions, job.Requirements?.Regions ?? []) : null;
-            var checks = fits && regionError is null ? RequirementChecks.Run(part, size, job.Requirements, simulation, job.RegionsPath) : [];
+            var checks = fits && regionError is null ? RequirementChecks.Run(part, size, job.Requirements, simulation, job.RegionsPath, regions) : [];
+            // The solver has already read the whole surface for these, so this takes little more time. They show what the user could
+            // hold each region to.
+            if (simulation.Runs.Count > 0 || simulation.Heat is not null)
+            {
+                var carrying = RegionLocks.Carrying(job.Requirements!).ToHashSet();
+                regions = [.. regions.Select(it => carrying.Contains(it.Name) ? it with { WholeAreaMm2 = simulation.WholeAreaMm2(it.Name) } : it)];
+            }
             part.SaveStl(job.StlPath);
             var folder = Path.GetDirectoryName(job.StlPath)!;
             reply = new Reply(
@@ -147,6 +154,7 @@ internal static partial class Measurement
     {
         Name = it.Name,
         AreaMm2 = it.AreaMm2,
+        WholeAreaMm2 = it.WholeAreaMm2,
         Bounds = new Bounds { Min = Point(it.MinMm), Max = Point(it.MaxMm) },
     };
 
