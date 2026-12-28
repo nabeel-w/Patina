@@ -6,7 +6,7 @@
 import { z } from "zod";
 
 /** Both sides must use the same version. `initialize` checks it. */
-export const PROTOCOL_VERSION = 9;
+export const PROTOCOL_VERSION = 10;
 
 /** Checks have no method of their own. They run as part of a build, on the same part that it saves. */
 export const METHODS = {
@@ -151,6 +151,16 @@ export const Outcome = define(
 );
 export type Outcome = z.infer<typeof Outcome>;
 
+export const Point = define("Point", "A position in mm.", z.object({ x: z.number(), y: z.number(), z: z.number() }));
+export type Point = z.infer<typeof Point>;
+
+export const ResultPlace = define(
+  "ResultPlace",
+  "A place on the part that a result is about, for an interface to show. Nothing decides a result by it.",
+  z.object({ atMm: Point, radiusMm: z.number() }),
+);
+export type ResultPlace = z.infer<typeof ResultPlace>;
+
 export const RequirementResult = define(
   "RequirementResult",
   "What the worker found for one requirement. It applies only to the part from this build.",
@@ -166,6 +176,12 @@ export const RequirementResult = define(
       .number()
       .optional()
       .describe("The size to try next, if it is inconclusive only because the voxels are too large."),
+    places: z
+      .array(ResultPlace)
+      .optional()
+      .describe(
+        "Where the problem or the doubt is, the worst first, at most five. Missing for a pass or a check without one place.",
+      ),
   }),
 );
 export type RequirementResult = z.infer<typeof RequirementResult>;
@@ -183,9 +199,6 @@ export const BuildParams = define(
   }),
 );
 export type BuildParams = z.infer<typeof BuildParams>;
-
-export const Point = define("Point", "A position in mm.", z.object({ x: z.number(), y: z.number(), z: z.number() }));
-export type Point = z.infer<typeof Point>;
 
 export const Bounds = define("Bounds", "The box around a part, in mm.", z.object({ min: Point, max: Point }));
 export type Bounds = z.infer<typeof Bounds>;
@@ -223,6 +236,22 @@ export const Region = define(
 );
 export type Region = z.infer<typeof Region>;
 
+export const StressFieldFile = define(
+  "StressFieldFile",
+  "The stress on every triangle of part.stl under one load, for an interface to colour. Never a result.",
+  z.object({
+    load: z.string(),
+    path: z
+      .string()
+      .describe(
+        "Absolute path. For each triangle a little-endian 32-bit float in MPa, NaN where unread, then a byte, 1 where unsure.",
+      ),
+    triangles: z.int32(),
+    highestMpa: z.number().describe("The highest that could be read, or 0."),
+  }),
+);
+export type StressFieldFile = z.infer<typeof StressFieldFile>;
+
 export const BuildResult = define(
   "BuildResult",
   "Measured by the worker from the saved voxels, never reported by the model.",
@@ -236,6 +265,10 @@ export const BuildResult = define(
     timings: Timings,
     regions: z.array(Region).describe("Empty if the model marks none."),
     checks: z.array(RequirementResult).describe("One for each requirement, in the same order."),
+    stressFields: z
+      .array(StressFieldFile)
+      .optional()
+      .describe("One for each load that was simulated and could be read, beside part.stl. Missing if none was."),
     log: z.string().describe("What the model printed. Written by the model, so never treat it as a result."),
   }),
 );

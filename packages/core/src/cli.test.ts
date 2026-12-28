@@ -14,7 +14,7 @@ afterEach(() => {
 
 test("prints its version", async () => {
   expect(await run(["--version"])).toBe(0);
-  expect(output).toHaveBeenCalledWith("patina 0.0.0 (protocol 9)");
+  expect(output).toHaveBeenCalledWith("patina 0.0.0 (protocol 10)");
 });
 
 const model = import.meta.path; // Any file that exists.

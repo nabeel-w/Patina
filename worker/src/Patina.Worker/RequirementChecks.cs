@@ -135,6 +135,11 @@ internal static class RequirementChecks
             Method = found.Method,
             FinerVoxelSizeMm = found.FinerVoxelSizeMm is { } finer ? Rounded((float)finer) : null,
             VoxelSizeMm = Rounded(part.VoxelSizeMm),
+            Places = found.Places.Count == 0 ? null : [.. found.Places.Select(place => new ResultPlace
+            {
+                AtMm = new Point { X = place.PositionMm.X, Y = place.PositionMm.Y, Z = place.PositionMm.Z },
+                RadiusMm = place.RadiusMm,
+            })],
         };
 
         RequirementResult Unanswered(Requirement it, Outcome outcome, string why) => new()

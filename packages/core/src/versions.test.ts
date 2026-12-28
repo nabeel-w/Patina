@@ -79,7 +79,7 @@ const build: RunBuild = async ({ modelPath, outputFolder, voxelSizeMm, parameter
 };
 const save = (parameters = {}, note = "") => project.save({ voxelSizeMm: 0.5, parameters, note }, build);
 
-test("saves the code, parameters, requirements, results and voxels", async () => {
+test("saves the code, parameters, requirements, results, voxels and surface", async () => {
   await write("requirements.yaml", massLimit(1));
 
   const saved = await save({ Plate: 6 }, "thicker");
@@ -87,7 +87,7 @@ test("saves the code, parameters, requirements, results and voxels", async () =>
   expect(saved.number).toBe(1);
   expect(readdirSync(at("versions"))).toEqual(["0001"]);
   expect(readdirSync(at("versions/0001")).sort()).toEqual(
-    ["model", "params.json", "part.vdb", "requirements.yaml", "results.json"].sort(),
+    ["model", "params.json", "part.stl", "part.vdb", "requirements.yaml", "results.json"].sort(),
   );
   expect(read("versions/0001/model/Part.cs")).toBe("// first\n");
   expect(JSON.parse(read("versions/0001/params.json"))).toEqual({ Plate: 6, Wall: 1.6 });
@@ -109,6 +109,23 @@ test("saves the code, parameters, requirements, results and voxels", async () =>
   });
   // Only what differs from the model's defaults, so that a new default isn't hidden.
   expect(JSON.parse(read("params.json"))).toEqual({ Plate: 6 });
+});
+
+test("keeps each load's stress beside the surface, for the desktop app", async () => {
+  await write("requirements.yaml", massLimit(1));
+  const withStress: RunBuild = async (params) => {
+    const built = await build(params);
+    const path = join(params.outputFolder, "stress-1.bin");
+    await writeFile(path, new Uint8Array(10));
+    const stressFields = [{ load: "shelf", path, triangles: 2, highestMpa: 12 }];
+    return { ...built, result: { ...built.result, stressFields } };
+  };
+  await project.save({ voxelSizeMm: 0.5 }, withStress);
+  expect(readdirSync(at("versions/0001"))).toContain("stress-1.bin");
+  expect(JSON.parse(read("versions/0001/stress.json"))).toEqual([
+    { load: "shelf", file: "stress-1.bin", triangles: 2, highestMpa: 12 },
+  ]);
+  expect(read(".gitignore")).toContain("versions/*/stress-*.bin");
 });
 
 test("without requirements, nothing is checked and nothing says that it passed", async () => {

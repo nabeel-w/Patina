@@ -126,6 +126,9 @@ public sealed class SharpPlaces
         return null;
     }
 
+    /// <summary>Whether a place is beside a sharp inside corner or the edge of a support, whatever its stress.</summary>
+    public bool IsSharp(Vector3 at) => IsNear(_corners, at) || IsNear(_supports, at);
+
     private bool IsNear(Dictionary<(int, int, int), List<Vector3>> places, Vector3 at) =>
         Around(places, at).Any(it => Vector3.Distance(it, at) <= Near * _voxelMm);
 

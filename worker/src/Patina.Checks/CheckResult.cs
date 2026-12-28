@@ -1,4 +1,11 @@
+using System.Numerics;
+
 namespace Patina.Checks;
+
+/// <summary>A place on the part that a result is about, so that an interface can show it.</summary>
+/// <param name="PositionMm">Its middle.</param>
+/// <param name="RadiusMm">How far it reaches from there, roughly. At least a voxel.</param>
+public sealed record CheckPlace(Vector3 PositionMm, double RadiusMm);
 
 public enum Outcome
 {
@@ -37,4 +44,22 @@ public sealed record CheckResult
     /// voxels wouldn't help.
     /// </summary>
     public double? FinerVoxelSizeMm { get; internal init; }
+
+    /// <summary>The most places a result names.</summary>
+    public const int MostPlaces = 5;
+
+    /// <summary>
+    /// Where on the part the problem, or the doubt, is: the worst first, at most <see cref="MostPlaces"/>. Empty for a pass,
+    /// and for a check without one place, such as mass. Only for showing: nothing decides a result by it.
+    /// </summary>
+    public IReadOnlyList<CheckPlace> Places { get; internal init; } = [];
+
+    /// <summary>The first few places that are numbers, each at least a voxel across.</summary>
+    internal static IReadOnlyList<CheckPlace> Listed(IEnumerable<CheckPlace> places, double voxelSizeMm) =>
+    [
+        .. places
+            .Where(it => float.IsFinite(it.PositionMm.X + it.PositionMm.Y + it.PositionMm.Z) && double.IsFinite(it.RadiusMm))
+            .Take(MostPlaces)
+            .Select(it => it with { RadiusMm = Math.Max(it.RadiusMm, voxelSizeMm) }),
+    ];
 }

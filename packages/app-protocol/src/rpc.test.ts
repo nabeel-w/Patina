@@ -15,6 +15,12 @@ const handlers = (changes: Partial<Handlers> = {}): Handlers => ({
   "review.look": async () => ({ text: "", choices: [] }),
   "review.decide": async () => ({ message: "", failed: false, approved: false }),
   "version.detail": async () => ({ title: "", text: "" }),
+  "part.mesh": async () => ({ problem: "No part has been built yet. Build it first." }),
+  "part.chunk": async () => ({ data: "" }),
+  "parameters.read": async () => ({ problem: "" }),
+  "work.start": async () => ({ id: 1 }),
+  "work.stop": async () => ({}),
+  "version.compare": async () => ({ problem: "" }),
   ...changes,
 });
 

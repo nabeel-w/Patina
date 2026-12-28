@@ -1,6 +1,6 @@
 // Starts the geometry worker and exchanges messages with it.
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import {
   type BuildParams,
   BuildResult,
@@ -45,6 +45,50 @@ export function packaged(folder: string): Installation {
   };
 }
 
+/**
+ * Where the parts of Patina are for a core compiled into one program, as the desktop app's is. Only fixed places are
+ * looked at, never a search up through folders, where anyone could have left a worker: the checkout it was compiled
+ * from, if its development build named one, and then a packaged folder beside the program, or in the app's Resources
+ * on macOS. Never a setting.
+ */
+export function installationFor(executable: string, builtFrom?: string): Installation | undefined {
+  if (builtFrom) {
+    const fromCheckout = checkoutAt(builtFrom);
+    if (existsSync(fromCheckout.program)) return fromCheckout;
+  }
+  const beside = dirname(executable);
+  for (const folder of [beside, join(beside, "..", "Resources")]) {
+    const fromPackage = packaged(folder);
+    if ([fromPackage.program, fromPackage.dotnet, fromPackage.sandbox].every((it) => existsSync(it)))
+      return fromPackage;
+  }
+  return undefined;
+}
+
+function checkoutAt(folder: string): Installation {
+  return {
+    program: join(folder, "worker/src/Patina.Worker/bin/Release/net10.0", exe("patina-worker")),
+    sandbox: join(folder, "sandbox/target/release", exe("patina-sandbox")),
+    dotnet: join(folder, ".tools/dotnet"),
+    repair: checkout.repair,
+  };
+}
+
+/** Set by "bun run sidecar" in a checkout, as the checkout's folder. A release build leaves it out. */
+declare const PATINA_BUILT_FROM: string | undefined;
+
+/**
+ * The checkout this file is in. Compiled into one program, the file has no folder on disk, so the installation is
+ * found from the program instead.
+ */
+function installed(): Installation {
+  // Bun's own folder for a compiled program's files: /$bunfs on macOS and Linux, B:\~BUN on Windows.
+  const compiled = import.meta.dir.startsWith("/$bunfs") || import.meta.dir.includes("~BUN");
+  if (!compiled) return checkout;
+  const builtFrom = typeof PATINA_BUILT_FROM === "string" ? PATINA_BUILT_FROM : undefined;
+  return installationFor(process.execPath, builtFrom) ?? checkout;
+}
+
 /** Something the user should see. The message says what happened and what to do next. */
 export class PatinaError extends Error {
   readonly details?: Failure;
@@ -81,7 +125,7 @@ export class GeometryWorker {
     this.#listen().catch((error) => this.#stopAll(error));
   }
 
-  static async start(installation = checkout): Promise<GeometryWorker> {
+  static async start(installation = installed()): Promise<GeometryWorker> {
     if (!existsSync(installation.program)) {
       throw new PatinaError({ message: `The geometry worker is missing. ${installation.repair}` });
     }

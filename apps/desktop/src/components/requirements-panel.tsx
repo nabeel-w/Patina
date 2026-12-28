@@ -1,6 +1,6 @@
 "use client";
 
-import type { ProjectView, RequirementsFile, Row } from "@patina/app-protocol";
+import type { ProjectView, RequirementsFile, ResultPlace, Row } from "@patina/app-protocol";
 import { Button, cn, MARK_STYLE, Panel, ResultBadge } from "@patina/ui";
 import { useRef, useState } from "react";
 import { keysOf } from "@/lib/keys.ts";
@@ -20,7 +20,11 @@ export function Notes({ notes }: { notes: ProjectView["notes"] }) {
   );
 }
 
-function ResultRow({ row }: { row: Row }) {
+/** Called with a row's places, worst first, when the person asks to see where its problem is. */
+export type ShowPlaces = (row: Row, places: ResultPlace[]) => void;
+
+function ResultRow({ row, show }: { row: Row; show?: ShowPlaces }) {
+  const places = row.places ?? [];
   return (
     <li className="border-b border-seam py-2 last:border-b-0">
       <div className="flex items-start gap-2">
@@ -28,6 +32,11 @@ function ResultRow({ row }: { row: Row }) {
         <span className="font-mono text-sm text-bone">{row.text}</span>
       </div>
       {row.detail ? <p className="mt-1 text-sm text-ash">{row.detail}</p> : null}
+      {show && places.length ? (
+        <Button variant="ghost" className="mt-1 px-0 text-copper" onClick={() => show(row, places)}>
+          {places.length === 1 ? "Show where on the part" : `Show where on the part (${places.length} places)`}
+        </Button>
+      ) : null}
       {row.facts ? (
         <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 text-xs text-ash">
           <dt>Method</dt>
@@ -136,11 +145,13 @@ export function RequirementsPanel({
   readFile,
   propose,
   ready = true,
+  show,
 }: {
   view: ProjectView;
   readFile: () => Promise<RequirementsFile>;
   propose: Propose;
   ready?: boolean;
+  show?: ShowPlaces;
 }) {
   const [editing, setEditing] = useState<RequirementsFile>();
   const [message, setMessage] = useState("");
@@ -186,7 +197,7 @@ export function RequirementsPanel({
           <Notes notes={view.notes} />
           <ul>
             {keysOf(view.requirements, (it) => `${it.label}|${it.text}`).map((key, index) => (
-              <ResultRow key={key} row={view.requirements[index] as Row} />
+              <ResultRow key={key} row={view.requirements[index] as Row} show={show} />
             ))}
           </ul>
         </>

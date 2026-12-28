@@ -6,11 +6,22 @@ export type Mark = "pass" | "fail" | "doubt" | "none";
 /** How a result was found: its method, voxel size and where its limit came from (#54). */
 export type ResultFacts = { method: string; voxelSizeMm: number; source?: string };
 
+/** A place on the part that a result is about, in mm, for the desktop app's viewer (#52). */
+export type ResultPlace = { atMm: [number, number, number]; radiusMm: number };
+
 /**
  * `version` is set on a row of the versions, so that the person can open it. `facts` is set on a requirement's row that
  * has a result. The terminal app doesn't show them yet. The desktop app does.
  */
-export type Row = { mark: Mark; label: string; text: string; detail?: string; version?: number; facts?: ResultFacts };
+export type Row = {
+  mark: Mark;
+  label: string;
+  text: string;
+  detail?: string;
+  version?: number;
+  facts?: ResultFacts;
+  places?: ResultPlace[];
+};
 
 /** One saved version, in the core's words: its results and what changed from the one before (#177). */
 export type VersionDetail = { title: string; text: string };

@@ -1,5 +1,7 @@
 // Compiles the core into one program for the desktop app to start (#50): bun run sidecar, in apps/desktop.
 // Tauri wants it in src-tauri/binaries, named for the platform it runs on, such as patina-core-aarch64-apple-darwin.
+// It is built to use the worker in this checkout. With --release it isn't, and looks only beside itself, where a package
+// would put the worker.
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -25,6 +27,7 @@ if (import.meta.main) {
       "build",
       "--compile",
       "--minify",
+      ...(process.argv.includes("--release") ? [] : ["--define", `PATINA_BUILT_FROM=${JSON.stringify(root)}`]),
       join(root, "packages", "core", "src", "serve-cli.ts"),
       "--outfile",
       outfile,
