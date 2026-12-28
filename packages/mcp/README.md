@@ -23,7 +23,7 @@ claude mcp add patina -- bun /path/to/patina/packages/core/src/cli.ts mcp --proj
 
 A successful reply ends with a suggested next step, and a refusal says what went wrong and what to change. After a failed build, the advice depends on why: real PicoGK names for a compile error, what a model may use for `PATINA006`, and `params.json` for a parameter the model no longer has. The server also gives connecting agents a short note on how to start. A build only measures: nothing is checked against the requirements yet, and the reply says so.
 
-Not offered yet: `check`, `estimate` and `render`. Some checks, the formulas and the preview images exist as C# libraries, but the geometry worker has no message to run them yet. Saving a version is done by the user with `patina save`.
+Not offered yet: `check`, `estimate` and `render`. `patina check` runs the checks, and `check` on `ProjectVersions` in `packages/core` is there for the tool to call. The formulas and preview images exist as C# libraries, but the geometry worker has no message to run them yet. Saving a version is done by the user with `patina save`.
 
 ## Rules the tools enforce
 

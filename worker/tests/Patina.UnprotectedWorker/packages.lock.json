@@ -51,6 +51,11 @@
         "resolved": "3.119.0",
         "contentHash": "IwC9yx36lOdXVT2DjgmWHl1qkVspfj8ctd4+li8CNnvqdfaTolXCOh6TLznURcPAvzatx9K/tLOB7zT6T8EA9w=="
       },
+      "YamlDotNet": {
+        "type": "Transitive",
+        "resolved": "18.1.2",
+        "contentHash": "tICOyA2dfHxfaz1zYUQuos988sMUk/EMjmZ+BR97Y0I6vdjwSdAsIiZM5ev8abxYc+8Sbej1mYCYT2J3sjJ98w=="
+      },
       "patina-runner": {
         "type": "Project",
         "dependencies": {
@@ -61,10 +66,17 @@
         "type": "Project",
         "dependencies": {
           "Microsoft.CodeAnalysis.CSharp": "[5.13.0, )",
+          "Patina.Checks": "[0.0.0, )",
           "Patina.Geometry": "[0.0.0, )",
           "Patina.Protocol": "[0.0.0, )",
           "Patina.Sdk": "[0.0.0, )",
           "patina-runner": "[0.0.0, )"
+        }
+      },
+      "patina.checks": {
+        "type": "Project",
+        "dependencies": {
+          "YamlDotNet": "[18.1.2, )"
         }
       },
       "patina.geometry": {

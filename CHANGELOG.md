@@ -49,6 +49,7 @@ Use only the headings you need, in this order:
 - Large lattices are measured about 10 times faster. A 100 mm gyroid cube with 0.25 mm voxels takes 3 seconds (#101).
 - A model whose surface has holes is refused with an explanation. Before, it gave a wrong volume and a broken STL (#101).
 - `bun run package` puts the geometry worker, .NET and the sandbox launcher in one folder that needs no .NET installation. The command and the apps are not in it yet (#16).
+- `patina check` builds a project's model and checks the part against `requirements.yaml`: mass, size, single body, minimum wall and minimum gap. Requirements that Patina can't check yet are listed and never count as passed. `patina save` keeps each result with the version, and now stops if `requirements.yaml` has a mistake (#112).
 - Release workflow that builds, checksums and publishes assets when a version is tagged.
 - `requirements.yaml` is read and validated, with the line and a suggested fix for each mistake, units converted in one place, and agent proposals kept apart until the user approves them (#19).
 - Ten bracket problems for the benchmark, from easy to hard, two of which can't be solved as stated. Every load, limit and material value has a source or a hand calculation (#41).

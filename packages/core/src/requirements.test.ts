@@ -1,0 +1,96 @@
+import { expect, test } from "bun:test";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { Outcome, RequirementResult } from "@patina/protocol";
+import { allPassed, answersAll, describeResults, requirementsFrom, summarise } from "./requirements.ts";
+
+const result = (outcome: Outcome, requirement: RequirementResult["requirement"]): RequirementResult => ({
+  requirement,
+  outcome,
+  values: [],
+  unit: "",
+  explanation: "What was found.",
+  method: "",
+  voxelSizeMm: 0.5,
+});
+const results = (...outcomes: Outcome[]) => outcomes.map((it) => result(it, { check: "single_body" }));
+
+test("converts limits to working units, and keeps the order", () => {
+  const text = `
+material: pla-fdm
+loads: [{ name: shelf load, region: face, force: [0, 0, -1], unit: kN }]
+supports: [{ region: holes, fixed: all }]
+requirements:
+  - { check: mass, min: 10, max: 120, unit: g }
+  - { check: size, max: [6, 4, 6], unit: cm }
+  - { check: single_body }
+  - { check: safety_factor, min: 2, load: shelf load }
+  - { check: min_wall, min: 1.5, unit: mm, region: face }
+`;
+  expect(requirementsFrom(text, "requirements.yaml")).toEqual({
+    material: "pla-fdm",
+    list: [
+      { check: "mass", min: [0.01], max: [0.12] },
+      { check: "size", max: [60, 40, 60] },
+      { check: "single_body" },
+      { check: "safety_factor", min: [2], load: "shelf load" },
+      { check: "min_wall", min: [1.5], region: "face" },
+    ],
+  });
+});
+
+test("reads every benchmark problem", () => {
+  const folder = join(import.meta.dir, "../../../bench/problems");
+  const problems = readdirSync(folder).filter((name) => /^\d/.test(name));
+  expect(problems.length).toBeGreaterThan(0);
+  for (const name of problems) {
+    const path = join(folder, name, "requirements.yaml");
+    expect(requirementsFrom(readFileSync(path, "utf8"), path)?.list.length).toBeGreaterThan(0);
+  }
+});
+
+test("a missing, extra or different result is noticed", () => {
+  const asked = { list: [{ check: "mass", max: [1] }, { check: "single_body" }] };
+  const [mass, body] = asked.list.map((it) => result("pass", it)) as [RequirementResult, RequirementResult];
+  expect(answersAll(asked, [mass, body])).toBe(true);
+  expect(answersAll(undefined, [])).toBe(true);
+  expect(answersAll(asked, [mass])).toBe(false);
+  expect(answersAll(asked, [body, mass])).toBe(false);
+  expect(answersAll(asked, [mass, body, body])).toBe(false);
+  expect(answersAll(undefined, [mass])).toBe(false);
+  expect(answersAll(asked, [result("pass", { check: "mass", max: [2] }), body])).toBe(false);
+});
+
+test("only a pass for every requirement counts as passed", () => {
+  expect(allPassed(results("pass", "pass"))).toBe(true);
+  expect(allPassed([])).toBe(false);
+  for (const other of ["fail", "inconclusive", "not_checked"] as const)
+    expect(allPassed(results("pass", other))).toBe(false);
+});
+
+test("the summary counts everything that didn't pass", () => {
+  expect(summarise([])).toContain("nothing was checked");
+  expect(summarise(results("pass"))).toBe("The only requirement passed.");
+  expect(summarise(results("pass", "pass"))).toBe("All 2 requirements passed.");
+  expect(summarise(results("pass", "fail", "inconclusive", "not_checked", "not_checked"))).toBe(
+    "1 of 5 requirements passed: 1 failed, 1 inconclusive, 2 not checked.",
+  );
+});
+
+test("shows an icon, a word, the limit and the reason", () => {
+  const text = describeResults([
+    result("pass", { check: "mass", max: [0.12] }),
+    result("fail", { check: "size", max: [60, 40, 60] }),
+    result("inconclusive", { check: "min_wall", min: [1.5] }),
+    result("not_checked", { check: "safety_factor", min: [2], load: "shelf load" }),
+    result("pass", { check: "single_body" }),
+  ]);
+  expect(text.split("\n").filter((_, line) => line % 2 === 0)).toEqual([
+    "✓ Pass          mass: at most 120 g",
+    "✕ Fail          size: at most 60 × 40 × 60 mm",
+    "? Inconclusive  min_wall: at least 1.5 mm",
+    '– Not checked   safety_factor: at least 2, under "shelf load"',
+    "✓ Pass          single_body",
+  ]);
+  expect(text).toContain("\n                What was found.\n");
+});

@@ -5,7 +5,7 @@ using Patina.Runner;
 
 namespace Patina.Worker;
 
-/// <summary>Compiles a model, runs it in a new process, then measures what it saved.</summary>
+/// <summary>Compiles a model, runs it in a new process, then measures and checks what it saved.</summary>
 public static class Builder
 {
     // A timer can't be set for longer than about 49 days.
@@ -52,6 +52,8 @@ public static class Builder
         if (!float.IsFinite(voxelSize) || voxelSize <= 0)
             throw new BuildException(FailureKind.InvalidParameter, "The voxel size must be more than 0 mm. Try 0.5.");
 
+        RequirementChecks.EnsureValid(request.Requirements);
+
         progress(Stage.Compile);
         var clock = Stopwatch.StartNew();
         var model = ModelCompiler.Compile(await ReadModel(request.ModelPath, cancel), screen, cancel);
@@ -77,7 +79,7 @@ public static class Builder
             progress(Stage.Measure);
             var measured = Directory.CreateDirectory(Path.Combine(temporary, "measured")).FullName;
             var stl = Path.Combine(measured, "part.stl");
-            var (volume, bounds) = await Measurement.Run(programs, vdb, stl, voxelSize, memoryMb, cancel);
+            var (volume, bounds, checks) = await Measurement.Run(programs, vdb, stl, voxelSize, request.Requirements, memoryMb, cancel);
             SizeLimit.CheckPart(model.MaxSize, bounds, voxelSize);
 
             var (vdbPath, stlPath) = Publish(vdb, stl, request.OutputFolder);
@@ -95,6 +97,7 @@ public static class Builder
                     BuildSeconds = buildSeconds,
                     MeasureSeconds = Lap(clock),
                 },
+                Checks = checks,
                 Log = log,
             };
         }

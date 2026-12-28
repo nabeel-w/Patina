@@ -18,6 +18,9 @@ public sealed class WorkerProcess : IAsyncDisposable
     /// <summary>Sent with every build.</summary>
     public Limits Limits { get; set; } = new() { TimeSeconds = DefaultLimits.TimeSeconds, MemoryMb = DefaultLimits.MemoryMb };
 
+    /// <summary>Sent with every build, if set.</summary>
+    public Requirements? Requirements { get; set; }
+
     public string OutputFolder => Path.Combine(_folder, "version");
 
     /// <summary>Built by "bun run test" before these tests start.</summary>
@@ -109,6 +112,7 @@ public sealed class WorkerProcess : IAsyncDisposable
             VoxelSizeMm = voxelSizeMm,
             Parameters = parameters.ToDictionary(it => it.Name, it => it.Value),
             Limits = Limits,
+            Requirements = Requirements,
         };
     }
 

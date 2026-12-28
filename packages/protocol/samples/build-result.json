@@ -43,6 +43,33 @@
         "buildSeconds": 0.24,
         "measureSeconds": 0.1
       },
+      "checks": [
+        {
+          "requirement": {
+            "check": "mass",
+            "max": [0.12]
+          },
+          "outcome": "pass",
+          "values": [0.0642],
+          "unit": "kg",
+          "explanation": "The part is 64.2 g.",
+          "method": "Volume × density",
+          "voxelSizeMm": 0.5
+        },
+        {
+          "requirement": {
+            "check": "safety_factor",
+            "min": [2],
+            "load": "shelf load"
+          },
+          "outcome": "not_checked",
+          "values": [],
+          "unit": "",
+          "explanation": "Patina can't check safety_factor yet.",
+          "method": "",
+          "voxelSizeMm": 0.5
+        }
+      ],
       "log": "Überhang geprüft\n"
     }
   }

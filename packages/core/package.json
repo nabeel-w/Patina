@@ -11,6 +11,7 @@
     "@patina/mcp": "workspace:*",
     "@patina/protocol": "workspace:*",
     "@patina/reference": "workspace:*",
+    "@patina/requirements": "workspace:*",
     "zod": "4.6.7"
   },
   "devDependencies": {

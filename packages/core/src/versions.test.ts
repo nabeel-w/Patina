@@ -4,7 +4,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Parameter } from "@patina/protocol";
+import type { Parameter, RequirementResult, Requirements } from "@patina/protocol";
 import { compareVersions, ProjectVersions, type RunBuild } from "./versions.ts";
 import { PatinaError } from "./worker.ts";
 
@@ -24,8 +24,22 @@ afterEach(() => rm(folder, { recursive: true, force: true }));
 
 const engine = { protocolVersion: 1, workerVersion: "0.0.0", dotnetVersion: "10.0.0", picogkVersion: "2.4.1" };
 
+const massLimit = (kg: number) => `material: pla-fdm\nrequirements:\n  - { check: mass, max: ${kg}, unit: kg }\n`;
+
+/** Everything passes. What a check decides is tested with the real worker. */
+const answer = (requirements?: Requirements): RequirementResult[] =>
+  (requirements?.list ?? []).map((requirement) => ({
+    requirement,
+    outcome: "pass",
+    values: [0.5],
+    unit: "kg",
+    explanation: "The part is 500 g.",
+    method: "Volume × density",
+    voxelSizeMm: 0.5,
+  }));
+
 /** The "part" depends on the model and its two parameters, as a real one would. */
-const build: RunBuild = async ({ modelPath, outputFolder, voxelSizeMm, parameters }) => {
+const build: RunBuild = async ({ modelPath, outputFolder, voxelSizeMm, parameters, requirements }) => {
   const defaults = { Plate: 5, Wall: 1.6 };
   const values: Parameter[] = Object.entries(defaults).map(([name, value]) => ({
     name,
@@ -46,6 +60,7 @@ const build: RunBuild = async ({ modelPath, outputFolder, voxelSizeMm, parameter
       vdbPath,
       stlPath,
       timings: { compileSeconds: 0, buildSeconds: 0, measureSeconds: 0 },
+      checks: answer(requirements),
       log: "",
     },
     versions: engine,
@@ -54,7 +69,7 @@ const build: RunBuild = async ({ modelPath, outputFolder, voxelSizeMm, parameter
 const save = (parameters = {}, note = "") => project.save({ voxelSizeMm: 0.5, parameters, note }, build);
 
 test("saves the code, parameters, requirements, results and voxels", async () => {
-  await write("requirements.yaml", "requirements: []\n");
+  await write("requirements.yaml", massLimit(1));
 
   const saved = await save({ Plate: 6 }, "thicker");
 
@@ -71,10 +86,76 @@ test("saves the code, parameters, requirements, results and voxels", async () =>
     picogkVersion: "2.4.1",
     inputHash: expect.stringMatching(/^[0-9a-f]{64}$/),
     volumeMm3: 600,
-    checks: [],
+    checks: [
+      {
+        requirement: { check: "mass", max: [1] },
+        outcome: "pass",
+        values: [0.5],
+        method: "Volume × density",
+        voxelSizeMm: 0.5,
+      },
+    ],
   });
   // Only what differs from the model's defaults, so that a new default isn't hidden.
   expect(JSON.parse(read("params.json"))).toEqual({ Plate: 6 });
+});
+
+test("without requirements, nothing is checked and nothing says that it passed", async () => {
+  expect((await save()).results.checks).toEqual([]);
+
+  await expect(project.check({ voxelSizeMm: 0.5 }, build)).rejects.toThrow("nothing to check");
+  await write("requirements.yaml", "\n");
+  await expect(project.check({ voxelSizeMm: 0.5 }, build)).rejects.toThrow("nothing to check");
+});
+
+test("checks the current model with its parameters and requirements, and keeps nothing", async () => {
+  await write("requirements.yaml", massLimit(1));
+  await write("params.json", '{ "Plate": 6 }');
+  let asked: Parameters<RunBuild>[0] | undefined;
+
+  const { checks } = await project.check({ voxelSizeMm: 0.25, parameters: { Wall: 2 } }, (params) => {
+    asked = params;
+    return build(params);
+  });
+
+  expect(asked).toMatchObject({
+    voxelSizeMm: 0.25,
+    parameters: { Plate: 6, Wall: 2 },
+    requirements: { material: "pla-fdm", list: [{ check: "mass", max: [1] }] },
+  });
+  expect(checks.map((it) => it.outcome)).toEqual(["pass"]);
+  expect(readdirSync(folder).sort()).toEqual(["model", "params.json", "requirements.yaml"]);
+});
+
+test("a mistake in the requirements stops a check and a save before anything is built", async () => {
+  await write("requirements.yaml", "requirements:\n  - { check: mas, max: 1, unit: kg }\n");
+  const never = () => Promise.reject(new Error("It was built."));
+
+  await expect(project.check({ voxelSizeMm: 0.5 }, never)).rejects.toThrow(
+    'requirements.yaml:2:14: There is no check called "mas"',
+  );
+  await expect(project.save({ voxelSizeMm: 0.5 }, never)).rejects.toThrow('Did you mean "mass"?');
+});
+
+test("a requirement without its own result is never saved", async () => {
+  await write("requirements.yaml", massLimit(1));
+  const other: Requirements = { list: [{ check: "mass", max: [9] }] };
+  for (const requirements of [undefined, other]) {
+    const partial: RunBuild = async (params) => {
+      const built = await build(params);
+      return { ...built, result: { ...built.result, checks: answer(requirements) } };
+    };
+    await expect(project.save({ voxelSizeMm: 0.5 }, partial)).rejects.toThrow("none can be trusted");
+  }
+  expect(readdirSync(at("versions"))).toEqual([]);
+});
+
+test("a result edited by hand is refused", async () => {
+  await write("requirements.yaml", massLimit(1));
+  await save();
+  await write("versions/0001/results.json", read("versions/0001/results.json").replace('"pass"', '"fail"'));
+
+  await expect(project.read(1)).rejects.toThrow("changed after it was saved");
 });
 
 test("the input hash changes with every input, and only with inputs", async () => {
@@ -85,7 +166,7 @@ test("the input hash changes with every input, and only with inputs", async () =
   hashes.push((await project.save({ voxelSizeMm: 0.25 }, build)).results.inputHash);
   await write("model/Part.cs", "// second\n");
   hashes.push((await save()).results.inputHash);
-  await write("requirements.yaml", "requirements: []\n");
+  await write("requirements.yaml", massLimit(1));
   hashes.push((await save()).results.inputHash);
   const newer: RunBuild = async (params) => ({
     ...(await build(params)),
@@ -141,7 +222,7 @@ test("two saves at the same moment get their own numbers", async () => {
 });
 
 test("a version edited after it was saved is refused, and doesn't hide the others", async () => {
-  await write("requirements.yaml", "requirements: []\n");
+  await write("requirements.yaml", massLimit(1));
   for (let i = 0; i < 5; i++) await save();
   await write("versions/0001/model/Part.cs", "// edited\n");
   await write("versions/0002/params.json", '{ "Plate": 9, "Wall": 1.6 }');
@@ -171,11 +252,11 @@ test("explains versions that are missing, incomplete or damaged", async () => {
 });
 
 test("restores the model and parameters, and leaves requirements.yaml alone", async () => {
-  await write("requirements.yaml", "max: 100\n");
+  await write("requirements.yaml", massLimit(1));
   await save({ Plate: 6 });
   await rm(at("model/Part.cs"));
   await write("model/Renamed.cs", "// second\n");
-  await write("requirements.yaml", "max: 90\n");
+  await write("requirements.yaml", massLimit(2));
   await save({ Plate: 7, Wall: 2 });
 
   expect(await project.restore(1)).toEqual({ requirementsDiffer: true });
@@ -183,7 +264,7 @@ test("restores the model and parameters, and leaves requirements.yaml alone", as
   expect(readdirSync(at("model"))).toEqual(["Part.cs"]);
   expect(read("model/Part.cs")).toBe("// first\n");
   expect(JSON.parse(read("params.json"))).toEqual({ Plate: 6 });
-  expect(read("requirements.yaml")).toBe("max: 90\n");
+  expect(read("requirements.yaml")).toBe(massLimit(2));
   expect(await project.restore(2)).toEqual({ requirementsDiffer: false });
 });
 
@@ -405,7 +486,7 @@ test("keeps what is already in .gitignore, and adds to it only once", async () =
 // Git for Windows changes line endings by default, which would make every version look edited.
 test("versions survive Git, including its line ending conversion", async () => {
   await write("model/Part.cs", "// first\n// unix\n");
-  await write("requirements.yaml", "a: 1\r\nb: 2\n");
+  await write("requirements.yaml", massLimit(1).replace("\n", "\r\n"));
   await save({ Plate: 6 });
   const git = (...args: string[]) => {
     const user = ["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"];

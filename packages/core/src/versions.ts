@@ -5,9 +5,18 @@ import { createReadStream, existsSync } from "node:fs";
 import { copyFile, lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Bounds, type BuildParams, type BuildResult, type InitializeResult, Parameter } from "@patina/protocol";
+import {
+  Bounds,
+  type BuildParams,
+  type BuildResult,
+  type InitializeResult,
+  Parameter,
+  RequirementResult,
+  type Requirements,
+} from "@patina/protocol";
 import { z } from "zod";
 import { readLimits } from "./project.ts";
+import { answersAll, requirementsFrom } from "./requirements.ts";
 import { PatinaError } from "./worker.ts";
 
 /** Runs one build. Passed in, so that this file doesn't depend on how a build is started or shown. */
@@ -20,7 +29,7 @@ const Sha256 = z.string().regex(/^[0-9a-f]{64}$/);
 /** Only a plain file name. A project may come from someone else, and restoring writes to this path. */
 const ModelFile = z.string().regex(/^[^/\\:]+\.cs$/i, "it must be a plain file name that ends in .cs");
 
-/** results.json. It never says that a version passed: `checks` stays empty until there are checks to run. */
+/** results.json. It has a result for each requirement, but never says that the version as a whole passed. */
 const Results = z.object({
   format: z.literal(1),
   createdAt: z.iso.datetime(),
@@ -39,7 +48,8 @@ const Results = z.object({
   surfaceSha256: Sha256,
   /** Of part.vdb, without the random identifier inside it. */
   voxelsSha256: Sha256,
-  checks: z.array(z.unknown()),
+  /** Empty if there were no requirements, or the version was saved before Patina ran checks. */
+  checks: z.array(RequirementResult),
   /** Of everything above, so that an edited measurement is noticed. */
   resultsHash: Sha256,
 });
@@ -190,6 +200,35 @@ export class ProjectVersions {
     return data ? parseJson(Values, data, path) : {};
   }
 
+  /** The approved requirements, read once so that what is checked is also what is kept. */
+  async #requirements(): Promise<{ text: Buffer; toCheck: Requirements | undefined } | undefined> {
+    const path = join(this.folder, "requirements.yaml");
+    const text = await readIfPresent(path);
+    return text && { text, toCheck: requirementsFrom(text.toString("utf8"), path) };
+  }
+
+  /** Builds the current model and checks it against requirements.yaml. Keeps nothing, and decides nothing itself. */
+  async check(options: { voxelSizeMm: number; parameters?: Parameters }, build: RunBuild): Promise<BuildResult> {
+    await this.#refuseLinks();
+    const model = await this.currentModel();
+    const chosen = { ...(await this.currentParameters()), ...options.parameters };
+    const requirements = await this.#requirements();
+    if (!requirements?.toCheck) {
+      throw failed(
+        `There are no requirements in ${this.folder}, so there is nothing to check. Write them in requirements.yaml. ` +
+          "packages/requirements/README.md describes the format.",
+      );
+    }
+    return this.#buildCopy(
+      model,
+      chosen,
+      options.voxelSizeMm,
+      build,
+      async ({ result }) => result,
+      requirements.toCheck,
+    );
+  }
+
   /** Builds the current model and keeps everything needed to get the same part again. */
   async save(
     options: { voxelSizeMm: number; parameters?: Parameters; note?: string; signal?: AbortSignal },
@@ -198,12 +237,13 @@ export class ProjectVersions {
     await this.#refuseLinks();
     const model = await this.currentModel();
     const chosen = { ...(await this.currentParameters()), ...options.parameters };
-    const requirements = await readIfPresent(join(this.folder, "requirements.yaml"));
+    const approved = await this.#requirements();
+    const requirements = approved?.text;
 
     if (!existsSync(this.#versions)) await this.#prepareForGit();
     const saving = join(this.#versions, `.saving-${randomUUID()}`);
     try {
-      const number = await this.#buildCopy(model, chosen, options.voxelSizeMm, build, async ({ result, versions }) => {
+      const keep = async ({ result, versions }: Awaited<ReturnType<RunBuild>>) => {
         const parameters = Object.fromEntries(result.parameters.map((it) => [it.name, it.value]));
         const inputs = {
           modelFile: model.file,
@@ -224,7 +264,7 @@ export class ProjectVersions {
           bounds: result.bounds,
           surfaceSha256: await sha256OfFile(result.stlPath),
           voxelsSha256: await hashOfVoxels(result.vdbPath),
-          checks: [],
+          checks: result.checks,
           resultsHash: sha256(""), // Replaced below.
         });
         // The model and its inputs are written from memory, so that nothing the model did can change what is kept.
@@ -244,7 +284,8 @@ export class ProjectVersions {
             warn(`Version ${published} was saved, but params.json could not be updated.`),
           );
         return published;
-      });
+      };
+      const number = await this.#buildCopy(model, chosen, options.voxelSizeMm, build, keep, approved?.toCheck);
       return await this.read(number);
     } finally {
       await remove(saving);
@@ -388,9 +429,9 @@ export class ProjectVersions {
     });
   }
 
-  /** Everything in the project that Patina writes to. */
+  /** Everything in the project that Patina writes to, or whose text it may show. */
   async #refuseLinks() {
-    for (const name of ["model", "versions", "params.json", ".gitignore", ".gitattributes"])
+    for (const name of ["model", "versions", "params.json", "requirements.yaml", ".gitignore", ".gitattributes"])
       await refuseLink(join(this.folder, name));
   }
 
@@ -424,6 +465,7 @@ export class ProjectVersions {
     voxelSizeMm: number,
     build: RunBuild,
     use: (built: Awaited<ReturnType<RunBuild>>) => Promise<T>,
+    requirements?: Requirements,
   ): Promise<T> {
     // Read from the project, because its patina.yaml can't be found from the temporary folder.
     const limits = readLimits(join(this.folder, "model", model.file));
@@ -431,7 +473,12 @@ export class ProjectVersions {
     try {
       const modelPath = join(folder, model.file);
       await writeFile(modelPath, model.text);
-      return await use(await build({ modelPath, outputFolder: folder, voxelSizeMm, parameters, limits }));
+      const built = await build({ modelPath, outputFolder: folder, voxelSizeMm, parameters, limits, requirements });
+      if (!answersAll(requirements, built.result.checks))
+        throw failed(
+          "Some requirements got no result, so none can be trusted. This is a mistake in Patina. Please report it.",
+        );
+      return await use(built);
     } finally {
       // A locked temporary file must not turn a finished save into a failure.
       await remove(folder).catch(warn(`Could not delete the temporary folder ${folder}.`));

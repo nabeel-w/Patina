@@ -176,7 +176,7 @@ Each result records the PicoGK version, voxel size, solver version and a hash of
 
 ### Versions
 
-**Built**, as `patina save`, `versions`, `compare`, `restore` and `rebuild`. There are no checks to run yet, so the list of checks in `results.json` is empty and nothing says that a version passed. `save` and `rebuild` run the model, so for now they work only on macOS, like `patina build`.
+**Built**, as `patina save`, `versions`, `compare`, `restore` and `rebuild`. Saving also [checks the part](verification.md#checking-a-part) against `requirements.yaml` and keeps each result in `results.json`, but nothing says that a version as a whole passed. A mistake in `requirements.yaml` stops the save. `save` and `rebuild` run the model, so for now they work only on macOS, like `patina build`.
 
 - **Saving** builds a copy of the model, then keeps that copy with its parameters, requirements, measurements and voxels. A version appears only when it is complete, and Patina never changes it afterwards.
 - **The input hash** covers the model, parameters, requirements, voxel size, and the PicoGK and worker versions. A second hash covers the results. Both are checked every time a version is read, so one that was edited by hand is refused. They find accidents, not forgery: anyone who can edit the files can also write new hashes.
