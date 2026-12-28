@@ -20,6 +20,13 @@ internal sealed record SimulationLimits(TimeSpan Time, double MemoryMb);
 /// <param name="PushesN">The sizes of all its forces, added up.</param>
 internal sealed record SolvedLoad(StressReader Fine, StressReader? Coarse, string? NotCompared, string Solver, double ForceN, double PushesN);
 
+/// <summary>The solved heat of requirements.yaml.</summary>
+/// <param name="Fine">On the voxels that the part was built with.</param>
+/// <param name="Coarse">On voxels twice the size, to see how much the answer depends on them. Null if that failed.</param>
+/// <param name="NotCompared">Why it failed.</param>
+/// <param name="ReferenceCelsius">The coldest temperature that the file gives, of a region or a fluid. Rises count from here.</param>
+internal sealed record SolvedHeat(TemperatureReader Fine, TemperatureReader? Coarse, string? NotCompared, string Solver, double ReferenceCelsius);
+
 /// <summary>
 /// Solves the loads of requirements.yaml on a part. It cuts the part into voxels once, and solves a load once for all the
 /// requirements that ask for it one after another. A <see cref="SolverException"/> says nothing about the design.
@@ -35,6 +42,7 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
     private const double MemoryShare = 0.7;
 
     private static readonly VoxelStressSolver Solver = new();
+    private static readonly VoxelHeatSolver HeatSolver = new();
 
     private readonly CancellationTokenSource _deadline = limits is null ? new() : new(limits.Time > TimeSpan.Zero ? limits.Time : TimeSpan.Zero);
     private (string Load, SolvedLoad? Solved, SolverException? Failed)? _last;
@@ -47,6 +55,7 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
     private (string? Why, bool IsKnown) _tooFine;
     private readonly Dictionary<string, StressField> _fields = new(StringComparer.Ordinal);
     private readonly SortedDictionary<string, SimulationRun> _runs = new(StringComparer.Ordinal);
+    private (SolvedHeat? Solved, SolverException? Failed)? _heat;
     private readonly Stopwatch _started = Stopwatch.StartNew();
 
     // Of the time limit. After this much, the stress isn't read for showing, so that the checks keep the time left.
@@ -57,6 +66,12 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
     /// load whose stress couldn't be read.
     /// </summary>
     public IReadOnlyDictionary<string, StressField> Fields => _fields;
+
+    /// <summary>The temperature on every triangle of the surface, for an interface to colour. Null if the heat wasn't read.</summary>
+    public TemperatureField? Temperatures { get; private set; }
+
+    /// <summary>How the heat was solved, or why it wasn't. Null if nothing asked for it.</summary>
+    public HeatSimulation? Heat { get; private set; }
 
     /// <summary>How each load was solved, or why it wasn't, by name. The paths are file names in the folder given.</summary>
     public IReadOnlyCollection<SimulationRun> Runs => _runs.Values;
@@ -87,13 +102,16 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
 
     private IReadOnlyList<RegionSurface> Marked => _marked ??= regionsPath is null ? [] : part.FindRegionSurfaces(regionsPath);
 
-    /// <summary>The regions, with the whole face for the one that a pressure pushes on. Finding that takes a while on a large part.</summary>
-    private IEnumerable<SurfaceRegion> WithWhole(string name) => Regions.Zip(Marked, (region, marked) =>
+    /// <summary>
+    /// The regions, with the whole face for those that a pressure pushes on or a fluid flows past. Finding that takes a while on a
+    /// large part.
+    /// </summary>
+    private IEnumerable<SurfaceRegion> WithWhole(params string[] names) => Regions.Zip(Marked, (region, marked) =>
     {
-        if (region.Name != name)
+        if (!names.Contains(region.Name))
             return region;
-        if (!_whole.TryGetValue(name, out var whole))
-            _whole[name] = whole = [.. region.Patches.Zip(part.FindWholeAreas(marked, new Triangles(Surface), Deadline), (it, area) => it with { AreaMm2 = area })];
+        if (!_whole.TryGetValue(region.Name, out var whole))
+            _whole[region.Name] = whole = [.. region.Patches.Zip(part.FindWholeAreas(marked, new Triangles(Surface), Deadline), (it, area) => it with { AreaMm2 = area })];
         return region with { Whole = whole };
     });
 
@@ -290,6 +308,110 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
         GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
         using var process = Process.GetCurrentProcess();
         return (long)Math.Max(1, (limits.MemoryMb * 1e6 - ProcessMemory.Used(process)) * MemoryShare);
+    }
+
+    /// <summary>
+    /// Solves the heat of requirements.yaml once, for every requirement that asks about it. Throws <see cref="SolverException"/>
+    /// if it has no answer.
+    /// </summary>
+    /// <param name="conductivity">Of the material, in W/(m K).</param>
+    public SolvedHeat SolveHeat(Requirements requirements, double conductivity)
+    {
+        if (_heat is null)
+        {
+            // What a load left behind is no longer needed, and the heat needs the memory.
+            SaveFields();
+            _last = null;
+            try
+            {
+                _heat = (SolveHeatNew(requirements, conductivity), null);
+            }
+            catch (SolverException error)
+            {
+                _heat = (null, error);
+                Heat = HeatRun() with { Error = error.Message };
+            }
+            catch (OperationCanceledException) when (Deadline.IsCancellationRequested)
+            {
+                Heat = HeatRun() with { Error = OutOfTime };
+                throw;
+            }
+        }
+        return _heat.Value.Solved ?? throw _heat.Value.Failed!;
+    }
+
+    private SolvedHeat SolveHeatNew(Requirements requirements, double conductivity)
+    {
+        Deadline.ThrowIfCancellationRequested();
+        var heat = requirements.Heat is { Count: > 0 } given
+            ? given
+            : throw new SolverException("requirements.yaml doesn't say where heat goes in and out.");
+        var reference = heat.SelectMany(it => new[] { it.Celsius, it.Convection?.FluidCelsius }).OfType<double>().DefaultIfEmpty(double.NaN).Min();
+        if (!double.IsFinite(reference))
+            throw new SolverException("Nothing in requirements.yaml sets the part's temperature. Give a region a temperature, or cool one with convection.");
+        var (fine, coarse, origin) = _solid ??= FindSolid(Deadline);
+        var entries = heat.Select(it => new RegionHeat(
+            it.Region, it.Celsius, it.Watts, it.Convection is { } convection ? new Patina.Solver.Convection(convection.WattsPerM2K, convection.FluidCelsius) : null)).ToList();
+        var regions = WithWhole([.. heat.Where(it => it.Convection is not null).Select(it => it.Region)]).ToList();
+        var (reader, solution) = Solve(fine);
+        var (rough, notCompared) = (default(TemperatureReader), default(string));
+        try
+        {
+            (rough, _) = Solve(coarse);
+        }
+        catch (SolverException error)
+        {
+            notCompared = error.Message;
+        }
+        Heat = HeatRun() with
+        {
+            ComparedWithMm = rough is null ? null : coarse.SizeMm,
+            Elements = solution.Elements,
+            Steps = solution.Iterations,
+            Unbalanced = solution.Unbalanced,
+        };
+        var solved = new SolvedHeat(reader, rough, notCompared, $"{HeatSolver.Name} {HeatSolver.Version}", reference);
+        KeepHeat(solved);
+        return solved;
+
+        (TemperatureReader, HeatSolution) Solve(VoxelGrid grid)
+        {
+            var problem = HeatCase.Create(grid, origin, conductivity, regions, entries);
+            var it = HeatSolver.Solve(problem, new SolverOptions(MostBytes: BytesLeft()), cancel: Deadline);
+            return (new TemperatureReader(grid, origin, it), it);
+        }
+    }
+
+    private HeatSimulation HeatRun() => new()
+    {
+        Solver = $"{HeatSolver.Name} {HeatSolver.Version}",
+        VoxelSizeMm = RequirementChecks.Rounded(part.VoxelSizeMm),
+    };
+
+    /// <summary>Reads the temperature on the whole surface for showing, and where it is highest. A failure leaves only that out.</summary>
+    private void KeepHeat(SolvedHeat solved)
+    {
+        if (IsLate)
+            return;
+        try
+        {
+            var surface = Surface;
+            var fine = solved.Fine.Read(surface, Deadline);
+            var coarse = solved.Coarse?.Read(surface, Deadline);
+            Temperatures = TemperatureField.Of(fine, coarse, solved.ReferenceCelsius);
+            var hottest = RequirementChecks.Hottest(surface, fine, coarse, solved);
+            var on = new SimulatedHeat(Heat!.VoxelSizeMm, Heat.Solver);
+            var doubt = SimulationChecks.TemperatureDoubt(on, hottest, out var usable);
+            Heat = Heat with
+            {
+                HottestCelsius = usable ? Place(hottest.Celsius, hottest.RiseK.PositionMm) : null,
+                Doubts = doubt is null ? null : [$"Highest temperature: {doubt}"],
+            };
+        }
+        catch (Exception error) when (error is not OperationCanceledException and not OutOfMemoryException)
+        {
+            // It is only a picture, so it never stops a check.
+        }
     }
 
     /// <summary>The forces and supports of a load, on the part in its own voxels or on a coarser one.</summary>

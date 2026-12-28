@@ -2,7 +2,7 @@
 //
 // This lists what the file format accepts. It does not mean the check is built: see
 // docs/verification.md and docs/simulation.md for what each check measures and when it is planned.
-import type { Dimension } from "./units.ts";
+import { ABSOLUTE_ZERO_C, type Dimension } from "./units.ts";
 
 export interface Bound {
   /** Smallest sensible limit, in the working unit. */
@@ -30,6 +30,8 @@ export interface CheckDefinition {
   bound?: Bound;
   /** Whether the check needs a named load case, may take one, or must not have one. */
   load: "required" | "none";
+  /** Whether the check needs the file's `heat` list, which says where heat goes in and out. */
+  heat?: boolean;
   /** Whether the check can be limited to one named region. */
   region: boolean;
   /**
@@ -51,7 +53,8 @@ export const FLAT_STRIP_DEFAULTS = { stripMm: 0.5, bridgeMm: 2 };
  * Whether the worker simulates this check. For now such a result is always inconclusive, whatever the part is like, because
  * which of them may pass isn't decided yet.
  */
-export const isSimulated = (check: string): boolean => checks[check]?.load === "required";
+export const isSimulated = (check: string): boolean =>
+  checks[check]?.load === "required" || checks[check]?.heat === true;
 
 const positive: Bound = { lowest: 0, lowestAllowed: false, reason: "it must be greater than zero" };
 
@@ -169,5 +172,19 @@ export const checks: Record<string, CheckDefinition> = {
     bound: positive,
     load: "required",
     region: false,
+  },
+  max_temperature: {
+    description: "Highest temperature, overall or of one region, once the heat in the file no longer changes it",
+    dimension: "temperature",
+    shape: "number",
+    limits: ["max"],
+    bound: {
+      lowest: ABSOLUTE_ZERO_C,
+      lowestAllowed: false,
+      reason: "nothing is colder than absolute zero, -273.15 degC",
+    },
+    load: "none",
+    heat: true,
+    region: true,
   },
 };

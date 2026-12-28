@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { fromWorkingUnit, lookupUnit, toWorkingUnit, unitsFor } from "./units.ts";
+import { ABSOLUTE_ZERO_C, fromWorkingUnit, lookupUnit, toWorkingUnit, unitsFor } from "./units.ts";
 
 // Known answers from NIST Special Publication 811 (2008), appendix B.8 and B.9.
 // Values marked exact there are compared exactly; the rest to the digits NIST gives.
@@ -60,9 +60,38 @@ describe("conversion to working units", () => {
       ["lbf", "force"],
       ["rad", "angle"],
       ["lbf/in", "stiffness"],
+      ["K", "temperature"],
+      ["°F", "temperature"],
+      ["kW", "power"],
+      ["W/m²K", "heatTransfer"],
     ] as const) {
       expect(fromWorkingUnit(toWorkingUnit(3.7, unit, dimension), unit, dimension)).toBeCloseTo(3.7, 12);
     }
+  });
+});
+
+describe("temperatures and heat", () => {
+  // NIST SP 811 (2008), sections 4.2.1.1 and B.9: t/°C = T/K − 273.15, and t/°C = (t/°F − 32)/1.8.
+  test("temperatures convert to °C with their offset", () => {
+    expect(toWorkingUnit(20, "degC", "temperature")).toBe(20);
+    expect(toWorkingUnit(20, "°C", "temperature")).toBe(20);
+    expect(toWorkingUnit(273.15, "K", "temperature")).toBeCloseTo(0, 12);
+    expect(toWorkingUnit(0, "K", "temperature")).toBe(ABSOLUTE_ZERO_C);
+    expect(toWorkingUnit(212, "degF", "temperature")).toBeCloseTo(100, 12);
+    expect(toWorkingUnit(-40, "°F", "temperature")).toBeCloseTo(-40, 12);
+    expect(fromWorkingUnit(100, "K", "temperature")).toBeCloseTo(373.15, 12);
+  });
+
+  test("heat flows are in W and heat transfer coefficients in W/(m² K)", () => {
+    expect(toWorkingUnit(2, "kW", "power")).toBe(2000);
+    expect(toWorkingUnit(500, "mW", "power")).toBe(0.5);
+    expect(toWorkingUnit(25, "W/(m²·K)", "heatTransfer")).toBe(25);
+  });
+
+  test("a heat flow isn't a temperature", () => {
+    const result = lookupUnit("W", "temperature");
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.problem).toBe('"W" is a unit of heat flow, but this value is a temperature.');
   });
 });
 
