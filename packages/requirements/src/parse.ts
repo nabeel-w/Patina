@@ -65,6 +65,8 @@ export interface Support extends Sourced {
 
 export interface Requirement extends Sourced {
   check: string;
+  /** The fewest there may be. Only for a check that counts. */
+  count?: number;
   min?: Quantity | VectorQuantity;
   max?: Quantity | VectorQuantity;
   load?: string;
@@ -78,7 +80,7 @@ export interface Requirements {
   supports: Support[];
   requirements: Requirement[];
   /**
-   * What the part needs that no check looks at, such as screw holes. It never affects a result. Undefined when the file
+   * What the part needs that no check looks at, such as where the holes are. It never affects a result. Undefined when the file
    * doesn't say, which is different from an empty list.
    */
   notCovered?: string[];
@@ -96,9 +98,12 @@ export type ParseResult = { ok: true; value: Requirements } | { ok: false; error
 const topLevelKeys = ["material", "loads", "supports", "requirements", "not_covered"];
 const loadKeys = ["name", "region", "force", "pressure", "unit", "source"];
 const supportKeys = ["region", "fixed", "source"];
-const requirementKeys = ["check", "min", "max", "unit", "load", "region", "source"];
+const requirementKeys = ["check", "count", "min", "max", "unit", "load", "region", "source"];
 const axes: Axis[] = ["x", "y", "z"];
 const regionPattern = /^[A-Za-z][A-Za-z0-9_-]*$/;
+
+// More than a part could sensibly need, so that a slip of the keyboard is noticed.
+const MOST_COUNTED = 1000;
 
 const example = [
   "requirements:",
@@ -618,6 +623,21 @@ function readRequirements(
       regions,
     );
     if (!requirement) return;
+    if (definition.counted) {
+      const other = result.find((it) => couldCountTheSame(it, requirement));
+      if (other) {
+        reader.error(
+          item,
+          undefined,
+          path,
+          `This "${check}" overlaps the one on line ${other.line}, so one could be counted twice.`,
+          "Give them sizes that don't overlap, or keep one and raise its count.",
+        );
+        return;
+      }
+      result.push(requirement);
+      return;
+    }
     const key = requirementKey(requirement);
     if (seen.has(key)) {
       reader.error(
@@ -714,6 +734,41 @@ function readRequirement(
     }
   }
 
+  // Count.
+  if (definition.counted) {
+    const count = fields.has("count") ? reader.number(fields.get("count"), item, `${path}.count`) : undefined;
+    if (!fields.has("count")) {
+      reader.error(
+        item,
+        undefined,
+        path,
+        `The "${check}" check doesn't say how many.`,
+        'Add "count", such as "count: 4". More than that also passes.',
+      );
+      valid = false;
+    } else if (count === undefined) {
+      valid = false;
+    } else if (!Number.isInteger(count) || count < 1 || count > MOST_COUNTED) {
+      reader.error(
+        fields.get("count"),
+        item,
+        `${path}.count`,
+        `The count can't be ${count}.`,
+        `Use a whole number from 1 to ${MOST_COUNTED}.`,
+      );
+      valid = false;
+    } else requirement.count = count;
+  } else if (fields.has("count")) {
+    reader.error(
+      fields.get("count"),
+      item,
+      `${path}.count`,
+      `The "${check}" check doesn't count anything.`,
+      'Remove "count".',
+    );
+    valid = false;
+  }
+
   // Limits.
   const given = (["min", "max"] as const).filter((limit) => fields.has(limit));
   if (definition.limits.length === 0) {
@@ -745,6 +800,18 @@ function readRequirement(
   if (given.length === 0) {
     const names = definition.limits.map((limit) => `"${limit}"`).join(" or ");
     reader.error(item, undefined, path, `The "${check}" check has no limit.`, `Add ${names}.`);
+    return undefined;
+  }
+
+  if (definition.counted && given.length === 1) {
+    const missing = given[0] === "min" ? "max" : "min";
+    reader.error(
+      item,
+      undefined,
+      path,
+      `The "${check}" check needs the smallest and the largest size, and "${missing}" is missing.`,
+      `Add "${missing}". Leave some room between them, such as "min: 3.9, max: 4.3" for 4 mm.`,
+    );
     return undefined;
   }
 
@@ -788,6 +855,16 @@ function readRequirement(
       `${path}.min`,
       `The minimum (${min.value}) is larger than the maximum (${max.value}), so no design can pass.`,
       "Swap them, or correct whichever is wrong.",
+    );
+    valid = false;
+  }
+  if (definition.counted && min && max && min.working === max.working) {
+    reader.error(
+      fields.get("max"),
+      item,
+      `${path}.max`,
+      "The smallest and largest size are the same, and nothing can be measured that exactly.",
+      'Leave some room between them, such as "min: 3.9, max: 4.3" for 4 mm.',
     );
     valid = false;
   }
@@ -890,7 +967,14 @@ function withSource(source: string | undefined): { source?: string } {
   return source === undefined ? {} : { source };
 }
 
-/** Identifies a requirement: one check per load case and region. */
+/** Whether two requirements that count could both count the same one. Sizes that only touch are fine. */
+export function couldCountTheSame(a: Requirement, b: Requirement): boolean {
+  const [aMin, aMax, bMin, bMax] = [a.min, a.max, b.min, b.max].map((it) => it?.working);
+  if (a.check !== b.check || typeof aMin !== "number" || typeof aMax !== "number") return false;
+  return typeof bMin === "number" && typeof bMax === "number" && aMin < bMax && bMin < aMax;
+}
+
+/** Identifies a requirement: one check per load case and region. Not enough for a check that counts. */
 export function requirementKey(requirement: Pick<Requirement, "check" | "load" | "region">): string {
   return [requirement.check, requirement.load ?? "", requirement.region ?? ""].join("\u0000");
 }

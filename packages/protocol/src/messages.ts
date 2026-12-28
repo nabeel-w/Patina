@@ -6,7 +6,7 @@
 import { z } from "zod";
 
 /** Both sides must use the same version. `initialize` checks it. */
-export const PROTOCOL_VERSION = 5;
+export const PROTOCOL_VERSION = 6;
 
 /** Checks have no method of their own. They run as part of a build, on the same part that it saves. */
 export const METHODS = {
@@ -84,6 +84,7 @@ export const Requirement = define(
   "One line of requirements.yaml, in mm, kg, N, MPa and degrees.",
   z.object({
     check: z.string(),
+    count: z.int32().optional().describe("The fewest there may be, for a check that counts."),
     min: z.array(z.number()).optional().describe(limit),
     max: z.array(z.number()).optional().describe(limit),
     load: z.string().optional(),

@@ -37,15 +37,17 @@ requirements:
   - { check: single_body }
   - { check: min_wall, min: 2, unit: mm }
   - { check: min_gap, min: 1, unit: mm }
+  - { check: through_holes, count: 2, min: 4.4, max: 4.7, unit: mm }
   - { check: safety_factor, min: 2, load: shelf }
 not_covered:
-  - Two 4.5 mm through holes for M4 screws, 24 mm apart
+  - The two screw holes are 24 mm apart
 ```
 
 - `material` is an id from Patina's list. If one is wrong, the error suggests the closest.
 - `size` limits x, y and z in the model's own directions, so model the part the same way round.
-- Patina can check only `mass`, `size`, `single_body`, `min_wall` and `min_gap` so far. It also accepts `overhang_angle`, `trapped_powder`, `safety_factor`, `max_stress`, `deflection` and `stiffness`, and reports them as "Not checked". Include the ones the user needs anyway, and say that Patina can't confirm them yet. The last four need a load and a support.
-- `not_covered` lists what the user needs that no check looks at, such as holes, mounting faces and clearances. A part can pass every check without them. It is required when you propose, and `[]` means that there is nothing.
+- Patina can check only `mass`, `size`, `single_body`, `min_wall`, `min_gap` and `through_holes` so far. It also accepts `overhang_angle`, `trapped_powder`, `safety_factor`, `max_stress`, `deflection` and `stiffness`, and reports them as "Not checked". Include the ones the user needs anyway, and say that Patina can't confirm them yet. The last four need a load and a support.
+- Give a `through_holes` line for every size of round hole the user needs, such as screw holes. `count` is the fewest there may be. Leave room round the size, such as 4.4 to 4.7 for 4.5 mm. It doesn't check where the holes are, and doesn't count blind holes, threads or slots, so list those under `not_covered`.
+- `not_covered` lists what the user needs that no check looks at, such as where the holes are, mounting faces and clearances. A part can pass every check without them. It is required when you propose, and `[]` means that there is nothing.
 
 ## Rules
 

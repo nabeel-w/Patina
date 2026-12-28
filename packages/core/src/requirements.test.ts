@@ -70,6 +70,14 @@ test("reads every benchmark problem", () => {
   }
 });
 
+test("the worker is told how many holes there must be, and in mm", () => {
+  const text = "requirements:\n  - { check: through_holes, count: 4, min: 0.39, max: 0.43, unit: cm }\n";
+  const [asked] = requirementsFrom(text, "a")?.list ?? [];
+  expect(asked?.count).toBe(4);
+  expect(asked?.min?.[0]).toBeCloseTo(3.9, 9);
+  expect(asked?.max?.[0]).toBeCloseTo(4.3, 9);
+});
+
 test("a missing, extra or different result is noticed", () => {
   const asked = { list: [{ check: "mass", max: [1] }, { check: "single_body" }] };
   const [mass, body] = asked.list.map((it) => result("pass", it)) as [RequirementResult, RequirementResult];
@@ -105,6 +113,7 @@ test("shows an icon, a word, the limit and the reason", () => {
     result("inconclusive", { check: "min_wall", min: [1.5] }),
     result("not_checked", { check: "safety_factor", min: [2], load: "shelf load" }),
     result("pass", { check: "single_body" }),
+    result("fail", { check: "through_holes", count: 4, min: [3.9], max: [4.3] }),
   ]);
   expect(text.split("\n").filter((_, line) => line % 2 === 0)).toEqual([
     "✓ Pass          mass: at most 120 g",
@@ -112,6 +121,7 @@ test("shows an icon, a word, the limit and the reason", () => {
     "? Inconclusive  min_wall: at least 1.5 mm",
     '– Not checked   safety_factor: at least 2, under "shelf load"',
     "✓ Pass          single_body",
+    "✕ Fail          through_holes: at least 4, from 3.9 mm to 4.3 mm",
   ]);
   expect(text).toContain("\n                What was found.\n");
 });

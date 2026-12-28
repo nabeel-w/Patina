@@ -106,7 +106,7 @@ test("notices any change to the instructions", () => {
 test("the instructions show requirements that Patina accepts, and name every check", () => {
   const example = /```yaml\n([\s\S]*?)```/.exec(skillText())?.[1] ?? "";
 
-  expect(requirementsFrom(example, "example")?.list.length).toBe(6);
+  expect(requirementsFrom(example, "example")?.list.length).toBe(7);
   expect(notCoveredBy(example)).toHaveLength(1); // Without it, the tool refuses the file.
   for (const name of Object.keys(checks)) expect(skillText()).toContain(`\`${name}\``);
 });

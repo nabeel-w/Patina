@@ -30,6 +30,11 @@ export interface CheckDefinition {
   load: "required" | "none";
   /** Whether the check can be limited to one named region. */
   region: boolean;
+  /**
+   * Whether it says how many there must be, each between its two limits. It then needs a count and both limits, and may
+   * be listed again for another size.
+   */
+  counted?: boolean;
 }
 
 const positive: Bound = { lowest: 0, lowestAllowed: false, reason: "it must be greater than zero" };
@@ -76,6 +81,16 @@ export const checks: Record<string, CheckDefinition> = {
     bound: positive,
     load: "none",
     region: true,
+  },
+  through_holes: {
+    description: "Round holes that go right through, at least this many, each with a diameter between min and max",
+    dimension: "length",
+    shape: "number",
+    limits: ["min", "max"],
+    bound: positive,
+    load: "none",
+    region: false,
+    counted: true,
   },
   overhang_angle: {
     description: "Smallest angle between a downward-facing surface and the build plate",
