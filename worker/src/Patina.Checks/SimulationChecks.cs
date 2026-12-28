@@ -6,13 +6,24 @@ namespace Patina.Checks;
 
 /// <summary>What a simulation of one load found, in the units that checks use.</summary>
 /// <param name="Load">Its name in requirements.yaml.</param>
-/// <param name="VoxelSizeMm">The size of the voxels it ran on.</param>
+/// <param name="VoxelSizeMm">The size of the smaller voxels it ran on. It also ran on voxels twice that size.</param>
 /// <param name="Solver">The name and version of the solver, for the report.</param>
 public sealed record SimulatedLoad(string Load, double VoxelSizeMm, string Solver);
 
+/// <summary>A number from both runs.</summary>
+/// <param name="Fine">With the smaller voxels. This is the answer.</param>
+/// <param name="Coarse">With voxels twice the size.</param>
+/// <param name="PositionMm">Where the answer is.</param>
+public sealed record TwoSizes(double Fine, double Coarse, Vector3 PositionMm)
+{
+    public double Difference => Fine == Coarse ? 0 : Math.Abs(Fine - Coarse) / Math.Abs(Fine);
+}
+
 /// <summary>The highest stress on the surface that a requirement asks about.</summary>
 /// <param name="UnreadShare">The share of that surface where there were too few voxels to read a stress.</param>
-public sealed record PeakStress(double VonMisesMPa, Vector3 PositionMm, double UnreadShare);
+/// <param name="CornerMm">Where a stress near the highest is beside an inside corner that is sharp, or too tight for the voxels.</param>
+/// <param name="SupportMm">Where one is at the edge of what a support holds.</param>
+public sealed record PeakStress(TwoSizes MPa, double UnreadShare, Vector3? CornerMm = null, Vector3? SupportMm = null);
 
 /// <summary>
 /// The checks that need a simulation. Their results are always inconclusive for now, whatever the numbers say: nothing has
@@ -20,6 +31,9 @@ public sealed record PeakStress(double VonMisesMPa, Vector3 PositionMm, double U
 /// </summary>
 public static class SimulationChecks
 {
+    /// <summary>The most that the answers of two voxel sizes may differ, as a share of the finer one. From docs/verification.md.</summary>
+    public const double MostDifference = 0.1;
+
     /// <summary>With fewer voxels through a wall, its stress can't be trusted. From docs/verification.md.</summary>
     public const double LeastVoxelsAcross = 4;
 
@@ -28,6 +42,9 @@ public static class SimulationChecks
     /// voxels, and to the middle of a voxel is another half.
     /// </summary>
     public const double LeastVoxelsApart = 3;
+
+    /// <summary>An inside corner with a smaller radius than this many voxels counts as sharp. The solver uses the same number.</summary>
+    public const double LeastRadiusVoxels = 2;
 
     // PicoGK's surface lies a little inside the shape: a plate of 2 mm measures 1.92 mm at 0.5 mm voxels. A gap measures a little
     // wider for the same reason, so it gets no allowance.
@@ -52,10 +69,10 @@ public static class SimulationChecks
         method += $" Yield strength of {material.Name}: {Number(source.Value)} {source.Unit} ({source.Source}).";
         if (Doubt(on, peak) is { } doubt)
             return Inconclusive(check, "", doubt, method);
-        var factor = yield / peak.VonMisesMPa;
+        var factor = yield / peak.MPa.Fine;
         return Inconclusive(check, "",
-            $"Under the load \"{on.Load}\", the simulation gives a safety factor of {Number(factor)}, with a stress of {Number(peak.VonMisesMPa)} MPa at " +
-            $"{At(peak.PositionMm)}. At least {Number(min)} is asked for.{NotTrusted}", method, factor);
+            $"Under the load \"{on.Load}\", the simulation gives a safety factor of {Number(factor)}, with a stress of {Number(peak.MPa.Fine)} MPa at " +
+            $"{At(peak.MPa.PositionMm)}. At least {Number(min)} is asked for.{Why(on, peak)}", method, factor);
     }
 
     public static CheckResult MaxStress(SimulatedLoad on, PeakStress peak, double maxMPa)
@@ -65,38 +82,38 @@ public static class SimulationChecks
         if (Doubt(on, peak) is { } doubt)
             return Inconclusive(check, "MPa", doubt, method);
         return Inconclusive(check, "MPa",
-            $"Under the load \"{on.Load}\", the simulation gives a stress of {Number(peak.VonMisesMPa)} MPa at {At(peak.PositionMm)}. " +
-            $"At most {Number(maxMPa)} MPa is asked for.{NotTrusted}", method, peak.VonMisesMPa);
+            $"Under the load \"{on.Load}\", the simulation gives a stress of {Number(peak.MPa.Fine)} MPa at {At(peak.MPa.PositionMm)}. " +
+            $"At most {Number(maxMPa)} MPa is asked for.{Why(on, peak)}", method, peak.MPa.Fine);
     }
 
     /// <param name="movedMm">The largest movement of what the requirement asks about.</param>
-    public static CheckResult Deflection(SimulatedLoad on, double movedMm, Vector3 positionMm, double maxMm)
+    public static CheckResult Deflection(SimulatedLoad on, TwoSizes movedMm, double maxMm)
     {
         const string check = "deflection";
         var method = $"Largest movement, in any direction. {Method(on)}";
         if (Doubt(movedMm) is { } doubt)
             return Inconclusive(check, "mm", doubt, method);
         return Inconclusive(check, "mm",
-            $"Under the load \"{on.Load}\", the simulation gives a movement of {Number(movedMm)} mm at {At(positionMm)}. At most " +
-            $"{Number(maxMm)} mm is asked for.{NotTrusted}", method, movedMm);
+            $"Under the load \"{on.Load}\", the simulation gives a movement of {Number(movedMm.Fine)} mm at {At(movedMm.PositionMm)}. At most " +
+            $"{Number(maxMm)} mm is asked for.{Why(on, movedMm, "mm")}", method, movedMm.Fine);
     }
 
     /// <param name="forceN">The total force of the load.</param>
     /// <param name="pushesN">The sizes of all its forces, added up. Much more than the total if they push against each other.</param>
     /// <param name="movedMm">The largest movement of the loaded region.</param>
-    public static CheckResult Stiffness(SimulatedLoad on, double forceN, double pushesN, double movedMm, double minNPerMm)
+    public static CheckResult Stiffness(SimulatedLoad on, double forceN, double pushesN, TwoSizes movedMm, double minNPerMm)
     {
         const string check = "stiffness";
         var method = $"Total force ÷ largest movement of the loaded region. {Method(on)}";
         if (Doubt(movedMm) is { } doubt)
             return Inconclusive(check, "N/mm", doubt, method);
-        if (!(forceN > pushesN / 2) || !(movedMm > 0))
+        if (!(forceN > pushesN / 2) || !(movedMm.Fine > 0))
             return Inconclusive(check, "N/mm",
                 $"The load \"{on.Load}\" pushes in several directions, so one stiffness says little about it. Ask for a largest deflection instead.", method);
-        var stiffness = forceN / movedMm;
+        var stiffness = forceN / movedMm.Fine;
         return Inconclusive(check, "N/mm",
             $"Under the load \"{on.Load}\", the simulation gives a stiffness of {Number(stiffness)} N/mm: {Number(forceN)} N moves the loaded region " +
-            $"by {Number(movedMm)} mm. At least {Number(minNPerMm)} N/mm is asked for.{NotTrusted}", method, stiffness);
+            $"by {Number(movedMm.Fine)} mm. At least {Number(minNPerMm)} N/mm is asked for.{Why(on, movedMm, "mm")}", method, stiffness);
     }
 
     /// <summary>For a load without an answer, such as a part that isn't held.</summary>
@@ -106,11 +123,27 @@ public static class SimulationChecks
     {
         if (peak.UnreadShare > MostUnread)
             return $"The stress can't be read on {Number(peak.UnreadShare * 100)}% of the surface, because the part is too thin there for {Number(on.VoxelSizeMm)} mm voxels. It needs smaller voxels, or a thicker part.";
-        return Doubt(peak.VonMisesMPa);
+        return Doubt(peak.MPa);
     }
 
-    private static string? Doubt(double value) =>
-        double.IsFinite(value) && value >= 0 ? null : "The simulation gave no usable number. Build the part again.";
+    private static string? Doubt(TwoSizes found) =>
+        double.IsFinite(found.Fine + found.Coarse) && Math.Min(found.Fine, found.Coarse) >= 0 ? null : "The simulation gave no usable number. Build the part again.";
+
+    // What to do is said for the corner first: with smaller voxels alone, its stress would only grow.
+    private static string Why(SimulatedLoad on, PeakStress peak) =>
+        peak.CornerMm is { } corner
+            ? $" The stress can't be trusted: at {At(corner)} it is beside an inside corner that is sharp, or has a radius under about " +
+                $"{Number(LeastRadiusVoxels * on.VoxelSizeMm)} mm. There it keeps growing as voxels get smaller. Add a fillet, as large as fits. If there is one already, use smaller voxels."
+            : peak.SupportMm is { } support
+                ? $" The stress can't be trusted: at {At(support)} it is at the edge of what a support holds. There it keeps growing as voxels get smaller, " +
+                    "which a real screw or clamp wouldn't cause. Make the part stronger there, so that its highest stress is somewhere else."
+                : Why(on, peak.MPa, "MPa");
+
+    private static string Why(SimulatedLoad on, TwoSizes found, string unit) =>
+        found.Difference <= MostDifference
+            ? NotTrusted
+            : $" It depends too much on the voxels: with {Number(on.VoxelSizeMm * 2)} mm voxels it is {Number(found.Coarse)} {unit}, which is " +
+                $"{Number(found.Difference * 100)}% different. At most {Number(MostDifference * 100)}% is allowed. Use {Number(on.VoxelSizeMm / 2)} mm voxels or smaller.";
 
     /// <summary>
     /// Why the voxels are too large to simulate a part, or null if they aren't. Ask this first: a simulation can take minutes.
@@ -133,7 +166,7 @@ public static class SimulationChecks
         places.Where(it => it.IsParallel && it.AreaMm2 >= it.TypicalMm * it.TypicalMm).MinBy(it => it.TypicalMm);
 
     private static string Method(SimulatedLoad on) =>
-        $"Linear elastic simulation on {Number(on.VoxelSizeMm)} mm voxels ({on.Solver}).";
+        $"Linear elastic simulation on voxels of {Number(on.VoxelSizeMm)} mm, compared with {Number(on.VoxelSizeMm * 2)} mm ({on.Solver}).";
 
     private static CheckResult Inconclusive(string check, string unit, string why, string method, params double[] values) =>
         new(check, Outcome.Inconclusive, values, values.Length == 0 ? "" : unit, why, method);

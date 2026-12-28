@@ -12,10 +12,12 @@ namespace Patina.Worker;
 /// <param name="MemoryMb">For the whole process.</param>
 internal sealed record SimulationLimits(TimeSpan Time, double MemoryMb);
 
-/// <summary>One solved load, and the part it was solved on.</summary>
+/// <summary>One solved load.</summary>
+/// <param name="Fine">On the voxels that the part was built with.</param>
+/// <param name="Coarse">On voxels twice the size, to see how much the answer depends on them.</param>
 /// <param name="ForceN">The total force of the load. Zero for a pressure that pushes on all sides.</param>
 /// <param name="PushesN">The sizes of all its forces, added up.</param>
-internal sealed record SolvedLoad(StressReader Reader, StressSolution Solution, double ForceN, double PushesN);
+internal sealed record SolvedLoad(StressReader Fine, StressReader Coarse, string Solver, double ForceN, double PushesN);
 
 /// <summary>
 /// Solves the loads of requirements.yaml on a part. It cuts the part into voxels once, and solves a load once for all the
@@ -30,9 +32,12 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
     // Of the memory that is left. The rest is for reading the results.
     private const double MemoryShare = 0.7;
 
+    private static readonly VoxelStressSolver Solver = new();
+
     private readonly CancellationTokenSource _deadline = limits is null ? new() : new(limits.Time > TimeSpan.Zero ? limits.Time : TimeSpan.Zero);
     private (string Load, SolvedLoad? Solved, SolverException? Failed)? _last;
-    private (VoxelGrid Grid, Vector3 OriginMm)? _solid;
+    private (VoxelGrid Fine, VoxelGrid Coarse, Vector3 OriginMm)? _solid;
+    private SharpPlaces? _sharp;
     private IReadOnlyList<SurfaceRegion>? _regions;
     private IReadOnlyList<SurfacePatch>? _surface;
     private (string? Why, bool IsKnown) _tooFine;
@@ -63,6 +68,10 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
         ? []
         : [.. part.FindRegionSurfaces(regionsPath).Select(region => new SurfaceRegion(region.Name, Patches(region.Patches), region.RimMm))];
 
+    /// <summary>Where a stress could keep growing with smaller voxels, for any load.</summary>
+    public SharpPlaces Sharp(Requirements requirements) => _sharp ??= new SharpPlaces(
+        Surface, (requirements.Supports ?? []).SelectMany(it => Region(it.Region).Patches), part.VoxelSizeMm, Deadline);
+
     public void Dispose() => _deadline.Dispose();
 
     public SolvedLoad Solve(Requirements requirements, string loadName, ElasticMaterial material)
@@ -85,13 +94,21 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
     private SolvedLoad SolveNew(Requirements requirements, string loadName, ElasticMaterial material)
     {
         Deadline.ThrowIfCancellationRequested();
-        var problem = Create(requirements, loadName, material, Deadline);
-        var solution = new VoxelStressSolver().Solve(problem, new SolverOptions(MostBytes: BytesLeft()), cancel: Deadline);
+        var (fine, coarse, origin) = _solid ??= FindSolid(Deadline);
+        // The coarse one first. It takes an eighth of the memory and less time, so what is wrong shows up sooner.
+        var (rough, _) = Solve(coarse);
+        var (reader, problem) = Solve(fine);
         var total = new Vector3(
             (float)problem.Forces.Sum(it => it.XN), (float)problem.Forces.Sum(it => it.YN), (float)problem.Forces.Sum(it => it.ZN));
         return new SolvedLoad(
-            new StressReader(problem.Part, _solid!.Value.OriginMm, solution), solution, total.Length(),
+            reader, rough, $"{Solver.Name} {Solver.Version}", total.Length(),
             problem.Forces.Sum(it => Math.Sqrt(it.XN * it.XN + it.YN * it.YN + it.ZN * it.ZN)));
+
+        (StressReader, StressProblem) Solve(VoxelGrid grid)
+        {
+            var it = Create(requirements, loadName, material, grid, origin);
+            return (new StressReader(grid, origin, Solver.Solve(it, new SolverOptions(MostBytes: BytesLeft()), cancel: Deadline)), it);
+        }
     }
 
     private long? BytesLeft()
@@ -104,27 +121,32 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
         return (long)Math.Max(1, (limits.MemoryMb * 1e6 - ProcessMemory.Used(process)) * MemoryShare);
     }
 
-    public StressProblem Create(Requirements requirements, string loadName, ElasticMaterial material, CancellationToken cancel)
+    /// <summary>The forces and supports of a load, on the part in its own voxels or on a coarser one.</summary>
+    public StressProblem Create(
+        Requirements requirements, string loadName, ElasticMaterial material, VoxelGrid? on = null, Vector3 originMm = default)
     {
         var load = requirements.Loads?.FirstOrDefault(it => it.Name == loadName)
             ?? throw new SolverException($"requirements.yaml has no load called \"{loadName}\".");
         var force = load.ForceN is { Count: 3 } it ? new Triple(it[0], it[1], it[2]) : (Triple?)null;
         if (force is null == load.PressureMpa is null)
             throw new SolverException($"The load \"{loadName}\" needs either a force in x, y and z, or a pressure.");
-        var (grid, origin) = _solid ??= FindSolid(cancel);
+        if (on is null)
+            (on, _, originMm) = _solid ??= FindSolid(Deadline);
         return LoadCase.Create(
-            grid, origin, material, Regions,
+            on, originMm, material, Regions,
             [.. (requirements.Supports ?? []).Select(support => new RegionSupport(
                 support.Region, support.Fixed.Contains(Axis.X), support.Fixed.Contains(Axis.Y), support.Fixed.Contains(Axis.Z)))],
             new RegionLoad(load.Name, load.Region, force, load.PressureMpa));
     }
 
-    private (VoxelGrid, Vector3) FindSolid(CancellationToken cancel)
+    private (VoxelGrid, VoxelGrid, Vector3) FindSolid(CancellationToken cancel)
     {
         var cubes = part.FindSolid(BytesLeft() ?? long.MaxValue, cancel);
         var grid = new VoxelGrid(cubes.CountX, cubes.CountY, cubes.CountZ, part.VoxelSizeMm, cubes.Fill);
         grid.ClearSpecks(MostSpecks, cancel);
-        return (grid, cubes.OriginMm);
+        var coarser = grid.Coarser();
+        coarser.ClearSpecks(MostSpecks, cancel);
+        return (grid, coarser, cubes.OriginMm);
     }
 
     private static SurfacePatch[] Patches(IReadOnlyList<(Vector3 MiddleMm, Vector3 AreaMm2)> found) =>

@@ -8,7 +8,9 @@ public sealed class SimulationChecksTests
 {
     private static readonly Material Easy = new("easy", "Easy metal") { YieldStrength = new SourcedValue(200, "MPa", "none", "our example") };
 
-    private static readonly PeakStress Peak = new(50, new Vector3(5, 20, 5.5f), 0);
+    private static readonly PeakStress Peak = new(Same(50, new Vector3(5, 20, 5.5f)), 0);
+
+    private static TwoSizes Same(double value, Vector3 at = default) => new(value, value, at);
 
     private static SimulatedLoad On() => new("shelf load", 0.5, "Test solver 1");
 
@@ -24,10 +26,10 @@ public sealed class SimulationChecksTests
     {
         CheckResult[] results =
         [
-            SimulationChecks.SafetyFactor(On(), Peak with { VonMisesMPa = value }, Easy, 2),
-            SimulationChecks.MaxStress(On(), Peak with { VonMisesMPa = value }, 100),
-            SimulationChecks.Deflection(On(), value, Vector3.Zero, 1),
-            SimulationChecks.Stiffness(On(), 100, 100, value, 100),
+            SimulationChecks.SafetyFactor(On(), Peak with { MPa = Same(value) }, Easy, 2),
+            SimulationChecks.MaxStress(On(), Peak with { MPa = Same(value) }, 100),
+            SimulationChecks.Deflection(On(), Same(value), 1),
+            SimulationChecks.Stiffness(On(), 100, 100, Same(value), 100),
         ];
         Assert.All(results, it => Assert.Equal(Outcome.Inconclusive, it.Outcome));
         Assert.All(results, it => Assert.Contains("Don't rely on this number", it.Explanation));
@@ -48,11 +50,11 @@ public sealed class SimulationChecksTests
         Assert.Equal(("MPa", 50.0), (stress.Unit, stress.Values[0]));
         Assert.Contains("At most 123 MPa", stress.Explanation);
 
-        var moved = SimulationChecks.Deflection(On(), 0.012345, new Vector3(60, 5, 10), 0.2);
+        var moved = SimulationChecks.Deflection(On(), Same(0.012345, new Vector3(60, 5, 10)), 0.2);
         Assert.Equal(("mm", 0.012345), (moved.Unit, moved.Values[0]));
         Assert.Contains("a movement of 0.0123 mm at (60, 5, 10) mm. At most 0.2 mm", moved.Explanation);
 
-        var stiffness = SimulationChecks.Stiffness(On(), 500, 510, 0.25, 1000);
+        var stiffness = SimulationChecks.Stiffness(On(), 500, 510, Same(0.25), 1000);
         Assert.Equal(("N/mm", 2000.0), (stiffness.Unit, stiffness.Values[0]));
         Assert.Contains("500 N moves the loaded region by 0.25 mm", stiffness.Explanation);
     }
@@ -64,10 +66,10 @@ public sealed class SimulationChecksTests
         [
             SimulationChecks.SafetyFactor(On(), Peak, new Material("bare", "Bare metal"), 2),
             SimulationChecks.SafetyFactor(On(), Peak with { UnreadShare = 0.02 }, Easy, 2),
-            SimulationChecks.MaxStress(On(), Peak with { VonMisesMPa = double.NaN }, 100),
-            SimulationChecks.Deflection(On(), double.PositiveInfinity, Vector3.Zero, 1),
-            SimulationChecks.Stiffness(On(), 10, 500, 0.1, 100), // A pressure all around.
-            SimulationChecks.Stiffness(On(), 100, 100, 0, 100),
+            SimulationChecks.MaxStress(On(), Peak with { MPa = Same(double.NaN) }, 100),
+            SimulationChecks.Deflection(On(), new TwoSizes(1, double.PositiveInfinity, default), 1),
+            SimulationChecks.Stiffness(On(), 10, 500, Same(0.1), 100), // A pressure all around.
+            SimulationChecks.Stiffness(On(), 100, 100, Same(0), 100),
             SimulationChecks.NoAnswer("max_stress", "The supports don't hold the part still."),
         ];
         Assert.All(results, it => Assert.Equal(Outcome.Inconclusive, it.Outcome));
@@ -76,6 +78,40 @@ public sealed class SimulationChecksTests
         Assert.Contains("can't be read on 2% of the surface", results[1].Explanation);
         Assert.Contains("pushes in several directions", results[4].Explanation);
         Assert.Equal("The supports don't hold the part still.", results[6].Explanation);
+    }
+
+    [Theory]
+    [InlineData(100, 90, true)] // Exactly 10%.
+    [InlineData(100, 110, true)]
+    [InlineData(100, 89.9, false)]
+    [InlineData(100, 110.1, false)]
+    [InlineData(0, 0, true)]
+    [InlineData(0, 1, false)]
+    public void Two_voxel_sizes_may_differ_by_a_tenth(double fine, double coarse, bool agree)
+    {
+        var found = new TwoSizes(fine, coarse, default);
+        CheckResult[] results =
+        [
+            SimulationChecks.MaxStress(On(), Peak with { MPa = found }, 200),
+            SimulationChecks.SafetyFactor(On(), Peak with { MPa = found }, Easy, 2),
+            SimulationChecks.Deflection(On(), found, 1),
+        ];
+        Assert.All(results, it => Assert.Equal(Outcome.Inconclusive, it.Outcome));
+        Assert.All(results, it => Assert.Equal(agree, it.Explanation.Contains("hasn't yet shown how far off")));
+        Assert.All(results, it => Assert.Equal(!agree, it.Explanation.Contains("Use 0.25 mm voxels or smaller")));
+        Assert.All(results, it => Assert.Equal(!agree, it.Explanation.Contains("with 1 mm voxels it is")));
+    }
+
+    [Fact]
+    public void A_stress_that_keeps_growing_is_never_trusted_even_if_both_sizes_agree()
+    {
+        var corner = SimulationChecks.SafetyFactor(On(), Peak with { CornerMm = new Vector3(1, 2, 3) }, Easy, 2);
+        Assert.Contains("at (1, 2, 3) mm it is beside an inside corner that is sharp, or has a radius under about 1 mm", corner.Explanation);
+        Assert.Contains("Add a fillet", corner.Explanation);
+        var support = SimulationChecks.MaxStress(On(), Peak with { SupportMm = new Vector3(1, 2, 3) }, 100);
+        Assert.Contains("at (1, 2, 3) mm it is at the edge of what a support holds", support.Explanation);
+        Assert.All([corner, support], it => Assert.DoesNotContain("hasn't yet shown", it.Explanation));
+        Assert.All([corner, support], it => Assert.Equal(Outcome.Inconclusive, it.Outcome));
     }
 
     [Fact]

@@ -187,20 +187,24 @@ internal static class RequirementChecks
             if (simulation.TooFine is { } tooFine)
                 return SimulationChecks.NoAnswer(it.Check, tooFine);
             var solved = simulation.Solve(requirements, it.Load!, new ElasticMaterial(modulus, ratio.Value));
-            var on = new SimulatedLoad(it.Load!, Rounded(part.VoxelSizeMm), $"{solved.Solution.Solver} {solved.Solution.Version}");
+            var on = new SimulatedLoad(it.Load!, Rounded(part.VoxelSizeMm), solved.Solver);
             if (it.Check is "safety_factor" or "max_stress")
             {
-                var peak = solved.Reader.Peak(it.Region is null ? simulation.Surface : simulation.Region(it.Region).Patches, simulation.Deadline);
-                var found = peak is { } at ? new PeakStress(at.VonMisesMPa, at.AtMm, at.UnreadShare) : new PeakStress(0, default, 1);
+                var peak = Peak(solved, it.Region is null ? simulation.Surface : simulation.Region(it.Region).Patches, simulation, requirements);
                 return it.Check == "safety_factor"
-                    ? SimulationChecks.SafetyFactor(on, found, material, it.Min![0])
-                    : SimulationChecks.MaxStress(on, found, it.Max![0]);
+                    ? SimulationChecks.SafetyFactor(on, peak, material, it.Min![0])
+                    : SimulationChecks.MaxStress(on, peak, it.Max![0]);
             }
-            var region = it.Check == "stiffness" ? requirements.Loads!.First(load => load.Name == it.Load).Region : it.Region;
-            var moved = region is null ? solved.Reader.Movement() : solved.Reader.Movement(simulation.Region(region));
+            var region = (it.Check == "stiffness" ? requirements.Loads!.First(load => load.Name == it.Load).Region : it.Region) is { } name
+                ? simulation.Region(name)
+                : null;
+            var (moved, rough) = (Movement(solved.Fine), Movement(solved.Coarse));
+            var both = new TwoSizes(moved.Mm, rough.Mm, moved.AtMm);
             return it.Check == "deflection"
-                ? SimulationChecks.Deflection(on, moved.Mm, moved.AtMm, it.Max![0])
-                : SimulationChecks.Stiffness(on, solved.ForceN, solved.PushesN, moved.Mm, it.Min![0]);
+                ? SimulationChecks.Deflection(on, both, it.Max![0])
+                : SimulationChecks.Stiffness(on, solved.ForceN, solved.PushesN, both, it.Min![0]);
+
+            LargestMovement Movement(StressReader reader) => region is null ? reader.Movement() : reader.Movement(region);
         }
         catch (SolverException error)
         {
@@ -210,6 +214,17 @@ internal static class RequirementChecks
         {
             return SimulationChecks.NoAnswer(it.Check, "The simulation was stopped to stay within the time limit. Use larger voxels, or raise time_seconds in patina.yaml.");
         }
+    }
+
+    private static PeakStress Peak(SolvedLoad solved, IReadOnlyList<SurfacePatch> patches, Simulation simulation, Requirements requirements)
+    {
+        var fine = solved.Fine.Read(patches, simulation.Deadline);
+        if (StressReader.Peak(patches, fine) is not { } peak || solved.Coarse.Peak(patches, simulation.Deadline) is not { } rough)
+            return new PeakStress(new TwoSizes(0, 0, default), 1);
+        var sharp = simulation.Sharp(requirements).Find(patches, fine);
+        return new PeakStress(
+            new TwoSizes(peak.VonMisesMPa, rough.VonMisesMPa, peak.AtMm), peak.UnreadShare,
+            sharp?.Why == Sharp.Corner ? sharp.Value.AtMm : null, sharp?.Why == Sharp.Support ? sharp.Value.AtMm : null);
     }
 
     private static Piece Piece(PartPiece it) => new(it.VolumeMm3, it.MinMm, it.MaxMm);

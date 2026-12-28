@@ -67,6 +67,28 @@ public sealed class VoxelGrid
     public byte Fill(int x, int y, int z) => IsInside(x, y, z) ? _fill[x + CountX * (y + CountY * z)] : (byte)0;
 
     /// <summary>
+    /// The same part in voxels twice the size, each as full as the eight that it replaces. It starts at the same corner, and may
+    /// end one small voxel further.
+    /// </summary>
+    public VoxelGrid Coarser()
+    {
+        var (x, y, z) = ((CountX + 1) / 2, (CountY + 1) / 2, (CountZ + 1) / 2);
+        var fill = new byte[(long)x * y * z];
+        Parallel.For(0, z, k =>
+        {
+            for (var j = 0; j < y; j++)
+                for (var i = 0; i < x; i++)
+                {
+                    var sum = 0;
+                    for (var corner = 0; corner < 8; corner++)
+                        sum += Fill(2 * i + (corner & 1), 2 * j + (corner >> 1 & 1), 2 * k + (corner >> 2));
+                    fill[i + x * (j + y * k)] = (byte)Math.Round(sum / 8.0);
+                }
+        });
+        return new VoxelGrid(x, y, z, SizeMm * 2, fill);
+    }
+
+    /// <summary>
     /// Clears specks: pieces that share no face with the largest one, if together they are at most this share of the part.
     /// Rounding leaves them where a surface only just reaches a voxel, and nothing would hold them. If they are more than
     /// that, they stay, because the part may really be in pieces. Pieces without any voxel that is half full always go.

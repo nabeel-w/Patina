@@ -62,7 +62,7 @@ The agent is best at changing the design's shape, such as adding a rib. Numerica
 
 Mass, wall thickness and printability come from [level 1 checks](verification.md#level-1-geometry-and-printability). Every refinement is judged on all requirements, so fixing stress by doubling the mass still fails.
 
-**The first four are built** ([#44](https://github.com/nabeel-w/Patina/issues/44)), and always **inconclusive** for now. `patina check` gives the number, the place and the load, but nothing has shown yet how far off they can be. That needs [two voxel sizes](https://github.com/nabeel-w/Patina/issues/46) and the [validation cases](https://github.com/nabeel-w/Patina/issues/47).
+**The first four are built** ([#44](https://github.com/nabeel-w/Patina/issues/44)), and always **inconclusive** for now. `patina check` gives the number, the place and the load, but nothing has shown yet how far off they can be. That needs the [validation cases](https://github.com/nabeel-w/Patina/issues/47).
 
 There is no number at all if:
 
@@ -87,11 +87,38 @@ How the highest stress compares with the formulas:
 | Thick pipe under pressure | 10, 20 and 40 through the wall | −4%, +2%, +1% |
 | Bars pulled at an angle | 4 to 12 across | Within 2.3% |
 
-**With few voxels across a hole or a fillet, the stress reads too low,** which is the unsafe side. Comparing two voxel sizes has to catch that.
+**With few voxels across a hole or a fillet, the stress reads too low,** which is the unsafe side. [Comparing two voxel sizes](#when-a-number-cant-be-trusted) catches that.
 
 - **Safety factor** and **maximum stress** use the highest von Mises stress on the surface, or on the named region.
 - **Deformation** is the largest movement of any voxel that is at least half full, or of the surface of the named region.
 - **Stiffness** is the total force divided by the largest movement of the loaded region.
+
+### When a number can't be trusted
+
+**Built** ([#46](https://github.com/nabeel-w/Patina/issues/46)). Every load is solved twice: on the voxels that the part was built with, and on voxels twice that size, made from the same part. The finer one is the answer.
+
+- **The two may differ by at most 10%.** Otherwise the result says by how much they do, and which voxel size to try.
+- **A stress beside a sharp inside corner is never trusted,** even if the two agree. In theory it has no limit there, so it grows for as long as the voxels get smaller. An inside corner counts as sharp if its radius is under about two voxels. The result suggests a fillet.
+- **The same holds at the edge of what a support holds.** There the simulation stops the part all at once, which no real screw does.
+- **Both count within three voxels of such a place, where the stress is at least 70% of the highest.** Half the voxel size gives 1.37 times the stress at a sharp corner, so anything lower can't become the highest next time.
+
+How the 10% compares with the real error, on a plate with a hole and a thick pipe:
+
+| Case | Voxels | The two differ by | Error of the finer |
+| --- | --- | --- | --- |
+| Hole | 12 across | 22% | −13% |
+| | 16 | 17% | −5% |
+| | 24 | 10.2% | −3% |
+| | 32 | 3% | −2% |
+| | 64 | 3% | +1% |
+| Pipe | 8 through the wall | 10.2% | −8% |
+| | 12 | 9% | −5% |
+| | 20 | 10.2% | +3% |
+| | 32 | 1% | +0.2% |
+
+Wherever the two agreed, the finer was at most 6% off, also with the pipe loaded in another way. That is within the 10% allowed for these two cases, so the limit stays at 10%. A test checks this.
+
+**Most real parts are inconclusive under these rules.** All five benchmark designs that we tried at 0.5 mm voxels have a sharp inside corner somewhere, such as where a fillet ends, although they have safety factors of 7 to 270 in titanium.
 
 ## How it connects to PicoGK
 

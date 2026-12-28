@@ -76,7 +76,10 @@ public sealed class SimulatedCheckTests
         Assert.Equal(6.0 * 200 * 56 / 1000, checks[5].Values[0], 67 * 0.05);
         Assert.Equal(1120 / checks[5].Values[0], checks[4].Values[0], 1e-9);
         Assert.Contains("Under the load \"push\"", checks[4].Explanation);
-        Assert.Contains("on 0.5 mm voxels (Patina voxel solver 1)", checks[4].Method);
+        Assert.Contains("on voxels of 0.5 mm, compared with 1 mm (Patina voxel solver 1)", checks[4].Method);
+        // Movement hardly depends on the voxels. The stress is highest where the bar is held, where it never settles.
+        Assert.All(checks.Take(3), it => Assert.Contains("hasn't yet shown how far off", it.Explanation));
+        Assert.All(checks.Skip(4), it => Assert.Contains("at the edge of what a support holds", it.Explanation));
     }
 
     [Fact]

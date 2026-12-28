@@ -90,6 +90,7 @@ Use only the headings you need, in this order:
 - A stress solver that works directly on voxels, as a library with tests. It takes loads and supports from `requirements.yaml`, on the regions that the model marks. No command uses it yet (#42, #43).
 - A solver for steady heat conduction on the same voxels, as a library with tests: temperatures, heat flow and convection at a surface. No command uses it yet (#45).
 - `patina check` simulates requirements for a safety factor, stress, movement or stiffness, and shows the numbers and where they are. They are always inconclusive for now, because Patina hasn't shown yet how far off its simulation can be (#44).
+- Every simulation runs at two voxel sizes. The result says so if they differ by more than 10%, or if the highest stress is beside a sharp inside corner or at the edge of a support, where it can't be trusted (#46).
 - A Poisson's ratio for 316L stainless steel in the material list (#44).
 
 ### Fixed

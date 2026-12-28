@@ -50,11 +50,20 @@ public sealed class StressReader
     }
 
     /// <summary>The highest stress on these patches, or null if it can't be read on any of them.</summary>
-    public StressPeak? Peak(IReadOnlyList<SurfacePatch> surface, CancellationToken cancel = default)
+    public StressPeak? Peak(IReadOnlyList<SurfacePatch> surface, CancellationToken cancel = default) => Peak(surface, Read(surface, cancel));
+
+    /// <summary>The von Mises stress on each patch, in MPa. It isn't a number where it can't be read.</summary>
+    public double[] Read(IReadOnlyList<SurfacePatch> surface, CancellationToken cancel = default)
     {
         var found = new double[surface.Count];
         Parallel.For(0, surface.Count, new ParallelOptions { CancellationToken = cancel }, i =>
             found[i] = surface[i].AreaMm2 == Vector3.Zero ? double.NaN : StressAt(surface[i])?.VonMises ?? double.NaN);
+        return found;
+    }
+
+    /// <param name="found">What <see cref="Read"/> gave for the same patches.</param>
+    public static StressPeak? Peak(IReadOnlyList<SurfacePatch> surface, double[] found)
+    {
         var (best, all, unread) = (-1, 0.0, 0.0);
         for (var i = 0; i < found.Length; i++)
         {

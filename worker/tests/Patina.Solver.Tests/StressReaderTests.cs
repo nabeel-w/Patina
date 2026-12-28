@@ -83,6 +83,52 @@ public sealed class StressReaderTests
         Assert.Equal(expected, Peak(reader, Round(5, -1, size, 10, 80))!.Value.VonMisesMPa, expected * 0.05);
     }
 
+    // This is what the 10% of SimulationChecks.MostDifference is worth. The error allowed is the one in docs/decisions.md, row 32.
+    // The worst case we found is the pipe at 12 voxels, which reads 5.5% low.
+    [Theory]
+    [InlineData(true, 12, false)]
+    [InlineData(true, 16, false)]
+    [InlineData(true, 32, true)]
+    [InlineData(false, 12, true)]
+    [InlineData(false, 32, true)]
+    public void Where_two_voxel_sizes_agree_the_finer_is_within_its_limit(bool isHole, int voxels, bool agree)
+    {
+        var (exact, solve) = isHole ? Hole(voxels) : Pipe(voxels);
+        var (fine, coarse) = solve;
+        Assert.Equal(agree, Math.Abs(fine - coarse) <= fine * 0.1);
+        Assert.True(!agree || Math.Abs(fine - exact) <= exact * 0.1, $"{fine} MPa instead of {exact} MPa");
+    }
+
+    /// <summary>The plate of the test above, at a voxel size and at twice that size.</summary>
+    private static (double Exact, (double Fine, double Coarse)) Hole(int across)
+    {
+        var size = 10.0 / across;
+        const double left = 1 - (10.0 / 40);
+        var exact = 100 / left * (2 + (0.284 * left) - (0.600 * left * left) + (1.32 * left * left * left));
+        var plate = Parts.Shape(3 * across, 2 * across, 4, size, (x, y) => 5 - Math.Sqrt((x * x) + (y * y)));
+        return (exact, TwoSizes(plate, Round(5, -1, 2 * size, 4, 90), part =>
+            new StressProblem(part, Parts.Steel, [.. Mirrors(part)], [.. Parts.OnEnd(part, 100 * 20 * 4 * size, 0, 0)])));
+    }
+
+    /// <summary>The pipe of the test above.</summary>
+    private static (double Exact, (double Fine, double Coarse)) Pipe(int through)
+    {
+        var size = 5.0 / through;
+        var (around, inwards) = (10 * 125.0 / 75, -10.0);
+        var pipe = Parts.Shape((2 * through) + 2, (2 * through) + 2, 4, size, (x, y) => Math.Abs(Math.Sqrt((x * x) + (y * y)) - 7.5) - 2.5);
+        var inside = Round(5, -1, 2 * size, 0, 90);
+        return (Math.Sqrt((around * around) - (around * inwards) + (inwards * inwards)), TwoSizes(pipe, Round(5, -1, 2 * size, 10, 80), part =>
+            LoadCase.Create(part, Vector3.Zero, Parts.Steel, [new SurfaceRegion("inside", inside)], [], new RegionLoad("pressure", "inside", null, 10))
+                with
+            { Supports = [.. Mirrors(part)] }));
+    }
+
+    private static (double Fine, double Coarse) TwoSizes(VoxelGrid part, SurfacePatch[] at, Func<VoxelGrid, StressProblem> problem)
+    {
+        return (Highest(part), Highest(part.Coarser()));
+        double Highest(VoxelGrid it) => Peak(Read(it, problem(it)), at)!.Value.VonMisesMPa;
+    }
+
     [Fact]
     public void A_cantilever_has_the_bending_stress_and_the_movement_of_beam_theory()
     {
