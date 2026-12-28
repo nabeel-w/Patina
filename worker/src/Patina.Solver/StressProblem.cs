@@ -1,3 +1,5 @@
+using static System.FormattableString;
+
 namespace Patina.Solver;
 
 /// <summary>What a stress solver is given. Lengths are in mm, forces in N and stresses in MPa.</summary>
@@ -29,7 +31,21 @@ public readonly record struct NodeForce(Node Node, double XN, double YN, double 
 /// <param name="MostBytes">It doesn't start if it would need more memory than this. Null sets no limit.</param>
 /// <param name="Threads">Null uses every processor. The answer is the same for any number.</param>
 public sealed record SolverOptions(
-    double Tolerance = 1e-8, int MostIterations = 50_000, long? MostBytes = null, int? Threads = null);
+    double Tolerance = 1e-8, int MostIterations = 50_000, long? MostBytes = null, int? Threads = null)
+{
+    /// <summary>Whether a run of this size may start.</summary>
+    internal void Check(SolverEstimate size)
+    {
+        if (!(Tolerance is > 0 and < 1) || MostIterations < 1 || Threads < 1)
+            throw new ArgumentOutOfRangeException(null, "The solver's options can't be used.");
+        if (size.Elements == 0)
+            throw new SolverException("The part has no solid voxels, so there is nothing to simulate.");
+        if (size.Bytes > MostBytes)
+            throw new SolverException(
+                Invariant($"This needs about {size.Bytes / 1e9:0.0##} GB of memory for {size.Elements:N0} voxels, and {MostBytes / 1e9:0.0##} GB is allowed. ") +
+                "Use larger voxels, or allow more memory.");
+    }
+}
 
 /// <summary>How far a run is.</summary>
 /// <param name="Share">From 0 to 1. A rough guess, because the last steps can be slower or faster than the first.</param>

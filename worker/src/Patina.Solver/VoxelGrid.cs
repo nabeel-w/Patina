@@ -56,7 +56,7 @@ public sealed class VoxelGrid
     /// </summary>
     public int ClearSpecks(double mostShare, CancellationToken cancel = default)
     {
-        var size = ElementMesh.Measure(this);
+        var size = ElementMesh.Measure(this, 0);
         if (size.Elements == 0)
             return 0;
         var mesh = new ElementMesh(this, size, cancel);

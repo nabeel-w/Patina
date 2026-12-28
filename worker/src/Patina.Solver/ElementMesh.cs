@@ -64,7 +64,8 @@ internal sealed class ElementMesh
     /// <summary>The first element of each row along x, for each y and then each z, and the number of elements.</summary>
     public int[] RowStarts { get; }
 
-    public static SolverEstimate Measure(VoxelGrid part)
+    /// <param name="numbers">How many numbers a run keeps for each node.</param>
+    public static SolverEstimate Measure(VoxelGrid part, int numbers)
     {
         var (elements, nodes) = (0L, 0L);
         for (var z = 0; z <= part.CountZ; z++)
@@ -77,12 +78,11 @@ internal sealed class ElementMesh
                 if (y < part.CountY && z < part.CountZ)
                     elements += part.Row(y, z).Count(true);
             }
-        const int coordinates = 3 * sizeof(double);
         if (nodes * 3 > Array.MaxLength || elements * Edges > Array.MaxLength)
             throw new SolverException(Invariant($"A part with {elements:N0} voxels is too large to simulate. Use larger voxels."));
         var bytes =
             // The last number of each is for the check that the part is held.
-            nodes * (StressRun.Vectors * coordinates + 2 * sizeof(byte) + sizeof(int) + sizeof(int)) +
+            nodes * (numbers * sizeof(double) + 2 * sizeof(byte) + sizeof(int) + sizeof(int)) +
             elements * ((Edges + 1) * sizeof(int) + sizeof(int)) +
             2L * (part.CountX + 1) * (part.CountY + 1) * sizeof(int) +
             2L * part.CountY * part.CountZ * sizeof(int);

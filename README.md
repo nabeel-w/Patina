@@ -70,6 +70,7 @@ Patina closes that loop. You state what the part must do, the agent writes a Pic
 | ChatGPT plans for the built-in agent | **Built**, as [`patina chatgpt sign-in`](docs/agent.md#chatgpt), following OpenAI's flow for open-source apps. Tested only against a stand-in, and OpenAI may limit it to selected partners |
 | The other checks | Planned, [M1](docs/roadmap.md#m1-design-loop) |
 | A stress solver that works directly on voxels | **Built**, as a [library with tests](docs/simulation.md#the-stress-solver), with loads and supports from `requirements.yaml`. No command uses it yet |
+| A heat solver on the same voxels | **Built**, as a [library with tests](docs/simulation.md#the-heat-solver). No command uses it yet, and `requirements.yaml` can't describe heat yet |
 | Checking parts with FEA, and refining designs from its results | Planned, [M2](docs/roadmap.md#m2-simulation) |
 | Desktop app | Planned, [M3](docs/roadmap.md#m3-desktop-app) |
 

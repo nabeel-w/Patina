@@ -1,3 +1,5 @@
+using System.Numerics;
+
 namespace Patina.Solver.Tests;
 
 /// <summary>Small parts, and ways to hold and load them.</summary>
@@ -33,6 +35,18 @@ internal static class Parts
         where node.X == part.CountX
         let share = Share(node.Y, part.CountY) * Share(node.Z, part.CountZ)
         select new NodeForce(node, x * share, y * share, z * share);
+
+    public static SurfaceRegion Flat(string name, Vector3 corner, Vector3 first, Vector3 second)
+    {
+        var (a, b) = ((int)MathF.Ceiling(first.Length() * 10), (int)MathF.Ceiling(second.Length() * 10));
+        var area = Vector3.Cross(first, second) / (a * b);
+        return new SurfaceRegion(name,
+        [
+            .. from i in Enumerable.Range(0, a)
+               from j in Enumerable.Range(0, b)
+               select new SurfacePatch(corner + (first * ((i + 0.5f) / a)) + (second * ((j + 0.5f) / b)), area),
+        ]);
+    }
 
     private static double Share(int at, int count) => (at == 0 || at == count ? 0.5 : 1) / count;
 }

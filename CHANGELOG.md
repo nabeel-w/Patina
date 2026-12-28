@@ -88,6 +88,7 @@ Use only the headings you need, in this order:
 - Type `/concerns` in `patina chat` to have the model look for gaps in the design, such as a missing load, another material than you asked for, or a requirement that is missing. It gives a reason for each. It is only an opinion, and can't change a result or a limit. `patina bench reviewer` measures how many planted gaps a model notices (#37).
 - `patina bench` gives an AI model ten bracket problems with nobody at the keyboard, saves every try, and reports what passed, false passes, checks, time and cost. `patina bench compare` puts two runs side by side. It works with local models, your own API key, Codex, and Claude Code with an API key, on macOS (#40).
 - A stress solver that works directly on voxels, as a library with tests. It takes loads and supports from `requirements.yaml`, on the regions that the model marks. No command uses it yet (#42, #43).
+- A solver for steady heat conduction on the same voxels, as a library with tests: temperatures, heat flow and convection at a surface. No command uses it yet (#45).
 
 ### Fixed
 
