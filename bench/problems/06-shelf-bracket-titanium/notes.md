@@ -28,3 +28,14 @@ A horizontal arm with a flat underside would break the 45° overhang limit, sinc
 - Volume: 56 × 10² + 4 × 40 × 60 = 15,200 mm³, mass 67.0 g, under 120 g
 
 The yield strength is the data sheet's stated minimum, not the typical value, so this is on the safe side.
+
+## Known workable design
+
+[design.cs](design.cs). A back plate with a wedge under the shelf, and four bolts, two on each side.
+
+**Measured by Patina:** 78.0 g. Every check that Patina has passes, with 0.125 mm voxels. It passed again with voxels half that size.
+
+**By hand,** because Patina can't check strength or movement yet:
+
+- Wedge: 6 × 500 × 4 / (8 × 9.96²) = 15 MPa.
+- Back plate: 500 × 45 / 34 / 2 = 331 N on each bolt, over 6.5 mm, on a strip 13 mm wide: 62 MPa, so the safety factor is 860 / 62 = **13.9**.

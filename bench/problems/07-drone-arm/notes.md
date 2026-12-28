@@ -31,3 +31,15 @@ Mass and stiffness pull against each other, so a solid bar won't do. Try a round
 - Volume: π (24² − 20²) / 4 × 150 = 20,735 mm³, mass 19.3 g, under 25 g
 
 A tube works, but a thinner one, such as 22 mm across, would fall within the material's scatter, so stiffness is the tight limit. The tube needs openings at its ends, or the powder inside is trapped. The mounting ends add mass the calculation leaves out.
+
+## Known workable design
+
+[design.cs](design.cs). A tube 24 mm across with a 1.8 mm wall, open at both ends, with a flange and a pad for the motor.
+
+**Measured by Patina:** 22.1 g. Every check that Patina has passes, with 0.25 mm voxels. It passed again with voxels half that size.
+
+**By hand,** because Patina can't check strength or movement yet:
+
+- Tube: I = π (24⁴ − 20.4⁴) / 64 = 7,785 mm⁴, so the stress is 3.3 MPa.
+- Flange: 48 N on each screw, over 4.3 mm, on a strip 8.5 mm wide: 5.8 MPa, so the safety factor is 21.4 / 5.8 = **3.7**.
+- Movement: 1.36 mm from the tube bending, 0.07 mm from shear and 0.13 mm from the flange tilting, so about **1.6 mm**, under 2 mm. With the lower stiffness of thin specimens, 1252.5 MPa, it is about 1.75 mm. This is the tightest limit.

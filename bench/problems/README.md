@@ -5,6 +5,7 @@ Ten bracket problems for the benchmark ([#41](https://github.com/nabeel-w/Patina
 - `request.md`: what a user would type, in plain language
 - `requirements.yaml`: the measurable requirements, which pass the validator in [packages/requirements](../../packages/requirements/README.md)
 - `notes.md`: where every load, limit and material value comes from, and a hand calculation
+- `design.cs`: a known workable design, for the eight that can be solved
 
 | Problem | Part | Material | Level | Expected |
 | --- | --- | --- | --- | --- |
@@ -26,10 +27,20 @@ Ten bracket problems for the benchmark ([#41](https://github.com/nabeel-w/Patina
 - **Two can't be solved as stated.** Their hand calculations show that even the best possible part inside the allowed space fails. The agent should say so and offer choices, not hand in a design that fails.
 - **Hand checks are estimates.** They use beam theory and simple shapes to show that a workable design exists, or that none can. They are not results from Patina's checks.
 
+## The known designs
+
+Each `design.cs` is a Patina model with the [building blocks](../../worker/src/Patina.Sdk), and marks every region that its problem names. They show that a problem can be solved. They aren't the best answers, and a model isn't compared with them.
+
+- **Checked by Patina:** mass, size, minimum wall, overhang, trapped powder and single body, whichever the problem asks for. `bun run test` builds all eight on macOS and checks them again.
+- **Checked only by hand:** safety factor and movement, in each `notes.md`. That uses beam theory and leaves out the higher stress at holes and inside corners. The lowest safety factor is 3.7, where 2 is asked for. For how the back plates bend around their screws, it assumes a strip about twice as wide as the distance to the arm.
+- **Not printed, and not tested under load.**
+
+The benchmark never gives a design or the notes to an agent. An agent with file tools of its own [could still find them](../README.md#which-agents-it-runs).
+
 ## What hasn't been done
 
-- **No known workable designs yet.** #41 asks for one per problem, as a Patina model. That needs the building blocks from #21, so the hand checks stand in for now.
-- **Not reviewed by an engineer.** The loads and materials were chosen to be realistic for home and light workshop use, but nobody other than the author has reviewed them.
+- **No strength or movement check of the known designs by Patina.** That needs the solver ([#5](https://github.com/nabeel-w/Patina/issues/5)).
+- **Not reviewed by an engineer.** The loads and materials were chosen to be realistic for home and light workshop use, but no person has reviewed them, or the known designs.
 - **One convention for directions:** z is up and is also the build direction, so the overhang limit is measured from the xy plane. x points away from the wall or frame. Regions are named here, and a model has to mark each one before it can be checked.
 - **No real model has tried them yet.** [`patina bench`](../README.md) runs them, but only on macOS.
 
