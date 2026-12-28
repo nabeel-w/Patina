@@ -336,7 +336,13 @@ API keys are stored in the system keychain and never reach the geometry worker.
 - **Each installer is installed and used on CI before a release can be published.** `.github/workflows/installers.yml` installs it without questions, runs the command with none of our tools in reach, opens the window, and uninstalls it. macOS also builds the example bracket, saves it and writes its report. Windows and Linux must refuse to build.
 - **Release files are signed with [minisign](https://jedisct1.github.io/minisign/),** in a job that builds nothing. There is no Apple or Windows certificate yet ([#211](https://github.com/nabeel-w/Patina/issues/211)). On macOS the app has only an "ad hoc" signature, which Apple Silicon needs to run it at all, and Apple's hardened runtime is off.
 
-INSTALLER_TABLE
+| System | Installer | Making it on CI, with nothing compiled before |
+| --- | --- | --- |
+| macOS ARM64 | 99 MB | 3 to 4 min |
+| Windows x64 | 111 MB | 6 min. With LZMA it was 83 MB and took 8 min |
+| Linux x64 | 110 MB | 3 min |
+
+The three are made at the same time. The [cache workflow](../.github/workflows/cache.yml) keeps the compiled Rust parts of the app on `main`, so a release doesn't compile them again.
 
 ### The worker's folder
 
@@ -356,7 +362,7 @@ So when the package's contents change, `.github/workflows/clean-computer.yml` al
 | --- | --- |
 | Ubuntu 22.04 and AlmaLinux 9, as bare containers with no network | Builds |
 | Debian 12 slim, in the same way | Builds once `libssl3` is installed, the only thing missing |
-| Windows Server Core 2022, as a container with no network and no Visual C++ runtime | WINDOWS_RESULT |
+| Windows Server Core 2022, as a container with no network and no Visual C++ runtime | Builds with the copy of the runtime that Patina brings |
 | A GitHub Mac, with Xcode, Homebrew and .NET moved away | Builds, in the sandbox |
 
 On Linux and Windows the real worker starts and refuses to build, because there is no sandbox yet, so the test worker does the build with the same files. **Not tried:** a new Mac or a home edition of Windows.
