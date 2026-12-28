@@ -59,10 +59,10 @@ public static class HeatCase
         foreach (var it in heat.Where(it => it.Convection is not null))
         {
             var (perM2, celsius) = it.Convection!.Value;
-            var region = RegionPlaces.Find(regions, it.Region);
+            var region = RegionPlaces.Find(regions, it.Region).WithEdges;
             var placed = RegionPlaces.Place(part, originMm, region, "convection");
             // What small features lost is spread over the rest.
-            var all = region.Patches.Sum(patch => (double)patch.AreaMm2.Length()) * region.WithRim(part);
+            var all = region.Patches.Sum(patch => (double)patch.AreaMm2.Length());
             var perMm2 = perM2 * 1e-6 * all / placed.Sum(patch => patch.Area);
             foreach (var (_, voxel, inside, size) in placed)
                 foreach (var (node, share) in RegionPlaces.Corners(voxel, inside))

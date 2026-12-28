@@ -168,12 +168,18 @@ public class LoadCaseTests
     [Fact]
     public void A_pressure_counts_the_strip_that_a_region_leaves_out_along_its_edges()
     {
-        // 6 × 2 mm in the middle of a face, and 1.4 voxels all around it.
-        var inner = Parts.Flat("top", new(1, 1, 2), new(6, 0, 0), new(0, 2, 0)) with { RimMm = 16 };
-        var part = Parts.Box(8, 4, 2);
-        Assert.Equal(-3 * (12 + (16 * 1.4)), Create(part, new RegionLoad("press", "top", null, 3), inner, BottomOf(8, 4)).Forces.Sum(it => it.ZN), 1e-4);
-        // A force is what was asked for either way.
-        Assert.Equal(-3, Create(part, new RegionLoad("push", "top", new Triple(0, 0, -3), null), inner, BottomOf(8, 4)).Forces.Sum(it => it.ZN), 1e-9);
+        // 6 × 2 mm in the middle of a face of 8 × 4 mm. Each patch stands for some of the rest too.
+        var inner = Parts.Flat("top", new(1, 1, 2), new(6, 0, 0), new(0, 2, 0));
+        var region = inner with { Whole = [.. inner.Patches.Select(it => it with { AreaMm2 = it.AreaMm2 * 32 / 12 })] };
+        // The same on voxels twice the size.
+        foreach (var part in new[] { Parts.Box(8, 4, 2), Parts.Box(4, 2, 1, 2) })
+        {
+            Assert.Equal(-3 * 32, Down(part, new RegionLoad("press", "top", null, 3)), 1e-3);
+            // A force is what was asked for either way.
+            Assert.Equal(-3, Down(part, new RegionLoad("push", "top", new Triple(0, 0, -3), null)), 1e-9);
+        }
+
+        double Down(VoxelGrid part, RegionLoad load) => Create(part, load, region, BottomOf(8, 4)).Forces.Sum(it => it.ZN);
     }
 
     /// <summary>The underside of a part that is that long and wide.</summary>

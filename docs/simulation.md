@@ -256,7 +256,12 @@ Loads and supports attach to [**named regions**](architecture.md#named-regions) 
 - **The load comes from the real surface.** Voxels turn a slope into stairs, which have more area. So each small patch of the real surface passes its share to the nearest voxel that is at least half full, and the total is the same at any voxel size.
 - **A support holds the outer faces of the voxels** that stand for its region, in the directions you give.
 - **Each load acts alone,** together with every support. A design has to pass all of them.
-- **A pressure uses the region's area on the real surface.** Marks [stay a voxel away from the edges of a face](architecture.md#named-regions), so a strip of 1.4 voxels is added along them. On a test plate at 0.25 to 1 mm voxels, the force on a large face was at most 0.3% low and 1.6% high, and in a hole 6 mm wide and 5 mm deep at most 4% low and 17% high. A mark you make yourself that does reach the edges gets too much. A force doesn't depend on any of this.
+- **A pressure uses the region's area on the real surface.** Marks [stay a voxel away from the edges of a face](architecture.md#named-regions), so what lies between a mark and the edge is measured on the part's surface and added. On test shapes at 0.25 to 1 mm voxels, a flat face of 5 × 30 mm came out at most 3% off, and the wall of a hole at most 4% high, or 9% if it was only 5 voxels deep. The end of a boss with a hole in it was at most 6% low. Where a mark ends in the middle of a flat or wide curved face, or at a fillet or a chamfer, at most 6% was added, and 12% at the smallest fillet. Some places don't show just where a face ends, and there the area is less exact:
+  - **Up to a voxel too much along an edge,** where a face ends in a slope, a small ledge or a groove, or less than 5 voxels beyond the mark. That is 20% on a face 10 voxels wide, and over 60% on one that is 3 voxels wide. Too much pressure is the safe side.
+  - **Up to 1.5 voxels too little along an edge, which is the unsafe side,** where a face seems to go on: at a slope of 3° or less, a curve with a radius of more than about 40 voxels, or a groove only one voxel wide. That is 28% on a face 10 voxels wide, and 78% on one that is 3 voxels wide.
+  - A mark less than 4 voxels wide in the middle of a curved face can get over twice its area, and one that ends partway round a pin with a radius of 3 to 4 voxels up to 39% too much.
+
+  A force doesn't depend on any of this.
 
 | Type | Example | Applied as | Planned for |
 | --- | --- | --- | --- |

@@ -98,6 +98,7 @@ Use only the headings you need, in this order:
 
 - `patina agent codex` no longer lets Codex change files in the project without asking. Patina sets Codex to its read-only mode first, so it now also asks before it uses Patina's tools that change something (#188).
 - `patina bench` with Codex in its read-only mode no longer refuses Patina's own tools (#188).
+- A pressure in a round hole was simulated too high: by 8% in a deep one that lies exactly on the voxels, and by up to 27% in one only a few voxels deep. Patina now measures how much of a face a mark leaves out along its edges, instead of estimating it (#187).
 - `patina agent` no longer hangs when an agent asks for permission for several steps at once. It asks about them one at a time (#190).
 - `patina agent` shows the values a step would use when it asks for permission, also with OpenCode, which showed only `{}`. If the agent gives no details, the question says so (#157).
 - When an agent such as Codex fails with only "Internal error", `patina agent` now also shows the reason it gave (#36).
