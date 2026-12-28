@@ -1,6 +1,7 @@
 // The conversation on the screen: what was said, and one line for each tool step.
 import { BoxRenderable, type CliRenderer, ScrollBoxRenderable, TextAttributes, TextRenderable } from "@opentui/core";
 import type { Message } from "@patina/agent";
+import { markdown } from "./markdown.ts";
 import type { Theme } from "./theme.ts";
 
 /** Control characters could redraw the screen or hide text, so each one shows as a mark instead. */
@@ -148,13 +149,14 @@ export class Conversation {
   words(text: string) {
     this.#live ??= { words: "", ...this.#agent() };
     this.#live.words += text;
-    this.#live.text.content = clean(this.#live.words);
+    // A half-written reply may end inside a code block or a table. It is drawn as it stands, and drawn again whole.
+    this.#live.text.content = markdown(clean(this.#live.words), this.theme);
   }
 
   /** The whole reply. It replaces the words that arrived so far, which are only a preview of it. */
   reply(text: string) {
     const { text: shown } = this.#live ?? this.#agent();
-    shown.content = clean(text).trimEnd();
+    shown.content = markdown(clean(text).trimEnd(), this.theme);
     this.#live = undefined;
   }
 

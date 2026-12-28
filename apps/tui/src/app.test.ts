@@ -128,6 +128,27 @@ describe("the terminal app", () => {
     for (const row of reply.filter((it) => it.trim())) expect(row).toMatch(/^ *│ /);
   });
 
+  test("draws the model's Markdown inside its column, with the line down every row", async () => {
+    const { shows, say } = await app(async (_text, emit) => {
+      emit({
+        type: "text",
+        text: "**Thicker ribs** fix it:\n\n- one\n- two\n\n```csharp\nvar rib = new Box(10, 2);\n```\n\n| Check | Value |\n| --- | --- |\n| Mass | 24 g |",
+      });
+      return answered;
+    });
+    await say("Why?");
+    const frame = await shows("Thicker ribs fix it:");
+    expect(frame).not.toContain("**");
+    expect(frame).not.toContain("```");
+    const rows = frame.split("\n");
+    const first = rows.findIndex((row) => row.includes("Agent"));
+    const last = rows.findIndex((row) => /Mass +24 g/.test(row));
+    expect(last).toBeGreaterThan(first);
+    for (const row of rows.slice(first, last + 1)) expect(row).toMatch(/^ *│/);
+    expect(frame).toContain("│ • two");
+    expect(frame).toContain("│   var rib = new Box(10, 2);");
+  });
+
   test("shows a reply as it arrives, and then the whole reply in its place", async () => {
     let more = () => {};
     const { shows, say } = await app(async (_text, emit) => {
@@ -458,17 +479,23 @@ const labels = [...view.requirements, ...view.versions].map((it) => it.label);
 
 describe("the landing screen", () => {
   /** The logo's widest row, which no other part of the screen draws. */
-  const logoRow = (logoCells(20)[2] ?? []).map((it) => it.text).join("").trim();
+  const logoRow = (logoCells(20)[2] ?? [])
+    .map((it) => it.text)
+    .join("")
+    .trim();
 
-  test.each([100, 140])("opens a new conversation with the logo, the model and the first keys, at %d columns", async (width) => {
-    const { shows } = await app(undefined, { width, height: 40 });
-    const frame = await shows(TAGLINE);
-    expect(frame).toContain(logoRow);
-    expect(frame).toContain("Model  local/test");
-    expect(frame).toContain("/review  shows what waits for your approval");
-    // The core's notes follow, unchanged.
-    expect(frame).toContain("Only you approve requirements.");
-  });
+  test.each([100, 140])(
+    "opens a new conversation with the logo, the model and the first keys, at %d columns",
+    async (width) => {
+      const { shows } = await app(undefined, { width, height: 40 });
+      const frame = await shows(TAGLINE);
+      expect(frame).toContain(logoRow);
+      expect(frame).toContain("Model  local/test");
+      expect(frame).toContain("/review  shows what waits for your approval");
+      // The core's notes follow, unchanged.
+      expect(frame).toContain("Only you approve requirements.");
+    },
+  );
 
   test("leaves at the first message, and comes back for a new conversation", async () => {
     const { shows, say, keys } = await app(undefined, { height: 40 });

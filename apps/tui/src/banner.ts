@@ -1,6 +1,13 @@
 // What a new conversation opens with (#171): the logo, the name, the model and the first keys to know. The core's own
 // notes follow it, unchanged, because they say where messages go.
-import { BoxRenderable, type CliRenderer, StyledText, TextAttributes, type TextChunk, TextRenderable } from "@opentui/core";
+import {
+  BoxRenderable,
+  type CliRenderer,
+  StyledText,
+  TextAttributes,
+  type TextChunk,
+  TextRenderable,
+} from "@opentui/core";
 import { clean } from "./conversation.ts";
 import { type LogoCell, type LogoPart, logoCells } from "./logo.ts";
 import type { Colours, Theme } from "./theme.ts";
