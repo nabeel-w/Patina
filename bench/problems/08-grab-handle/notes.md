@@ -34,3 +34,16 @@ How stiff the legs are decides how much the grip's ends are held, so take the we
 - Volume: 100 × 16² + 2 × 30 × 16² + 2 × 25 × 40 × 5 = 50,960 mm³, mass 136 g, under 150 g
 
 The handle passes both load cases, with mass the tightest limit. A design must pass every load case, so this tests that the agent checks both.
+
+## Known workable design
+
+[design.cs](design.cs). A square grip on two legs, all standing on the build plate, with one bolt above each leg.
+
+**Measured by Patina:** 138 g. Every check that Patina has passes, with 0.125 mm voxels. It passed again with voxels half that size. `left_mount` and `right_mount` are the bolt's hole and the back of the plate. In the real part the wall can only push on that back, so the hand check below doesn't treat it as glued down.
+
+**By hand,** because Patina can't check strength or movement yet:
+
+- Lean, grip resting on its legs: 980.67 × 100 / 4 / (12 × 17² / 6) = 42.4 MPa, so the safety factor is 206 / 42.4 = **4.9**.
+- Lean, wall plates: each pushes on the wall at its lower edge and hangs on its bolt, 31 mm above, with 696 N. Between the bolt and the leg, 14 mm lower, the plate bends: 696 × 14 / (25 × 8² / 6) = 36.5 MPa. A 5 mm plate would not have been enough.
+- Lean, movement: 0.06 mm in the grip, 0.02 mm in the legs, 0.04 mm from the plates tilting and 0.01 mm from shear, so about **0.14 mm**, under 0.2 mm.
+- Pull: 294.2 × 100 / 4 / (17 × 12² / 6) = 18.0 MPa in the grip, and 16.9 MPa in the plate beside the bolt.

@@ -29,3 +29,15 @@ A horizontal arm with a flat underside would break the 45° overhang limit, sinc
 - Volume: 76 × 12² + 4 × 30 × 50 = 16,944 mm³, mass 45.2 g, under 80 g
 
 A solid bar works. A ribbed or lattice-filled arm should reach the stiffness needed with less mass, which is what the benchmark is for. The request asks for a downward load only, so sideways shaking is out of scope.
+
+## Known workable design
+
+[design.cs](design.cs). Two plates joined by a floor and two webs, with an opening for the motor's shaft. Lighter designs should be possible.
+
+**Measured by Patina:** 70.5 g. Every check that Patina has passes, with 0.125 mm voxels. It passed again with voxels half that size.
+
+**By hand,** because Patina can't check strength or movement yet:
+
+- Floor and webs: I = 11,643 mm⁴, so the stress is 6.3 MPa.
+- Frame plate: 75.9 N on each screw. The upper two are 11.5 mm above the webs: on a strip 19 mm wide, 75.9 × 11.5 / (19 × 4² / 6) = 17.2 MPa, so the safety factor is 174 / 17.2 = **10.1**.
+- Movement: 0.01 mm from bending and 0.03 mm from the frame plate tilting, so about **0.04 mm**, under 0.2 mm. The motor plate's own bending is left out.

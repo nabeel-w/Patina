@@ -30,3 +30,15 @@ A cantilever 60 mm long, 20 mm wide and 10 mm deep, on a 30 × 30 × 4 mm mounti
 - Volume: 30 × 30 × 4 + 60 × 20 × 10 = 15,600 mm³, mass 14.5 g, under 20 g
 
 Stiffness, not strength, sets the size here. Beam theory slightly underestimates deflection for a beam this short, so the margin to 1 mm matters.
+
+## Known workable design
+
+[design.cs](design.cs). A flat arm, 20 × 10 mm, on a mounting plate with four screws, and a hole for a 1/4 inch camera screw.
+
+**Measured by Patina:** 15.1 g. Every check that Patina has passes, with 0.25 mm voxels. It passed again with voxels half that size.
+
+**By hand,** because Patina can't check strength or movement yet:
+
+- Arm: 17.65 × 56 / 333 = 3.0 MPa.
+- Mounting plate: 25.2 N on each screw, over 5.5 mm, on a strip 10 mm wide: 5.2 MPa, so the safety factor is 21.4 / 5.2 = **4.1**.
+- Movement: 0.44 mm from the arm bending, 0.01 mm from shear and 0.11 mm from the plate tilting, so about **0.56 mm**, under 1 mm.
