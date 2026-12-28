@@ -29,7 +29,7 @@ internal static class Measurement
         var folder = Path.GetDirectoryName(stlPath)!;
         var result = await programs.Run("patina-worker", [Command], job, folder, [vdbPath], cancel);
         if (result.OutOfMemory || result.ExitCode == RunnerExitCodes.OutOfMemory)
-            throw Builder.OutOfMemory(requirements is null ? "measuring the part" : "measuring and checking the part", memoryMb);
+            throw Builder.OutOfMemory(requirements is null ? "measuring the part" : "measuring and checking the part", maxSize, voxelSizeMm, memoryMb);
         var replyPath = Path.Combine(folder, ReplyFile);
         if (result.ExitCode != 0 || !File.Exists(replyPath)
             || JsonSerializer.Deserialize<Reply>(await File.ReadAllTextAsync(replyPath, cancel), Wire.Options) is not { } reply)
