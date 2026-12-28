@@ -2,14 +2,17 @@
 //
 // It needs two programs that Patina never ships, so install them yourself, outside the repository:
 // - CalculiX (GPL-2.0), from http://www.dhondt.de/. Version 2.23 was used, ccx_static.exe on Windows.
-// - Python with pytetwild (MPL-2.0), for fTetWild, which makes the mesh: pip install pytetwild==0.4.2
+// - fTetWild (MPL-2.0), which makes the mesh, in a virtual environment of Python: python -m venv <folder>, then
+//   <folder>'s own python -m pip install pytetwild==0.4.2. Give this tool that same python.
 //
 // Usage: Patina.CrossCheck <python> <ccx> <folder for its files> [part or all] [voxel size in mm] [edge lengths in mm, such as 1.5,1]
-//   --keep            uses the meshes and answers that an earlier run left. A mesh can take minutes and CalculiX half an hour.
+//   --keep            uses the meshes and answers that an earlier run left for exactly the same input. A mesh can take minutes
+//                     and CalculiX half an hour.
 //   --iterative       uses CalculiX's slower solver, which needs less memory. Large meshes always do.
 //   --surface <stl>   gives CalculiX another surface, such as the same shape without the small steps that voxels leave.
 using System.Globalization;
 using System.Numerics;
+using System.Security.Cryptography;
 using Patina.Checks;
 using Patina.Checks.Materials;
 using Patina.CrossCheck;
@@ -21,9 +24,20 @@ using Patina.Worker;
 using PicoGK;
 
 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
-if (args.Length < 3)
+// The options can stand anywhere, so they are taken out first.
+var given = args.ToList();
+var (keep, iterative) = (given.Remove("--keep"), given.Remove("--iterative"));
+string? surface = null;
+if (given.IndexOf("--surface") is >= 0 and var at && at + 1 < given.Count)
 {
-    Console.Error.WriteLine("Usage: Patina.CrossCheck <python with pytetwild> <ccx> <folder for its files> [part] [voxel size in mm] [edge lengths in mm, such as 1.5,1]");
+    surface = given[at + 1];
+    given.RemoveRange(at, 2);
+}
+args = [.. given];
+if (args.Length is < 3 or > 6 || args.Any(it => it.StartsWith("--")) || args.Length > 3 && args[3] != "all" && !Case.All.Any(it => it.Name == args[3]))
+{
+    Console.Error.WriteLine("Usage: Patina.CrossCheck <python with pytetwild> <ccx> <folder for its files> [part] [voxel size in mm] [edge lengths in mm, such as 1.5,1] [--keep] [--iterative] [--surface <stl>]");
+    Console.Error.WriteLine($"The parts are {string.Join(", ", Case.All.Select(it => it.Name))}.");
     return 1;
 }
 var (python, ccx, folder) = (args[0], args[1], Path.GetFullPath(args[2]));
@@ -34,7 +48,7 @@ foreach (var case_ in Case.All.Where(it => args.Length < 4 || args[3] == "all" |
 {
     var voxelMm = args.Length > 4 ? float.Parse(args[4]) : case_.VoxelMm;
     var edges = args.Length > 5 ? [.. args[5].Split(',').Select(double.Parse)] : case_.EdgesMm;
-    var files = Directory.CreateDirectory(Path.Combine(folder, case_.Name)).FullName;
+    var files = Directory.CreateDirectory(Path.Combine(folder, $"{case_.Name}-{voxelMm}")).FullName;
     var (vdb, marks, stl) = (Path.Combine(files, "part.vdb"), Path.Combine(files, "regions.vdb"), Path.Combine(files, "part.stl"));
     using (var library = new Library(voxelMm))
     {
@@ -53,8 +67,8 @@ foreach (var case_ in Case.All.Where(it => args.Length < 4 || args[3] == "all" |
     using var part = PicoGKPart.Open(vdb, voxelMm);
     part.SaveStl(stl);
     // Such as the same shape without the small steps that voxels leave on its surface.
-    if (Array.IndexOf(args, "--surface") is >= 0 and var given)
-        File.Copy(args[given + 1], stl, overwrite: true);
+    if (surface is not null)
+        File.Copy(surface, stl, overwrite: true);
     using var simulation = new Simulation(part, marks);
     var ours = simulation.Solve(requirements, "load", elastic).Fine;
     var sharp = simulation.Sharp(requirements);
@@ -70,16 +84,22 @@ foreach (var case_ in Case.All.Where(it => args.Length < 4 || args[3] == "all" |
     {
         var run = Directory.CreateDirectory(Path.Combine(files, $"edge-{edge}")).FullName;
         var tets = Path.Combine(run, "tets.bin");
-        if (!File.Exists(tets) || !args.Contains("--keep"))
+        // What the mesh was made from, so that one of another surface is never used.
+        var (madeFrom, now) = (Path.Combine(run, "made-from.txt"), $"{Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(stl)))} {edge} {voxelMm / 10}");
+        if (!keep || !File.Exists(tets) || !File.Exists(madeFrom) || File.ReadAllText(madeFrom).Trim() != now)
+        {
+            File.Delete(madeFrom);
             Programs.Run(python, ["-I", Path.Combine(AppContext.BaseDirectory, "mesh.py"), stl, tets, $"{edge}", $"{voxelMm / 10}"], run);
+            File.WriteAllText(madeFrom, now);
+        }
         var mesh = new TetMesh(tets);
         // The middles of a region's triangles are less than a voxel apart.
         var held = mesh.On(simulation.Region(case_.Held).Patches, voxelMm * 0.75);
         var forces = mesh.Load(simulation.Region(case_.Loaded).Patches, force, edge);
         Console.WriteLine($"  {edge} mm edges: {mesh.Elements.Count:N0} tetrahedra, {mesh.Nodes.Count:N0} nodes, {mesh.VolumeMm3:0} mm³, {held.Count:N0} nodes held");
         // Its direct solver needs too much memory for these.
-        var isLarge = mesh.Nodes.Count > 400_000 || args.Contains("--iterative");
-        var theirs = CalculiX.Solve(ccx, run, mesh, elastic, held, forces, isLarge, args.Contains("--keep"));
+        var isLarge = mesh.Nodes.Count > 400_000 || iterative;
+        var theirs = CalculiX.Solve(ccx, run, mesh, elastic, held, forces, isLarge, keep);
         Console.WriteLine($"    CalculiX took {theirs.Seconds:0} s with its {(isLarge ? "iterative" : "direct")} solver. Out of balance: {(theirs.ReactionN + force).Size / force.Size:0.0e0} of the load");
         Comparison.Print(mesh, theirs, ours, sharp, held, forces.Keys, voxelMm);
     }

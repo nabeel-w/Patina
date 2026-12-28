@@ -14,8 +14,10 @@ packages = sysconfig.get_paths()["platlib"]
 for folder in glob.glob(os.path.join(packages, "pytetwild.libs")):
     if hasattr(os, "add_dll_directory"):
         os.add_dll_directory(folder)
-path = [it for it in glob.glob(os.path.join(packages, "pytetwild", "PyfTetWildWrapper*")) if not it.endswith(".pyi")][0]
-spec = importlib.util.spec_from_file_location("PyfTetWildWrapper", path)
+found = [it for it in glob.glob(os.path.join(packages, "pytetwild", "PyfTetWildWrapper*")) if not it.endswith(".pyi")]
+if not found:
+    sys.exit(f"pytetwild isn't in {packages}. Install it in a virtual environment, and use the python in there.")
+spec = importlib.util.spec_from_file_location("PyfTetWildWrapper", found[0])
 wild = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(wild)
 

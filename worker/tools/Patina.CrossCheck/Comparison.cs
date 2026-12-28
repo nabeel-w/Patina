@@ -50,13 +50,19 @@ internal static class Comparison
             .Any(it => (mesh.Nodes[it] - mesh.Nodes[nodes[i]]).Size < AwayFromHeldMm))];
         foreach (var (where, some) in new[] { ("Away from sharp places", trusted), ($"Also {AwayFromHeldMm} mm from what is held", away) })
         {
-            Console.WriteLine($"    {where}, on {some.Sum(i => sizes[nodes[i]]) / all * 100:0}% of the surface:");
+            Console.WriteLine($"    {where}:");
             Compare("CalculiX as it is", raw, some);
             Compare("CalculiX read as Patina reads its own", fitted, [.. some.Where(i => !double.IsNaN(fitted[i]))]);
         }
 
         void Compare(string what, double[] their, int[] used)
         {
+            what += $", on {used.Sum(i => sizes[nodes[i]]) / all * 100:0}% of the surface";
+            if (used.Length == 0)
+            {
+                Console.WriteLine($"      {what}: nothing to compare. If CalculiX is read as Patina reads its own, use shorter edges.");
+                return;
+            }
             var (a, b) = (used.MaxBy(i => their[i]), used.MaxBy(i => read[i]));
             var highest = their[a];
             var apart = used.Select(i => (Apart: Math.Abs(read[i] - their[i]) / highest, Area: sizes[nodes[i]])).OrderBy(it => it.Apart).ToArray();

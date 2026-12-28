@@ -15,7 +15,10 @@ internal static class CalculiX
 {
     public static CalculiXAnswer Solve(string program, string folder, TetMesh mesh, ElasticMaterial material, List<int> held, SortedDictionary<int, Vector3d> forces, bool isLarge, bool keep)
     {
-        using (var file = new StreamWriter(Path.Combine(folder, "part.inp"), false, new UTF8Encoding(false)))
+        var (input, before, status) = (Path.Combine(folder, "part.inp"), Path.Combine(folder, "before.inp"), Path.Combine(folder, "part.sta"));
+        if (File.Exists(input))
+            File.Move(input, before, overwrite: true);
+        using (var file = new StreamWriter(input, false, new UTF8Encoding(false)))
         {
             file.WriteLine("*NODE, NSET=ALL");
             for (var i = 0; i < mesh.Nodes.Count; i++)
@@ -38,7 +41,11 @@ internal static class CalculiX
         }
 
         var clock = Stopwatch.StartNew();
-        if (!keep || !File.Exists(Path.Combine(folder, "part.sta")) || !File.ReadLines(Path.Combine(folder, "part.sta")).Any(it => it.TrimStart().StartsWith('1')))
+        // An earlier answer counts only for exactly the same input, and only if CalculiX got to the end.
+        var isDone = keep && File.Exists(before) && File.ReadLines(before).SequenceEqual(File.ReadLines(input))
+            && File.Exists(status) && File.ReadLines(status).Any(it => it.TrimStart().StartsWith('1'));
+        File.Delete(before);
+        if (!isDone)
             Programs.Run(program, ["part"], folder, ("OMP_NUM_THREADS", $"{Math.Max(1, Environment.ProcessorCount / 2)}"));
         var seconds = clock.Elapsed.TotalSeconds;
 
