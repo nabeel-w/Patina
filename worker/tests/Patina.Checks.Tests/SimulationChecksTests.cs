@@ -229,4 +229,52 @@ public sealed class SimulationChecksTests
         Assert.InRange(SimulationChecks.WallsToFind(0.5), 1.85, 1.91);
         Assert.Equal(1.5, SimulationChecks.GapsToFind(0.5));
     }
+
+    [Fact]
+    public void A_temperature_field_counts_doubts_from_the_coldest_given_temperature()
+    {
+        // 20 degC is given. The hottest is 70, so anything from 55 up could become the hottest.
+        double[] fine = [70, 60, 50, double.NaN, 21];
+        double[] coarse = [69, 50, 40, 30, 21];
+        var field = TemperatureField.Of(fine, coarse, 20);
+        Assert.Equal([false, true, false, true, false], field.Unsure);
+        Assert.Equal(21, field.LowestCelsius);
+        Assert.Equal(70, field.HighestCelsius);
+        Assert.True(float.IsNaN(field.Celsius[3]));
+        Assert.Equal([true, true, false, true, false], TemperatureField.Of(fine, null, 20).Unsure);
+        Assert.Equal(10, TemperatureField.Of([2.5, double.NaN], null, 0).ToBytes().Length);
+        Assert.Throws<ArgumentException>(() => TemperatureField.Of(fine, [1, 2], 20));
+        Assert.Equal((0, 0), (TemperatureField.Of([], null, 20).LowestCelsius, TemperatureField.Of([], null, 20).HighestCelsius));
+    }
+
+    [Fact]
+    public void A_maximum_temperature_is_never_passed_or_failed_yet()
+    {
+        var on = new SimulatedHeat(0.5, "Test heat solver 1");
+        var hottest = new HottestTemperature(new TwoSizes(50, 49, new Vector3(60, 5, 5), 0.02), 20, 0);
+        foreach (var limit in new[] { 10.0, 1000 })
+        {
+            var result = SimulationChecks.MaxTemperature(on, hottest, limit);
+            Assert.Equal(Outcome.Inconclusive, result.Outcome);
+            Assert.Equal([70.0], result.Values);
+            Assert.Equal("degC", result.Unit);
+            Assert.Contains("a temperature of 70 degC at (60, 5, 5) mm", result.Explanation);
+            Assert.Contains("simulation is still being tested", result.Explanation);
+            Assert.StartsWith("Highest temperature on the surface", result.Method);
+            Assert.Equal(new Vector3(60, 5, 5), Assert.Single(result.Places).PositionMm);
+        }
+
+        // How much they rise is compared, so 20 degC more or less doesn't hide a difference.
+        var rough = SimulationChecks.MaxTemperature(on, hottest with { RiseK = new TwoSizes(50, 40, default, 0.2) }, 100);
+        Assert.Contains("with 1 mm voxels it is 60 degC", rough.Explanation);
+        Assert.Contains("differs by up to 20%", rough.Explanation);
+        var alone = SimulationChecks.MaxTemperature(on, hottest with { RiseK = new TwoSizes(50, null, default, 0, "Too small.") }, 100);
+        Assert.Contains("couldn't be compared with 1 mm voxels", alone.Explanation);
+
+        var thin = SimulationChecks.MaxTemperature(on, hottest with { UnreadShare = 0.2 }, 100);
+        Assert.Empty(thin.Values);
+        Assert.Contains("can't be read on 20% of the surface", thin.Explanation);
+        Assert.Null(SimulationChecks.TemperatureDoubt(on, hottest, out var usable));
+        Assert.True(usable);
+    }
 }

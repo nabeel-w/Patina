@@ -93,7 +93,7 @@ public sealed record Limits
     public required double MemoryMb { get; init; }
 }
 
-/// <summary>One line of requirements.yaml, in mm, kg, N, MPa and degrees.</summary>
+/// <summary>One line of requirements.yaml, in mm, kg, N, MPa, degrees and °C.</summary>
 public sealed record Requirement
 {
     [JsonPropertyName("check")]
@@ -170,6 +170,35 @@ public sealed record Support
     public required IReadOnlyList<Axis> Fixed { get; init; }
 }
 
+/// <summary>A gas or a liquid flowing past a region.</summary>
+public sealed record Convection
+{
+    [JsonPropertyName("wattsPerM2K")]
+    public required double WattsPerM2K { get; init; }
+
+    [JsonPropertyName("fluidCelsius")]
+    public required double FluidCelsius { get; init; }
+}
+
+/// <summary>What happens to the heat at one region. It has exactly one of a temperature, a heat flow and convection.</summary>
+public sealed record HeatEntry
+{
+    [JsonPropertyName("region")]
+    public required string Region { get; init; }
+
+    [JsonPropertyName("celsius")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? Celsius { get; init; }
+
+    [JsonPropertyName("watts")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? Watts { get; init; }
+
+    [JsonPropertyName("convection")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Convection? Convection { get; init; }
+}
+
 /// <summary>What the part has to meet. Read from the approved file, never supplied by a model or an agent.</summary>
 public sealed record Requirements
 {
@@ -187,6 +216,10 @@ public sealed record Requirements
     [JsonPropertyName("supports")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<Support>? Supports { get; init; }
+
+    [JsonPropertyName("heat")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<HeatEntry>? Heat { get; init; }
 
     [JsonPropertyName("regions")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -373,6 +406,22 @@ public sealed record StressFieldFile
     public required double HighestMpa { get; init; }
 }
 
+/// <summary>The temperature on every triangle of part.stl, from the heat in requirements.yaml, for an interface to colour. Never a result.</summary>
+public sealed record TemperatureFieldFile
+{
+    [JsonPropertyName("path")]
+    public required string Path { get; init; }
+
+    [JsonPropertyName("triangles")]
+    public required int Triangles { get; init; }
+
+    [JsonPropertyName("lowestCelsius")]
+    public required double LowestCelsius { get; init; }
+
+    [JsonPropertyName("highestCelsius")]
+    public required double HighestCelsius { get; init; }
+}
+
 /// <summary>A number at a place on the part, with the nearest region that the model marks.</summary>
 public sealed record SimulatedPlace
 {
@@ -440,6 +489,44 @@ public sealed record SimulationRun
     public string? VdbPath { get; init; }
 }
 
+/// <summary>How the heat was simulated and what it did to the whole part. Never a result: only the checks say what passes.</summary>
+public sealed record HeatSimulation
+{
+    [JsonPropertyName("error")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Error { get; init; }
+
+    [JsonPropertyName("solver")]
+    public required string Solver { get; init; }
+
+    [JsonPropertyName("voxelSizeMm")]
+    public required double VoxelSizeMm { get; init; }
+
+    [JsonPropertyName("comparedWithMm")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? ComparedWithMm { get; init; }
+
+    [JsonPropertyName("elements")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Elements { get; init; }
+
+    [JsonPropertyName("steps")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Steps { get; init; }
+
+    [JsonPropertyName("unbalanced")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? Unbalanced { get; init; }
+
+    [JsonPropertyName("hottestCelsius")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SimulatedPlace? HottestCelsius { get; init; }
+
+    [JsonPropertyName("doubts")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? Doubts { get; init; }
+}
+
 /// <summary>Measured by the worker from the saved voxels, never reported by the model.</summary>
 public sealed record BuildResult
 {
@@ -477,6 +564,14 @@ public sealed record BuildResult
     [JsonPropertyName("simulations")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<SimulationRun>? Simulations { get; init; }
+
+    [JsonPropertyName("temperatureField")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TemperatureFieldFile? TemperatureField { get; init; }
+
+    [JsonPropertyName("heat")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public HeatSimulation? Heat { get; init; }
 
     [JsonPropertyName("log")]
     public required string Log { get; init; }

@@ -71,6 +71,13 @@ internal static class RegionPlaces
         return placed;
     }
 
+    /// <summary>The solid voxel that one patch belongs to, and where in it the patch is, or null if no solid voxel is near.</summary>
+    public static (Node Voxel, Vector3d Inside)? Locate(VoxelGrid part, Vector3 originMm, SurfacePatch patch)
+    {
+        var area = new Vector3d(patch.AreaMm2).Size;
+        return area == 0 ? null : Nearest(part, new Vector3d(patch.MiddleMm - originMm) * (1 / part.SizeMm), new Vector3d(patch.AreaMm2) * (1 / area));
+    }
+
     private static (Node Voxel, Vector3d Inside)? Nearest(VoxelGrid part, Vector3d at, Vector3d outwards)
     {
         // Half a voxel into the part is nearly always in the right one.
