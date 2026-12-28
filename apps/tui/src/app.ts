@@ -19,6 +19,7 @@ import type { AgentEvent, Message, SessionInfo, Stop, Usage } from "@patina/agen
 import { Banner } from "./banner.ts";
 import { Conversation, clean, toolName } from "./conversation.ts";
 import { Panels, WIDE } from "./panels.ts";
+import { type DrawPreview, PreviewScreen } from "./preview.ts";
 import type { ProjectView, Review } from "./project.ts";
 import { ReviewScreen } from "./review.ts";
 import { type Colours, chooseColours, type Theme, themeFor } from "./theme.ts";
@@ -75,6 +76,8 @@ export type AppOptions = {
   watch(show: (view: ProjectView) => void): () => void;
   /** The changes that wait for the person. Called only when they ask for the review. */
   review(): Promise<Review>;
+  /** Draws the last part built. Without it, the app shows no part. */
+  preview?: DrawPreview;
   /** For tests. */
   renderer?: CliRenderer;
 };
@@ -155,6 +158,8 @@ class App {
   #recall: { index: number; draft: string } | undefined;
   /** Opening a conversation, or away for a review. Nothing else may start meanwhile. */
   #busy: string | undefined;
+  /** The part, over the conversation. */
+  #preview: PreviewScreen | undefined;
   #menu: { box: BoxRenderable; list: SelectRenderable; items: MenuItem[]; shown: MenuItem[] } | undefined;
   /** The slash commands that match what is typed, above the message box. */
   readonly #hints: TextRenderable;
@@ -250,6 +255,8 @@ class App {
       if (renderer.isDestroyed) return;
       this.#panels.show(view);
       this.#drawStatus();
+      // Without a conversation there are no tool steps to say that a part was built, so any change draws it again.
+      if (!options.chat) void this.#preview?.refresh();
     });
   }
 
@@ -261,6 +268,7 @@ class App {
     this.#panels.view.visible = !this.#panelsHidden;
     this.#panels.place(this.options.chat ? (wide ? "beside" : "below") : "alone");
     this.#fitBanner();
+    this.#placePreview();
     this.#review?.resized();
   };
 
@@ -303,12 +311,15 @@ class App {
 
   get #actions(): Action[] {
     if (!this.options.chat) return this.#watchActions;
-    // Without a list of models, the model can't be changed here.
-    return this.options.chat.models ? this.#chatActions : this.#chatActions.filter((it) => it.slash !== "/model");
+    // Without a list of models, the model can't be changed here, and without a way to draw it, there is no part.
+    return this.#chatActions.filter(
+      (it) => (it.slash !== "/model" || this.options.chat?.models) && (it.slash !== "/view" || this.options.preview),
+    );
   }
 
   readonly #watchActions: Action[] = [
     { name: "List every command", key: "Ctrl+K", run: () => this.#commands() },
+    { name: "Show the part, or hide it", key: "Ctrl+G", run: () => this.#togglePreview() },
     { name: "Review the changes that wait for you", key: "Ctrl+R", run: () => this.#startReview() },
     { name: "Scroll up", key: "PageUp", run: () => this.#panels.scroll(-1) },
     { name: "Scroll down", key: "PageDown", run: () => this.#panels.scroll(1) },
@@ -323,6 +334,7 @@ class App {
     { name: "Scroll the requirements and versions up", key: "Alt+Up", run: () => this.#panels.scroll(-0.5) },
     { name: "Scroll the requirements and versions down", key: "Alt+Down", run: () => this.#panels.scroll(0.5) },
     { name: "Choose the model", key: "Ctrl+O", slash: "/model", run: () => this.#pickModel() },
+    { name: "Show the part, or draw it again", key: "Ctrl+G", slash: "/view", run: () => this.#showPreview() },
     { name: "Open a saved conversation", key: "Ctrl+L", slash: "/sessions", run: () => this.#pickSession() },
     { name: "Start a new conversation", key: "Ctrl+N", slash: "/new", run: () => this.#open(undefined) },
     { name: "Open or close every tool step", key: "Ctrl+T", run: () => this.#conversation.toggleAll() },
@@ -372,6 +384,15 @@ class App {
     }
     if (name === "ctrl+k") return act(() => this.#commands());
     if (name === "ctrl+r") return act(() => this.#startReview());
+    if (name === "ctrl+g") return act(() => this.#togglePreview());
+    if (this.#preview) {
+      const preview = this.#preview;
+      if (name === "escape") return act(() => this.#closePreview());
+      // The arrows move the cursor in a message being written, so they turn the part only when there is none.
+      const empty = !this.options.chat || !this.#input.plainText;
+      if (name === "left" && empty) return act(() => preview.turn(-1));
+      if (name === "right" && empty) return act(() => preview.turn(1));
+    }
     if (!this.options.chat) {
       if (name === "pageup") act(() => this.#panels.scroll(-1));
       else if (name === "pagedown") act(() => this.#panels.scroll(1));
@@ -530,6 +551,8 @@ class App {
     } else if (event.type === "result") {
       conversation.result(event.text, event.isError);
       if (this.#working) this.#working.tool = undefined;
+      // A new part may have been built, so the one shown is drawn again.
+      if (!event.isError && (event.name === "build" || event.name === "check")) void this.#preview?.refresh();
     } else if (event.type === "progress") conversation.progress(event.message);
     else if (event.type === "notice") conversation.patina(event.message);
     else if (event.type === "usage") {
@@ -756,6 +779,40 @@ class App {
     this.#menu.box.destroyRecursively();
     this.#menu = undefined;
     this.#input.focus();
+  }
+
+  #togglePreview() {
+    if (this.#preview) this.#closePreview();
+    else this.#showPreview();
+  }
+
+  /** Shows the part, or draws it again if it is already shown. */
+  #showPreview() {
+    if (!this.options.preview) return this.#drawStatus("This window can't show the part.");
+    if (!this.#preview) {
+      this.#preview = new PreviewScreen(this.renderer, this.#theme, this.options.preview);
+      this.#root.add(this.#preview.box);
+      this.#placePreview();
+    }
+    void this.#preview.refresh();
+  }
+
+  #closePreview() {
+    this.#preview?.close();
+    this.#preview = undefined;
+  }
+
+  /**
+   * Beside the conversation in a wide window, where the requirements and versions are, and over it in a narrow one.
+   * Without a conversation it has the window. The message box and the status line stay in view.
+   */
+  #placePreview() {
+    if (!this.#preview) return;
+    const { width } = this.renderer;
+    const below = this.options.chat ? 4 + (this.#hints.visible ? this.#hinted.length + 1 : 0) : 1;
+    if (!this.options.chat || width < WIDE) return this.#preview.place(0, width, below);
+    const side = Math.max(this.#panels.besideColumns, Math.floor(width * 0.45));
+    this.#preview.place(width - side, side, below);
   }
 
   #togglePanels() {
