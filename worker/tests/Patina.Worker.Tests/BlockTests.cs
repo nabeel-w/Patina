@@ -10,6 +10,7 @@ namespace Patina.Worker.Tests;
 /// <summary>
 /// The building blocks against sizes worked out by hand. They are placed off the voxel grid, so that no side is exact by luck.
 /// </summary>
+[Collection(typeof(UsesPicoGKDirectly))]
 public sealed class BlockTests : IDisposable
 {
     private static readonly Vector3 At = new(0.13f, 0.07f, 0.21f);
