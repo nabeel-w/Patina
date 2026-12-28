@@ -7,11 +7,15 @@ namespace Patina.Solver;
 public readonly record struct SurfacePatch(Vector3 MiddleMm, Vector3 AreaMm2);
 
 /// <summary>A named place on a part. Its patches are smaller than a voxel.</summary>
-/// <param name="RimMm">
-/// The length of its edges, if it stays a voxel away from them, as the regions of Patina's building blocks do. A pressure
-/// then counts that strip too. If the region did reach its edges, the load comes out too high.
+/// <param name="Whole">
+/// The same patches, each with the area beside it that the region leaves out along the edges of its face. What acts on every bit of
+/// a face, as a pressure does, uses these. Null if the region leaves out nothing.
 /// </param>
-public sealed record SurfaceRegion(string Name, IReadOnlyList<SurfacePatch> Patches, double RimMm = 0);
+public sealed record SurfaceRegion(string Name, IReadOnlyList<SurfacePatch> Patches, IReadOnlyList<SurfacePatch>? Whole = null)
+{
+    /// <summary>The region as something that acts on the whole face finds it.</summary>
+    internal SurfaceRegion WithEdges => Whole is null ? this : this with { Patches = Whole };
+}
 
 /// <summary>Finds the voxels that stand for a region of the real surface.</summary>
 internal static class RegionPlaces
@@ -19,19 +23,11 @@ internal static class RegionPlaces
     /// <summary>The share of a region that may be too thin or too small for the voxels.</summary>
     private const double MostMissing = 0.05;
 
-    // In voxels, how wide the strip is that a region leaves out along its rim: 1 by design, and the rest because voxels bevel the
-    // edges of a part. Measured on flat faces at 0.25, 0.5 and 1 mm, it was 1.34 to 1.36.
-    private const double RimWidth = 1.4;
-
     // In voxels, from the real surface to a voxel that stands for it. Half a voxel is usual.
     private const double Furthest = 1;
 
     // In voxels, how far in front of the surface the middle of its voxel may be, as in a small hole. Another wall is further.
     private const double MostInFront = 0.25;
-
-    /// <summary>The whole area of a region, as a share of the area of its patches. See <see cref="SurfaceRegion.RimMm"/>.</summary>
-    public static double WithRim(this SurfaceRegion region, VoxelGrid part) =>
-        1 + (region.RimMm * RimWidth * part.SizeMm / region.Patches.Sum(it => it.AreaMm2.Length()));
 
     /// <summary>The corners of a voxel, and how much of something at one place in it each gets. The shares add up to 1.</summary>
     public static IEnumerable<(Node Node, double Share)> Corners(Node voxel, Vector3d inside)
