@@ -75,6 +75,7 @@ export const MODEL_GUIDE = [
   '- Each parameter is a public float, double or int field marked [Param("Label", Unit = "mm", Min = 1, Max = 10)].',
   "  Unit, Min and Max are optional. It can't be static, readonly or const, and it starts with a plain number, such",
   '  as "= 5f", within its Min and Max.',
+  "- Make shapes that should be joined overlap, by 1 mm for example. Shapes that only touch stay separate pieces.",
   "- A model may use these namespaces and no others, not even ones inside them: PicoGK, PicoGK.Shapes, System (such",
   "  as MathF, Array, Random and Console.WriteLine), System.Numerics, System.Linq, System.Text, System.Globalization,",
   "  the collections and Patina.Sdk. So System.Text.Json and System.Text.RegularExpressions are refused.",

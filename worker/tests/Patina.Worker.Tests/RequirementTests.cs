@@ -66,6 +66,22 @@ public class RequirementTests
         Assert.Equal([1], checks[6].Values);
     }
 
+    // Agents are given it as a model to copy.
+    [Theory]
+    [InlineData(0.5, 5)]
+    [InlineData(0.25, 5)]
+    [InlineData(0.5, 3)]
+    [InlineData(0.5, 10)]
+    public async Task The_example_bracket_is_one_piece(double voxelSizeMm, double plate)
+    {
+        await using var worker = await WorkerProcess.Start();
+        worker.Requirements = new() { List = [Need("single_body")] };
+
+        var result = await worker.Build(Models.Bracket, voxelSizeMm, ("Plate", plate));
+
+        Assert.Equal(Outcome.Pass, Assert.Single(result.Checks).Outcome);
+    }
+
     [Fact]
     public async Task A_thin_wall_a_narrow_gap_and_a_loose_piece_are_each_found()
     {

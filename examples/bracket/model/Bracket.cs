@@ -16,7 +16,8 @@ public sealed class Bracket : IDesign
         var part = Box(lib, new(0, 0, 0), new(60, 40, Plate));      // base plate
         part.BoolAdd(Box(lib, new(0, 0, 0), new(Plate, 40, 60)));   // upright plate
 
-        var web = Box(lib, new(Plate, 0, Plate), new(35, 40, 35));  // lattice-filled web
+        // Lattice-filled web. It starts 1 mm inside the plates, because shapes that only touch stay separate pieces.
+        var web = Box(lib, new(Plate - 1, 0, Plate - 1), new(35, 40, 35));
         web.IntersectImplicit(new Gyroid(Cell, Wall));
         part.BoolAdd(web);
         return part;

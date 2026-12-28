@@ -63,7 +63,8 @@ public sealed class Bracket : IDesign
         var part = Box(lib, new(0, 0, 0), new(60, 40, Plate));       // base plate
         part.BoolAdd(Box(lib, new(0, 0, 0), new(Plate, 40, 60)));    // upright plate
 
-        var web = Box(lib, new(Plate, 0, Plate), new(35, 40, 35));   // lattice-filled web
+        // Lattice-filled web. It starts 1 mm inside the plates, because shapes that only touch stay separate pieces.
+        var web = Box(lib, new(Plate - 1, 0, Plate - 1), new(35, 40, 35));
         web.IntersectImplicit(new Gyroid(Cell, Wall));
         part.BoolAdd(web);
         return part;
@@ -80,7 +81,7 @@ public sealed class Bracket : IDesign
 1. **Compiles** the file. The model can use .NET, PicoGK and `Patina.Sdk`, and nothing else of ours. Reference assemblies are copied into `refs/` next to the worker. Calls that a model has no use for are [refused here](#running-generated-code-safely).
 2. **Reads the parameters** from the compiler's view of the code, and checks names and limits. Nothing has run yet, so a model can't misreport them. This is why a parameter must start with a constant.
 3. **Runs** the model in a new `patina-runner` process, which saves the voxels to a VDB file. That process starts with an almost empty environment, so it can't see keys or tokens.
-4. **Measures** that file in a second, short-lived copy of the worker, which also writes the STL. The file comes from generated code and is read by native code, so a corrupt one could crash whatever opens it. Only our code runs in that copy, so a model can't report its own results.
+4. **Measures** that file in a second, short-lived copy of the worker, which also writes the STL and [checks the part](verification.md#checking-a-part) against any requirements. The file comes from generated code and is read by native code, so a corrupt one could crash whatever opens it. Only our code runs in that copy, so a model can't report its own results.
 
 ### Limits
 
