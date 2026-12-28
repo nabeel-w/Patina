@@ -25,6 +25,8 @@ export type AppAgent = {
   readonly sessionId: number;
   readonly messages: readonly Message[];
   readonly usage: Usage;
+  /** True when some reply's cost couldn't be told. */
+  readonly costUnknown?: boolean;
   send(text: string, signal: AbortSignal): Promise<Stop>;
   close(): Promise<void>;
 };
@@ -38,6 +40,8 @@ export type Chat = {
   /** Starts the agent, on a saved conversation or a new one. */
   open(session: number | undefined, onEvent: (event: AgentEvent) => void): Promise<AppAgent>;
   sessions(): SessionInfo[];
+  /** What the conversation has used so far, such as its tokens and cost. Its tokens alone without this. */
+  spent?: (usage: Usage, costUnknown: boolean) => string;
 };
 
 export type AppOptions = {
@@ -106,7 +110,7 @@ class App {
   #panelsHidden = false;
   #review: ReviewScreen | undefined;
   #agent: AppAgent | undefined;
-  #tokens = 0;
+  #usage: Usage = { inputTokens: 0, outputTokens: 0 };
   #working: { stop: AbortController; since: number; done: Promise<void> } | undefined;
   /** Opening a conversation, or away for a review. Nothing else may start meanwhile. */
   #busy: string | undefined;
@@ -332,7 +336,7 @@ class App {
       })
       .finally(() => {
         this.#working = undefined;
-        this.#tokens = tokensOf(agent.usage);
+        this.#usage = agent.usage;
         this.#drawStatus();
       });
     this.#working = { stop, since: Date.now(), done };
@@ -358,7 +362,7 @@ class App {
     else if (event.type === "result") conversation.result(event.text, event.isError);
     else if (event.type === "notice") conversation.patina(event.message);
     else if (event.type === "usage") {
-      this.#tokens = tokensOf(event.total);
+      this.#usage = event.total;
       this.#drawStatus();
     }
   };
@@ -374,7 +378,7 @@ class App {
       const last = this.#agent;
       this.#agent = agent;
       await last?.close();
-      this.#tokens = tokensOf(agent.usage);
+      this.#usage = agent.usage;
       this.#conversation.clear();
       this.#conversation.patina(chat.intro);
       this.#conversation.restore(agent.messages);
@@ -513,7 +517,7 @@ class App {
         : "Ready");
     const session = this.#agent ? `  │  Conversation ${this.#agent.sessionId}` : "";
     // The state and the way to the commands come first, because a narrow window cuts off the end.
-    this.#status.content = ` ${state}${review}  │  Ctrl+K commands  │  ${this.#tokens.toLocaleString("en-GB")} tokens  │  ${clean(this.options.chat.model)}${session}`;
+    this.#status.content = ` ${state}${review}  │  Ctrl+K commands  │  ${clean(this.options.chat.spent?.(this.#usage, this.#agent?.costUnknown === true) ?? `${tokensOf(this.#usage).toLocaleString("en-GB")} tokens`)}  │  ${clean(this.options.chat.model)}${session}`;
   }
 }
 

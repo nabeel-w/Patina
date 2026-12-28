@@ -11,7 +11,13 @@ export const SESSION_FILE = join(".patina", "session.db");
 const SCHEMA = 1;
 
 /** What the loop keeps between turns. */
-export type SessionState = { usage: Usage };
+export type SessionState = {
+  usage: Usage;
+  /** What the last reply with a known cost cost, to judge whether another fits under a cost limit. */
+  lastCostUsd?: number;
+  /** Some reply's cost couldn't be told, so `usage.costUsd` is less than the whole. */
+  costUnknown?: boolean;
+};
 
 export type SessionInfo = { id: number; createdAt: string; model: string; messages: number };
 

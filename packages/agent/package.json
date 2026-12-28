@@ -5,10 +5,15 @@
   "type": "module",
   "exports": "./src/index.ts",
   "dependencies": {
+    "@ai-sdk/amazon-bedrock": "5.0.173",
+    "@ai-sdk/anthropic": "4.0.129",
+    "@ai-sdk/gateway": "4.0.181",
+    "@ai-sdk/openai": "4.0.145",
     "@ai-sdk/openai-compatible": "3.0.112",
     "@modelcontextprotocol/client": "2.6.0",
     "@patina/mcp": "workspace:*",
     "@patina/requirements": "workspace:*",
-    "ai": "7.1.21"
+    "ai": "7.1.21",
+    "aws4fetch": "1.0.20"
   }
 }

@@ -1,10 +1,29 @@
-// "patina chat" (#33): the built-in agent in the terminal, with a local model. The model works through Patina's own
-// tools, code decides when the loop stops, and only the person at the terminal approves requirements.
+// "patina chat" (#33, #35): the built-in agent in the terminal, with a local model or a cloud model and the user's own
+// key. The model works through Patina's own tools, code decides when the loop stops, and only the person at the
+// terminal approves requirements.
 import { statSync } from "node:fs";
 import { resolve } from "node:path";
 import { createInterface, type Interface } from "node:readline/promises";
 import { parseArgs } from "node:util";
-import { Agent, type AgentEvent, localModel, type Model, OLLAMA_URL, SessionStore } from "@patina/agent";
+import {
+  Agent,
+  type AgentEvent,
+  canEstimateCost,
+  cloudModel,
+  dollars,
+  isProvider,
+  keychain,
+  loadCredentials,
+  localModel,
+  type Model,
+  OLLAMA_URL,
+  PROVIDER_NAMES,
+  PROVIDERS,
+  type ProviderName,
+  type Secrets,
+  SessionStore,
+  type Usage,
+} from "@patina/agent";
 import type { AppOptions, Colours } from "@patina/tui";
 import { printable, UsageError } from "./build.ts";
 import { projectCore } from "./mcp.ts";
@@ -13,6 +32,8 @@ import { appFor, parseColours } from "./watch.ts";
 
 export const CHAT_USAGE = `       patina chat --model <name> [--url <server>] [--project <folder>] [--resume [<session>]]
                                        Design a part with Patina's own agent, using a local model such as one from Ollama
+       patina chat --provider <provider> --model <name> [--max-cost <dollars>] [--project <folder>] [--resume [<session>]]
+                                       The same with a cloud model and your own key, kept with "patina keys set"
                                        At a terminal this fills the screen. Add --plain for lines of text only, or
                                        --colours full, 16 or none if the colours look wrong
        patina chat --sessions [--project <folder>]
@@ -21,7 +42,11 @@ export const CHAT_USAGE = `       patina chat --model <name> [--url <server>] [-
 export type ChatOptions = {
   project: string;
   model: string | undefined;
+  /** "local" for Ollama or another server at --url, or a cloud provider. */
+  provider: "local" | ProviderName;
   url: string;
+  /** US dollars for the whole conversation. */
+  maxCost: number | undefined;
   /** A session number, "latest", or undefined for a new one. */
   resume: number | "latest" | undefined;
   sessions: boolean;
@@ -40,7 +65,9 @@ export function parseChat(args: string[]): ChatOptions {
       options: {
         project: { type: "string", default: "." },
         model: { type: "string" },
-        url: { type: "string", default: OLLAMA_URL },
+        url: { type: "string" },
+        provider: { type: "string", default: "local" },
+        "max-cost": { type: "string" },
         resume: { type: "boolean", default: false },
         sessions: { type: "boolean", default: false },
         plain: { type: "boolean", default: false },
@@ -68,17 +95,44 @@ export function parseChat(args: string[]): ChatOptions {
     throw new UsageError(`There is no folder at ${project}.`);
   if (values.sessions && (values.model || values.resume))
     throw new UsageError('"--sessions" only lists conversations, so it takes no --model or --resume.');
+  const provider = values.provider;
+  if (provider !== "local" && !isProvider(provider))
+    throw new UsageError(`There is no provider "${provider}". Use local, or one of ${PROVIDER_NAMES.join(", ")}.`);
   if (!values.sessions && !values.model)
-    throw new UsageError('Name the model to use, such as "--model qwen3". "ollama list" shows the ones you have.');
-  if (!/^https?:\/\//.test(values.url))
-    throw new UsageError(`--url must start with http:// or https://, not "${values.url}".`);
-  const address = URL.canParse(values.url) ? new URL(values.url) : undefined;
+    throw new UsageError(
+      provider === "local"
+        ? 'Name the model to use, such as "--model qwen3". "ollama list" shows the ones you have.'
+        : `Name the model to use, such as "--model ${PROVIDERS[provider].example}".`,
+    );
+  // A key goes only to its provider's own address, never to one typed here.
+  if (provider !== "local" && values.url !== undefined)
+    throw new UsageError(
+      `--url is only for a local model. ${PROVIDERS[provider].label} is always reached at its own address.`,
+    );
+  const url = values.url ?? OLLAMA_URL;
+  if (!/^https?:\/\//.test(url)) throw new UsageError(`--url must start with http:// or https://, not "${url}".`);
+  const address = URL.canParse(url) ? new URL(url) : undefined;
   if (address?.username || address?.password)
     throw new UsageError("--url can't hold a user name or password, because Patina shows the address and saves it.");
+  let maxCost: number | undefined;
+  const cost = values["max-cost"];
+  if (cost !== undefined) {
+    maxCost = Number(cost.replace(/^\$/, ""));
+    if (!/^\$?\d+(\.\d+)?$/.test(cost) || !(maxCost > 0))
+      throw new UsageError(`--max-cost is an amount in US dollars, such as 2.50, not "${cost}".`);
+    if (provider === "local")
+      throw new UsageError("--max-cost is for a cloud model. A local model costs nothing to use.");
+    if (values.model && !canEstimateCost(provider, values.model))
+      throw new UsageError(
+        `Patina doesn't know the price of ${values.model} on ${PROVIDERS[provider].label}, so it can't keep to a cost limit. Leave out --max-cost, or pick a model whose price it knows. The token limit still applies.`,
+      );
+  }
   return {
     project,
     model: values.model,
-    url: values.url,
+    provider,
+    url,
+    maxCost,
     resume,
     sessions: values.sessions,
     plain: values.plain,
@@ -86,20 +140,42 @@ export function parseChat(args: string[]): ChatOptions {
   };
 }
 
+/** Where the model runs, for what the user reads before the conversation starts. */
+export type Where = { provider: "local"; url: string } | { provider: ProviderName; maxCost: number | undefined };
+
 /** What the user reads before the conversation starts. The app marks who is speaking in its own way. */
-export function beforeYouStart(model: string, url: string, project: string, inApp = false): string {
-  const local = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?\//.test(url);
+export function beforeYouStart(model: string, where: Where, project: string, inApp = false): string {
+  let opening: string;
+  let lines: string[];
+  if (where.provider === "local") {
+    const { url } = where;
+    const local = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?\//.test(url);
+    opening = `Patina's agent, with the model ${model} at ${url}, in ${project}.`;
+    lines = [
+      local
+        ? "- The model runs on this computer, so nothing you write or Patina sends it leaves it."
+        : `- The model isn't on this computer. Your messages, the model code, results and the requirements go to ${url}.`,
+      ...(local || url.startsWith("https://") ? [] : ["- That address uses http, so what goes there isn't encrypted."]),
+    ];
+  } else {
+    const { label } = PROVIDERS[where.provider];
+    opening = `Patina's agent, with the model ${model} at ${label}, using your own key, in ${project}.`;
+    lines = [
+      `- Your messages, the model code, results and the requirements go to ${label}, under your own account with them.`,
+      `- ${label} charges your account for each reply. Patina shows the tokens and its estimate of the cost.`,
+      where.maxCost === undefined
+        ? "- There is no cost limit. Start again with --max-cost to set one."
+        : `- Patina stops before a reply that would likely take this conversation past ${dollars(where.maxCost)}.`,
+    ];
+  }
   return [
-    `Patina's agent, with the model ${model} at ${url}, in ${project}.`,
+    opening,
     ...(process.platform === "darwin"
       ? []
       : ["Patina can't build models on this system yet, because it has no sandbox for it. It works on macOS."]),
     "",
     "Before you start:",
-    local
-      ? "- The model runs on this computer, so nothing you write or Patina sends it leaves it."
-      : `- The model isn't on this computer. Your messages, the model code, results and the requirements go to ${url}.`,
-    ...(local || url.startsWith("https://") ? [] : ["- That address uses http, so what goes there isn't encrypted."]),
+    ...lines,
     "- The model works only through Patina's tools. Code decides whether a requirement passes and when to stop.",
     inApp
       ? "- The words beside a line, under Agent, are the model's. The ones under Patina are Patina's own."
@@ -173,10 +249,41 @@ function show(write: (text: string) => void) {
   };
 }
 
+/** The model to talk to. A cloud model's key comes from the keychain, and stays in this process. */
+export async function openModel(options: ChatOptions, secrets: Secrets): Promise<Model> {
+  const model = options.model ?? "";
+  if (options.provider === "local") return localModel({ model, baseURL: options.url });
+  const credentials = await loadCredentials(secrets, options.provider);
+  if (!credentials)
+    throw new Error(
+      `There's no ${PROVIDERS[options.provider].label} key yet. Add one with "patina keys set ${options.provider}".`,
+    );
+  return cloudModel({ provider: options.provider, model, credentials });
+}
+
+/** Tokens, and the estimated cost where Patina can tell it, such as "1,200 tokens and about $0.012 so far". */
+export function spentSoFar(usage: Usage, provider: string, costUnknown = false): string {
+  const tokens = `${(usage.inputTokens + usage.outputTokens).toLocaleString("en-GB")} tokens`;
+  if (provider === "local") return `${tokens} so far`;
+  if (usage.costUsd === undefined) return `${tokens} so far, at a cost Patina can't estimate for this model`;
+  // Some replies had no cost that Patina could tell, so the sum is only part of the whole.
+  return costUnknown
+    ? `${tokens} and at least ${dollars(usage.costUsd)} so far`
+    : `${tokens} and about ${dollars(usage.costUsd)} so far`;
+}
+
+/** The same, short enough for the app's status line. */
+export function spentShort(usage: Usage, provider: string, costUnknown = false): string {
+  const tokens = `${(usage.inputTokens + usage.outputTokens).toLocaleString("en-GB")} tokens`;
+  if (provider === "local") return tokens;
+  if (usage.costUsd === undefined) return `${tokens}, cost unknown`;
+  return `${tokens}, ${costUnknown ? "at least" : "about"} ${dollars(usage.costUsd)}`;
+}
+
 export type ChatDeps = {
   open: () => Interface;
   write: (text: string) => void;
-  model: (options: ChatOptions) => Model;
+  model: (options: ChatOptions) => Promise<Model>;
   core: typeof projectCore;
   /** Whether a person is at the terminal, which approving requirements needs. */
   interactive: boolean;
@@ -187,7 +294,7 @@ export type ChatDeps = {
 const terminal: ChatDeps = {
   open: () => createInterface({ input: process.stdin, output: process.stdout, terminal: process.stdin.isTTY }),
   write: (text) => process.stdout.write(text),
-  model: (options) => localModel({ model: options.model ?? "", baseURL: options.url }),
+  model: (options) => openModel(options, keychain()),
   core: projectCore,
   interactive: Boolean(process.stdin.isTTY && process.stdout.isTTY),
   app: async (options) => (await import("@patina/tui")).runApp(options),
@@ -215,7 +322,18 @@ export async function runChat(args: string[], deps: ChatDeps = terminal): Promis
       console.error('There is no conversation to resume. Start one with "patina chat --model <name>".');
       return 1;
     }
-    const model = deps.model(options);
+    let model: Model;
+    try {
+      model = await deps.model(options);
+    } catch (error) {
+      console.error(printable(error instanceof Error ? error.message : String(error)));
+      return 1;
+    }
+    const where: Where =
+      options.provider === "local"
+        ? { provider: "local", url: options.url }
+        : { provider: options.provider, maxCost: options.maxCost };
+    const limits = options.maxCost === undefined ? {} : { limits: { costUsd: options.maxCost } };
     // A "dumb" terminal can't move its cursor, so nothing could be drawn there.
     if (deps.interactive && deps.app && !options.plain && process.env.TERM !== "dumb") {
       await deps.app({
@@ -223,7 +341,8 @@ export async function runChat(args: string[], deps: ChatDeps = terminal): Promis
         colours: options.colours,
         chat: {
           model: model.name,
-          intro: beforeYouStart(model.name, options.url, options.project, true),
+          intro: beforeYouStart(model.name, where, options.project, true),
+          spent: (usage, costUnknown) => spentShort(usage, options.provider, costUnknown),
           ...(sessionId === undefined ? {} : { resume: sessionId }),
           open: (id, onEvent) =>
             Agent.start({
@@ -232,6 +351,7 @@ export async function runChat(args: string[], deps: ChatDeps = terminal): Promis
               model,
               store,
               onEvent,
+              ...limits,
               ...(id === undefined ? {} : { sessionId: id }),
             }),
           sessions: () => store.list(),
@@ -239,7 +359,7 @@ export async function runChat(args: string[], deps: ChatDeps = terminal): Promis
       });
       return 0;
     }
-    deps.write(`${beforeYouStart(model.name, options.url, options.project)}\n`);
+    deps.write(`${beforeYouStart(model.name, where, options.project)}\n`);
     let agent: Agent;
     try {
       agent = await Agent.start({
@@ -248,6 +368,7 @@ export async function runChat(args: string[], deps: ChatDeps = terminal): Promis
         model,
         store,
         onEvent: show(deps.write),
+        ...limits,
         ...(sessionId === undefined ? {} : { sessionId }),
       });
     } catch (error) {
@@ -302,8 +423,9 @@ export async function runChat(args: string[], deps: ChatDeps = terminal): Promis
         const stop = await agent.send(text, running.signal);
         running = undefined;
         if (stop.kind !== "answered") deps.write(`\n[Patina] ${printable(stop.message)}\n`);
-        const { inputTokens, outputTokens } = agent.usage;
-        deps.write(`  (${inputTokens + outputTokens} tokens so far in this conversation, number ${agent.sessionId})\n`);
+        deps.write(
+          `  (${spentSoFar(agent.usage, options.provider, agent.costUnknown)} in this conversation, number ${agent.sessionId})\n`,
+        );
       }
     } finally {
       if (piped) process.off("SIGINT", piped);
