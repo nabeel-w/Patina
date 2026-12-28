@@ -82,6 +82,9 @@ export const testParts: Record<string, () => Promise<void>> = {
     await buildLauncher();
     await run(["dotnet", "build", "--no-restore", "-c", "Release"], worker);
     await run(["bun", "test", "./packages/core/src/designs.e2e.ts"]);
+    // With one of the shares, so that CI runs them once.
+    if ((process.env.PATINA_DESIGNS ?? "1/1").startsWith("1/"))
+      await run(["bun", "test", "./packages/core/src/examples.e2e.ts"]);
   },
   async desktop() {
     if (!canBuildWindow()) return;
