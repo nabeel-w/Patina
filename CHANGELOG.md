@@ -75,6 +75,8 @@ Use only the headings you need, in this order:
 - `patina save` says whether the version passed: every approved requirement passed, at 0.25 mm voxels or finer. `patina versions` marks the versions that did, and a pass that its own results don't support is refused (#31).
 - A change to `requirements.yaml` made outside Patina now waits for your approval in `patina review`. Until then the `check` tool refuses to check against it, `patina check` warns and exits with 1, and no version can pass with it (#31).
 - `patina chat` fills the screen when you are at a terminal. Replies appear as they are written, each tool step is one line that you can open, and `Ctrl+K` lists every command. You can stop the agent, switch between saved conversations, and approve proposals with `/review`. `--plain` keeps the lines of text, and `--colours` helps where the colours look wrong (#38).
+- `patina chat` shows the requirements, with the latest result for each, and the saved versions beside the conversation. You can read and approve proposals without leaving the app (#39).
+- `patina watch` shows the same while another agent, such as your own Claude Code, works on the project. It says when a change waits for you, and lets you approve or reject it (#39).
 
 ### Fixed
 

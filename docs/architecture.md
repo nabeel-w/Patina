@@ -164,6 +164,7 @@ bracket/
       preview.png        planned
   .patina/session.db     chat and tool history (not committed)
   .patina/proposals/     requirement changes waiting for approval (not committed)
+  .patina/last-check.json  results of the latest check, only for the terminal app to show (not committed)
 ```
 
 Requirements are plain text:

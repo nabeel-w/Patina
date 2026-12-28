@@ -1,12 +1,14 @@
 # @patina/tui
 
-The terminal app ([#38](https://github.com/nabeel-w/Patina/issues/38)): a conversation with Patina's own agent that fills the screen. `patina chat` opens it when a person is at a terminal.
+The terminal app ([#38](https://github.com/nabeel-w/Patina/issues/38), [#39](https://github.com/nabeel-w/Patina/issues/39)). `patina chat` opens it when a person is at a terminal: a conversation with Patina's own agent, beside the requirements and versions. `patina watch` opens it without a conversation, to follow the work of another agent.
 
-**Status:** built, with the conversation and tool steps. The requirements, versions and approvals panels come with [#39](https://github.com/nabeel-w/Patina/issues/39), and preview images later. Tried by hand on Windows only, in Windows Terminal, with `qwen3:4b` in Ollama. On macOS and Linux, only the automatic tests have run.
+**Status:** built. Preview images come later. Tried by hand on Windows only, in Windows Terminal: the conversation with `qwen3:4b` in Ollama, and the panels with made-up results, because Patina can't build a part on Windows yet. On macOS and Linux, only the automatic tests have run.
 
 ## How it works
 
-- **It only shows the work.** `packages/core` starts it and gives it the agent. The app has no way to approve a requirement or change a result. `/review` leaves the full screen and runs `patina review`, and only a person can type it.
+- **It only shows the work.** `packages/core` starts it, and gives it the agent, the words for each panel, and the changes that wait. The app never reads the project's files, approves anything or changes a result itself.
+- **The panels** are beside the conversation from 100 columns, and below it in a narrower window. Ctrl+P hides them. Each result has an icon and a word: ✓ Pass, ✕ Fail, ? Inconclusive, – Not checked.
+- **Approving takes three steps by the person:** opening the review with Ctrl+R or `/review`, typing `approve`, and pressing Enter. The core then approves exactly the text that was shown, as `patina review` does. A longer text opens at its end, where the changes are.
 - **Replies appear as the model writes them.** Those words are a preview: the whole reply replaces them when it is finished. A reply that was stopped is marked, and isn't saved.
 - **The model can't pass for Patina.** A line runs down the side of everything the model says, on every row. Control characters are replaced, and tool names that aren't plain names show as "an unknown tool". The details of a tool step have such a line too, because a model can print into them.
 - **Tool steps** are one line each, with an icon and a word: … running, ✓ done, ✗ failed, ■ stopped. "Done" means that the tool ran, not that the part passed, so it isn't in the colour for a pass.

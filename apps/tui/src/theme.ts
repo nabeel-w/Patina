@@ -24,13 +24,14 @@ const PALETTE = {
   /** Main actions and the current selection. */
   accent: ["#E06C36", 3],
   highlight: ["#C98A5B", 6],
+  /** Verdigris: a requirement or a version passed, and nothing else. A finished tool step doesn't get it. */
+  pass: ["#5DAE98", 10],
   fail: ["#EF5B5B", 9],
   warning: ["#D9A441", 11],
 } as const satisfies Record<string, readonly [string, number | undefined]>;
 
 export type Theme = Record<keyof typeof PALETTE, RGBA>;
 
-/** Verdigris isn't here on purpose: it means that a requirement passed, and nothing in this app says that yet. */
 export function themeFor(colours: Colours): Theme {
   const theme = {} as Theme;
   for (const name of Object.keys(PALETTE) as (keyof typeof PALETTE)[]) {
