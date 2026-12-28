@@ -101,4 +101,18 @@ public sealed class HeatCheckTests
         Assert.Null(built.Heat);
         Assert.Null(built.TemperatureField);
     }
+
+    [Fact]
+    public void A_part_cooled_below_every_given_temperature_is_compared_by_its_own_spread()
+    {
+        // A region kept at 20 degC, and heat taken out elsewhere, so the part is from 10 to 14 degC.
+        System.Numerics.Vector3 At(float x) => new(x, 0, 0);
+        Solver.SurfacePatch[] patches = [new(At(0), new(0, 0, 1)), new(At(1), new(0, 0, 1)), new(At(2), new(0, 0, 1))];
+        var solved = new SolvedHeat(null!, null, null, "Test heat solver 1", 20);
+        var same = RequirementChecks.Hottest(patches, [14, 13, 10], [14, 13, 10], solved);
+        Assert.Equal(14, same.Celsius);
+        Assert.Equal(0, same.RiseK.Difference);
+        var apart = RequirementChecks.Hottest(patches, [14, 13, 10], [13.6, 13, 10], solved);
+        Assert.Equal(0.1, apart.RiseK.Difference, 1e-9);
+    }
 }

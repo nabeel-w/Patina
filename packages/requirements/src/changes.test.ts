@@ -435,7 +435,7 @@ requirements:
   };
   const directions = (changes: Change[]) => changes.map((it) => [it.description, it.direction]);
 
-  test("less heat, colder places and better cooling are looser", () => {
+  test("less heat and colder places are looser, and a heat transfer coefficient is unclear", () => {
     expect(directions(changed(0, "  - { region: heater, heat_flow: 10, unit: W }"))).toEqual([
       ['Heat on "heater": heat flow changed from 15 W to 10 W', "looser"],
     ]);
@@ -446,7 +446,8 @@ requirements:
       directions(changed(2, "  - { region: fins, convection: 50, unit: W/(m^2*K), fluid: 30, fluid_unit: degC }")),
     ).toEqual([
       ['Heat on "fins": fluid temperature changed from 20 degC to 30 degC', "stricter"],
-      ['Heat on "fins": heat transfer coefficient changed from 25 W/(m^2*K) to 50 W/(m^2*K)', "looser"],
+      // With a fluid hotter than the part, a higher coefficient brings more heat in.
+      ['Heat on "fins": heat transfer coefficient changed from 25 W/(m^2*K) to 50 W/(m^2*K)', "unclear"],
     ]);
   });
 

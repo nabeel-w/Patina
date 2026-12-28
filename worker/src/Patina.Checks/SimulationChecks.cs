@@ -112,6 +112,8 @@ public sealed record TemperatureField(float[] Celsius, bool[] Unsure, double Low
             throw new ArgumentException("Both voxel sizes must be read on the same triangles.", nameof(coarse));
         var read = fine.Where(double.IsFinite).ToList();
         var (lowest, highest) = read.Count == 0 ? (0, 0) : (read.Min(), read.Max());
+        // As for the check: a part cooled below every given temperature counts from its coldest place.
+        referenceCelsius = read.Count == 0 ? referenceCelsius : Math.Min(referenceCelsius, lowest);
         var rise = Math.Max(0, highest - referenceCelsius);
         var values = new float[fine.Count];
         var unsure = new bool[fine.Count];

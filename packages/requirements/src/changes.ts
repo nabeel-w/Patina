@@ -563,8 +563,9 @@ function describeHeat(heat: Heat): string {
 }
 
 /**
- * The temperature checks only have a maximum, so less heat in, a colder fixed temperature, a colder fluid or a better
- * heat transfer coefficient is looser, and the opposite stricter. Anything else, such as a change of kind, is unclear.
+ * The temperature checks only have a maximum, so less heat in, a colder fixed temperature or a colder fluid is looser,
+ * and the opposite stricter. A heat transfer coefficient is unclear: it cools the part with a cold fluid but heats it
+ * with a hot one. So is anything else, such as a change of kind.
  */
 function heatDifferences(a: Heat, b: Heat): Difference[] {
   const result: Difference[] = [];
@@ -583,7 +584,7 @@ function heatDifferences(a: Heat, b: Heat): Difference[] {
     change("heat flow", a.heatFlow, b.heatFlow, colder(a.heatFlow, b.heatFlow));
   else if (a.kind === "convection" && b.kind === "convection") {
     change("fluid temperature", a.fluid, b.fluid, colder(a.fluid, b.fluid));
-    change("heat transfer coefficient", a.coefficient, b.coefficient, colder(b.coefficient, a.coefficient));
+    change("heat transfer coefficient", a.coefficient, b.coefficient, "unclear");
   } else result.push({ text: `changed from ${describeHeat(a)} to ${describeHeat(b)}`, direction: "unclear" });
   if (a.source !== b.source) result.push({ text: `source changed from ${quoted(a.source)} to ${quoted(b.source)}` });
   return result;

@@ -306,7 +306,7 @@ export function Viewer({
                   <>
                     <div className="flex items-center gap-2 font-mono">
                       <span>
-                        {range[0].toFixed(0)} {words.unit}
+                        {range[0].toFixed(words.fromZero ? 0 : words.digits)} {words.unit}
                       </span>
                       <span
                         aria-hidden="true"
@@ -314,7 +314,7 @@ export function Viewer({
                         style={{ background: INFERNO_GRADIENT }}
                       />
                       <span>
-                        {range[1].toFixed(0)} {words.unit}
+                        {range[1].toFixed(words.fromZero ? 0 : words.digits)} {words.unit}
                       </span>
                     </div>
                     <p>

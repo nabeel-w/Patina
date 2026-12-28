@@ -245,6 +245,8 @@ public sealed class SimulationChecksTests
         Assert.Equal(10, TemperatureField.Of([2.5, double.NaN], null, 0).ToBytes().Length);
         Assert.Throws<ArgumentException>(() => TemperatureField.Of(fine, [1, 2], 20));
         Assert.Equal((0, 0), (TemperatureField.Of([], null, 20).LowestCelsius, TemperatureField.Of([], null, 20).HighestCelsius));
+        // Cooled below every given temperature, it counts from its own coldest place: 10 to 14, so 12.8 and up could be hottest.
+        Assert.Equal([true, false, false], TemperatureField.Of([14, 13, 10], [12, 13, 10], 20).Unsure);
     }
 
     [Fact]

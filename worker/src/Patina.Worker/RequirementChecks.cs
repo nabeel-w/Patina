@@ -48,6 +48,17 @@ internal static class RequirementChecks
     /// </summary>
     public static void EnsureValid(Requirements? requirements)
     {
+        foreach (var it in requirements?.Heat ?? [])
+        {
+            var given = new[] { it.Celsius is not null, it.Watts is not null, it.Convection is not null }.Count(isSet => isSet);
+            var usable = given == 1 && (it.Celsius is not { } celsius || IsTemperature(celsius))
+                && (it.Watts is not { } watts || (double.IsFinite(watts) && watts != 0))
+                && (it.Convection is not { } convection || (double.IsFinite(convection.WattsPerM2K) && convection.WattsPerM2K > 0 && IsTemperature(convection.FluidCelsius)));
+            if (!usable)
+                throw new BuildException(FailureKind.InvalidParameter,
+                    $"The heat on the region \"{it.Region}\" can't be used: it needs exactly one of a temperature above absolute zero, a heat " +
+                    "flow that isn't zero, and convection with a coefficient over zero. Correct it in requirements.yaml and try again.");
+        }
         foreach (var it in requirements?.List ?? [])
         {
             if (Built.TryGetValue(it.Check, out var limits) && !Fits(it, limits))
@@ -70,6 +81,8 @@ internal static class RequirementChecks
             && (limits.Counted ? it.Count >= 1 && (float)it.Min![0] < (float)it.Max![0] : it.Count is null)
             && (limits.FlatStrips ? it.Min![0] <= 90 && IsWidth(it.StripMm) && IsWidth(it.BridgeMm) && it.BridgeMm >= it.StripMm : it.StripMm is null && it.BridgeMm is null);
     }
+
+    private static bool IsTemperature(double celsius) => double.IsFinite(celsius) && celsius > AbsoluteZeroCelsius;
 
     // Never filled in here: the core always gives both, so that the result says which widths were used.
     // A bridge is a flat strip too, so allowing less for bridges would say something that the check doesn't do.
@@ -281,7 +294,9 @@ internal static class RequirementChecks
     /// <param name="coarse">The same with the larger voxels, or null if they gave no answer.</param>
     internal static HottestTemperature Hottest(IReadOnlyList<SurfacePatch> patches, double[] fine, double[]? coarse, SolvedHeat solved)
     {
-        var reference = solved.ReferenceCelsius;
+        // Heat taken out can cool the part below every given temperature. Its rise then counts from its coldest place, so
+        // that the two sizes are still compared by how much the temperature changes across the part.
+        var reference = Math.Min(solved.ReferenceCelsius, fine.Where(double.IsFinite).DefaultIfEmpty(solved.ReferenceCelsius).Min());
         if (TemperatureReader.Peak(patches, fine) is not { } peak)
             return new HottestTemperature(new TwoSizes(0, 0, default, 0), reference, 1);
         return new HottestTemperature(Compare(), reference, peak.UnreadShare);

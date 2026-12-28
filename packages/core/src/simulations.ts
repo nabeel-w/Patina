@@ -44,19 +44,17 @@ function describeHeat(it: HeatSimulation): string {
 }
 
 function describeRun(it: SimulationRun): string {
-  {
-    if (it.error !== undefined)
-      return `${it.load}: error, no answer. ${it.error} This says nothing about whether the design is strong enough.`;
-    const found = [
-      it.stressMpa && `highest stress ${digits(it.stressMpa.value)} MPa ${describePlace(it.stressMpa, it.voxelSizeMm)}`,
-      it.movementMm &&
-        `largest movement ${digits(it.movementMm.value)} mm ${describePlace(it.movementMm, it.voxelSizeMm)}`,
-    ].filter(Boolean);
-    const doubts = it.doubts ?? [];
-    if (!found.length && !doubts.length)
-      return `${it.load}: solved, but there was no time left to read where the stress is highest.`;
-    return `${it.load}: ${[...(found.length ? [`${found.join("; ")}.`] : []), ...doubts].join(" ")}`;
-  }
+  if (it.error !== undefined)
+    return `${it.load}: error, no answer. ${it.error} This says nothing about whether the design is strong enough.`;
+  const found = [
+    it.stressMpa && `highest stress ${digits(it.stressMpa.value)} MPa ${describePlace(it.stressMpa, it.voxelSizeMm)}`,
+    it.movementMm &&
+      `largest movement ${digits(it.movementMm.value)} mm ${describePlace(it.movementMm, it.voxelSizeMm)}`,
+  ].filter(Boolean);
+  const doubts = it.doubts ?? [];
+  if (!found.length && !doubts.length)
+    return `${it.load}: solved, but there was no time left to read where the stress is highest.`;
+  return `${it.load}: ${[...(found.length ? [`${found.join("; ")}.`] : []), ...doubts].join(" ")}`;
 }
 
 type Measured = {

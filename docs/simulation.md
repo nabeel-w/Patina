@@ -259,9 +259,11 @@ How it compares with the formulas:
 - **On the real surface,** from the corners of the solid voxel that stands for each place, by how near each corner is (`TemperatureReader.cs`). The temperature changes smoothly, so it needs no fit like the stress does. The highest is on the surface, because heat goes in and out only there.
 - **It runs at two voxel sizes,** like the stress. A temperature has no zero of its own, so the two are compared by how far each rises above the coldest temperature that the file gives, of a region or a fluid. More than 10% apart near the highest is a doubt, said in the result.
 - **A material needs a thermal conductivity** with a source. Without one the result says so.
-- **Tested** through a real worker on a bar of 60 × 10 × 10 mm at 0.5 mm voxels, kept at 20 °C at one end with 10 W going in at the other: the hottest place is within 2% of what conduction gives, 68.4 °C, and so is the top face's.
+- **Tested** through a real worker on a bar of 60 × 10 × 10 mm at 0.5 mm voxels, kept at 20 °C at one end with 10 W going in at the other: the hottest place is within 2% of what conduction gives, 68.4 °C, and the top face's is within 3%.
 - **The window and the agent see it too.** The worker saves the temperature on every triangle of the surface beside the part, and `results.json` lists the run under `heat`, with the hottest place and any doubts. Neither decides a result.
 - **Not saved in a VDB file yet,** unlike the stress and the movement.
+- **It can come out a little low.** It is read at the middle of each triangle, so the hottest corner of a voxel, as at the edge of a heated region, may lie between two readings. That is the unsafe side for a maximum, so it has to be dealt with before `max_temperature` may pass.
+- **Heat taken out can cool the part below every given temperature.** The rise then counts from the part's coldest place instead.
 
 ### Speed and memory
 

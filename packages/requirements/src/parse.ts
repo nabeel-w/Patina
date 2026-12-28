@@ -652,6 +652,16 @@ function readHeat(reader: Reader, node: Node | null | undefined, root: Node, reg
     const unit = readUnit(reader, fields, item, path, dimension, "The value");
     if (value === undefined || unit === undefined) return;
     const quantity: Quantity = { value, unit: unit.unit, working: value * unit.factor + unit.offset };
+    if (!Number.isFinite(quantity.working)) {
+      reader.error(
+        fields.get(kind),
+        item,
+        `${path}.${kind}`,
+        `${value} ${unit.unit} is too large to use.`,
+        "Correct the value, or check that the unit is right.",
+      );
+      return;
+    }
 
     if (kind === "temperature") {
       if (!aboveAbsoluteZero(reader, quantity, fields.get(kind), item, `${path}.${kind}`) || region === undefined)
