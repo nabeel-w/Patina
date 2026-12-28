@@ -59,6 +59,8 @@ Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a minor v
 
 The [release workflow](.github/workflows/release.yml) then makes the installers, installs and uses each one, adds checksums, signs every file, records where they were built, and publishes a GitHub release using the changelog as its notes. Versions such as `0.1.0-beta.1` are marked as pre-releases.
 
+Patina's window then offers it as an [update](docs/architecture.md#updates), except a pre-release. It shows what **Check results** in the changelog says before anything else, so write every change to a result there.
+
 To rehearse without publishing, run the workflow by hand from the Actions tab. It signs with a key that it makes and throws away.
 
 ## Ground rules

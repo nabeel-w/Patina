@@ -58,7 +58,17 @@ The command comes with the app, for building, checking, saving and connecting ag
 
 ## Updating and removing
 
-Install the new version over the old one. There are no automatic updates yet ([#65](https://github.com/nabeel-w/Patina/issues/65)).
+The first time it starts, Patina asks whether it may look for a new version each time. If you agree, it asks GitHub, which sees your internet address. You can change this under **Settings → Updates**, or look by hand there.
+
+- **You decide.** Patina shows the new version and installs it only when you press **Install and restart**.
+- **Changed checks come first.** If a check now gives different results from the version you have, Patina says which and how, including in versions you skipped. Saved versions keep the results they were saved with.
+- **Every update is checked.** Its signature must be from Patina's maintainer and name that version, or nothing is installed.
+- **On Linux,** Patina downloads and checks the package, then shows the `apt` command, because installing it needs your password.
+- **On Windows,** close other programs that use Patina first, such as Claude Code connected to it. Windows can't replace a program that is running, and Patina says so.
+- **Pre-releases** such as `0.1.0-beta.1` aren't offered. Install those by hand, over the old version.
+
+To remove Patina:
+
 
 - **macOS:** move Patina from Applications to the Bin.
 - **Windows:** use **Settings → Apps → Installed apps**.

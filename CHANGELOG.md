@@ -29,6 +29,7 @@ Use only the headings you need, in this order:
 
 ### Added
 
+- The desktop app can look for a new version, if you let it, and install it when you say so. It first shows which checks give different results. Every update is signed (#65).
 - Installers for macOS, Windows and Linux, called `patina-cad`, with the desktop app, the `patina` command, .NET and PicoGK inside. Each file is signed with minisign. macOS and Windows still warn about them, because they have no paid certificate (#64, #70).
 - `patina report` writes a saved version up as Markdown or PDF: every requirement with its result, method and voxel size, the material's values with their sources, the assumptions, and how to repeat it. Whatever isn't certain comes first (#66).
 - [docs/simulation.md](docs/simulation.md#compared-with-calculix) shows how the stress simulation compares with CalculiX, an established program, on three whole parts, one with a lattice (#48).

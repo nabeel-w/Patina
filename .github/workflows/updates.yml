@@ -1,0 +1,64 @@
+name: Updates
+
+# Lets a real copy of Patina update itself, because an updater that is broken can't be repaired by an update (#65).
+# It runs only when something changes that updates depend on, so that nothing else waits for it.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/updates.yml
+      - scripts/bundle.ts
+      - scripts/installer.ts
+      - scripts/try-update.ts
+      - apps/desktop/src/components/updates.tsx
+      - apps/desktop/src/lib/updates.ts
+      - apps/desktop/src-tauri/Cargo.lock
+      - apps/desktop/src-tauri/tauri.conf.json
+      - apps/desktop/src-tauri/capabilities/**
+      - apps/desktop/src-tauri/src/lib.rs
+      - apps/desktop/src-tauri/src/updates.rs
+
+permissions:
+  contents: read
+
+concurrency:
+  group: updates-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  update:
+    name: Update on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      # cache.yml fills both on main, as for installers.yml. Keep the paths and keys the same there.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .tools
+          key: tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('global.json', 'rust-toolchain.toml', '**/packages.lock.json', '**/Cargo.lock') }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            apps/desktop/src-tauri/target/release/.fingerprint
+            apps/desktop/src-tauri/target/release/build
+            apps/desktop/src-tauri/target/release/deps
+            .tools/cargo/registry/index
+            .tools/cargo/registry/cache
+          key: installer-${{ matrix.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'apps/desktop/src-tauri/Cargo.lock') }}
+      - run: bun run setup
+      - run: bun run installer 0.0.2
+      - run: bun scripts/try-update.ts
