@@ -119,7 +119,7 @@ How the 10% compares with the real error, on a plate with a hole and a thick pip
 | | 20 | 10.2% | +3% |
 | | 32 | 1% | +0.2% |
 
-Wherever the two agreed, the finer was at most 6% off, also with the pipe loaded in another way. That is within the 10% allowed for these two cases, so the limit stays at 10%. A test checks this.
+Wherever the two agreed, the finer was at most 6% off, also with the pipe loaded in another way. These shapes lie on the voxels, and only the highest stress of each was compared. In the [validation cases](#validation-cases) they lie off the voxels and are compared place by place, as real parts are, so the two sizes differ by more there. That is within the 10% allowed for these two cases, so the limit stays at 10%. A test checks this.
 
 **Most real parts are inconclusive under these rules.** In all five benchmark designs that we tried at 0.5 mm voxels, in titanium, the highest stress is beside a tight inside corner or at the edge of a held screw hole, although their safety factors are 25 to 271.
 
