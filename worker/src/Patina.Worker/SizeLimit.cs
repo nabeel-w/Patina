@@ -7,30 +7,36 @@ namespace Patina.Worker;
 public sealed record MaxSize(double X, double Y, double Z);
 
 /// <summary>
-/// Refuses builds that are probably too large, before any generated code runs. Many parts need more memory than this
-/// allows for, and the memory limit then stops them. A part that leaves most of its box empty can need less.
+/// Refuses builds that are far too large, before any generated code runs. Many parts need more memory than this allows
+/// for, and the memory limit then stops them. That takes seconds, so a part that might fit is always tried.
 /// </summary>
 public static class SizeLimit
 {
-    // Memory for each voxel in the part's largest box, measured with PicoGK 2.4.1 at 0.25 mm on Apple Silicon. A plain
-    // solid took 10.2 bytes for a 100 mm cube and 9.1 for a 200 mm cube, so with 9 no solid block that fits is refused.
+    // Memory for each voxel in the part's largest box, measured with PicoGK 2.4.1 on Apple Silicon. A sphere needs memory
+    // for its surface, not its inside: 1.35 bytes at 512 million voxels and 0.64 at 4,096 million, which took 2.5 GB. By
+    // the same rule, the largest that fits in 4 GB takes 0.5. A solid block takes 9 to 10.
     // Building four lattices joined together took 41, so a size chosen with 40 suits most detailed parts.
-    private const double LeastBytesPerVoxel = 9;
+    private const double LeastBytesPerVoxel = 0.5;
     private const double RoomyBytesPerVoxel = 40;
 
     public static void CheckVoxelCount(MaxSize size, double voxelSizeMm, double memoryMb)
     {
-        var volume = size.X * size.Y * size.Z;
-        var voxels = volume / Math.Pow(voxelSizeMm, 3);
-        var memory = memoryMb * 1024 * 1024;
-        var allowed = memory / LeastBytesPerVoxel;
+        var voxels = size.X * size.Y * size.Z / Math.Pow(voxelSizeMm, 3);
+        var allowed = memoryMb * 1024 * 1024 / LeastBytesPerVoxel;
         if (voxels <= allowed)
             return;
         throw new BuildException(FailureKind.TooLarge,
             $"This could need {Millions(voxels)} million voxels, because the model can be up to {Text(size)} mm and the voxel " +
-            $"size is {Number(voxelSizeMm)} mm. The {Number(memoryMb)} MB memory limit allows {Millions(allowed)} million at most. " +
-            $"Use a voxel size of {Number(RoundUp(Math.Cbrt(volume * RoomyBytesPerVoxel / memory)))} mm or more, or raise the memory limit.");
+            $"size is {Number(voxelSizeMm)} mm. The {Number(memoryMb)} MB memory limit allows {Millions(allowed)} million at most, " +
+            $"even if most of the part is empty. Use a voxel size of {Number(RoomyVoxelSize(size, memoryMb))} mm or more, or raise the memory limit.");
     }
+
+    /// <summary>What to try after a build ran out of memory. It isn't sure to fit, because nobody knows how much was missing.</summary>
+    public static string LargerVoxelSize(MaxSize size, double voxelSizeMm, double memoryMb) =>
+        Number(Math.Max(RoomyVoxelSize(size, memoryMb), RoundUp(voxelSizeMm * 1.25)));
+
+    private static double RoomyVoxelSize(MaxSize size, double memoryMb) =>
+        RoundUp(Math.Cbrt(size.X * size.Y * size.Z * RoomyBytesPerVoxel / (memoryMb * 1024 * 1024)));
 
     // The surface can sit up to about half a voxel outside the exact shape on each side.
     public static bool Fits(MaxSize size, Bounds bounds, double voxelSizeMm) =>
