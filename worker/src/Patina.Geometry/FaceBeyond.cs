@@ -19,9 +19,6 @@ internal static class FaceBeyond
     private const float Bevel = 1.25f;
     private const float Leaning = 0.29f;
 
-    // The middles of a bevel's triangles are closer than this, down the slope. A chamfer goes on, just as flat.
-    private const float Chamfer = 1.5f;
-
     // cos 18°: what faces just the same way.
     private const float Same = 0.95f;
 
@@ -67,7 +64,7 @@ internal static class FaceBeyond
                 isAlone = Vector3.Dot(area, facing) > Same * area.Length();
                 var beside = region.Within(marked[seed].MiddleMm, Around).Where(it => Vector3.Dot(region.Facing(it), facing) > SameWay).ToArray();
                 var mean = Vector3.Normalize(beside.Aggregate(Vector3.Zero, (sum, it) => sum + marked[it].AreaMm2));
-                if (!IsStrip(marked[seed].MiddleMm, middle, Vector3.Normalize(area), mean) || IsChamfer(marked[seed].MiddleMm, middle, Vector3.Normalize(area), mean))
+                if (!IsStrip(marked[seed].MiddleMm, middle, Vector3.Normalize(area), mean))
                     continue;
                 var all = beside.Sum(it => marked[it].AreaMm2.Length());
                 foreach (var it in beside)
@@ -90,16 +87,6 @@ internal static class FaceBeyond
             return best;
         }
 
-        // Whether a leaning patch goes on down the slope, further than a bevel would. A small ledge looks like a slope too, but ends sooner.
-        bool IsChamfer(Vector3 from, Vector3 middle, Vector3 leaning, Vector3 facing)
-        {
-            if (Vector3.Dot(leaning, facing) > Same)
-                return false;
-            var down = Vector3.Normalize((leaning * Vector3.Dot(leaning, facing)) - facing);
-            return part.Within(middle + (down * Chamfer * voxelMm), 0.75f).Any(it =>
-                Vector3.Dot(part.Facing(it), leaning) > Flat && Vector3.Dot(from - surface[it].MiddleMm, facing) > Bevel * voxelMm);
-        }
-
         // Whether a patch lies between two faces that meet at an edge. The wall of a small hole faces many ways too, but its rim doesn't.
         static bool IsBetween(Vector3 area, Vector3 first, Vector3 second) => Vector3.Dot(first, second) <= SameWay
             && MathF.Abs(Vector3.Dot(area, Vector3.Normalize(Vector3.Cross(first, second)))) < 0.2f * area.Length();
@@ -115,16 +102,36 @@ internal static class FaceBeyond
             // The last patches of a mark can lean already, so look from further back.
             if (Back(from, facing, way) is not { } near)
                 return true;
-            if (IsThere(near.Place + (near.Way * (Around + GoesOn) * voxelMm), near.Facing, Flat, FlatLevel))
+            if (GoesOnAt(ahead => (near.Place + (near.Way * (Around + ahead) * voxelMm), near.Facing), Flat, FlatLevel, 0.75f))
                 return false;
-            // A round face goes on along the same circle.
+            // It may be on another flat face that goes on, such as a chamfer, a ledge, or the face beside a fillet.
+            var onward = Vector3.Normalize(way - (leaning * Vector3.Dot(way, leaning)));
+            if (Vector3.Dot(leaning, near.Facing) < Flat && GoesOnAt(ahead => (to + (onward * ahead * voxelMm), leaning), Flat, FlatLevel, 0.75f))
+                return false;
+            // A round face goes on along the same circle. It turns all the way, not only at the end of the mark.
             if (Back(near.Place, near.Facing, near.Way) is not { } far)
                 return true;
             var turn = (near.Turn + far.Turn) / 2;
-            if (MathF.Abs(turn) < 0.02f)
+            if (MathF.Abs(turn) < 0.001f || MathF.Min(near.Turn / turn, far.Turn / turn) < 0.5f)
                 return true;
-            var (sin, cos) = MathF.SinCos(turn * GoesOn);
-            return !IsThere(from + (((way * sin) - (facing * (1 - cos))) / turn * voxelMm), (facing * cos) + (way * sin), Same, Level);
+            var isWide = MathF.Abs(turn) < 0.03f;
+            return !GoesOnAt(ahead =>
+            {
+                var (sin, cos) = MathF.SinCos(turn * ahead);
+                return (from + (((way * sin) - (facing * (1 - cos))) / turn * voxelMm), (facing * cos) + (way * sin));
+            }, isWide ? Flat : Same, isWide ? FlatLevel : Level, isWide ? 0.75f : 1);
+        }
+
+        // Whether the surface is where it would be if a face went on, all the way. It may end at a groove and start again.
+        bool GoesOnAt(Func<float, (Vector3 Place, Vector3 Facing)> face, float alike, float level, float around)
+        {
+            for (var ahead = 1.25f; ahead <= GoesOn; ahead += 0.5f)
+            {
+                var (place, facing) = face(ahead);
+                if (!part.Within(place, around).Any(it => Vector3.Dot(part.Facing(it), facing) > alike && MathF.Abs(Vector3.Dot(surface[it].MiddleMm - place, facing)) < level * voxelMm))
+                    return false;
+            }
+            return true;
         }
 
         // How much the mark turns for each voxel, going back from its end, and where that leads.
@@ -138,10 +145,7 @@ internal static class FaceBeyond
             return (middle, before, Vector3.Normalize(way - (before * Vector3.Dot(way, before))), MathF.Atan2(-Vector3.Dot(before, way), Vector3.Dot(before, facing)) / Around);
         }
 
-        bool IsThere(Vector3 place, Vector3 facing, float alike, float level) => part.Within(place, 1).Any(it =>
-            Vector3.Dot(part.Facing(it), facing) > alike && MathF.Abs(Vector3.Dot(surface[it].MiddleMm - place, facing)) < level * voxelMm);
     }
-
 
     /// <summary>Finds patches by where they are. It leaves out those without an area.</summary>
     private sealed class Places

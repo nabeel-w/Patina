@@ -131,6 +131,52 @@ public sealed class WholeAreaTests : IDisposable
         return Area(0.5f, lib => Shape(lib, Shaped), (_, lib) => strip.Face(lib, Vector3.UnitZ), Vector3.UnitZ);
     }
 
+    [Theory]
+    [InlineData(20f)] // 40 voxels, which looks almost flat.
+    [InlineData(27.5f)]
+    [InlineData(40f)]
+    public void Part_of_a_wide_curve(float radius)
+    {
+        // Nothing is missing, because the curve goes on beside the mark.
+        float Away(Vector3 p) => new Vector2(p.X - 15, p.Z - 20 + radius).Length() - radius;
+        Voxels Mark(Voxels part, Library lib) => Shape(lib, p => MathF.Max(MathF.Abs(Away(p)) - 1, MathF.Max(MathF.Abs(p.X - 15) - 2.5f, MathF.Abs(p.Y - 15) - 12)));
+        Voxels Part(Library lib) => Shape(lib, p => MathF.Max(Away(p), MathF.Max(5 - p.Z, MathF.Max(MathF.Abs(p.X - 15) - 13, MathF.Abs(p.Y - 15) - 15))));
+        Near(Area(0.5f, Part, Mark, whole: false), Area(0.5f, Part, Mark), 0.02);
+    }
+
+    [Theory]
+    [InlineData(0f)]
+    [InlineData(0.13f)]
+    public void The_end_of_a_boss_with_a_small_hole(float aside)
+    {
+        // The end goes on behind the hole, which is 4 voxels wide.
+        var boss = new Boss(new(15 + aside, 15 + aside, 0), Vector3.UnitZ, 10, 10) { Hole = 2 };
+        Near(Math.PI * (25 - 1), Area(0.5f, boss.Build, (_, lib) => boss.End(lib), Vector3.UnitZ), 0.03);
+    }
+
+    [Fact]
+    public void The_curve_of_the_smallest_fillet()
+    {
+        // 3 voxels in radius. Its mark covers only half of the curve.
+        var corner = new Fillet(new(5, 0, 5), new(0, 30, 0), Vector3.UnitX, Vector3.UnitZ, 1.5f);
+        Voxels Part(Library lib) => More(More(new Plate(new(0, 0, 0), new(28, 30, 5)).Build(lib), new Plate(new(0, 0, 0), new(5, 30, 28)).Build(lib)), corner.Build(lib));
+        var width = Math.PI / 2 * 1.5;
+        Near(width * 30, Area(0.5f, Part, (_, lib) => corner.Curve(lib)), HalfAVoxelAtEachEnd(width, 0.5));
+    }
+
+    [Fact]
+    public void A_face_that_ends_at_a_narrow_groove()
+    {
+        // 1.5 voxels wide, and the part goes on behind it at the same height.
+        Voxels Part(Library lib) => Shape(lib, p =>
+        {
+            var groove = (p.Z - 10 + 0.375f - MathF.Abs(p.X - 15.1f)) / MathF.Sqrt(2);
+            return MathF.Max(MathF.Max(9.725f - p.X, p.X - 27), MathF.Max(MathF.Abs(p.Y - 15) - 15, MathF.Max(-p.Z, MathF.Max(p.Z - 10, groove))));
+        });
+        var strip = new Plate(new(9.725f, 0, 0), new(14.725f, 30, 10));
+        Near(5 * 30, Area(0.5f, Part, (_, lib) => strip.Face(lib, Vector3.UnitZ), Vector3.UnitZ), HalfAVoxelAtEachEnd(5, 0.5));
+    }
+
     [Fact]
     public void Half_of_a_small_pin()
     {
