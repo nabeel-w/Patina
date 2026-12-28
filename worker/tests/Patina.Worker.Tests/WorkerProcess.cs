@@ -22,6 +22,9 @@ public sealed class WorkerProcess : IAsyncDisposable
     /// <summary>Sent with every build, if set.</summary>
     public Requirements? Requirements { get; set; }
 
+    /// <summary>Asks for each load's stress and movement in a file, as saving a version does.</summary>
+    public bool KeepFields { get; set; }
+
     public string OutputFolder => Path.Combine(_folder, "version");
 
     /// <summary>Built by "bun run test" before these tests start.</summary>
@@ -114,6 +117,7 @@ public sealed class WorkerProcess : IAsyncDisposable
             Parameters = parameters.ToDictionary(it => it.Name, it => it.Value),
             Limits = Limits,
             Requirements = Requirements,
+            KeepFields = KeepFields ? true : null,
         };
     }
 

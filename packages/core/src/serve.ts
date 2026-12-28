@@ -16,13 +16,13 @@ import {
 } from "@patina/app-protocol";
 import { materialIds } from "@patina/mcp";
 import { formatErrors, RequirementsStore } from "@patina/requirements";
-import type { ReviewStep } from "@patina/tui";
+
 import { readSliders, workFor } from "./app-work.ts";
 import { runBuild, UsageError } from "./build.ts";
 import { readLastBuild } from "./mcp.ts";
-import { chunksOf, PartMeshError, readPart, readStress, simplify } from "./part-mesh.ts";
+import { chunksOf, PartMeshError, readPart, readStress, readTemperature, simplify } from "./part-mesh.ts";
 import { compareInApp, readProject, versionDetail, watchProject } from "./project-view.ts";
-import { parseReview, reviewInApp } from "./review.ts";
+import { parseReview, reviewInWindow, type WindowReviewStep } from "./review.ts";
 import { readSettings, type SettingsDeps, saveDefaults } from "./settings.ts";
 import { boundsOf, type Mesh } from "./stl.ts";
 import { approvalOf } from "./versions.ts";
@@ -68,7 +68,7 @@ export function handlersFor(
   let stopWatching: (() => void) | undefined;
   const work = workFor(project, notify, build);
   /** The review the person started last. Its steps are looked at and decided by their place in it. */
-  let review: ReviewStep[] = [];
+  let review: WindowReviewStep[] = [];
   /** Meshes made ready for the window, as their pieces. */
   const meshes = new Map<string, string[]>();
   let meshCount = 0;
@@ -113,7 +113,7 @@ export function handlersFor(
       return { ok: false as const, problem: `${result.problem} ${result.fix}${errors}` };
     },
     "review.list": async () => {
-      const found = await reviewInApp(project, IN_THE_APP);
+      const found = await reviewInWindow(project, IN_THE_APP);
       if ("problem" in found) {
         review = [];
         return { problem: found.problem ?? "The review can't start." };
@@ -121,11 +121,15 @@ export function handlersFor(
       review = found.steps;
       return { steps: review.map((it, id) => ({ id, title: it.title })), afterApproval: found.afterApproval };
     },
-    // Never approval (decision 33). Anything with a shell can start "patina serve" and write to it, so an approval here
-    // could come from an agent. It stays in "patina review", in a terminal.
+    // Never approval (decision 36). Anything with a shell can start "patina serve" and write to it, so an approval here
+    // could come from an agent. The look only says which change the window's own Approve would be for.
     "review.look": async ({ id, columns }) => {
-      const { text, choices } = await step(id).look();
-      return { text: text(columns), choices: choices.filter((it) => it !== "approve") };
+      const { text, choices, approval } = await step(id).look();
+      return {
+        text: text(columns),
+        choices: choices.filter((it) => it === "reject" || it === "skip"),
+        ...(approval ? { approve: approval } : {}),
+      };
     },
     "review.decide": async ({ id, choice }) => step(id).decide(choice),
     "version.detail": async ({ number }) =>
@@ -149,6 +153,9 @@ export function handlersFor(
         meshes.set(stressId, it.chunks);
         return { load: it.load, highestMpa: it.highestMpa, id: stressId, chunks: it.chunks.length };
       });
+      const heat = await readTemperature(project, version, shown, mesh.triangles);
+      const temperature = heat && { ...heat, id: `${id}.${++meshCount}`, chunks: heat.chunks.length };
+      if (heat && temperature) meshes.set(temperature.id, heat.chunks);
       // Only the latest few parts are kept, so that a window that asks again and again can't fill the memory.
       const parts = [...new Set([...meshes.keys()].map((it) => it.split(".")[0]))].slice(0, -KEPT_MESHES);
       for (const key of [...meshes.keys()]) if (parts.includes(key.split(".")[0])) meshes.delete(key);
@@ -163,6 +170,7 @@ export function handlersFor(
         fullTriangles: mesh.triangles,
         ...(madeBy ? { madeBy } : {}),
         stress,
+        ...(temperature ? { temperature } : {}),
       };
     },
     "version.compare": async ({ from, to }) => compareInApp(project, from, to),

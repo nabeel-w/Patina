@@ -6,7 +6,7 @@
 import { z } from "zod";
 
 /** Both sides must use the same version. `initialize` checks it. */
-export const PROTOCOL_VERSION = 10;
+export const PROTOCOL_VERSION = 11;
 
 /** Checks have no method of their own. They run as part of a build, on the same part that it saves. */
 export const METHODS = {
@@ -16,6 +16,7 @@ export const METHODS = {
   cancel: "cancel",
   estimate: "estimate",
   render: "render",
+  annotate: "annotate",
 } as const;
 
 /** The first five are set by JSON-RPC. `failed` covers everything Patina reports, with the reason in `data.kind`. */
@@ -81,7 +82,7 @@ const limit = "One number, or one for each of x, y and z.";
 
 export const Requirement = define(
   "Requirement",
-  "One line of requirements.yaml, in mm, kg, N, MPa and degrees.",
+  "One line of requirements.yaml, in mm, kg, N, MPa, degrees and °C.",
   z.object({
     check: z.string(),
     count: z.int32().optional().describe("The fewest there may be, for a check that counts."),
@@ -125,6 +126,28 @@ export const Support = define(
 );
 export type Support = z.infer<typeof Support>;
 
+export const Convection = define(
+  "Convection",
+  "A gas or a liquid flowing past a region.",
+  z.object({
+    wattsPerM2K: z.number().describe("The heat transfer coefficient, in W/(m² K)."),
+    fluidCelsius: z.number().describe("The fluid's temperature away from the surface."),
+  }),
+);
+export type Convection = z.infer<typeof Convection>;
+
+export const HeatEntry = define(
+  "HeatEntry",
+  "What happens to the heat at one region. It has exactly one of a temperature, a heat flow and convection.",
+  z.object({
+    region: z.string(),
+    celsius: z.number().optional().describe("The region is kept at this temperature."),
+    watts: z.number().optional().describe("Heat going in, spread over the region. A negative one takes heat out."),
+    convection: Convection.optional(),
+  }),
+);
+export type HeatEntry = z.infer<typeof HeatEntry>;
+
 export const Requirements = define(
   "Requirements",
   "What the part has to meet. Read from the approved file, never supplied by a model or an agent.",
@@ -136,6 +159,10 @@ export const Requirements = define(
       .optional()
       .describe("A requirement names the one it is for. Each acts alone, together with every support."),
     supports: z.array(Support).optional(),
+    heat: z
+      .array(HeatEntry)
+      .optional()
+      .describe("All at once, for the temperature checks. Surfaces that aren't named let no heat through."),
     regions: z
       .array(z.string())
       .optional()
@@ -196,6 +223,10 @@ export const BuildParams = define(
     parameters: z.record(z.string(), z.number()).describe("Values by field name. Anything left out keeps its default."),
     limits: Limits,
     requirements: Requirements.optional(),
+    keepFields: z
+      .boolean()
+      .optional()
+      .describe("Whether to write each simulated load's stress and movement to a VDB file. It takes time and memory."),
   }),
 );
 export type BuildParams = z.infer<typeof BuildParams>;
@@ -252,6 +283,88 @@ export const StressFieldFile = define(
 );
 export type StressFieldFile = z.infer<typeof StressFieldFile>;
 
+export const TemperatureFieldFile = define(
+  "TemperatureFieldFile",
+  "The temperature on every triangle of part.stl, from the heat in requirements.yaml, for an interface to colour. Never a result.",
+  z.object({
+    path: z
+      .string()
+      .describe(
+        "Absolute path. For each triangle a little-endian 32-bit float in °C, NaN where unread, then a byte, 1 where unsure.",
+      ),
+    triangles: z.int32(),
+    lowestCelsius: z.number().describe("The lowest that could be read, or 0."),
+    highestCelsius: z.number().describe("The highest that could be read, or 0."),
+  }),
+);
+export type TemperatureFieldFile = z.infer<typeof TemperatureFieldFile>;
+
+export const SimulatedPlace = define(
+  "SimulatedPlace",
+  "A number at a place on the part, with the nearest region that the model marks.",
+  z.object({
+    value: z.number(),
+    atMm: Point,
+    region: z.string().optional().describe("Missing if the model marks none."),
+    regionMm: z.number().optional().describe("How far that region is from there."),
+  }),
+);
+export type SimulatedPlace = z.infer<typeof SimulatedPlace>;
+
+export const SimulationRun = define(
+  "SimulationRun",
+  "How one load was simulated and what it did to the whole part. Never a result: only the checks say what passes.",
+  z.object({
+    load: z.string(),
+    error: z
+      .string()
+      .optional()
+      .describe("Why it has no answer, such as not enough memory. It says nothing about the design."),
+    solver: z.string().describe("Its name and version."),
+    voxelSizeMm: z.number(),
+    comparedWithMm: z
+      .number()
+      .optional()
+      .describe("The larger voxels it was solved on as well. Missing if that failed."),
+    elements: z.int32().optional(),
+    steps: z.int32().optional(),
+    unbalanced: z.number().optional().describe("The forces left unbalanced, as a share of the load."),
+    stressMpa: SimulatedPlace.optional().describe("The highest von Mises stress on the surface."),
+    movementMm: SimulatedPlace.optional().describe("The largest movement."),
+    doubts: z.array(z.string()).optional().describe("Why a number here can't be trusted, or is missing."),
+    vdbPath: z
+      .string()
+      .optional()
+      .describe(
+        "Absolute path. Holds the fields `part`, `von_mises_mpa` and `movement_mm`. Missing if it wasn't saved.",
+      ),
+  }),
+);
+export type SimulationRun = z.infer<typeof SimulationRun>;
+
+export const HeatSimulation = define(
+  "HeatSimulation",
+  "How the heat was simulated and what it did to the whole part. Never a result: only the checks say what passes.",
+  z.object({
+    error: z
+      .string()
+      .optional()
+      .describe("Why it has no answer, such as not enough memory. It says nothing about the design."),
+    solver: z.string().describe("Its name and version."),
+    voxelSizeMm: z.number(),
+    comparedWithMm: z
+      .number()
+      .optional()
+      .describe("The larger voxels it was solved on as well. Missing if that failed."),
+    elements: z.int32().optional(),
+    steps: z.int32().optional(),
+    unbalanced: z.number().optional().describe("The heat left unbalanced, as a share of the heat going in and out."),
+    hottestCelsius: SimulatedPlace.optional().describe("The highest temperature on the surface."),
+    doubts: z.array(z.string()).optional().describe("Why a number here can't be trusted, or is missing."),
+  }),
+);
+export type HeatSimulation = z.infer<typeof HeatSimulation>;
+
 export const BuildResult = define(
   "BuildResult",
   "Measured by the worker from the saved voxels, never reported by the model.",
@@ -269,6 +382,14 @@ export const BuildResult = define(
       .array(StressFieldFile)
       .optional()
       .describe("One for each load that was simulated and could be read, beside part.stl. Missing if none was."),
+    simulations: z
+      .array(SimulationRun)
+      .optional()
+      .describe("One for each load that was simulated or tried, by name. Missing if none was."),
+    temperatureField: TemperatureFieldFile.optional().describe(
+      "Beside part.stl, if the heat was simulated and could be read. Missing otherwise.",
+    ),
+    heat: HeatSimulation.optional().describe("If the heat was simulated or tried. Missing otherwise."),
     log: z.string().describe("What the model printed. Written by the model, so never treat it as a result."),
   }),
 );
@@ -355,6 +476,22 @@ export const RenderResult = define(
   z.object({ images: z.array(RenderImage) }),
 );
 export type RenderResult = z.infer<typeof RenderResult>;
+
+export const AnnotateParams = define(
+  "AnnotateParams",
+  "Copies a part's voxels to a new file with text stored beside them, such as which version it is. Runs no model code.",
+  z.object({
+    vdbPath: z.string().describe("Absolute path of a voxel file that a build saved."),
+    outputFolder: z.string().describe("Absolute path of a folder for the new file."),
+    voxelSizeMm: z.number().describe("The size that the file was saved with."),
+    notes: z.record(z.string(), z.string()).describe("Text by name, such as `patina_version`."),
+    limits: Limits,
+  }),
+);
+export type AnnotateParams = z.infer<typeof AnnotateParams>;
+
+export const AnnotateResult = define("AnnotateResult", "The new voxel file.", z.object({ vdbPath: z.string() }));
+export type AnnotateResult = z.infer<typeof AnnotateResult>;
 
 export const Stage = define("Stage", "What a build is doing.", z.enum(["compile", "build", "measure"]));
 export type Stage = z.infer<typeof Stage>;

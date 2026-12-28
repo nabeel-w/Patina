@@ -168,7 +168,7 @@ public class RequirementTests
     public async Task What_can_not_be_checked_yet_is_listed_and_never_passes()
     {
         var checks = await Check(Boxes("0, 0, 0, 20, 20, 20"),
-            Need("safety_factor", min: [1], load: "shelf load"), Need("deflection", max: [1], load: "shelf load"), Need("min_wall", min: [2], region: "holes"),
+            Need("safety_factor", min: [1], load: "shelf load"), Need("deflection", max: [1], load: "shelf load"), Need("trapped_powder", region: "holes"),
             Need("no_such_check"), Need("single_body"));
 
         Assert.Equal(
@@ -271,6 +271,34 @@ public class RequirementTests
         Assert.Throws<BuildException>(() => RequirementChecks.EnsureValid(new() { List = [Need(check, [min], [max], count: count)] }));
 
     [Fact]
+    public void A_temperature_limit_may_be_below_zero_but_not_at_absolute_zero()
+    {
+        RequirementChecks.EnsureValid(new() { List = [Need("max_temperature", null, [-40])] });
+        Assert.Throws<BuildException>(() => RequirementChecks.EnsureValid(new() { List = [Need("max_temperature", null, [-273.15])] }));
+        Assert.Throws<BuildException>(() => RequirementChecks.EnsureValid(new() { List = [Need("max_temperature", null, [80], "shelf load")] }));
+    }
+
+    public static TheoryData<HeatEntry> UnusableHeat => new()
+    {
+        new HeatEntry { Region = "a" },
+        new HeatEntry { Region = "a", Celsius = 20, Watts = 5 },
+        new HeatEntry { Region = "a", Celsius = -300 },
+        new HeatEntry { Region = "a", Celsius = double.NaN },
+        new HeatEntry { Region = "a", Watts = 0 },
+        new HeatEntry { Region = "a", Convection = new Convection { WattsPerM2K = 0, FluidCelsius = 20 } },
+        new HeatEntry { Region = "a", Convection = new Convection { WattsPerM2K = 10, FluidCelsius = -274 } },
+    };
+
+    [Theory]
+    [MemberData(nameof(UnusableHeat))]
+    public void Heat_that_the_solver_could_not_use_is_refused(HeatEntry heat)
+    {
+        var error = Assert.Throws<BuildException>(() => RequirementChecks.EnsureValid(new() { List = [], Heat = [heat] }));
+        Assert.Contains("The heat on the region \"a\" can't be used", error.Message);
+        RequirementChecks.EnsureValid(new() { List = [], Heat = [new HeatEntry { Region = "a", Watts = -5 }] });
+    }
+
+    [Fact]
     public async Task A_part_that_lost_a_hole_fails()
     {
         // A plate with a 6 mm hole, made as a model makes it.
@@ -368,8 +396,9 @@ public class RequirementTests
         public PartSize Measure() => throw new NotSupportedException();
         public IReadOnlyList<PartPiece> FindPieces() =>
             pieces ? throw new PartException("Part of the surface is inside out.") : [new(1000, Vector3.Zero, new(10))];
-        public IReadOnlyList<ThinPlace> FindThinWalls(double limitMm, CancellationToken cancel = default) => throw new PartException("The part is too large to search.");
-        public IReadOnlyList<ThinPlace> FindNarrowGaps(double limitMm, CancellationToken cancel = default) => [];
+        public IReadOnlyList<ThinPlace> FindThinWalls(double limitMm, CancellationToken cancel = default, MarkedSurface? region = null) => throw new PartException("The part is too large to search.");
+        public IReadOnlyList<ThinPlace> FindNarrowGaps(double limitMm, CancellationToken cancel = default, MarkedSurface? region = null) => [];
+        public MarkedSurface FindMarked(string vdbPath, string name) => throw new NotSupportedException();
         public IReadOnlyList<RoundHole> FindRoundHoles(double fromMm, double toMm) => [];
         public IReadOnlyList<Geometry.Overhang> FindOverhangs(double limitDegrees, Vector3 up, double bridgeMm = 0) => throw new PartException("The part is too large to search.");
         public IReadOnlyList<PartPiece> FindSealedVoids() => throw new PartException("The part is too large to search.");

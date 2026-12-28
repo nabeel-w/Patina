@@ -138,18 +138,18 @@ An external agent also has its own tools, such as a shell, which run under that 
 
 ### Approving requirements
 
-**Built**, as a command, and as a screen in the [terminal app](#watching-a-project).
+**Built**, in the review of the [desktop app](../apps/desktop/README.md), for now ([decision 36](decisions.md)). `patina review` and the review in the [terminal app](#watching-a-project) show the same changes, but can only reject or skip them.
 
 ```sh
 bun run patina review --project /path/to/project
 ```
 
-It shows each waiting proposal: the reason, the whole file, and every change. Those that affect whether a part passes are marked ▲ stricter, ▼ looser or ? unclear. You answer approve, reject or skip. Every decision is kept in `requirements-history.jsonl`.
+Each waiting proposal shows the reason, the whole file, and every change. Those that affect whether a part passes are marked ▲ stricter, ▼ looser or ? unclear. In the window you press Approve, Reject or Skip. Every decision is kept in `requirements-history.jsonl`.
 
-- **It needs a person at a terminal.** Started from an agent's shell, it shows the proposals and decides nothing.
+- **Only the window approves.** When you press Approve, the window asks its own core what approving would write, which writes nothing, and writes it itself. No Patina command, `patina serve` message or agent tool approves, so an agent can no longer approve by running `patina review` in a terminal it imitates, which it could before ([#205](https://github.com/nabeel-w/Patina/issues/205)).
 - **You approve what you saw.** If a proposal changed after it was shown, or `requirements.yaml` changed after it was made, approving it is refused.
-- **A change made outside Patina waits for you too.** If `requirements.yaml` isn't the file you last approved, because you or an agent edited it, `patina review` shows it first, and you approve it or undo it yourself. Until then the `check` tool refuses to check against it, no version can pass with it, and no proposal can be approved on top of it.
-- **This stops accidents, not every trick.** An agent that you let run any command could imitate a terminal, or edit `requirements-history.jsonl` to fake an approval. Patina can't tell that apart from your own approval. `patina connect claude` tells Claude to do neither, and you should not allow it to.
+- **A change made outside Patina waits for you too.** If `requirements.yaml` isn't the file you last approved, because you or an agent edited it, the review shows it first, and you approve it in the window or undo it yourself. Until then the `check` tool refuses to check against it, no version can pass with it, and no proposal can be approved on top of it.
+- **This still stops accidents, not every trick.** A program that you let run as you can still write `requirements.yaml` and `requirements-history.jsonl` itself to fake an approval, or press Approve for you: on Linux any program can, and on macOS one that you gave Accessibility permission can. Patina can't tell that apart from your own approval. Stopping that would need something an agent can't use, such as a key that only Patina can use and Touch ID or a password for each approval, which isn't built ([#205](https://github.com/nabeel-w/Patina/issues/205)). `patina connect claude` tells Claude to do none of these, and you should not allow it to.
 
 ### Watching a project
 
@@ -159,7 +159,7 @@ It shows each waiting proposal: the reason, the whole file, and every change. Th
 bun run patina watch --project /path/to/project
 ```
 
-It shows the requirements with the latest results, and the saved versions, and looks for changes every second. `patina chat` shows the same beside the conversation. When an agent proposes a change, the bottom line says so. Ctrl+R opens it, and you type `approve`, `reject` or `skip`. The rules are the same as for `patina review`. The screen never opens by itself, so what you type for an agent can't answer it.
+It shows the requirements with the latest results, and the saved versions, and looks for changes every second. `patina chat` shows the same beside the conversation. When an agent proposes a change, the bottom line says so. Ctrl+R opens it, and you type `reject` or `skip`, or approve it in the desktop app. The rules are the same as for `patina review`. The screen never opens by itself, so what you type for an agent can't answer it.
 
 - **Results belong to one part.** If the model, a parameter or the requirements changed since the latest check, the panel says "Out of date" and shows no pass.
 - **The latest check is not a saved version.** Its results are kept in `.patina/last-check.json`, only to be shown. An agent that can edit files could fake that file. Saving a version never reads it: `patina save` builds the part and checks it again.
@@ -258,7 +258,7 @@ bun run patina keys remove anthropic
 - **Picking the model.** Without `--model`, the app lists the models Ollama has, the cloud models for each key added with `patina keys set`, with their prices where Patina knows them, and your ChatGPT plan once you're signed in. `/model` or Ctrl+O changes the model during a conversation, which carries on as `--resume` does. The next conversation starts with the model picked last. That is kept with the keys, not in the project, because a project can come from someone else and must not choose where messages go. Lines of text (`--plain`) still need `--model`.
 - **The same tools as other agents.** It uses Patina's own MCP server, in the same process, so every rule that the tools enforce holds.
 - **Code decides when to stop**, as [the loop](#the-loop) describes. The limits are in [packages/agent](../packages/agent/README.md).
-- **You approve requirements** by typing `/review`, or with Ctrl+R in the app. The model can't do either.
+- **You approve requirements** in the desktop app. `/review`, or Ctrl+R in the app, shows them, to reject or skip. The model can do none of these.
 - **Type `/concerns`** for a [second look at the design](#a-second-look-at-the-design). It is only the model's opinion.
 - **Conversations are saved** in `.patina/session.db`, which Git ignores, and can be resumed.
 - **Before it starts, it says where the model runs.** With a server on this computer, nothing leaves it. With any other address, your messages, the model code, results and requirements go there.

@@ -21,20 +21,32 @@ internal static partial class Measurement
     // Of the time that is left. A simulation that takes longer is inconclusive, and the other results are kept.
     private const double SimulationShare = 0.8;
 
-    private sealed record Job(string VdbPath, string? RegionsPath, string StlPath, float VoxelSizeMm, MaxSize MaxSize, Requirements? Requirements, double SimulationSeconds, double MemoryMb);
+    private sealed record Job(string VdbPath, string? RegionsPath, string StlPath, float VoxelSizeMm, MaxSize MaxSize, Requirements? Requirements, double SimulationSeconds, double MemoryMb, bool KeepFields);
 
     private sealed record Reply(
         double VolumeMm3, Bounds? Bounds, IReadOnlyList<Region> Regions, IReadOnlyList<RequirementResult> Checks, string? Error, string? RegionError = null,
-        IReadOnlyList<FieldFile>? Fields = null);
+        IReadOnlyList<FieldFile>? Fields = null, IReadOnlyCollection<SimulationRun>? Simulations = null, TemperatureFile? Temperatures = null,
+        HeatSimulation? Heat = null);
+
+    /// <summary>What measuring found.</summary>
+    /// <param name="Simulations">Their paths are names of files beside part.stl.</param>
+    public sealed record Found(
+        double VolumeMm3, Bounds Bounds, IReadOnlyList<Region> Regions, IReadOnlyList<RequirementResult> Checks, IReadOnlyList<FieldFile> Fields,
+        IReadOnlyList<SimulationRun> Simulations, TemperatureFile? Temperatures = null, HeatSimulation? Heat = null);
 
     /// <summary>A stress field written beside part.stl. Its name is made here, never from a load's name.</summary>
     public sealed record FieldFile(string Load, string FileName, int Triangles, double HighestMpa);
 
-    public static async Task<(double VolumeMm3, Bounds Bounds, IReadOnlyList<Region> Regions, IReadOnlyList<RequirementResult> Checks, IReadOnlyList<FieldFile> Fields)> Run(
+    /// <summary>The temperatures written beside part.stl, always as <see cref="TemperatureName"/>.</summary>
+    public sealed record TemperatureFile(int Triangles, double LowestCelsius, double HighestCelsius);
+
+    public const string TemperatureName = "temperature.bin";
+
+    public static async Task<Found> Run(
         ChildProcess programs, string vdbPath, string? regionsPath, string stlPath, float voxelSizeMm, MaxSize maxSize, Requirements? requirements,
-        double secondsLeft, double memoryMb, CancellationToken cancel)
+        double secondsLeft, double memoryMb, bool keepFields, CancellationToken cancel)
     {
-        var job = JsonSerializer.Serialize(new Job(vdbPath, regionsPath, stlPath, voxelSizeMm, maxSize, requirements, secondsLeft * SimulationShare, memoryMb), Wire.Options);
+        var job = JsonSerializer.Serialize(new Job(vdbPath, regionsPath, stlPath, voxelSizeMm, maxSize, requirements, secondsLeft * SimulationShare, memoryMb, keepFields), Wire.Options);
         var folder = Path.GetDirectoryName(stlPath)!;
         var result = await programs.Run("patina-worker", [Command], job, folder, regionsPath is null ? [vdbPath] : [vdbPath, regionsPath], cancel);
         if (result.OutOfMemory || result.ExitCode == RunnerExitCodes.OutOfMemory)
@@ -52,7 +64,10 @@ internal static partial class Measurement
             throw new BuildException(FailureKind.MissingRegion, reply.RegionError);
         // Only names this code makes, and only files that are there, so that nothing outside the folder can be named.
         var fields = (reply.Fields ?? []).Where(it => FieldName().IsMatch(it.FileName) && File.Exists(Path.Combine(folder, it.FileName))).ToList();
-        return (reply.VolumeMm3, reply.Bounds, reply.Regions, reply.Checks, fields);
+        var simulations = (reply.Simulations ?? []).Select(it => it.VdbPath is { } name && SimulationName().IsMatch(name) && File.Exists(Path.Combine(folder, name))
+            ? it : it with { VdbPath = null });
+        var temperatures = reply.Temperatures is not null && File.Exists(Path.Combine(folder, TemperatureName)) ? reply.Temperatures : null;
+        return new Found(reply.VolumeMm3, reply.Bounds, reply.Regions, reply.Checks, fields, [.. simulations], temperatures, reply.Heat);
     }
 
     /// <summary>What the second copy does.</summary>
@@ -73,12 +88,17 @@ internal static partial class Measurement
             // hide the real reason.
             var fits = SizeLimit.Fits(job.MaxSize, bounds, job.VoxelSizeMm);
             var regions = fits && job.RegionsPath is not null ? part.FindRegions(job.RegionsPath) : [];
-            using var simulation = new Simulation(part, job.RegionsPath, new SimulationLimits(TimeSpan.FromSeconds(job.SimulationSeconds) - clock.Elapsed, job.MemoryMb));
+            using var simulation = new Simulation(
+                part, job.RegionsPath, new SimulationLimits(TimeSpan.FromSeconds(job.SimulationSeconds) - clock.Elapsed, job.MemoryMb),
+                job.KeepFields ? Path.GetDirectoryName(job.StlPath) : null);
             // Checks can take much longer than this, and a load on nothing would leave their results without meaning.
             var regionError = fits ? RegionProblems.Find(regions, job.Requirements?.Regions ?? []) : null;
-            var checks = fits && regionError is null ? RequirementChecks.Run(part, size, job.Requirements, simulation) : [];
+            var checks = fits && regionError is null ? RequirementChecks.Run(part, size, job.Requirements, simulation, job.RegionsPath) : [];
             part.SaveStl(job.StlPath);
-            reply = new Reply(size.VolumeMm3, bounds, [.. regions.Select(Region)], checks, null, regionError, WriteFields(simulation, Path.GetDirectoryName(job.StlPath)!));
+            var folder = Path.GetDirectoryName(job.StlPath)!;
+            reply = new Reply(
+                size.VolumeMm3, bounds, [.. regions.Select(Region)], checks, null, regionError, WriteFields(simulation, folder), simulation.Runs,
+                WriteTemperatures(simulation, folder), simulation.Heat);
         }
         catch (PartException error)
         {
@@ -105,8 +125,19 @@ internal static partial class Measurement
         return written;
     }
 
+    private static TemperatureFile? WriteTemperatures(Simulation simulation, string folder)
+    {
+        if (simulation.Temperatures is not { } field)
+            return null;
+        File.WriteAllBytes(Path.Combine(folder, TemperatureName), field.ToBytes());
+        return new TemperatureFile(field.Celsius.Length, field.LowestCelsius, field.HighestCelsius);
+    }
+
     [System.Text.RegularExpressions.GeneratedRegex("^stress-[0-9]{1,3}\\.bin$")]
     internal static partial System.Text.RegularExpressions.Regex FieldName();
+
+    [System.Text.RegularExpressions.GeneratedRegex("^simulation-[0-9]{1,3}\\.vdb$")]
+    private static partial System.Text.RegularExpressions.Regex SimulationName();
 
     // Work that is spread over several threads wraps its errors.
     private static bool IsOutOfMemory(Exception error) =>

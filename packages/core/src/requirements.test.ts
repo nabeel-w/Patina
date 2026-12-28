@@ -59,6 +59,28 @@ requirements:
   });
 });
 
+test("the heat goes to the worker in °C, W and W/(m² K), with its regions", () => {
+  const text = `material: alsi10mg-lpbf-as-built
+heat:
+  - { region: heater, heat_flow: 0.5, unit: kW }
+  - { region: base, temperature: 300, unit: K }
+  - { region: fins, convection: 25, unit: W/(m^2*K), fluid: 68, fluid_unit: degF }
+requirements:
+  - { check: max_temperature, max: 80, unit: degC, region: tip }
+`;
+  const asked = requirementsFrom(text, "requirements.yaml");
+  expect(asked?.list).toEqual([{ check: "max_temperature", max: [80], region: "tip" }]);
+  expect(asked?.heat?.[0]).toEqual({ region: "heater", watts: 500 });
+  expect(asked?.heat?.[1]?.celsius).toBeCloseTo(26.85, 10);
+  expect(asked?.heat?.[2]?.convection?.wattsPerM2K).toBe(25);
+  expect(asked?.heat?.[2]?.convection?.fluidCelsius).toBeCloseTo(20, 10);
+  expect(asked?.regions).toEqual(["heater", "base", "fins", "tip"]);
+  // A file without heat sends none.
+  expect(requirementsFrom("requirements:\n  - { check: single_body }\n", "requirements.yaml")).not.toHaveProperty(
+    "heat",
+  );
+});
+
 test("a file with nothing in it asks for nothing", () => {
   for (const text of ["", "\n \n", "# nothing yet\r\n\n  # later\n"])
     expect(requirementsFrom(text, "requirements.yaml")).toBeUndefined();

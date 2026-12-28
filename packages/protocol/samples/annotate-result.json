@@ -1,0 +1,11 @@
+{
+  "envelope": "Response",
+  "body": "AnnotateResult",
+  "message": {
+    "jsonrpc": "2.0",
+    "id": 5,
+    "result": {
+      "vdbPath": "/tmp/patina-export/part.vdb"
+    }
+  }
+}

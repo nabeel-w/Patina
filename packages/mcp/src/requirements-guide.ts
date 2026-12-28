@@ -16,6 +16,7 @@ export const BUILT_CHECKS = [
   "max_stress",
   "deflection",
   "stiffness",
+  "max_temperature",
 ];
 
 /** Also in packages/core/src/claude-skill.md. Tests read both with the real parser. */
@@ -59,10 +60,14 @@ function describeCheck(name: string): string {
   } else takes.push("no limit");
   if (check.flatStrips) takes.push("strip_mm (optional)", "bridge_mm (optional)");
   if (check.load === "required") takes.push("load");
-  const simulated = isSimulated(name);
-  if (check.region && simulated) takes.push("region (optional)");
-  const warning = check.region && !simulated ? " Don't give a region: Patina can't check only a part of it yet." : "";
-  return `- ${name}: ${check.description}. Takes ${takes.join(", ")}.${warning}`;
+  if (check.heat) takes.push("a heat list (see below)");
+  if (check.region) takes.push("region (optional)");
+  // A wall that a region leaves out isn't checked at all, so an agent has to know what it covers.
+  const reach =
+    check.region && !isSimulated(name)
+      ? ` With a region, only the ${name === "min_gap" ? "gaps directly in front of" : "walls directly behind"} its surface count.`
+      : "";
+  return `- ${name}: ${check.description}. Takes ${takes.join(", ")}.${reach}`;
 }
 
 export function requirementsGuide(materials: string[]): string {
@@ -82,6 +87,11 @@ export function requirementsGuide(materials: string[]): string {
     `- material is one of: ${materials.join(", ")}.`,
     "- size is along the model's own x, y and z, so model the part the same way round.",
     "- Leave out loads and supports unless a requirement names a load. Loads always need a support.",
+    "- max_temperature needs a top-level heat list, with one entry per region and exactly one of: temperature (kept at",
+    "  it), heat_flow (heat going in, negative takes it out) or convection with fluid and fluid_unit (air or a liquid",
+    "  flowing past), such as { region: heater, heat_flow: 15, unit: W }, { region: base, temperature: 25, unit: degC }",
+    "  and { region: fins, convection: 25, unit: W/(m^2*K), fluid: 20, fluid_unit: degC }. At least one region needs a",
+    "  temperature or convection. Surfaces left out let no heat through. Leave heat out unless the user needs it.",
     "- Give a through_holes line for every size of round hole the user needs, such as screw holes. Leave room round the",
     "  size, such as 4.4 to 4.7 for 4.5 mm. The sizes of two lines can't overlap. It doesn't check where the holes",
     "  are, or blind holes, threads and slots, so list those under not_covered. A hole needs a straight wall of at",

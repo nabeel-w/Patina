@@ -33,7 +33,7 @@ async function patina(...args: string[]) {
 // Other systems have no sandbox yet, so nothing may run there.
 const onMac = test.if(process.platform === "darwin");
 
-/** Writes requirements.yaml and approves it, as the user would with "patina review". */
+/** Writes requirements.yaml and approves it, as the user would in the desktop app. */
 async function approve(project: string, text: string) {
   await Bun.write(join(project, "requirements.yaml"), text);
   const result = await new RequirementsStore(project).approveAsIs({
@@ -71,9 +71,21 @@ onMac(
     const rebuilt = await patina("rebuild", "1");
     expect(rebuilt.code).toBe(0);
     expect(rebuilt.output).toContain("is identical");
-    expect(rebuilt.output).toContain("have been replaced");
+    expect(rebuilt.output).toContain("Replaced, because missing or damaged: its saved voxels.");
     expect((await patina("rebuild", "1")).output).toBe("Version 1 was rebuilt, and is identical.\n");
     expect(await Bun.file(join(folder, "versions/0001/part.vdb")).exists()).toBe(true);
+
+    for (const format of ["3mf", "vdb", "stl"]) {
+      const exported = await patina("export", "1", "--format", format);
+      expect(exported.code).toBe(0);
+      expect(exported.output).toContain("Not passed. There are no requirements, so nothing can pass.");
+      expect(exported.output.includes("no room for")).toBe(format === "stl");
+      expect(exported.output).not.toContain("needs a sandbox");
+      expect(Bun.file(join(folder, `Bracket-v1.${format}`)).size).toBeGreaterThan(10_000);
+    }
+    // PicoGK wrote these beside the voxels.
+    const voxels = await Bun.file(join(folder, "Bracket-v1.vdb")).bytes();
+    expect(Buffer.from(voxels).includes("patina_verdict")).toBe(true);
   },
   90_000,
 );
@@ -199,6 +211,50 @@ onMac(
     expect(voxelSizeMm).toBe(0.4);
     expect(checks).toMatchObject([{ outcome: "pass", voxelSizeMm: 0.4 }]);
     expect((await patina("rebuild", "1", "--project", project)).output).toContain("is identical");
+  },
+  90_000,
+);
+
+// A bar that is held at one end and pulled at the other.
+const BAR = `using System.Numerics;
+using Patina.Sdk;
+using PicoGK;
+
+[MaxSize(60, 10, 10)]
+public sealed class Bar : IDesign
+{
+    public Regions Regions { get; } = new();
+
+    public Voxels Build(Library lib)
+    {
+        var bar = new Plate(new(0, 0, 0), new(60, 10, 10));
+        Regions.Mark("root", bar.Face(lib, -Vector3.UnitX));
+        Regions.Mark("tip", bar.Face(lib, Vector3.UnitX));
+        return bar.Build(lib);
+    }
+}
+`;
+
+onMac(
+  "keeps the stress and movement of a simulated load with the version",
+  async () => {
+    const project = join(temporary, "bar");
+    await Bun.write(join(project, "model/Bar.cs"), BAR);
+    await approve(
+      project,
+      "material: ti-6al-4v-lpbf-as-built\nrequirements:\n  - { check: deflection, max: 1, unit: mm, load: pull }\n" +
+        "loads:\n  - { name: pull, region: tip, force: [5000, 0, 0], unit: N }\nsupports:\n  - { region: root, fixed: all }\n",
+    );
+
+    expect((await patina("save", "--project", project, "--voxel", "1")).code).toBe(0);
+    const { checks, simulations } = await Bun.file(join(project, "versions/0001/results.json")).json();
+    expect(checks).toMatchObject([{ outcome: "inconclusive", unit: "mm" }]);
+    expect(simulations).toMatchObject([
+      { load: "pull", voxelSizeMm: 1, comparedWithMm: 2, movementMm: { region: "tip" }, file: "load-1.vdb" },
+    ]);
+    expect(simulations[0].movementMm.value).toBe(checks[0].values[0]);
+    // The part, and two fields for each of its 6,000 voxels.
+    expect(Bun.file(join(project, "versions/0001/simulation/load-1.vdb")).size).toBeGreaterThan(50_000);
   },
   90_000,
 );

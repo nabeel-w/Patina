@@ -15,15 +15,21 @@ namespace Patina.Worker;
 internal static class RequirementChecks
 {
     /// <summary>How many numbers each limit of a check has. Zero means that the check doesn't use that limit.</summary>
-    private sealed record Limits(int Min, int Max, bool Either = false, bool Counted = false, bool FlatStrips = false, bool Load = false, bool Region = false);
+    private sealed record Limits(int Min, int Max, bool Either = false, bool Counted = false, bool FlatStrips = false, bool Load = false, bool Region = false, bool Heat = false)
+    {
+        public bool Simulated => Load || Heat;
+    }
+
+    // The coldest a temperature limit could be, in °C.
+    private const double AbsoluteZeroCelsius = -273.15;
 
     private static readonly Dictionary<string, Limits> Built = new()
     {
         ["mass"] = new(1, 1, Either: true),
         ["size"] = new(0, 3),
         ["single_body"] = new(0, 0),
-        ["min_wall"] = new(1, 0),
-        ["min_gap"] = new(1, 0),
+        ["min_wall"] = new(1, 0, Region: true),
+        ["min_gap"] = new(1, 0, Region: true),
         ["through_holes"] = new(1, 1, Counted: true),
         ["overhang_angle"] = new(1, 0, FlatStrips: true),
         ["trapped_powder"] = new(0, 0),
@@ -31,7 +37,10 @@ internal static class RequirementChecks
         ["max_stress"] = new(0, 1, Load: true, Region: true),
         ["deflection"] = new(0, 1, Load: true, Region: true),
         ["stiffness"] = new(1, 0, Load: true),
+        ["max_temperature"] = new(0, 1, Region: true, Heat: true),
     };
+
+    private static bool IsSimulated(Requirement it) => Built.TryGetValue(it.Check, out var limits) && limits.Simulated;
 
     /// <summary>
     /// Refuses a limit that its check would ignore, or can't use, before anything is built. The core has already read the
@@ -39,6 +48,17 @@ internal static class RequirementChecks
     /// </summary>
     public static void EnsureValid(Requirements? requirements)
     {
+        foreach (var it in requirements?.Heat ?? [])
+        {
+            var given = new[] { it.Celsius is not null, it.Watts is not null, it.Convection is not null }.Count(isSet => isSet);
+            var usable = given == 1 && (it.Celsius is not { } celsius || IsTemperature(celsius))
+                && (it.Watts is not { } watts || (double.IsFinite(watts) && watts != 0))
+                && (it.Convection is not { } convection || (double.IsFinite(convection.WattsPerM2K) && convection.WattsPerM2K > 0 && IsTemperature(convection.FluidCelsius)));
+            if (!usable)
+                throw new BuildException(FailureKind.InvalidParameter,
+                    $"The heat on the region \"{it.Region}\" can't be used: it needs exactly one of a temperature above absolute zero, a heat " +
+                    "flow that isn't zero, and convection with a coefficient over zero. Correct it in requirements.yaml and try again.");
+        }
         foreach (var it in requirements?.List ?? [])
         {
             if (Built.TryGetValue(it.Check, out var limits) && !Fits(it, limits))
@@ -52,13 +72,17 @@ internal static class RequirementChecks
 
     private static bool Fits(Requirement it, Limits limits)
     {
+        // A temperature can be below zero, but not below absolute zero.
+        bool Usable(double value) => float.IsFinite((float)value) && (limits.Heat ? value > AbsoluteZeroCelsius : (float)value > 0); // Sizes are compared in single precision.
         bool Matches(IReadOnlyList<double>? given, int count) =>
-            given is null ? count == 0 || limits.Either : given.Count == count && given.All(value => float.IsFinite((float)value) && (float)value > 0); // Sizes are compared in single precision.
+            given is null ? count == 0 || limits.Either : given.Count == count && given.All(Usable);
         return it.Load is not null == limits.Load && Matches(it.Min, limits.Min) && Matches(it.Max, limits.Max)
             && !(limits.Either && it.Min is null && it.Max is null)
             && (limits.Counted ? it.Count >= 1 && (float)it.Min![0] < (float)it.Max![0] : it.Count is null)
             && (limits.FlatStrips ? it.Min![0] <= 90 && IsWidth(it.StripMm) && IsWidth(it.BridgeMm) && it.BridgeMm >= it.StripMm : it.StripMm is null && it.BridgeMm is null);
     }
+
+    private static bool IsTemperature(double celsius) => double.IsFinite(celsius) && celsius > AbsoluteZeroCelsius;
 
     // Never filled in here: the core always gives both, so that the result says which widths were used.
     // A bridge is a flat strip too, so allowing less for bridges would say something that the check doesn't do.
@@ -66,7 +90,8 @@ internal static class RequirementChecks
 
     /// <summary>One result for each requirement, in the same order.</summary>
     /// <param name="simulation">For the checks that need one. It does nothing until one asks for a load.</param>
-    public static IReadOnlyList<RequirementResult> Run(IPrintablePart part, PartSize size, Requirements? requirements, Simulation? simulation = null)
+    /// <param name="regionsPath">The regions that the model saved, or null if it marked none.</param>
+    public static IReadOnlyList<RequirementResult> Run(IPrintablePart part, PartSize size, Requirements? requirements, Simulation? simulation = null, string? regionsPath = null)
     {
         if (requirements is not { List.Count: > 0 })
             return [];
@@ -84,21 +109,24 @@ internal static class RequirementChecks
 
         // Simulations go last. They stop when most of the time is used, so the other checks still get theirs. Those of one load
         // follow each other, so that only one has to be kept.
+        var marked = new Dictionary<string, MarkedSurface>(); // A wall and a gap often ask for the same one.
         var results = new RequirementResult[requirements.List.Count];
-        foreach (var (index, it) in requirements.List.Index().OrderBy(it => it.Item.Load is not null).ThenBy(it => it.Item.Load, StringComparer.Ordinal))
+        // The heat goes after the loads, so that only one simulation is kept at a time.
+        foreach (var (index, it) in requirements.List.Index().OrderBy(it => IsSimulated(it.Item)).ThenBy(it => it.Item.Load is null).ThenBy(it => it.Item.Load, StringComparer.Ordinal))
             results[index] = Result(it);
+        simulation?.SaveFields();
         return results;
 
         // Then the part is built again, and that needs the time more. The core doesn't do it if something failed.
         string? FinerFirst()
         {
-            var others = results.Where(it => it is not null && it.Requirement.Load is null).ToList();
+            var others = results.Where(it => it is not null && !IsSimulated(it.Requirement)).ToList();
             return others.Any(it => it.Outcome == Outcome.Fail) ? null : others.FirstOrDefault(it => it.FinerVoxelSizeMm is not null)?.Requirement.Check;
         }
 
         RequirementResult Result(Requirement it)
         {
-            if (!Built.TryGetValue(it.Check, out var limits) || (limits.Load && simulation is null))
+            if (!Built.TryGetValue(it.Check, out var limits) || (limits.Simulated && simulation is null))
                 return Unanswered(it, Outcome.NotChecked, $"Patina can't check {it.Check} yet.");
             if (it.Region is not null && !limits.Region)
                 return Unanswered(it, Outcome.NotChecked, $"Patina can't check {it.Check} in one region yet. Leave out the region to check the whole part.");
@@ -106,18 +134,29 @@ internal static class RequirementChecks
                 return Unanswered(it, Outcome.Inconclusive, damaged);
             if (it.Check == "mass" && requirements.Material is null)
                 return Unanswered(it, Outcome.Inconclusive, "requirements.yaml names no material, so the density isn't known. Add one, such as \"material: alsi10mg-lpbf-as-built\".");
-            if (limits.Load && FinerFirst() is { } other)
+            if (limits.Simulated && FinerFirst() is { } other)
                 return Unanswered(it, Outcome.Inconclusive, $"Not simulated, because {other} needs smaller voxels first.");
             try
             {
-                return Answer(it, limits.Load
+                return Answer(it, limits.Heat
+                    ? SimulatedHeat(it, part, simulation!, requirements)
+                    : limits.Load
                     ? Simulated(it, part, simulation!, requirements)
-                    : Check(it, part, size, pieces, requirements.Material));
+                    : Check(it, part, size, pieces, requirements.Material, Marked(it.Region)));
             }
             catch (PartException error)
             {
                 return Unanswered(it, Outcome.Inconclusive, error.Message);
             }
+        }
+
+        MarkedSurface? Marked(string? name)
+        {
+            if (name is null)
+                return null;
+            if (!marked.TryGetValue(name, out var found))
+                marked[name] = found = part.FindMarked(regionsPath ?? throw new PartException($"The model doesn't mark a region called {name}."), name);
+            return found;
         }
 
         RequirementResult Answer(Requirement it, CheckResult found) => new()
@@ -154,16 +193,17 @@ internal static class RequirementChecks
         };
     }
 
-    private static CheckResult Check(Requirement it, IPrintablePart part, PartSize size, IReadOnlyList<Piece> pieces, string? material)
+    private static CheckResult Check(Requirement it, IPrintablePart part, PartSize size, IReadOnlyList<Piece> pieces, string? material, MarkedSurface? marked)
     {
         double voxel = part.VoxelSizeMm;
+        var region = marked is null ? null : new CheckedRegion(marked.Name, marked.AreaMm2, marked.ClearAreaMm2);
         return it.Check switch
         {
             "mass" => PartChecks.Mass(size.VolumeMm3, voxel, MaterialList.Starter.Find(material!), it.Min?[0], it.Max?[0]),
             "size" => PartChecks.Size(size.MaxMm - size.MinMm, voxel, new Vector3((float)it.Max![0], (float)it.Max[1], (float)it.Max[2])),
             "single_body" => PartChecks.SingleBody(pieces, voxel),
-            "min_wall" => PartChecks.MinWall(limit => Places(part.FindThinWalls(limit)), voxel, it.Min![0]),
-            "min_gap" => PartChecks.MinGap(limit => Places(part.FindNarrowGaps(limit)), voxel, it.Min![0]),
+            "min_wall" => PartChecks.MinWall(limit => Places(part.FindThinWalls(limit, region: marked)), voxel, it.Min![0], region),
+            "min_gap" => PartChecks.MinGap(limit => Places(part.FindNarrowGaps(limit, region: marked)), voxel, it.Min![0], region),
             "through_holes" => HoleChecks.ThroughHoles(
                 (from, to) => [.. part.FindRoundHoles(from, to).Select(hole => new Checks.RoundHole(
                     hole.NarrowestMm, hole.WidestMm, hole.CentreMm, hole.Axis, hole.LengthMm, hole.StraightShare, hole.RoundDegrees, hole.OffRound,
@@ -232,25 +272,79 @@ internal static class RequirementChecks
         }
         catch (OperationCanceledException) when (simulation.Deadline.IsCancellationRequested)
         {
-            return SimulationChecks.NoAnswer(it.Check, "The simulation was stopped to stay within the time limit. Use larger voxels, or raise time_seconds in patina.yaml.");
+            return SimulationChecks.NoAnswer(it.Check, Simulation.OutOfTime);
+        }
+    }
+
+    private static CheckResult SimulatedHeat(Requirement it, IPrintablePart part, Simulation simulation, Requirements requirements)
+    {
+        if (requirements.Material is null || MaterialList.Starter.Find(requirements.Material) is not { } material)
+            return SimulationChecks.NoAnswer(it.Check, "requirements.yaml names no material that Patina knows, so how well it conducts heat isn't known. Add one, such as \"material: alsi10mg-lpbf-as-built\".");
+        if (material.ThermalConductivityWPerMmK is not { } perMm)
+            return SimulationChecks.NoAnswer(it.Check, $"{material.Name} has no thermal conductivity with a source, and Patina doesn't guess one. Ask the user whether another material would do.");
+        try
+        {
+            if (simulation.TooFine is { } tooFine)
+                return SimulationChecks.NoAnswer(it.Check, tooFine);
+            var solved = simulation.SolveHeat(requirements, perMm * 1000);
+            var patches = it.Region is null ? simulation.Surface : simulation.Region(it.Region).Patches;
+            var hottest = Hottest(patches, solved.Fine.Read(patches, simulation.Deadline), solved.Coarse?.Read(patches, simulation.Deadline), solved);
+            return SimulationChecks.MaxTemperature(new Checks.SimulatedHeat(Rounded(part.VoxelSizeMm), solved.Solver), hottest, it.Max![0]);
+        }
+        catch (SolverException error)
+        {
+            return SimulationChecks.NoAnswer(it.Check, error.Message);
+        }
+        catch (OperationCanceledException) when (simulation.Deadline.IsCancellationRequested)
+        {
+            return SimulationChecks.NoAnswer(it.Check, Simulation.OutOfTime);
+        }
+    }
+
+    /// <summary>The hottest of these patches, compared by how far each voxel size rises above the coldest given temperature.</summary>
+    /// <param name="fine">The temperature on each patch.</param>
+    /// <param name="coarse">The same with the larger voxels, or null if they gave no answer.</param>
+    internal static HottestTemperature Hottest(IReadOnlyList<SurfacePatch> patches, double[] fine, double[]? coarse, SolvedHeat solved)
+    {
+        // Heat taken out can cool the part below every given temperature. Its rise then counts from its coldest place, so
+        // that the two sizes are still compared by how much the temperature changes across the part.
+        var reference = Math.Min(solved.ReferenceCelsius, fine.Where(double.IsFinite).DefaultIfEmpty(solved.ReferenceCelsius).Min());
+        if (TemperatureReader.Peak(patches, fine) is not { } peak)
+            return new HottestTemperature(new TwoSizes(0, 0, default, 0), reference, 1);
+        return new HottestTemperature(Compare(), reference, peak.UnreadShare);
+
+        TwoSizes Compare()
+        {
+            var rise = peak.Celsius - reference;
+            TwoSizes No(string? why) => new(rise, null, peak.AtMm, 0, why);
+            if (coarse is null)
+                return No(solved.NotCompared);
+            if (TemperatureReader.Peak(patches, coarse) is not { } rough || rough.UnreadShare > SimulationChecks.MostUnread)
+                return No("The part is too thin for them to read its temperature everywhere.");
+            return TwoSizes.Compare(rise, rough.Celsius - reference, peak.AtMm, [.. fine.Select(t => t - reference)], [.. coarse.Select(t => t - reference)]);
         }
     }
 
     private static PeakStress Peak(SolvedLoad solved, IReadOnlyList<SurfacePatch> patches, Simulation simulation, Requirements requirements)
     {
-        var fine = solved.Fine.Read(patches, simulation.Deadline);
+        return Peak(patches, solved.Fine.Read(patches, simulation.Deadline), solved.Coarse?.Read(patches, simulation.Deadline), solved.NotCompared, simulation.Sharp(requirements));
+    }
+
+    /// <param name="fine">The stress on each patch.</param>
+    /// <param name="coarse">The same with the larger voxels, or null if they gave no answer.</param>
+    internal static PeakStress Peak(IReadOnlyList<SurfacePatch> patches, double[] fine, double[]? coarse, string? notCompared, SharpPlaces places)
+    {
         if (StressReader.Peak(patches, fine) is not { } peak)
             return new PeakStress(new TwoSizes(0, 0, default, 0), 1);
-        var sharp = simulation.Sharp(requirements).Find(patches, fine);
+        var sharp = places.Find(patches, fine);
         return new PeakStress(
             Compare(), peak.UnreadShare, sharp?.Why == Sharp.Corner ? sharp.Value.AtMm : null, sharp?.Why == Sharp.Support ? sharp.Value.AtMm : null);
 
         TwoSizes Compare()
         {
             TwoSizes No(string? why) => new(peak.VonMisesMPa, null, peak.AtMm, 0, why);
-            if (solved.Coarse is null)
-                return No(solved.NotCompared);
-            var coarse = solved.Coarse.Read(patches, simulation.Deadline);
+            if (coarse is null)
+                return No(notCompared);
             if (StressReader.Peak(patches, coarse) is not { } rough || rough.UnreadShare > SimulationChecks.MostUnread)
                 return No("The part is too thin for them to read its stress everywhere.");
             return TwoSizes.Compare(peak.VonMisesMPa, rough.VonMisesMPa, peak.AtMm, fine, coarse);
@@ -259,9 +353,15 @@ internal static class RequirementChecks
 
     private static Piece Piece(PartPiece it) => new(it.VolumeMm3, it.MinMm, it.MaxMm);
 
-    internal static List<Checks.ThinPlace> Places(IReadOnlyList<Geometry.ThinPlace> places) => [.. places.Select(it => new Checks.ThinPlace(
-        it.TypicalMm, it.NarrowMm, it.WideMm, it.PositionMm, it.MinMm, it.MaxMm, it.AreaMm2, it.IsParallel))];
+    internal static List<Checks.ThinPlace> Places(IReadOnlyList<Geometry.ThinPlace> places) => [.. places.Select(Place)];
+
+    private static Checks.ThinPlace Place(Geometry.ThinPlace it) => new(
+        it.TypicalMm, it.NarrowMm, it.WideMm, it.PositionMm, it.MinMm, it.MaxMm, it.AreaMm2, it.IsParallel)
+    {
+        Whole = it.Whole is null ? null : Place(it.Whole),
+        ClearAreaMm2 = it.ClearAreaMm2,
+    };
 
     // PicoGK keeps the size in single precision, where 0.2 is 0.200000003.
-    private static double Rounded(float voxelSizeMm) => double.Parse(voxelSizeMm.ToString("R", System.Globalization.CultureInfo.InvariantCulture), System.Globalization.CultureInfo.InvariantCulture);
+    internal static double Rounded(float voxelSizeMm) => double.Parse(voxelSizeMm.ToString("R", System.Globalization.CultureInfo.InvariantCulture), System.Globalization.CultureInfo.InvariantCulture);
 }

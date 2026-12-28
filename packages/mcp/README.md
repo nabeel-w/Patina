@@ -49,7 +49,7 @@ A successful reply ends with a suggested next step, and a refusal says what went
 ## Rules the tools enforce
 
 - They write only inside the project folder: `model/`, `params.json`, `.patina/proposals/`, `.patina/last-build.stl` and `.patina/last-build.json`. They refuse to read or write those, or `requirements.yaml`, through a link. Like `patina build`, a build also reads `patina.yaml` from the project or a folder above it, for its limits.
-- Requirements change only when the user approves a proposal, with [`patina review`](../../docs/agent.md#approving-requirements).
+- Requirements change only when the user approves a proposal, in [the desktop app](../../docs/agent.md#approving-requirements).
 - One build runs at a time.
 - Text from the model is cleaned of control characters before it is returned.
 

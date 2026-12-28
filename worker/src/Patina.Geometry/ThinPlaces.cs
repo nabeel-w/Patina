@@ -35,7 +35,8 @@ internal sealed class ThinPlaces(DistanceField field)
     // The last search, because a check looks at the same walls with two limits.
     private (Mesh Surface, bool Gaps, float Limit, float[] Widths, Vector3[] Middles, Facing[] Facings)? _last;
 
-    public IReadOnlyList<ThinPlace> Find(Mesh surface, float limit, bool gaps, CancellationToken cancel = default)
+    /// <param name="region">Leaves out what isn't in this region, but still says what each place is part of.</param>
+    public IReadOnlyList<ThinPlace> Find(Mesh surface, float limit, bool gaps, CancellationToken cancel = default, MarkedSurface? region = null)
     {
         // Nothing in the part is wider than the box around it, however large the limit is.
         limit = MathF.Min(limit, field.LongestMm);
@@ -95,8 +96,21 @@ internal sealed class ThinPlaces(DistanceField field)
             if (group.Count == 0)
                 continue; // Already part of an earlier place.
             var best = group.Max(i => facings[i]);
-            if (best != Facing.Around)
-                places.Add(Describe(group, best));
+            if (best == Facing.Around)
+                continue;
+            var whole = Describe(group, best);
+            if (region is null)
+            {
+                places.Add(whole);
+                continue;
+            }
+            // Grouped over the whole part first, because a sharp edge that a region cuts off could look like a wall.
+            var marked = group.Where(i => region.Places[i] != MarkedSurface.Place.Outside).ToList();
+            var bestMarked = marked.Count == 0 ? Facing.Around : marked.Max(i => facings[i]);
+            if (bestMarked == Facing.Around)
+                continue;
+            var clear = marked.Where(i => facings[i] == bestMarked && region.Places[i] == MarkedSurface.Place.Inside).Sum(Area);
+            places.Add(Describe(marked, bestMarked) with { Whole = whole, ClearAreaMm2 = clear });
         }
         return [.. places.OrderByDescending(place => place.AreaMm2)];
 
@@ -117,6 +131,12 @@ internal sealed class ThinPlaces(DistanceField field)
                 best == Facing.Parallel);
         }
 
+        double Area(int i)
+        {
+            surface.GetTriangle(i, out var a, out var b, out var c);
+            return Vector3.Cross(b - a, c - a).Length() / 2;
+        }
+
         // The width that this share of the area is below.
         double Share(List<int> group, double share, out double area)
         {
@@ -124,8 +144,7 @@ internal sealed class ThinPlaces(DistanceField field)
             area = 0;
             foreach (var i in group)
             {
-                surface.GetTriangle(i, out var a, out var b, out var c);
-                var size = Vector3.Cross(b - a, c - a).Length() / 2;
+                var size = Area(i);
                 bins[Math.Clamp((int)(widths[i] / limit * Bins), 0, Bins - 1)] += size;
                 area += size;
             }

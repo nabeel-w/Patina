@@ -22,7 +22,7 @@ const SIDE_BY_SIDE = LOGO_COLUMNS + 4 + 42;
 export const TAGLINE = "AI workbench for computational engineering";
 const KEYS: readonly [string, string][] = [
   ["Enter", "sends a message"],
-  ["/review", "shows what waits for your approval"],
+  ["/review", "shows what waits for you"],
   ["Ctrl+K", "lists every command"],
 ];
 

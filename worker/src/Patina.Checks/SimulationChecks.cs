@@ -85,16 +85,81 @@ public sealed record StressField(float[] VonMisesMPa, bool[] Unsure, double High
     /// The file an interface reads: for each triangle a 32-bit float, then for each a byte that is 1 where it is unsure, all
     /// little-endian.
     /// </summary>
-    public byte[] ToBytes()
+    public byte[] ToBytes() => FieldBytes.Of(VonMisesMPa, Unsure);
+}
+
+/// <summary>
+/// The temperature on every triangle of the part's surface, from the heat in requirements.yaml, for an interface to colour
+/// (#57). Only for showing: no result is decided by it.
+/// </summary>
+/// <param name="Celsius">For each triangle, in the order of the exported STL. Not a number where it can't be read.</param>
+/// <param name="Unsure">For each triangle, whether its temperature can't be trusted. See <see cref="Of"/>.</param>
+/// <param name="LowestCelsius">The lowest that could be read, or 0 if none could.</param>
+/// <param name="HighestCelsius">The highest that could be read, or 0 if none could.</param>
+public sealed record TemperatureField(float[] Celsius, bool[] Unsure, double LowestCelsius, double HighestCelsius)
+{
+    /// <summary>
+    /// Marks as unsure every triangle where the temperature can't be read, and every one that could become the hottest, where
+    /// the larger voxels gave none or they differ by more than <see cref="SimulationChecks.MostDifference"/> of the rise. A
+    /// temperature has no zero of its own, so the rise counts from <paramref name="referenceCelsius"/>.
+    /// </summary>
+    /// <param name="fine">On the voxels the part was built with.</param>
+    /// <param name="coarse">On voxels twice the size, or null if they gave no answer.</param>
+    /// <param name="referenceCelsius">The coldest temperature that requirements.yaml gives, of a region or a fluid.</param>
+    public static TemperatureField Of(IReadOnlyList<double> fine, IReadOnlyList<double>? coarse, double referenceCelsius)
     {
-        var bytes = new byte[VonMisesMPa.Length * 5];
-        for (var i = 0; i < VonMisesMPa.Length; i++)
+        if (coarse is not null && coarse.Count != fine.Count)
+            throw new ArgumentException("Both voxel sizes must be read on the same triangles.", nameof(coarse));
+        var read = fine.Where(double.IsFinite).ToList();
+        var (lowest, highest) = read.Count == 0 ? (0, 0) : (read.Min(), read.Max());
+        // As for the check: a part cooled below every given temperature counts from its coldest place.
+        referenceCelsius = read.Count == 0 ? referenceCelsius : Math.Min(referenceCelsius, lowest);
+        var rise = Math.Max(0, highest - referenceCelsius);
+        var values = new float[fine.Count];
+        var unsure = new bool[fine.Count];
+        for (var i = 0; i < fine.Count; i++)
         {
-            System.Buffers.Binary.BinaryPrimitives.WriteSingleLittleEndian(bytes.AsSpan(i * 4), VonMisesMPa[i]);
-            bytes[VonMisesMPa.Length * 4 + i] = Unsure[i] ? (byte)1 : (byte)0;
+            var value = fine[i];
+            values[i] = double.IsFinite(value) ? (float)value : float.NaN;
+            unsure[i] = !double.IsFinite(value) || (value - referenceCelsius >= rise * StressField.CouldBeHighest && (
+                coarse is null || !double.IsFinite(coarse[i]) || Math.Abs(value - coarse[i]) > rise * SimulationChecks.MostDifference));
+        }
+        return new TemperatureField(values, unsure, lowest, highest);
+    }
+
+    /// <inheritdoc cref="StressField.ToBytes"/>
+    public byte[] ToBytes() => FieldBytes.Of(Celsius, Unsure);
+}
+
+internal static class FieldBytes
+{
+    public static byte[] Of(float[] values, bool[] unsure)
+    {
+        var bytes = new byte[values.Length * 5];
+        for (var i = 0; i < values.Length; i++)
+        {
+            System.Buffers.Binary.BinaryPrimitives.WriteSingleLittleEndian(bytes.AsSpan(i * 4), values[i]);
+            bytes[values.Length * 4 + i] = unsure[i] ? (byte)1 : (byte)0;
         }
         return bytes;
     }
+}
+
+/// <summary>What the heat simulation found, in the units that checks use.</summary>
+/// <param name="VoxelSizeMm">The size of the smaller voxels it ran on. It also ran on voxels twice that size.</param>
+/// <param name="Solver">The name and version of the solver, for the report.</param>
+public sealed record SimulatedHeat(double VoxelSizeMm, string Solver);
+
+/// <summary>The highest temperature on the surface that a requirement asks about.</summary>
+/// <param name="RiseK">
+/// How much hotter than <paramref name="ReferenceCelsius"/> it is, from both voxel sizes. A temperature has no zero of its own, so
+/// the two are compared by how far they rise above the coldest temperature that requirements.yaml gives.
+/// </param>
+/// <param name="ReferenceCelsius">The coldest temperature that requirements.yaml gives, of a region or a fluid.</param>
+/// <param name="UnreadShare">The share of that surface that no solid voxel stands for.</param>
+public sealed record HottestTemperature(TwoSizes RiseK, double ReferenceCelsius, double UnreadShare)
+{
+    public double Celsius => ReferenceCelsius + RiseK.Fine;
 }
 
 /// <summary>The highest stress on the surface that a requirement asks about.</summary>
@@ -209,6 +274,44 @@ public static class SimulationChecks
     private static IReadOnlyList<CheckPlace> PlacesOf(SimulatedLoad on, Vector3 at) =>
         CheckResult.Listed([new CheckPlace(at, PlaceVoxels * on.VoxelSizeMm)], on.VoxelSizeMm);
 
+    public static CheckResult MaxTemperature(SimulatedHeat on, HottestTemperature hottest, double maxCelsius)
+    {
+        const string check = "max_temperature";
+        var method = $"Highest temperature on the surface, once it no longer changes. {Method(on)}";
+        if (TemperatureNone(on, hottest) is { } doubt)
+            return Inconclusive(check, "degC", doubt, method);
+        return Inconclusive(check, "degC",
+            $"With the heat in requirements.yaml, the simulation gives a temperature of {Number(hottest.Celsius)} degC at {At(hottest.RiseK.PositionMm)}. " +
+            $"At most {Number(maxCelsius)} degC is asked for.{Why(on, hottest)}", method, hottest.Celsius) with
+        { Places = CheckResult.Listed([new CheckPlace(hottest.RiseK.PositionMm, PlaceVoxels * on.VoxelSizeMm)], on.VoxelSizeMm) };
+    }
+
+    /// <inheritdoc cref="StressDoubt"/>
+    public static string? TemperatureDoubt(SimulatedHeat on, HottestTemperature hottest, out bool usable)
+    {
+        var none = TemperatureNone(on, hottest);
+        usable = none is null;
+        return none ?? Reason(on, hottest);
+    }
+
+    private static string? TemperatureNone(SimulatedHeat on, HottestTemperature hottest) =>
+        hottest.UnreadShare > MostUnread
+            ? $"The temperature can't be read on {Number(hottest.UnreadShare * 100)}% of the surface, because the part is too thin there for {Number(on.VoxelSizeMm)} mm voxels. It needs smaller voxels, or a thicker part."
+            : double.IsFinite(hottest.Celsius + (hottest.RiseK.Coarse ?? 0) + hottest.RiseK.Difference) ? null : "The simulation gave no usable number. Build the part again.";
+
+    private static string Why(SimulatedHeat on, HottestTemperature hottest) => Reason(on, hottest) is { } reason ? $" {reason}{NotYet}" : NotTrusted;
+
+    private static string? Reason(SimulatedHeat on, HottestTemperature hottest) =>
+        hottest.RiseK.Coarse is not { } coarse
+            ? $"It couldn't be compared with {Number(on.VoxelSizeMm * 2)} mm voxels, to see how much it depends on them: {hottest.RiseK.NotCompared} Use {Number(on.VoxelSizeMm / 2)} mm voxels or smaller, so that the comparison uses these."
+            : hottest.RiseK.Difference <= MostDifference
+                ? null
+                : $"It depends too much on the voxels: with {Number(on.VoxelSizeMm * 2)} mm voxels it is {Number(hottest.ReferenceCelsius + coarse)} degC, and how much they " +
+                    $"rise above {Number(hottest.ReferenceCelsius)} degC differs by up to {Number(hottest.RiseK.Difference * 100)}%. At most {Number(MostDifference * 100)}% is allowed. Use {Number(on.VoxelSizeMm / 2)} mm voxels or smaller.";
+
+    private static string Method(SimulatedHeat on) =>
+        $"Steady heat conduction on voxels of {Number(on.VoxelSizeMm)} mm, compared with {Number(on.VoxelSizeMm * 2)} mm ({on.Solver}).";
+
     /// <summary>For a load without an answer, such as a part that isn't held.</summary>
     public static CheckResult NoAnswer(string check, string why) => Inconclusive(check, "", why, "Simulation on voxels");
 
@@ -224,23 +327,46 @@ public static class SimulationChecks
 
     private const string NotYet = " Even then the result stays inconclusive for now, because Patina's simulation is still being tested. Don't rely on this number.";
 
-    // What to do is said for the corner first: with smaller voxels alone, its stress would only grow.
-    private static string Why(SimulatedLoad on, PeakStress peak) =>
-        peak.CornerMm is { } corner
-            ? $" The stress can't be trusted: at {At(corner)} it is beside an inside corner that is sharp, or has a radius under about " +
-                $"{Number(LeastRadiusVoxels * on.VoxelSizeMm)} mm. There it keeps growing as voxels get smaller. Add a fillet, as large as fits. If there is one already, use smaller voxels.{NotYet}"
-            : peak.SupportMm is { } support
-                ? $" The stress can't be trusted: at {At(support)} it is at the edge of what a support holds. There it keeps growing as voxels get smaller, " +
-                    $"which a real screw or clamp wouldn't cause. Make the part stronger there, so that its highest stress is somewhere else.{NotYet}"
-                : Why(on, peak.MPa, "MPa");
+    /// <summary>
+    /// Why the highest stress can't be trusted, or null if nothing speaks against it. <paramref name="usable"/> is false if there
+    /// is no number to show at all.
+    /// </summary>
+    public static string? StressDoubt(SimulatedLoad on, PeakStress peak, out bool usable)
+    {
+        var none = Doubt(on, peak);
+        usable = none is null;
+        return none ?? Reason(on, peak);
+    }
 
-    private static string Why(SimulatedLoad on, TwoSizes found, string unit) =>
+    /// <inheritdoc cref="StressDoubt"/>
+    public static string? MovementDoubt(SimulatedLoad on, TwoSizes movedMm, out bool usable)
+    {
+        var none = Doubt(movedMm);
+        usable = none is null;
+        return none ?? Reason(on, movedMm, "mm");
+    }
+
+    private static string Why(SimulatedLoad on, PeakStress peak) => Reason(on, peak) is { } reason ? $" {reason}{NotYet}" : NotTrusted;
+
+    private static string Why(SimulatedLoad on, TwoSizes found, string unit) => Reason(on, found, unit) is { } reason ? $" {reason}{NotYet}" : NotTrusted;
+
+    // What to do is said for the corner first: with smaller voxels alone, its stress would only grow.
+    private static string? Reason(SimulatedLoad on, PeakStress peak) =>
+        peak.CornerMm is { } corner
+            ? $"The stress can't be trusted: at {At(corner)} it is beside an inside corner that is sharp, or has a radius under about " +
+                $"{Number(LeastRadiusVoxels * on.VoxelSizeMm)} mm. There it keeps growing as voxels get smaller. Add a fillet, as large as fits. If there is one already, use smaller voxels."
+            : peak.SupportMm is { } support
+                ? $"The stress can't be trusted: at {At(support)} it is at the edge of what a support holds. There it keeps growing as voxels get smaller, " +
+                    $"which a real screw or clamp wouldn't cause. Make the part stronger there, so that its highest stress is somewhere else."
+                : Reason(on, peak.MPa, "MPa");
+
+    private static string? Reason(SimulatedLoad on, TwoSizes found, string unit) =>
         found.Coarse is not { } coarse
-            ? $" It couldn't be compared with {Number(on.VoxelSizeMm * 2)} mm voxels, to see how much it depends on them: {found.NotCompared} Use {Number(on.VoxelSizeMm / 2)} mm voxels or smaller, so that the comparison uses these.{NotYet}"
+            ? $"It couldn't be compared with {Number(on.VoxelSizeMm * 2)} mm voxels, to see how much it depends on them: {found.NotCompared} Use {Number(on.VoxelSizeMm / 2)} mm voxels or smaller, so that the comparison uses these."
             : found.Difference <= MostDifference
-                ? NotTrusted
-                : $" It depends too much on the voxels: with {Number(on.VoxelSizeMm * 2)} mm voxels it is {Number(coarse)} {unit}, and they differ by up to " +
-                    $"{Number(found.Difference * 100)}%. At most {Number(MostDifference * 100)}% is allowed. Use {Number(on.VoxelSizeMm / 2)} mm voxels or smaller.{NotYet}";
+                ? null
+                : $"It depends too much on the voxels: with {Number(on.VoxelSizeMm * 2)} mm voxels it is {Number(coarse)} {unit}, and they differ by up to " +
+                    $"{Number(found.Difference * 100)}%. At most {Number(MostDifference * 100)}% is allowed. Use {Number(on.VoxelSizeMm / 2)} mm voxels or smaller.";
 
     /// <summary>
     /// Why the voxels are too large to simulate a part, or null if they aren't. Ask this first: a simulation can take minutes.

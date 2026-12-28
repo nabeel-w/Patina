@@ -18,7 +18,7 @@ Simulated checks run at [two voxel sizes](simulation.md#when-a-number-cant-be-tr
 
 **Built**, as `patina check` and as part of `patina save`. It works on a project folder, so for now only on macOS. Patina builds the model, and the same step that writes the STL runs each requirement in `requirements.yaml` on that part. The model can't reach this step.
 
-- **A requirement that Patina can't check yet is listed as "Not checked".** So is one limited to a region, unless it is [simulated](simulation.md#what-gets-evaluated). It never counts as a pass.
+- **A requirement that Patina can't check yet is listed as "Not checked".** It never counts as a pass.
 - **A region that `requirements.yaml` names has to be marked by the model.** Otherwise nothing is checked, and the error names what is missing. See [named regions](architecture.md#named-regions).
 - **`patina check` succeeds only if every requirement passed.** Otherwise its exit code is 1.
 - **If the surface is inside out, nothing passes,** not even mass, because the volume can't be trusted either.
@@ -43,7 +43,7 @@ This settles what the voxels hide, not what is truly at the limit. A 1.5 mm wall
 **Built**, as part of `patina save`. Code decides this when the version is saved, and keeps the verdict, with its reason, in `results.json`. A version passes only when all of these are true:
 
 - There is at least one requirement.
-- `requirements.yaml` is the file you last approved with `patina review`, or on the same screen in the terminal app.
+- `requirements.yaml` is the file you last approved, in the review of the desktop app ([decision 36](decisions.md)).
 - Every requirement passed. An inconclusive or not checked result is not a pass.
 - The check ran at 0.25 mm voxels or finer, the fine voxel size in [decision 23](decisions.md). Coarser sizes are for quick looks.
 
@@ -154,7 +154,25 @@ We tried it on random parts that were not used to choose these numbers, at 0.25 
 
 All of the parts in this table had at least 3 voxels across the limit. With 2 to 3, some features thinner than one voxel were missed, which is why such a result is never a pass.
 
-**What it doesn't cover**
+#### In one region
+
+**Built** (#170). A requirement can limit either check to one [named region](architecture.md#named-regions), such as a thicker wall behind a load face. Only the wall directly behind the region's surface counts, or the gap directly in front of it. Marking one side is enough.
+
+| Where the thin place is | Result |
+| --- | --- |
+| In the region, more than a voxel from its edge | As in the table above |
+| In the region, but only within about a voxel of its edge | Inconclusive, and Patina suggests smaller voxels |
+| Outside the region | It doesn't count |
+
+- **A thin wall that reaches less than about a voxel into the region can be missed.** The edge of a region is no more exact than that. If the voxel outside counted too, a region that ends where a thinner wall starts could never pass.
+- **A region that is all edge can't pass.** If hardly any of it is more than about a voxel from its edge, the result is inconclusive.
+- **More than a sliver has to be clear of the edge** for a fail: at least half the area of a square as wide as the wall is thick.
+- **Whether it is a wall or a sharp edge** is still judged on the whole place, because a piece of an edge can look like an even wall.
+- **The model marks the region, so an agent could shrink it.** The result therefore names the region and gives its area, and `patina compare` shows when the area changes.
+
+Tested at 0.5, 0.25 and 0.125 mm voxels on shapes with known widths. A region over the whole part gave the same results as no region.
+
+**What neither check covers**
 
 - **A wall too thin for the voxels** is missing from the part, so nothing can find it.
 - **A tiny sliver at a sharp edge** can be missed. In an earlier trial, 1 of 66 cut lattices passed.

@@ -2,7 +2,7 @@
 
 Reads, validates and approves `requirements.yaml`, the contract every design is measured against ([#19](https://github.com/nabeel-w/Patina/issues/19)).
 
-The `propose_requirements` tool in [packages/mcp](../mcp/README.md) uses it to save an agent's proposals. The user approves or rejects them with [`patina review`](../../docs/agent.md#approving-requirements), and later in the terminal app ([#39](https://github.com/nabeel-w/Patina/issues/39)) as well.
+The `propose_requirements` tool in [packages/mcp](../mcp/README.md) uses it to save an agent's proposals. The user approves them in the desktop app, and can reject them there or with [`patina review`](../../docs/agent.md#approving-requirements) and the terminal app. The window writes an approval itself, from the plan that `planApprove` and `planApproveAsIs` work out without writing.
 
 ## The file
 
@@ -49,16 +49,35 @@ not_covered:                      # optional
 | `max_stress` | `max` | stress | Yes | Yes |
 | `deflection` | `max` | length | Yes | Yes |
 | `stiffness` | `min` | stiffness | Yes | No |
+| `max_temperature` | `max`, above absolute zero | temperature | No, but needs `heat` | Yes |
 
 This is what the file accepts. `through_holes` needs all three numbers: at least `count` [round holes that go right through](../../docs/verification.md#through-holes), each between `min` and `max` wide. It can be listed again for another size, as long as the sizes don't overlap.
 
 `overhang_angle` can also say how wide a flat strip may still be, always in mm: `strip_mm` if something holds it up, and `bridge_mm` if it is held up on two opposite sides. Left out, they are 0.5 and 2. A bridge is a flat strip too, so `bridge_mm` can't be less than `strip_mm`. `strip_mm: 0` allows neither. See [overhangs](../../docs/verification.md#overhangs).
 
-**Only `mass`, `size`, `single_body`, `min_wall`, `min_gap`, `through_holes`, `overhang_angle` and `trapped_powder` can pass so far,** and only for the whole part, not one region. The last four are [simulated](../../docs/simulation.md#what-gets-evaluated), and always inconclusive for now. See [verification](../../docs/verification.md) and [simulation](../../docs/simulation.md) for when each is planned.
+**Only `mass`, `size`, `single_body`, `min_wall`, `min_gap`, `through_holes`, `overhang_angle` and `trapped_powder` can pass so far.** `min_wall` and `min_gap` can do so for [one region](../../docs/verification.md#in-one-region). The last five are [simulated](../../docs/simulation.md#what-gets-evaluated), and always inconclusive for now. See [verification](../../docs/verification.md) and [simulation](../../docs/simulation.md) for when each is planned.
+
+### Heat
+
+`max_temperature` needs a `heat` list, which says what happens to the heat at each region, all at once. Surfaces that aren't named let no heat through, like a part wrapped in insulation.
+
+```yaml
+material: alsi10mg-lpbf-as-built
+heat:
+  - { region: heater, heat_flow: 15, unit: W }        # heat going in, spread over the region. Negative takes it out
+  - { region: base, temperature: 25, unit: degC }     # kept at this temperature
+  - { region: fins, convection: 25, unit: W/(m^2*K), fluid: 20, fluid_unit: degC }   # air or a liquid flowing past
+requirements:
+  - { check: max_temperature, max: 80, unit: degC }
+```
+
+- Each region has exactly one of `temperature`, `heat_flow` and `convection`, and is listed once.
+- Something has to set the temperature: at least one region kept at a `temperature` or cooled by `convection`. Otherwise the part could be at any temperature.
+- Changes to the list are described like other changes. Less heat going in, or a colder place or fluid, is looser, and the opposite stricter. A changed heat transfer coefficient is unclear, because it cools the part with a cold fluid and heats it with a hot one. So is an entry added or removed, or one that changes kind, because it can warm one place and cool another.
 
 ### Units
 
-Values are converted to Patina's working units in one place, [`units.ts`](src/units.ts), using exact factors from NIST Special Publication 811.
+Values are converted to Patina's working units in one place, [`units.ts`](src/units.ts), using exact factors from NIST Special Publication 811. Temperatures are kept in °C, as the heat solver takes them, so K and °F are converted with an offset as well as a factor.
 
 | Dimension | Working unit | Also accepted |
 | --- | --- | --- |
@@ -68,6 +87,9 @@ Values are converted to Patina's working units in one place, [`units.ts`](src/un
 | Stress or pressure | MPa | Pa, kPa, N/mm^2, N/mm², GPa, bar, psi, ksi |
 | Angle | deg | rad |
 | Stiffness | N/mm | kN/mm, N/m, lbf/in |
+| Temperature | degC | °C, K, degF, °F |
+| Heat flow | W | mW, kW |
+| Heat transfer coefficient | W/(m^2*K) | W/(m²·K), W/m^2K, W/m²K |
 
 Units are case sensitive, so `Mpa` is an error that suggests `MPa`.
 

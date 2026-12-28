@@ -9,14 +9,17 @@ import {
   Bounds,
   type BuildParams,
   type BuildResult,
+  HeatSimulation,
   type InitializeResult,
   Parameter,
   Region,
   RequirementResult,
   type Requirements,
+  SimulationRun,
 } from "@patina/protocol";
 import { RequirementsStore } from "@patina/requirements";
 import { z } from "zod";
+import { keptTemperature } from "./kept-fields.ts";
 import { readLimits } from "./project.ts";
 import { buildUntilSure, type Refine, Untrusted } from "./refine.ts";
 import { compareRegions, type RegionChange } from "./regions.ts";
@@ -32,6 +35,18 @@ const Sha256 = z.string().regex(/^[0-9a-f]{64}$/);
 
 /** Only a plain file name. A project may come from someone else, and restoring writes to this path. */
 const ModelFile = z.string().regex(/^[^/\\:]+\.cs$/i, "it must be a plain file name that ends in .cs");
+
+/** A load's stress and movement, beside results.json. The name is made here, never from the load's. */
+const SIMULATION = "simulation";
+const simulationFile = (index: number) => `load-${index + 1}.vdb`;
+
+/** As the worker gave it, with the name of its file in the simulation folder instead of a path. */
+const KeptSimulation = SimulationRun.omit({ vdbPath: true }).extend({
+  file: z
+    .string()
+    .regex(/^load-[0-9]{1,3}\.vdb$/)
+    .optional(),
+});
 
 /** results.json. It has a result for each requirement, and says whether the version as a whole passed. */
 const Results = z.object({
@@ -56,6 +71,10 @@ const Results = z.object({
   voxelsSha256: Sha256,
   /** Empty if there were no requirements, or the version was saved before Patina ran checks. */
   checks: z.array(RequirementResult),
+  /** How each load was solved and what it did, or why it has no answer. Missing if nothing was simulated. */
+  simulations: z.array(KeptSimulation).optional(),
+  /** How the heat was solved and what it did, or why it has no answer. Missing if it wasn't simulated. */
+  heat: HeatSimulation.optional(),
   /**
    * Whether the version passed as a whole, worked out by verdictOf when it was saved. Missing in versions saved before
    * Patina decided this, which count as not passed.
@@ -77,8 +96,8 @@ export type SavedVersion = {
   hasVoxels: boolean;
 };
 
-/** What came out differently, which should be nothing, and whether missing or damaged voxels were replaced. */
-export type Rebuilt = { differences: string[]; voxelsReplaced: boolean };
+/** What came out differently, which should be nothing, and which missing or damaged files were replaced. */
+export type Rebuilt = { differences: string[]; replaced: ("voxels" | "surface")[] };
 
 export type UnreadableVersion = { number: number; problem: string };
 
@@ -124,6 +143,18 @@ async function sha256OfFile(path: string, skip: [number, number] = [0, 0]): Prom
 /** An OpenVDB file has a new random identifier each time it is written, in the 36 characters after its 21-byte header. */
 const hashOfVoxels = (path: string) => sha256OfFile(path, [21, 57]);
 
+const holdsVoxels = async (path: string, { voxelsSha256 }: Results) =>
+  existsSync(path) && (await hashOfVoxels(path)) === voxelsSha256;
+const holdsSurface = async (path: string, { surfaceSha256 }: Results) =>
+  existsSync(path) && (await sha256OfFile(path)) === surfaceSha256;
+
+/** Git doesn't keep these files, so a project that was cloned has none. */
+const notWhole = (number: number, what: "voxels" | "surface", isThere: boolean) =>
+  failed(
+    `Version ${number}'s ${what} ${what === "voxels" ? "are" : "is"} ${isThere ? "damaged" : "missing"}. Run ` +
+      `"patina rebuild ${number}" to make ${what === "voxels" ? "them" : "it"} again, then try once more.`,
+  );
+
 /** The fields are always in the order of the schema, so the same results give the same hash. */
 const hashResults = ({ resultsHash: _, ...rest }: Results) => sha256(JSON.stringify(rest));
 
@@ -149,6 +180,19 @@ async function replaceFile(path: string, data: string | Buffer): Promise<void> {
   try {
     await writeFile(fresh, data);
     await move(fresh, path);
+  } finally {
+    await remove(fresh);
+  }
+}
+
+/** Copies a finished file to where the user wants it, under another name first, so that nothing ever sees half of it. */
+export async function putInPlace(from: string, to: string): Promise<void> {
+  const fresh = `${to}.${randomUUID()}.tmp`;
+  try {
+    await copyFile(from, fresh);
+    await move(fresh, to);
+  } catch (error) {
+    throw failed(`${to} can't be written. ${messageOf(error)}`);
   } finally {
     await remove(fresh);
   }
@@ -274,13 +318,20 @@ export class ProjectVersions {
     },
     build: RunBuild,
   ): Promise<
-    Omit<BuildResult, "stlPath" | "vdbPath"> & { notCovered: string[] | undefined; requirementsSha256: string }
+    Omit<BuildResult, "stlPath" | "vdbPath"> & {
+      notCovered: string[] | undefined;
+      requirementsSha256: string;
+      requirements: Requirements;
+      picogkVersion: string;
+      workerVersion: string;
+    }
   > {
     await this.#refuseLinks();
     const model = await this.currentModel();
     const chosen = { ...(await this.currentParameters()), ...options.parameters };
     const requirements = await this.#requirements();
-    if (!requirements?.toCheck) {
+    const toCheck = requirements?.toCheck;
+    if (!toCheck) {
       throw failed(
         `There are no requirements in ${this.folder}, so there is nothing to check. Write them in requirements.yaml. ` +
           "packages/requirements/README.md describes the format.",
@@ -291,7 +342,7 @@ export class ProjectVersions {
       chosen,
       options.voxelSizeMm,
       build,
-      async ({ result }) => {
+      async ({ result, versions }) => {
         await options.keep?.(result, model.text);
         if (!options.signal?.aborted) await this.#keepLastCheck(result, model.text, requirements.text);
         const { stlPath: _, vdbPath: __, ...rest } = result;
@@ -299,9 +350,12 @@ export class ProjectVersions {
           ...rest,
           notCovered: notCoveredBy(requirements.text.toString("utf8")),
           requirementsSha256: sha256(requirements.text),
+          requirements: toCheck,
+          picogkVersion: versions.picogkVersion,
+          workerVersion: versions.workerVersion,
         };
       },
-      requirements.toCheck,
+      toCheck,
       { say: options.refine, signal: options.signal },
     );
   }
@@ -352,6 +406,11 @@ export class ProjectVersions {
           surfaceSha256: await sha256OfFile(result.stlPath),
           voxelsSha256: await hashOfVoxels(result.vdbPath),
           checks: result.checks,
+          simulations: result.simulations?.map(({ vdbPath, ...it }, index) => ({
+            ...it,
+            file: vdbPath === undefined ? undefined : simulationFile(index),
+          })),
+          ...(result.heat ? { heat: result.heat } : {}),
           verdict: verdictOf(result.checks, result.voxelSizeMm, isApproved),
           resultsHash: sha256(""), // Replaced below.
         });
@@ -361,9 +420,10 @@ export class ProjectVersions {
         await writeFile(join(saving, "params.json"), json(parameters));
         if (requirements) await writeFile(join(saving, "requirements.yaml"), requirements);
         await copyFile(result.vdbPath, join(saving, "part.vdb"));
-        // For showing the version in the desktop app (#52, #57). They aren't committed to Git, and "patina rebuild"
-        // doesn't make them again, so a copy of the project may come without them. The app then says so.
+        // For exports and for the desktop app (#52, #67). Like the voxels, it isn't committed to Git.
         await copyFile(result.stlPath, join(saving, "part.stl"));
+        // For showing the version in the desktop app (#57). They aren't committed to Git, and "patina rebuild" doesn't
+        // make them again, so a copy of the project may come without them. The app then says so.
         const stress = (result.stressFields ?? []).map((it, index) => ({
           load: it.load,
           file: `stress-${index + 1}.bin`,
@@ -373,11 +433,20 @@ export class ProjectVersions {
         for (const [index, it] of (result.stressFields ?? []).entries())
           await copyFile(it.path, join(saving, `stress-${index + 1}.bin`));
         if (stress.length) await writeFile(join(saving, "stress.json"), json(stress));
+        const temperature = keptTemperature(result);
+        if (temperature && result.temperatureField) {
+          await copyFile(result.temperatureField.path, join(saving, temperature.file));
+          await writeFile(join(saving, "temperature.json"), json(temperature));
+        }
+        await this.#copySimulations(result, saving);
         await writeFile(join(saving, "results.json"), json({ ...results, resultsHash: hashResults(results) }));
         // Read again, because the file may have been edited during the build.
         const current = { ...(await this.currentParameters()), ...options.parameters };
         if (options.signal?.aborted) throw failed("The save was cancelled.");
         const published = await this.#publish(saving);
+        await this.#dropOldSimulations(published).catch(
+          warn(`Version ${published} was saved, but large simulation files of older versions are still there.`),
+        );
         if (requirements && result.checks.length) await this.#keepLastCheck(result, model.text, requirements);
         // Keeps the project in step with what was just saved.
         if (options.parameters && Object.keys(options.parameters).length)
@@ -389,10 +458,44 @@ export class ProjectVersions {
       const number = await this.#buildCopy(model, chosen, options.voxelSizeMm, build, keep, approved?.toCheck, {
         say: options.refine,
         signal: options.signal,
+        keepFields: true,
       });
       return await this.read(number);
     } finally {
       await remove(saving);
+    }
+  }
+
+  /** They are large and can be made again, so Git never gets them, whatever the project's own .gitignore says. */
+  async #copySimulations(result: BuildResult, saving: string) {
+    const files = (result.simulations ?? []).map((it, index) => ({ from: it.vdbPath, to: simulationFile(index) }));
+    if (!files.some((it) => it.from !== undefined)) return;
+    await mkdir(join(saving, SIMULATION));
+    await writeFile(join(saving, SIMULATION, ".gitignore"), "*\n");
+    for (const { from, to } of files) if (from !== undefined) await copyFile(from, join(saving, SIMULATION, to));
+  }
+
+  /** Only the latest version and those that passed keep their stress and movement. The numbers stay in results.json. */
+  async #dropOldSimulations(latest: number) {
+    for (const number of await this.#numbers()) {
+      const folder = join(this.pathOf(number), SIMULATION);
+      if (number >= latest || !existsSync(folder)) continue;
+      await refuseLink(this.pathOf(number));
+      await refuseLink(folder);
+      const version = await this.read(number).catch(() => undefined);
+      // A version that can't be read may have passed.
+      if (!version || version.results.verdict?.passed) continue;
+      for (const { file } of version.results.simulations ?? []) if (file) await remove(join(folder, file));
+    }
+  }
+
+  /** The version saved last, or undefined if there is none or it can't be read for any reason. */
+  async latest(): Promise<SavedVersion | undefined> {
+    try {
+      const number = (await this.#numbers()).at(-1);
+      return number === undefined ? undefined : await this.read(number);
+    } catch {
+      return undefined;
     }
   }
 
@@ -538,7 +641,7 @@ export class ProjectVersions {
 
   /**
    * Builds a version again and compares it with what was saved. A version cloned from Git has no voxels, so a
-   * rebuild that gives the same part also puts back voxels that are missing or damaged.
+   * rebuild that gives the same part also puts back voxels, or a surface, that are missing or damaged.
    */
   async rebuild(number: number, build: RunBuild): Promise<Rebuilt> {
     await this.#refuseLinks();
@@ -565,20 +668,41 @@ export class ProjectVersions {
         ])
           if (now !== before) differences.push(`${name} is ${now}. The version was saved with ${before}.`);
       }
-      if (!samePart) return { differences, voxelsReplaced: false };
-      const voxels = join(version.folder, "part.vdb");
-      if (existsSync(voxels) && (await hashOfVoxels(voxels)) === saved.voxelsSha256)
-        return { differences, voxelsReplaced: false };
-      // Copied under another name first, so that an interrupted copy is never mistaken for the real file.
-      const copy = join(this.#versions, `.saving-${randomUUID()}`);
-      try {
-        await copyFile(result.vdbPath, copy);
-        await move(copy, voxels);
-      } finally {
-        await remove(copy);
-      }
-      return { differences, voxelsReplaced: true };
+      const replaced: Rebuilt["replaced"] = [];
+      if (!samePart) return { differences, replaced };
+      const putBack = async (what: "voxels" | "surface", from: string, file: string) => {
+        const [target, copy] = [join(version.folder, file), join(this.#versions, `.saving-${randomUUID()}`)];
+        const isWhole = what === "voxels" ? holdsVoxels(target, saved) : holdsSurface(target, saved);
+        if (await isWhole) return;
+        // Copied under another name first, so that an interrupted copy is never mistaken for the real file.
+        try {
+          await copyFile(from, copy);
+          await move(copy, target);
+        } finally {
+          await remove(copy);
+        }
+        replaced.push(what);
+      };
+      await putBack("voxels", result.vdbPath, "part.vdb");
+      await putBack("surface", result.stlPath, "part.stl");
+      return { differences, replaced };
     });
+  }
+
+  /** The surface that was checked, as an STL file. Refuses one that is missing or isn't the same any more. */
+  async surfaceOf({ number, folder, results }: SavedVersion): Promise<Buffer> {
+    const data = await readIfPresent(join(folder, "part.stl"));
+    if (!data || sha256(data) !== results.surfaceSha256) throw notWhole(number, "surface", data !== undefined);
+    return data;
+  }
+
+  /** Copies the voxels that were checked. Refuses ones that are missing or aren't the same any more. */
+  async copyVoxels({ number, folder, results }: SavedVersion, target: string): Promise<void> {
+    const voxels = join(folder, "part.vdb");
+    if (!existsSync(voxels)) throw notWhole(number, "voxels", false);
+    await copyFile(voxels, target);
+    // The copy is compared, because that is what gets used.
+    if (!(await holdsVoxels(target, results))) throw notWhole(number, "voxels", true);
   }
 
   /** Everything in the project that Patina writes to, or whose text it may show. */
@@ -618,7 +742,10 @@ export class ProjectVersions {
     build: RunBuild,
     use: (built: Awaited<ReturnType<RunBuild>>) => Promise<T>,
     requirements?: Requirements,
-    refine?: { say: Refine | undefined; signal: AbortSignal | undefined },
+    {
+      keepFields,
+      ...refine
+    }: { say?: Refine | undefined; signal?: AbortSignal | undefined; keepFields?: boolean } = {},
   ): Promise<T> {
     // Read from the project, because its patina.yaml can't be found from the temporary folder.
     const limits = readLimits(join(this.folder, "model", model.file));
@@ -636,6 +763,7 @@ export class ProjectVersions {
           parameters,
           limits: { ...limits, timeSeconds },
           requirements,
+          ...(keepFields ? { keepFields } : {}),
         });
         if (!answersAll(requirements, built.result.checks))
           throw new Untrusted({
@@ -701,6 +829,7 @@ export class ProjectVersions {
       "versions/*/part.vdb",
       "versions/*/part.stl",
       "versions/*/stress-*.bin",
+      "versions/*/temperature.bin",
     ]);
     await this.#addLines(".gitattributes", [
       "# Patina: keep files exactly as they were saved, including line endings",

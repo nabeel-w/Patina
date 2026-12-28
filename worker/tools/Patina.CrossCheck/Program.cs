@@ -10,6 +10,7 @@
 //   --surface <stl>   gives CalculiX another surface, such as the same shape without the small steps that voxels leave.
 using System.Globalization;
 using System.Numerics;
+using Patina.Checks;
 using Patina.Checks.Materials;
 using Patina.CrossCheck;
 using Patina.Geometry;
@@ -59,6 +60,11 @@ foreach (var case_ in Case.All.Where(it => args.Length < 4 || args[3] == "all" |
     var sharp = simulation.Sharp(requirements);
     var most = ours.Movement();
     Console.WriteLine($"\n{case_.Name}, {voxelMm} mm voxels, {part.Measure().VolumeMm3:0} mm³. Patina: moves {most.Mm:0.00000} mm at {most.AtMm}");
+
+    var solved = simulation.Solve(requirements, "load", elastic);
+    var peak = RequirementChecks.Peak(simulation.Surface, ours.Read(simulation.Surface), solved.Coarse?.Read(simulation.Surface), solved.NotCompared, sharp);
+    var doubt = SimulationChecks.StressDoubt(new SimulatedLoad("load", voxelMm, solved.Solver), peak, out _);
+    Console.WriteLine($"  Its highest stress on the whole part is {peak.MPa.Fine:0.000} MPa at {peak.MPa.PositionMm}. What it says about that: {doubt ?? "nothing against it."}");
 
     foreach (var edge in edges)
     {

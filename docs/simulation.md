@@ -1,6 +1,6 @@
 # Simulation-driven design
 
-> **Status: being built, for milestone [M2](roadmap.md#m2-simulation). The [material list](#material-properties), the [stress solver](#the-stress-solver), the [heat solver](#the-heat-solver) and [loads and supports](#boundary-conditions) are built, and `patina check` [shows what the stress solver finds](#reading-stress-and-movement). It can't pass or fail anything with it yet.** The rest of this page is a plan. For what works today, see the [README](../README.md#what-works-today).
+> **Status: being built, for milestone [M2](roadmap.md#m2-simulation). The [material list](#material-properties), the [stress solver](#the-stress-solver), the [heat solver](#the-heat-solver) and [loads and supports](#boundary-conditions) are built, and `patina check` [shows what the stress solver finds](#reading-stress-and-movement), and the [heat solver's highest temperature](#reading-the-temperature). It can't pass or fail anything with them yet.** The rest of this page is a plan. For what works today, see the [README](../README.md#what-works-today).
 
 Finite Element Analysis (FEA) divides a part into small elements and calculates how it responds to loads. This page plans how Patina will use FEA to improve a design, not only to approve or reject it.
 
@@ -56,7 +56,7 @@ The agent is best at changing the design's shape, such as adding a rib. Numerica
 | Safety factor | Yield strength ÷ peak von Mises stress. Ductile materials only | M2 |
 | Deformation | Largest movement, overall or for a named region | M2 |
 | Stiffness | Load ÷ movement at the loaded region | M2 |
-| Maximum temperature | Highest value, overall or for a named region | M2 |
+| Maximum temperature | Highest value on the surface, overall or for a named region. **Built**, always inconclusive for now | M2 |
 | Stress from temperature | Combined heat and stress result | M5 |
 | Buckling, vibration, fatigue | Separate analyses | Backlog |
 
@@ -199,6 +199,27 @@ Two more go from a PicoGK model through the whole worker, at 0.5 mm voxels:
 
 The tests allow 0.2 percentage points around these two. The handbook's formula is for a long plate: one of 216 mm was 2.0% too low, and one of 90 mm 3.0% too high.
 
+### Compared with CalculiX
+
+Formulas exist only for simple shapes, and not for lattices. So for [#48](https://github.com/nabeel-w/Patina/issues/48) we also solved three whole parts with [CalculiX](http://www.dhondt.de/) 2.23, which works in another way: on tetrahedra that follow the surface, with ten nodes each. Both programs had the same part, load, support and titanium.
+
+| Part | Voxels | Tetrahedra | Largest movement | Half of the surface within | 95% within | Highest stress |
+| --- | --- | --- | --- | --- | --- | --- |
+| Plate with a 24 mm hole | 0.5 mm | 119,896 | −1.3% | 0.2% | 0.6% | +0.7% |
+| Benchmark's shelf bracket | 0.5 mm | 612,938 | +2.9% | 0.5% | 3.5% | +0.2% |
+| | 0.25 mm | 246,771 | +1.0% | 0.3% | 1.5% | −0.3% |
+| Example bracket with a gyroid lattice | 0.5 mm | 645,027 | +1.0% | 0.1% | 1.0% | −2.4% |
+
+Minus means that Patina is lower. The surface columns are differences in stress, as a share of the highest. All of the stresses leave out places that Patina calls [sharp](#when-a-number-cant-be-trusted), places with a load, and everything within 3 mm of what is held. Both programs' stresses are read from inside the part [over the same distance](#reading-stress-and-movement). What doesn't agree, and why:
+
+- **Beside a held screw hole, Patina is lower,** which is the unsafe side. Counting those places too, except the sharp ones, its highest stress on the two brackets was 7% to 20% below CalculiX's, depending on the mesh and on how it was read. Stress rises steeply there, and depends on just which points are held. On both brackets Patina's own highest stress is at such a place or at a sharp corner, and it says that it can't be trusted.
+- **On the surface itself, CalculiX finds higher peaks than Patina.** Voxels leave small steps on the exported surface, and CalculiX sees each as a notch: 50 MPa at the rim of the plate's hole, where the handbook says 34.7 and Patina 34.4. On the same plate with a smooth hole it gave 35.5. On the brackets such peaks were up to 32% above Patina's highest. We think the cause is the same, but haven't tried smooth ones. A real print is rough too, and neither number includes that.
+- **On the shelf bracket the mesh matters little.** With three meshes at 0.5 mm voxels, from 74,948 to 612,938 tetrahedra, no number in its row changed by more than 0.6 percentage points. On the plate, a mesh of 42,506 was too coarse to read near the hole: 95% of the surface was within 7.0% instead of 0.6%. The lattice was solved on one mesh only, because it took CalculiX 27 minutes.
+
+**What this doesn't show:** both programs treat the material as the same in every direction and perfectly elastic, so they would be wrong together about a print that isn't. No printed part was measured.
+
+`worker/tools/Patina.CrossCheck` makes this comparison again, on Windows so far. It isn't part of CI. CalculiX and [fTetWild](https://github.com/wildmeshing/fTetWild), which makes the mesh, have to be installed by hand and are never shipped with Patina.
+
 ## Choosing a solver
 
 **Decided:** our own voxel solver first, with CalculiX as an independent comparison.
@@ -212,9 +233,9 @@ The tests allow 0.2 percentage points around these two. The handbook's formula i
 | [SfePy](https://github.com/sfepy/sfepy) | BSD-3-Clause | Easy to read and modify | Adds a Python runtime |
 | [VoxelFEM](https://github.com/MeshFEM/VoxelFEM) | MIT | Closest to our approach, a useful reference | No updates since 2022 |
 
-Licences are as shown on each project's repository in December 2026. We have not run any of these yet. If our own solver proves too slow or inaccurate, MFEM is the first alternative to try, because its licence allows us to include it.
+Licences are as shown on each project's repository in December 2026. We have only run CalculiX. If our own solver proves too slow or inaccurate, MFEM is the first alternative to try, because its licence allows us to include it.
 
-CalculiX's licence differs from ours, so it stays a separate program for development and is **not** shipped with Patina. Comparing against it needs a volume mesh, and [fTetWild](https://github.com/wildmeshing/fTetWild) (MPL-2.0) is a candidate for making one.
+CalculiX's licence differs from ours, so it stays a separate program for development and is **not** shipped with Patina. Comparing against it needs a volume mesh, which [fTetWild](https://github.com/wildmeshing/fTetWild) (MPL-2.0) makes. [How they compare](#compared-with-calculix) is above.
 
 ### Solver interface
 
@@ -239,7 +260,7 @@ How long it takes is under [speed and memory](#speed-and-memory).
 
 ### The heat solver
 
-**Built**, in the same library ([#45](https://github.com/nabeel-w/Patina/issues/45)). No command uses it yet, and `requirements.yaml` can't describe temperatures or heat yet. It finds the temperatures in a part once they no longer change.
+**Built**, in the same library ([#45](https://github.com/nabeel-w/Patina/issues/45)). It finds the temperatures in a part once they no longer change. `patina check` and `patina save` run it for a `max_temperature` requirement, with the [heat list in requirements.yaml](../packages/requirements/README.md#heat) ([#57](https://github.com/nabeel-w/Patina/issues/57)), always as inconclusive for now.
 
 - **It shares the voxels, the steps and the refusals of the stress solver.** Each voxel is a plain eight-node brick, which is enough here.
 - **Three things can happen at a region:** it is kept at a temperature, heat flows into it, or a fluid flows past it (convection). Surfaces that aren't named let no heat through.
@@ -253,6 +274,17 @@ How it compares with the formulas:
 | Heat through a flat wall, with a limit of 1% | Less than 0.0001% |
 | A thick pipe, heated inside and cooled by a fluid outside, 0.125 to 1 mm voxels | At most 0.7% |
 | A cooling fin, at 4 voxels through its thickness | Less than 0.5% |
+
+#### Reading the temperature
+
+- **On the real surface,** from the corners of the solid voxel that stands for each place, by how near each corner is (`TemperatureReader.cs`). The temperature changes smoothly, so it needs no fit like the stress does. The highest is on the surface, because heat goes in and out only there.
+- **It runs at two voxel sizes,** like the stress. A temperature has no zero of its own, so the two are compared by how far each rises above the coldest temperature that the file gives, of a region or a fluid. More than 10% apart near the highest is a doubt, said in the result.
+- **A material needs a thermal conductivity** with a source. Without one the result says so.
+- **Tested** through a real worker on a bar of 60 × 10 × 10 mm at 0.5 mm voxels, kept at 20 °C at one end with 10 W going in at the other: the hottest place is within 2% of what conduction gives, 68.4 °C, and the top face's is within 3%.
+- **The window and the agent see it too.** The worker saves the temperature on every triangle of the surface beside the part, and `results.json` lists the run under `heat`, with the hottest place and any doubts. Neither decides a result.
+- **Not saved in a VDB file yet,** unlike the stress and the movement.
+- **It can come out a little low.** It is read at the middle of each triangle, so the hottest corner of a voxel, as at the edge of a heated region, may lie between two readings. That is the unsafe side for a maximum, so it has to be dealt with before `max_temperature` may pass.
+- **Heat taken out can cool the part below every given temperature.** The rise then counts from the part's coldest place instead.
 
 ### Speed and memory
 
@@ -333,8 +365,8 @@ Loads and supports attach to [**named regions**](architecture.md#named-regions) 
 | Force | 500 N on a shelf face | Shared across the region by area | M2 |
 | Pressure | Fluid on a wall | Along the smooth surface normal | M2 |
 | Gravity or acceleration | Part's own weight | From density | M2 |
-| Fixed temperature | Cooled face | Set value | M2 |
-| Heat flow, convection | Heated face, air cooling | Across the region by area | M2 |
+| Fixed temperature | Cooled face | Set value | **Built** |
+| Heat flow, convection | Heated face, air cooling | Across the region by area | **Built** |
 | Bolt preload, contact | Clamped joint | Needs a more advanced solver | Not planned |
 
 Checks before every run:
@@ -361,42 +393,43 @@ If one fails, the run stops with an error that says what to change.
 
 ### What is stored
 
-Results join the existing [version folder](architecture.md#projects-on-disk):
+**Built** ([#88](https://github.com/nabeel-w/Patina/issues/88)). `patina save` puts results in the existing [version folder](architecture.md#projects-on-disk):
 
 ```text
 versions/0005/
   results.json         status, values, limits, locations, settings, input hash
   simulation/
-    shelf-load.vdb     geometry, stress and movement for one load case
+    load-1.vdb         the part, its stress and its movement under one load
 ```
 
-The input hash covers voxels, material, loads, supports, solver version and settings. A matching hash means a result can be reused. Fields can be large, so by default they are kept for the latest and passing versions only. They can always be recalculated.
+- **`results.json` lists each load** under `simulations`: the solver and its version, both voxel sizes, the steps, what was left unbalanced, the highest stress and the largest movement with their places, why either can't be trusted, and the name of its file. A load that couldn't be solved has an `error` instead.
+- **Each VDB file has three fields:** `part`, `von_mises_mpa` and `movement_mm`. PicoGK and other programs that read OpenVDB can open them. The temperature isn't saved in one yet.
+- **`results.json` lists the heat** under `heat`, when a `max_temperature` requirement asked for it, and `temperature.bin` beside the part holds the temperature on each triangle, for the window.
+- **The stress in the file is rougher than the one in the results.** It is the average of the voxels around each corner, so at the surface it can differ from the [stress that checks use](#reading-stress-and-movement).
+- **They never cost a result.** Only `patina save` writes them, after the checks of that load. Patina leaves the file out if 60% of the simulation's time or 80% of the memory is used.
+- **They are large:** 19 MB for a cube of a million voxels. Git doesn't get them, and only the latest version and those that passed keep them. The numbers stay in `results.json`.
+
+The input hash covers the model, parameters, requirements with their loads and supports, voxel size, and the versions of PicoGK and the worker, which the solver is part of. After a change to the model, its parameters or the requirements, `patina watch` and `patina chat` say that the latest results are out of date.
 
 ### What the agent sees
 
-Full fields would be millions of numbers. The agent gets a summary instead. The values here are invented to show the format:
+**Built** ([#88](https://github.com/nabeel-w/Patina/issues/88)). Full fields would be millions of numbers. With the result of each requirement, `check` gives an agent a few lines instead. The values here are invented:
 
-```json
-{
-  "load": "shelf load",
-  "status": "fail",
-  "voxel_size_mm": 0.5,
-  "checks": [
-    {
-      "check": "safety_factor", "value": 1.6, "min": 2.0, "status": "fail",
-      "peak": { "stress_mpa": 143, "at_mm": [5.0, 20.0, 5.5], "near": "inner corner of upright plate" }
-    },
-    { "check": "max_movement", "value_mm": 0.21, "max_mm": 0.5, "status": "pass" }
-  ],
-  "underused": ["base plate, far edge: below 5% of allowed stress"],
-  "since_last_version": { "safety_factor": "+0.3", "mass_g": "+4.1" }
-}
+```text
+What the simulation found on the whole part, to show where to change it. These aren't results:
+- shelf load: highest stress 143 MPa at (5.0, 20.0, 5.5) mm, 5.04 mm from region plate back; largest movement 0.21 mm at (60.0, 20.0, 6.0) mm, at region shelf top.
+- side knock: error, no answer. This needs about 9.2 GB of memory [...] This says nothing about whether the design is strong enough.
+Since version 4, saved last:
+- safety_factor under "shelf load": 1.3 → 1.6
+- volume: +4.1%
 ```
 
-- **Where** uses region and building-block names, because coordinates alone mean little to a language model.
-- **Underused areas** show where material could be removed.
-- **Change since the last version** shows whether the last edit helped.
-- Models that accept images can also ask for a stress picture.
+- **Where** names the nearest region, because coordinates alone mean little to a language model.
+- **A number that can't be trusted says why,** with the same rules as the [checks](#reading-stress-and-movement), such as a sharp inside corner or two voxel sizes that disagree. If too much of the surface can't be read, there is no stress at all.
+- **Change since the last version** shows whether the last edit helped. Only the same requirement is compared, under the same load, supports and material, so an easier one can't look like progress. The agent is told if the voxel size, or the version of PicoGK, the worker or the solver, is another one.
+- **An error isn't a judgement on the design,** and the agent is told so.
+
+Showing where material could be removed, and pictures of the stress, are planned with [#89](https://github.com/nabeel-w/Patina/issues/89).
 
 People see the same data as [overlays in the desktop app](design.md#desktop), planned for M3.
 

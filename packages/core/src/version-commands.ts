@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import type { Region } from "@patina/protocol";
 import { explain, interruptible, parseNumber, parseParameters, printable, runBuild, UsageError } from "./build.ts";
+import { describeVerdict, exportPath, exportVersion, FORMATS, verdictOfVersion } from "./export.ts";
 import { readStartVoxel } from "./project.ts";
 import { describeRegionChange, describeRegions } from "./regions.ts";
 import { allPassed, describeNotCovered, describeResults, notCoveredBy, summarise } from "./requirements.ts";
@@ -17,12 +18,14 @@ export const VERSION_USAGE = `       patina check [--voxel <mm>] [--param <Name=
        patina compare <from> <to>      Show what changed between two versions
        patina restore <n> [--discard]  Go back to a version. --discard gives up unsaved changes
        patina rebuild <n>              Build a version again and check that it is identical
+       patina export <n> [--format 3mf|vdb|stl] [--out <file>]
+                                       Write a version's part, with its results where the format has room
 
   These work on the project in this folder. Use --project <folder> for another.
   check and save start with 0.5 mm voxels, and use smaller ones if a check needs them to be sure. With --voxel, they
   use exactly that size`;
 
-const COMMANDS = ["check", "save", "versions", "compare", "restore", "rebuild"] as const;
+const COMMANDS = ["check", "save", "versions", "compare", "restore", "rebuild", "export"] as const;
 type Command = (typeof COMMANDS)[number];
 
 export const isVersionCommand = (name: string | undefined): name is Command => COMMANDS.includes(name as Command);
@@ -91,6 +94,8 @@ function parse(args: string[]) {
         param: { type: "string", multiple: true },
         note: { type: "string" },
         discard: { type: "boolean" },
+        format: { type: "string" },
+        out: { type: "string" },
       },
     });
   } catch (error) {
@@ -105,6 +110,7 @@ const ALLOWED: Record<Command, { numbers: number; options: string[] }> = {
   compare: { numbers: 2, options: [] },
   restore: { numbers: 1, options: ["discard"] },
   rebuild: { numbers: 1, options: [] },
+  export: { numbers: 1, options: ["format", "out"] },
 };
 
 export function parseVersionCommand(command: Command, args: string[]) {
@@ -124,6 +130,8 @@ export function parseVersionCommand(command: Command, args: string[]) {
   if (!existsSync(project)) throw new UsageError(`There is no folder at ${project}.`);
   const voxelSizeMm = values.voxel === undefined ? readStartVoxel(project) : parseNumber(values.voxel, "--voxel");
   if (voxelSizeMm <= 0) throw new UsageError("--voxel must be more than 0.");
+  const format = FORMATS.find((it) => it === (values.format ?? "3mf").toLowerCase());
+  if (!format) throw new UsageError(`--format must be ${FORMATS.join(", ")}, not "${values.format}".`);
   return {
     project,
     versions,
@@ -133,6 +141,8 @@ export function parseVersionCommand(command: Command, args: string[]) {
     parameters: parseParameters(values.param ?? []),
     note: values.note ?? "",
     discardChanges: values.discard ?? false,
+    format,
+    out: values.out,
   };
 }
 
@@ -163,7 +173,7 @@ export async function runVersionCommand(command: Command, args: string[]): Promi
         if (unapproved)
           console.log(
             "\nrequirements.yaml has changed since it was last approved in Patina, or was never approved, so no " +
-              'version can pass with it. Run "patina review" to see it and approve it.',
+              'version can pass with it. Approve it in Patina\'s desktop app. "patina review" shows it.',
           );
         return allPassed(checks) && !unapproved ? 0 : 1;
       }
@@ -212,14 +222,26 @@ export async function runVersionCommand(command: Command, args: string[]): Promi
       }
       case "rebuild": {
         modelPath = `version ${first}`;
-        const { differences, voxelsReplaced } = await interruptible((signal) =>
+        const { differences, replaced } = await interruptible((signal) =>
           project.rebuild(first, (params) => runBuild(params, signal)),
         );
         if (differences.length)
           console.error([`Version ${first} did not come out the same.`, ...differences.map(oneLine)].join("\n"));
         else console.log(`Version ${first} was rebuilt, and is identical.`);
-        if (voxelsReplaced) console.log("Its saved voxels were missing or damaged, and have been replaced.");
+        if (replaced.length) console.log(`Replaced, because missing or damaged: its saved ${replaced.join(" and ")}.`);
         return differences.length ? 1 : 0;
+      }
+      case "export": {
+        const { format, out } = options;
+        const version = await project.read(first);
+        const path = exportPath(project, version, format, out);
+        const missing = await interruptible((signal) => exportVersion(project, version, { format, path }, signal));
+        console.log(printable(`Wrote   ${path}`));
+        console.log(`Version ${first}, built with ${version.results.voxelSizeMm} mm voxels`);
+        console.log(printable(`Checks  ${summarise(version.results.checks)}`));
+        console.log(printable(`\n${describeVerdict(verdictOfVersion(version))}`));
+        if (missing) console.log(missing);
+        return 0;
       }
     }
   } catch (error) {

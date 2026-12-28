@@ -10,9 +10,10 @@ import { RequirementsPanel } from "@/components/requirements-panel.tsx";
 import { type ReviewApi, ReviewPanel } from "@/components/review-panel.tsx";
 import { type SettingsApi, SettingsPanel } from "@/components/settings-panel.tsx";
 import { VersionsPanel } from "@/components/versions-panel.tsx";
-import { type LoadedPart, type Place, Viewer } from "@/components/viewer.tsx";
+import { type LoadedPart, type LockedRange, type Place, Viewer } from "@/components/viewer.tsx";
 import { type CoreState, Session } from "@/lib/session.ts";
 import {
+  approveChange,
   coreStatus,
   inWindow,
   makeExample,
@@ -21,7 +22,7 @@ import {
   tauriBridge,
   terminalBridge,
 } from "@/lib/tauri.ts";
-import { decodeChunks, decodeStress, type Stress } from "@/lib/view.ts";
+import { decodeChunks, decodeField, type Field, type FieldKind } from "@/lib/view.ts";
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const CLOSED: CoreState = { status: "closed" };
@@ -44,19 +45,29 @@ async function fetchPart(
     return chunks;
   };
   const positions = decodeChunks(await pieces(mesh.id, mesh.chunks), mesh.triangles);
-  const stress: Stress[] = [];
+  const fields: Field[] = [];
   for (const it of mesh.stress)
-    stress.push({
-      load: it.load,
-      highestMpa: it.highestMpa,
-      ...decodeStress(await pieces(it.id, it.chunks), mesh.triangles),
+    fields.push({
+      kind: "stress",
+      name: it.load,
+      lowest: 0,
+      highest: it.highestMpa,
+      ...decodeField(await pieces(it.id, it.chunks), mesh.triangles, "stress"),
+    });
+  if (mesh.temperature)
+    fields.push({
+      kind: "temperature",
+      name: "",
+      lowest: mesh.temperature.lowestCelsius,
+      highest: mesh.temperature.highestCelsius,
+      ...decodeField(await pieces(mesh.temperature.id, mesh.temperature.chunks), mesh.triangles, "temperature"),
     });
   return {
     positions,
     box: { min: mesh.min, max: mesh.max },
     cellMm: mesh.cellMm,
     fullTriangles: mesh.fullTriangles,
-    stress,
+    fields,
     ...(mesh.madeBy ? { madeBy: mesh.madeBy } : {}),
   };
 }
@@ -110,16 +121,15 @@ function TryExample({ made }: { made: () => void }) {
 }
 
 /** Shown once, after the example opens: how to see a checked part, and an AI to connect, which can wait. */
-function FirstSteps({ project, settings, skip }: { project: string; settings: () => void; skip: () => void }) {
+function FirstSteps({ settings, skip }: { settings: () => void; skip: () => void }) {
   return (
     <section
       aria-label="First steps"
       className="flex flex-wrap items-center justify-between gap-3 border-b border-seam bg-iron px-4 py-2 text-sm"
     >
       <p>
-        To see a checked part, approve the example&apos;s requirements by running{" "}
-        <code className="font-mono">patina review --project &quot;{project}&quot;</code> in a terminal, then build and
-        check it under Parameters. To design your own part, connect an AI model in the settings, or do it later.
+        To see a checked part, approve the example&apos;s requirements in the review on the right, then build and check
+        it under Parameters. To design your own part, connect an AI model in the settings, or do it later.
       </p>
       <span className="flex gap-2">
         <Button variant="secondary" onClick={settings}>
@@ -223,9 +233,15 @@ export function Workbench() {
   const [side, setSide] = useState<"requirements" | "parameters">("requirements");
   /** Two versions side by side, or a reason they can't be. */
   const [compared, setCompared] = useState<VersionComparison>();
-  /** One stress range for both parts, while comparing, when the person locks it. */
-  const [range, setRange] = useState<[number, number]>();
-  const locked = useMemo(() => ({ range, lock: setRange }), [range]);
+  /** One range for both parts, of one kind of value, while comparing, when the person locks it. */
+  const [range, setRange] = useState<{ range: [number, number]; kind: FieldKind }>();
+  const locked: LockedRange = useMemo(
+    () => ({
+      ...range,
+      lock: (it?: [number, number], kind?: FieldKind) => setRange(it && kind ? { range: it, kind } : undefined),
+    }),
+    [range],
+  );
   // Made once for each comparison, so that the viewers don't fetch their parts again on every change.
   const loaders = useMemo(
     () =>
@@ -277,6 +293,7 @@ export function Workbench() {
         list: () => session.request("review.list", {}),
         look: (id) => session.request("review.look", { id, columns: 100 }),
         decide: (id, choice) => session.request("review.decide", { id, choice }),
+        approve: approveChange,
       },
     [session],
   );
@@ -327,7 +344,6 @@ export function Workbench() {
       </header>
       {firstRun && !showSettings ? (
         <FirstSteps
-          project={state.project}
           settings={() => {
             setFirstRun(false);
             setShowSettings(true);

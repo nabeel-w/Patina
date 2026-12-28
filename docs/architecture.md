@@ -96,7 +96,7 @@ public sealed class Bracket : IDesign
 - **The area is off by up to a voxel or so along each edge,** low at the ends of a face, and high where something stands on it.
 - **It takes little time.** Six whole faces of a 100 mm lattice at 0.25 mm voxels added about 1.5 s to 19 s.
 
-[Loads and supports](simulation.md#boundary-conditions) act on regions, and a stress or a movement can be read on one. `min_wall` and `min_gap` can't be limited to one yet.
+[Loads and supports](simulation.md#boundary-conditions) act on regions, and a stress or a movement can be read on one. `min_wall` and `min_gap` can be [limited to one](verification.md#in-one-region).
 
 ## The geometry worker
 
@@ -170,6 +170,24 @@ An image has no text, so whatever shows it must add the word "Fail" and the numb
 
 Measured on one Windows 11 x64 PC, three images each.
 
+## Exporting a part
+
+**Built**, as `patina export <version>` (#67). It writes the part of a saved version, because its results are recorded and an edited one is noticed. Any version can be exported. If it hasn't passed, the command says so, and so does a file that has room for it.
+
+| Format | What it holds | Unit | Version and results |
+| --- | --- | --- | --- |
+| `3mf` (default) | The surface that was checked | mm, stated in the file | Yes, as text named `patina:…` and in the description |
+| `vdb` | The original voxels | mm | Yes, as text named `patina_…`. Without a sandbox, only the voxels |
+| `stl` | The surface that was checked | None. The sizes are in mm | No room for them |
+
+- **The text repeats what Patina recorded when the version was saved:** the verdict, each result, what no check covers, the voxel size and the software versions. Anyone can edit an exported file, so it proves nothing. The project is the record.
+- **The note isn't included,** because an agent can write one that looks like a result. Text that a model stored in its own voxels is removed for the same reason, except from the plain copy made without a sandbox.
+- **A surface or voxels that changed since the version was saved are never exported.** They may also be missing, because Git doesn't keep them. `patina rebuild` puts both back.
+- **The VDB text is added in a sandboxed copy of the worker,** because the voxels come from generated code and a native library reads them. The worker's `annotate` message does this.
+- **A 3MF can have at most 20 million triangles.** Writing that many took 13 s and 1.1 GB of memory on an Apple Silicon Mac.
+
+**Tried** with the example bracket at 0.25 mm voxels, which has 1.4 million triangles. PrusaSlicer 2.9.8 and OrcaSlicer 2.5.5 on macOS both read it as 60 × 40 × 60 mm and closed, from their command lines. OrcaSlicer is based on PrusaSlicer's code, so we also read it with the 3MF Consortium's own library, lib3mf 2.5.0, which gave no warnings. Nobody has printed from an export yet.
+
 ## Projects on disk
 
 A project is an ordinary folder that works with Git and can be opened without Patina.
@@ -188,8 +206,9 @@ bracket/
       requirements.yaml  as it was when the version was saved
       results.json       measurements, every check, and how they were made
       part.vdb           voxels (not committed)
-      part.stl           the surface, for the desktop app (not committed)
+      part.stl           the surface, for exports and the desktop app (not committed)
       stress-1.bin       each load's stress on every surface triangle, for the desktop app (not committed)
+      simulation/        the part with each load's stress and movement, as load-1.vdb and so on (not committed)
       stress.json        which load each stress file is for
       preview.png        planned
   .patina/session.db     chat and tool history (not committed)
@@ -228,11 +247,11 @@ Each result records the PicoGK version, voxel size, solver version and a hash of
 - **The input hash** covers the model, parameters, requirements, voxel size, and the PicoGK and worker versions. A second hash covers the results. Both are checked every time a version is read, so one that was edited by hand is refused. They find accidents, not forgery: anyone who can edit the files can also write new hashes.
 - **Rebuilding exactly** is checked with a hash of the STL. The example bracket, built three times each at 0.5 mm and 0.25 mm on Windows x64, gave identical STL files every time. The VDB files differ only by a random identifier, which is left out when they are compared. We have not compared platforms with each other, so a rebuild on another one may be reported as different.
 - **Restoring** brings back the model and parameters. It refuses if that would lose changes that no version has. It **never changes `requirements.yaml`**, because only the user can change a requirement. It says so when the version was made for different ones.
-- **Git.** The first save adds lines to `.gitignore` and `.gitattributes`. Voxels are left out because they are large, at 2 MB and 14 MB for the example, and `patina rebuild` puts them back. Line ending conversion is turned off for saved files, or every version would look edited on Windows.
+- **Git.** The first save adds lines to `.gitignore` and `.gitattributes`. Voxels are left out because they are large, at 2 MB and 14 MB for the example, and so is the surface. `patina rebuild` puts both back. Line ending conversion is turned off for saved files, or every version would look edited on Windows.
 
 ## Simulation (being built)
 
-The [stress solver](simulation.md#the-stress-solver) and the [heat solver](simulation.md#the-heat-solver) exist, in `Patina.Solver`, and so do [loads and supports](simulation.md#boundary-conditions). `patina check` [reads stress and movement](simulation.md#reading-stress-and-movement) from the first, always as inconclusive for now. Nothing uses the heat solver yet.
+The [stress solver](simulation.md#the-stress-solver) and the [heat solver](simulation.md#the-heat-solver) exist, in `Patina.Solver`, and so do [loads and supports](simulation.md#boundary-conditions). `patina check` [reads stress and movement](simulation.md#reading-stress-and-movement) from the first, and [the highest temperature](simulation.md#reading-the-temperature) from the second, always as inconclusive for now.
 
 FEA runs in the geometry worker, next to the voxels it needs. Generated code never runs in the same process as the solver.
 

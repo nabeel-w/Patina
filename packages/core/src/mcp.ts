@@ -11,10 +11,12 @@ import type { BuildResult } from "@patina/protocol";
 import { isSimulated, RequirementsStore } from "@patina/requirements";
 import { z } from "zod";
 import { explain, runBuild, UsageError } from "./build.ts";
+import { KeptTemperature, keptTemperature } from "./kept-fields.ts";
 import { readLimits } from "./project.ts";
 import { recordChecks } from "./record-checks.ts";
 import { describeRegions } from "./regions.ts";
 import { describeResults, requirementsFrom, summarise } from "./requirements.ts";
+import { describeProgress, describeSimulations, measuredIn } from "./simulations.ts";
 import { describeComparison } from "./version-commands.ts";
 import { approvalOf, compareVersions, ProjectVersions, valuesDiffer } from "./versions.ts";
 import { GeometryWorker, PatinaError } from "./worker.ts";
@@ -27,6 +29,8 @@ export const LAST_BUILD = join(".patina", "last-build.stl");
 export const LAST_BUILD_INFO = join(".patina", "last-build.json");
 /** A load's stress on the last part built, for the desktop app. */
 export const LAST_BUILD_STRESS = (number: number) => join(".patina", `last-build-stress-${number}.bin`);
+/** The temperature on the last part built, for the desktop app. */
+export const LAST_BUILD_TEMPERATURE = join(".patina", "last-build-temperature.bin");
 
 /** A load's stress on each triangle of a kept part, for the desktop app to colour (#57). Never a result. */
 export const KeptStress = z.object({
@@ -56,6 +60,8 @@ const LastBuild = z.object({
   modelSha256: z.string(),
   /** Beside last-build.stl in .patina, named last-build-stress-1.bin and so on. Missing if no load was simulated. */
   stress: z.array(KeptStress).optional(),
+  /** Beside last-build.stl in .patina, named last-build-temperature.bin. Missing if the heat wasn't simulated. */
+  temperature: KeptTemperature.optional(),
 });
 type LastBuild = z.infer<typeof LastBuild>;
 
@@ -84,6 +90,7 @@ async function keepLastBuild(project: string, result: BuildResult, modelText: Bu
     triangles: it.triangles,
     highestMpa: it.highestMpa,
   }));
+  const temperature = keptTemperature(result);
   const record: LastBuild = {
     from,
     voxelSizeMm: result.voxelSizeMm,
@@ -99,16 +106,24 @@ async function keepLastBuild(project: string, result: BuildResult, modelText: Bu
     })),
     modelSha256: sha256(modelText),
     ...(stress.length ? { stress } : {}),
+    ...(temperature ? { temperature } : {}),
   };
   // The record goes first, so that a part never sits beside a record of another one.
   await rm(info, { force: true });
   await replaceWith(stl, (temporary) => copyFile(result.stlPath, temporary));
   for (const name of await readdir(join(project, ".patina")))
-    if (/^last-build-stress-[0-9]+\.bin$/.test(name)) await rm(join(project, ".patina", name), { force: true });
+    if (/^last-build-(stress-[0-9]+|temperature)\.bin$/.test(name))
+      await rm(join(project, ".patina", name), { force: true });
   for (const [index, it] of (result.stressFields ?? []).entries()) {
     const target = join(project, LAST_BUILD_STRESS(index + 1));
     await refuseLink(target);
     await replaceWith(target, (temporary) => copyFile(it.path, temporary));
+  }
+  if (result.temperatureField) {
+    const target = join(project, LAST_BUILD_TEMPERATURE);
+    await refuseLink(target);
+    const from = result.temperatureField.path;
+    await replaceWith(target, (temporary) => copyFile(from, temporary));
   }
   await replaceWith(info, (temporary) => writeFile(temporary, `${JSON.stringify(record, null, 2)}\n`, { flag: "wx" }));
   return stl;
@@ -276,6 +291,7 @@ export function projectCore(
         const after = await approvalOf(project);
         if (after.state !== "approved" || after.hash !== result.requirementsSha256)
           return { ok: false, message: UNAPPROVED, kind: "unapproved", codes: [] };
+        const last = await versions.latest();
         return {
           ok: true,
           voxelSizeMm: result.voxelSizeMm,
@@ -291,6 +307,11 @@ export function projectCore(
           requirementsSha256: result.requirementsSha256,
           notCovered: result.notCovered,
           regions: describeRegions(result.regions),
+          simulations: describeSimulations(result.simulations ?? [], result.heat),
+          progress: {
+            since: last?.number,
+            lines: describeProgress(last && measuredIn(last), result),
+          },
           log: result.log,
         };
       } catch (error) {

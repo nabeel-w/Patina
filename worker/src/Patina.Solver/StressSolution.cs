@@ -38,12 +38,16 @@ public sealed class StressSolution
     /// <summary>The elements of a row along x whose voxels are from one x up to and including another.</summary>
     internal ElementMesh.Run InRow(int fromX, int toX, int y, int z) => _mesh.InRow(fromX, toX, y, z);
 
+    internal ElementMesh Mesh => _mesh;
+
     /// <summary>How far a node moved, or null if no solid voxel touches it.</summary>
     public Triple? MovementMm(Node node)
     {
         var found = _mesh.Find(node);
-        return found < 0 ? null : new Triple(_movement[found * 3], _movement[found * 3 + 1], _movement[found * 3 + 2]);
+        return found < 0 ? null : MovementMm(found);
     }
+
+    internal Triple MovementMm(int node) => new(_movement[node * 3], _movement[node * 3 + 1], _movement[node * 3 + 2]);
 
     /// <summary>The stress in an element, at a point that goes from −1 to 1 in each direction. The middle is (0, 0, 0).</summary>
     public Stress StressMPa(int element, double x = 0, double y = 0, double z = 0)

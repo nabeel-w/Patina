@@ -3,6 +3,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
   couldCountTheSame,
+  type Heat,
   type Load,
   type ParseOptions,
   parseRequirements,
@@ -18,7 +19,7 @@ import {
 
 export interface Change {
   kind: "added" | "removed" | "changed";
-  section: "material" | "loads" | "supports" | "requirements" | "not_covered";
+  section: "material" | "loads" | "supports" | "heat" | "requirements" | "not_covered";
   /** The load, support or requirement affected, in words. */
   item: string;
   /** One line a person can read before approving. */
@@ -65,7 +66,7 @@ export type ProposeResult =
 export type ApproveResult =
   { ok: true; text: string; record: ApprovalRecord } | { ok: false; problem: string; fix: string };
 
-const empty: Requirements = { loads: [], supports: [], requirements: [] };
+const empty: Requirements = { loads: [], supports: [], heat: [], requirements: [] };
 
 export function hashText(text: string): string {
   return createHash("sha256").update(text, "utf8").digest("hex");
@@ -301,6 +302,18 @@ export function diffRequirements(before: Requirements, after: Requirements): Cha
     { added: "looser", removed: "stricter" },
     changes,
   );
+  // Heat added or taken away anywhere can warm one place and cool another, so only a simulation could tell.
+  compareLists(
+    before.heat,
+    after.heat,
+    (heat) => heat.region,
+    "heat on",
+    "heat",
+    describeHeat,
+    heatDifferences,
+    { added: "unclear", removed: "unclear" },
+    changes,
+  );
 
   const label = (requirement: Requirement) =>
     `${requirement.check}${describeSizes(requirement)}${requirement.load ? ` for "${requirement.load}"` : ""}${requirement.region ? ` on ${requirement.region}` : ""}`;
@@ -532,6 +545,47 @@ function supportDifferences(a: Support, b: Support): Difference[] {
       direction: more ? "looser" : fewer ? "stricter" : "unclear",
     });
   }
+  if (a.source !== b.source) result.push({ text: `source changed from ${quoted(a.source)} to ${quoted(b.source)}` });
+  return result;
+}
+
+function describeHeat(heat: Heat): string {
+  switch (heat.kind) {
+    case "temperature":
+      return `kept at ${formatQuantity(heat.temperature)}`;
+    case "heat_flow":
+      return heat.heatFlow.working > 0
+        ? `${formatQuantity(heat.heatFlow)} of heat going in`
+        : `${formatQuantity({ ...heat.heatFlow, value: -heat.heatFlow.value })} of heat taken out`;
+    case "convection":
+      return `cooled by a fluid at ${formatQuantity(heat.fluid)}, ${formatQuantity(heat.coefficient)}`;
+  }
+}
+
+/**
+ * The temperature checks only have a maximum, so less heat in, a colder fixed temperature or a colder fluid is looser,
+ * and the opposite stricter. A heat transfer coefficient is unclear: it cools the part with a cold fluid but heats it
+ * with a hot one. So is anything else, such as a change of kind.
+ */
+function heatDifferences(a: Heat, b: Heat): Difference[] {
+  const result: Difference[] = [];
+  const colder = (x: Quantity, y: Quantity): Change["direction"] =>
+    nearlyEqual(x.working, y.working) ? undefined : y.working < x.working ? "looser" : "stricter";
+  const change = (name: string, x: Quantity, y: Quantity, direction: Change["direction"]) => {
+    if (!sameQuantity(x, y))
+      result.push({
+        text: `${name} changed from ${formatQuantity(x)} to ${formatQuantity(y)}`,
+        ...(direction ? { direction } : {}),
+      });
+  };
+  if (a.kind === "temperature" && b.kind === "temperature")
+    change("temperature", a.temperature, b.temperature, colder(a.temperature, b.temperature));
+  else if (a.kind === "heat_flow" && b.kind === "heat_flow")
+    change("heat flow", a.heatFlow, b.heatFlow, colder(a.heatFlow, b.heatFlow));
+  else if (a.kind === "convection" && b.kind === "convection") {
+    change("fluid temperature", a.fluid, b.fluid, colder(a.fluid, b.fluid));
+    change("heat transfer coefficient", a.coefficient, b.coefficient, "unclear");
+  } else result.push({ text: `changed from ${describeHeat(a)} to ${describeHeat(b)}`, direction: "unclear" });
   if (a.source !== b.source) result.push({ text: `source changed from ${quoted(a.source)} to ${quoted(b.source)}` });
   return result;
 }

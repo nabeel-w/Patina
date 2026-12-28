@@ -14,7 +14,13 @@ public static class Builder
     public static async Task<BuildResult> Build(ISandbox sandbox, bool screen, BuildParams request, Action<Stage> progress, CancellationToken cancel)
     {
         sandbox.EnsureAvailable();
-        var limits = request.Limits;
+        return await Within(request.Limits, "The build", deadline => BuildWithin(sandbox, screen, request, progress, deadline), cancel,
+            "Look for a loop that never ends, use a larger voxel size, or raise the project's time limit.");
+    }
+
+    /// <summary>Stops the work when its time is up. Whoever does the work has to keep to the memory limit.</summary>
+    internal static async Task<T> Within<T>(Limits limits, string what, Func<CancellationToken, Task<T>> work, CancellationToken cancel, string advice = "Raise the project's time limit and try again.")
+    {
         if (!(limits.TimeSeconds is > 0 and <= LongestSeconds))
             throw new BuildException(FailureKind.InvalidParameter, "The time limit must be more than 0 s and at most 7 days.");
         if (!(limits.MemoryMb is >= 256 and <= 1024 * 1024))
@@ -24,13 +30,12 @@ public static class Builder
         deadline.CancelAfter(TimeSpan.FromSeconds(limits.TimeSeconds));
         try
         {
-            return await BuildWithin(sandbox, screen, request, progress, deadline.Token);
+            return await work(deadline.Token);
         }
         catch (OperationCanceledException error) when (!cancel.IsCancellationRequested)
         {
             throw new BuildException(FailureKind.TimedOut,
-                $"The build was stopped because it took longer than {limits.TimeSeconds} s. Look for a loop that never ends, " +
-                "use a larger voxel size, or raise the project's time limit.")
+                $"{what} was stopped because it took longer than {limits.TimeSeconds} s. {advice}")
             {
                 Log = (error as StoppedException)?.Log,
             };
@@ -79,16 +84,18 @@ public static class Builder
             progress(Stage.Measure);
             var measured = Directory.CreateDirectory(Path.Combine(temporary, "measured")).FullName;
             var stl = Path.Combine(measured, "part.stl");
-            var (volume, bounds, found, checks, fields) = await Measurement.Run(programs, vdb, File.Exists(regions) ? regions : null, stl, voxelSize, model.MaxSize, request.Requirements,
-                Math.Max(0, request.Limits.TimeSeconds - all.Elapsed.TotalSeconds), memoryMb, cancel);
-            SizeLimit.CheckPart(model.MaxSize, bounds, voxelSize);
+            var found = await Measurement.Run(programs, vdb, File.Exists(regions) ? regions : null, stl, voxelSize, model.MaxSize, request.Requirements,
+                Math.Max(0, request.Limits.TimeSeconds - all.Elapsed.TotalSeconds), memoryMb, request.KeepFields == true, cancel);
+            SizeLimit.CheckPart(model.MaxSize, found.Bounds, voxelSize);
 
             var (vdbPath, stlPath) = Publish(vdb, stl, request.OutputFolder);
-            var stressFields = PublishFields(fields, measured, request.OutputFolder);
+            var stressFields = PublishFields(found.Fields, measured, request.OutputFolder);
+            var simulations = PublishSimulations(found.Simulations, measured, request.OutputFolder);
+            var temperatures = PublishTemperatures(found.Temperatures, measured, request.OutputFolder);
             return new BuildResult
             {
-                VolumeMm3 = volume,
-                Bounds = bounds,
+                VolumeMm3 = found.VolumeMm3,
+                Bounds = found.Bounds,
                 VoxelSizeMm = request.VoxelSizeMm,
                 Parameters = parameters,
                 VdbPath = vdbPath,
@@ -99,9 +106,12 @@ public static class Builder
                     BuildSeconds = buildSeconds,
                     MeasureSeconds = Lap(clock),
                 },
-                Regions = found,
-                Checks = checks,
+                Regions = found.Regions,
+                Checks = found.Checks,
                 StressFields = stressFields.Count == 0 ? null : stressFields,
+                Simulations = simulations.Count == 0 ? null : simulations,
+                TemperatureField = temperatures,
+                Heat = found.Heat,
                 Log = log,
             };
         }
@@ -179,7 +189,38 @@ public static class Builder
         })];
     }
 
-    private static void Delete(string folder)
+    /// <summary>Moves the temperatures beside the part, replacing any from an earlier build in the same folder.</summary>
+    private static TemperatureFieldFile? PublishTemperatures(Measurement.TemperatureFile? found, string from, string folder)
+    {
+        var target = Path.Combine(folder, Measurement.TemperatureName);
+        File.Delete(target);
+        if (found is null)
+            return null;
+        File.Move(Path.Combine(from, Measurement.TemperatureName), target);
+        return new TemperatureFieldFile
+        {
+            Path = target,
+            Triangles = found.Triangles,
+            LowestCelsius = found.LowestCelsius,
+            HighestCelsius = found.HighestCelsius,
+        };
+    }
+
+    private static List<SimulationRun> PublishSimulations(IReadOnlyList<SimulationRun> runs, string from, string folder)
+    {
+        foreach (var old in Directory.EnumerateFiles(folder, "simulation-*.vdb"))
+            File.Delete(old);
+        return [.. runs.Select(it =>
+        {
+            if (it.VdbPath is not { } name)
+                return it;
+            var target = Path.Combine(folder, name);
+            File.Move(Path.Combine(from, name), target);
+            return it with { VdbPath = target };
+        })];
+    }
+
+    internal static void Delete(string folder)
     {
         try
         {
