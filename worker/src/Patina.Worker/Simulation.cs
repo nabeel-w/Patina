@@ -68,7 +68,7 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
     private IReadOnlyList<SurfaceRegion> Regions => _regions ??= regionsPath is null
         ? []
         : [.. part.FindRegionSurfaces(regionsPath).Select(region => new SurfaceRegion(
-            region.Name, Patches(region.Patches), SurfaceRegion.Strip(region.RimMm, part.VoxelSizeMm)))];
+            region.Name, Patches(region.Patches), [.. region.Patches.Zip(region.WholeMm2, (it, whole) => new SurfacePatch(it.MiddleMm, whole))]))];
 
     /// <summary>Where a stress could keep growing with smaller voxels, for any load.</summary>
     public SharpPlaces Sharp(Requirements requirements) => _sharp ??= new SharpPlaces(

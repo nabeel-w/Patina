@@ -256,7 +256,7 @@ Loads and supports attach to [**named regions**](architecture.md#named-regions) 
 - **The load comes from the real surface.** Voxels turn a slope into stairs, which have more area. So each small patch of the real surface passes its share to the nearest voxel that is at least half full, and the total is the same at any voxel size.
 - **A support holds the outer faces of the voxels** that stand for its region, in the directions you give.
 - **Each load acts alone,** together with every support. A design has to pass all of them.
-- **A pressure uses the region's area on the real surface.** Marks [stay a voxel away from the edges of a face](architecture.md#named-regions), so a strip of 1.4 voxels is added along them. On a test plate at 0.25 to 1 mm voxels, the force on a large face was at most 0.3% low and 1.6% high. In holes, where the strip is less even, it was up to 6% high. If the strip is more than 30% of the marked area, as in a hole less than about 15 voxels deep, the load is refused and needs smaller voxels. A mark you make yourself that does reach the edges gets too much. A force doesn't depend on any of this.
+- **A pressure uses the region's area on the real surface.** Marks [stay a voxel away from the edges of a face](architecture.md#named-regions), so what lies between a mark and the edge is measured on the part's surface and added. On test plates at 0.25 to 1 mm voxels, the force on faces of 5 × 30 mm and larger was at most 2% off. In holes at least 10 voxels deep it was at most 5% high, and in one 5 voxels deep 10%. A mark you make yourself that ends in the middle of a face gets a strip of about two voxels too much. A force doesn't depend on any of this.
 
 | Type | Example | Applied as | Planned for |
 | --- | --- | --- | --- |

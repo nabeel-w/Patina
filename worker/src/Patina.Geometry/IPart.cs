@@ -75,8 +75,11 @@ public interface ISolidPart : IPart
 /// <param name="Fill">For each cube along x, then y, then z: from 0 for empty to 255 for solid all through.</param>
 public sealed record SolidCubes(int CountX, int CountY, int CountZ, Vector3 OriginMm, byte[] Fill);
 
-/// <param name="RimMm">The length of the region's edges on the surface. 0 if it goes all the way around.</param>
-public sealed record RegionSurface(string Name, IReadOnlyList<(Vector3 MiddleMm, Vector3 AreaMm2)> Patches, double RimMm);
+/// <param name="WholeMm2">
+/// For each patch, its area with what lies beside it on the same face. Marks stay a voxel away from the edges of a face, so their
+/// own area is less than that of the face.
+/// </param>
+public sealed record RegionSurface(string Name, IReadOnlyList<(Vector3 MiddleMm, Vector3 AreaMm2)> Patches, IReadOnlyList<Vector3> WholeMm2);
 
 /// <summary>
 /// A named place that the model marked: the part's surface inside a shape. It is measured here, and only the name and the shape

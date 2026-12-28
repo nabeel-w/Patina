@@ -174,7 +174,7 @@ public sealed class SimulatedCheckTests
             return new(10, 10, 14, default, fill);
         }
 
-        public IReadOnlyList<Geometry.RegionSurface> FindRegionSurfaces(string vdbPath) => [Face("root", 0, -1), Face("tip", 10, 1), Side(), new("pin", [(new(5.5f, 5.5f, 14), System.Numerics.Vector3.UnitZ)], 0)];
+        public IReadOnlyList<Geometry.RegionSurface> FindRegionSurfaces(string vdbPath) => [Face("root", 0, -1), Face("tip", 10, 1), Side(), Region("pin", [(new(5.5f, 5.5f, 14), System.Numerics.Vector3.UnitZ)])];
 
         public IReadOnlyList<Geometry.PartPiece> FindPieces() => [new(1000, default, new(10))];
         public Geometry.PartSize Measure() => throw new NotSupportedException();
@@ -187,11 +187,14 @@ public sealed class SimulatedCheckTests
         public void SaveStl(string path) => throw new NotSupportedException();
         public void Dispose() { }
 
-        // The top, with only half of the strip beside the root.
-        private static Geometry.RegionSurface Side() => new("side",
-            [.. from x in Enumerable.Range(0, 10) from y in Enumerable.Range(0, 10) where x > 0 || y < 5 select (new System.Numerics.Vector3(x + 0.5f, y + 0.5f, 10), System.Numerics.Vector3.UnitZ)], 0);
+        private static Geometry.RegionSurface Region(string name, (System.Numerics.Vector3, System.Numerics.Vector3 AreaMm2)[] patches) =>
+            new(name, patches, [.. patches.Select(it => it.AreaMm2)]);
 
-        private static Geometry.RegionSurface Face(string name, float x, int side) => new(name,
-            [.. from y in Enumerable.Range(0, 10) from z in Enumerable.Range(0, 10) select (new System.Numerics.Vector3(x, y + 0.5f, z + 0.5f), new System.Numerics.Vector3(side, 0, 0))], 0);
+        // The top, with only half of the strip beside the root.
+        private static Geometry.RegionSurface Side() => Region("side",
+            [.. from x in Enumerable.Range(0, 10) from y in Enumerable.Range(0, 10) where x > 0 || y < 5 select (new System.Numerics.Vector3(x + 0.5f, y + 0.5f, 10), System.Numerics.Vector3.UnitZ)]);
+
+        private static Geometry.RegionSurface Face(string name, float x, int side) => Region(name,
+            [.. from y in Enumerable.Range(0, 10) from z in Enumerable.Range(0, 10) select (new System.Numerics.Vector3(x, y + 0.5f, z + 0.5f), new System.Numerics.Vector3(side, 0, 0))]);
     }
 }

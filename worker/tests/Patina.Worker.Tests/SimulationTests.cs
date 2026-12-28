@@ -36,17 +36,6 @@ public sealed class SimulationTests : IDisposable
         Assert.Equal(middle, problem.Forces.Sum(it => it.ZN * it.Node.X * voxel) / -500, voxel);
     }
 
-    // Four places of this hole just touch the voxel grid, except at 0.3 mm. PicoGK puts triangles without an area there.
-    [Theory]
-    [MemberData(nameof(Sizes))]
-    public void A_hole_has_two_round_edges_and_none_along_it(float voxel)
-    {
-        using var part = Plate(voxel);
-        var hole = part.FindRegionSurfaces(Path.Combine(_folder, "regions.vdb")).Single(it => it.Name == "hole");
-        // They zigzag a little between the triangles.
-        Assert.InRange(hole.RimMm, 2 * Math.PI * 6 * 0.9, 2 * Math.PI * 6 * 1.25);
-    }
-
     [Theory]
     [MemberData(nameof(Sizes))]
     public void A_pressure_has_the_force_of_the_real_surface(float voxel)
@@ -58,17 +47,11 @@ public sealed class SimulationTests : IDisposable
         var down = -Problem(part, "press").Forces.Sum(it => it.ZN);
         Assert.InRange(down, 2 * top * 0.99, 2 * top * 1.02);
 
-        // The hole is 5 mm deep, which is too few of the larger voxels to know the force well.
-        if (voxel >= 0.5f)
-        {
-            Assert.Contains("only a few voxels wide or deep", Assert.Throws<SolverException>(() => Problem(part, "burst")).Message);
-            return;
-        }
-
         // All around the hole it cancels out, although the stairs of the voxels don't look the same on every side.
         var around = Problem(part, "burst");
         var pushed = around.Forces.Sum(it => Math.Sqrt((it.XN * it.XN) + (it.YN * it.YN)));
-        Assert.InRange(pushed, 2 * Math.PI * 6 * 5 * 0.95, 2 * Math.PI * 6 * 5 * 1.1);
+        // It is only 5 voxels deep at 1 mm, of which 2 are marked.
+        Assert.InRange(pushed, 2 * Math.PI * 6 * 5 * 0.99, 2 * Math.PI * 6 * 5 * 1.06);
         Assert.InRange(Math.Abs(around.Forces.Sum(it => it.XN)), 0, pushed * 0.01);
         Assert.InRange(Math.Abs(around.Forces.Sum(it => it.YN)), 0, pushed * 0.01);
         // Outwards from the middle of the hole at (10, 15), into the plate.
@@ -88,6 +71,20 @@ public sealed class SimulationTests : IDisposable
         var places = new SharpPlaces(
             new VoxelGrid(cubes.CountX, cubes.CountY, cubes.CountZ, voxel, cubes.Fill), cubes.OriginMm, surface, [], TestContext.Current.CancellationToken);
         Assert.Null(places.Find(surface, [.. surface.Select(_ => 1.0)]));
+    }
+
+    [Theory]
+    [MemberData(nameof(Sizes))]
+    public void Every_place_gets_what_is_missing_beside_it(float voxel)
+    {
+        // The top and the wall of the hole are one region here. The top is much larger, but the hole is what needs the most.
+        using var part = Plate(voxel);
+        var wet = part.FindRegionSurfaces(Path.Combine(_folder, "regions.vdb")).Single(it => it.Name == "wet");
+        var (top, around) = (0.0, 0.0);
+        foreach (var it in wet.WholeMm2)
+            (top, around) = (top + Math.Max(0, it.Z), around + new Vector2(it.X, it.Y).Length());
+        Assert.InRange(top, ((40 * 30) - (Math.PI * 9)) * 0.98, ((40 * 30) - (Math.PI * 9)) * 1.02);
+        Assert.InRange(around, Math.PI * 6 * 5 * 0.95, Math.PI * 6 * 5 * 1.1);
     }
 
     [Fact]
@@ -164,6 +161,9 @@ public sealed class SimulationTests : IDisposable
             file.nAdd(plate.Face(library, Vector3.UnitZ), "top");
             file.nAdd(plate.Face(library, -Vector3.UnitZ), "bottom");
             file.nAdd(hole.Wall(library), "hole");
+            using var wet = hole.Wall(library);
+            wet.BoolAdd(plate.Face(library, Vector3.UnitZ));
+            file.nAdd(wet, "wet");
             file.SaveToFile(marks);
         }
         return PicoGKPart.Open(vdb, voxel);

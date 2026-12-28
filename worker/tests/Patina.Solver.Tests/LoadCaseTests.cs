@@ -168,27 +168,18 @@ public class LoadCaseTests
     [Fact]
     public void A_pressure_counts_the_strip_that_a_region_leaves_out_along_its_edges()
     {
-        // 28 × 28 mm in the middle of a face, marked with voxels of 1 mm, and 1.4 of them all around it.
-        var inner = Parts.Flat("top", new(1, 1, 2), new(28, 0, 0), new(0, 28, 0)) with { StripMm2 = SurfaceRegion.Strip(4 * 28, 1) };
+        // 6 × 2 mm in the middle of a face of 8 × 4 mm. Each patch stands for some of the rest too.
+        var inner = Parts.Flat("top", new(1, 1, 2), new(6, 0, 0), new(0, 2, 0));
+        var region = inner with { Whole = [.. inner.Patches.Select(it => it with { AreaMm2 = it.AreaMm2 * 32 / 12 })] };
         // The same on voxels twice the size.
-        foreach (var part in new[] { Parts.Box(30, 30, 2), Parts.Box(15, 15, 1, 2) })
+        foreach (var part in new[] { Parts.Box(8, 4, 2), Parts.Box(4, 2, 1, 2) })
         {
-            Assert.Equal(-3 * ((28 * 28) + (4 * 28 * 1.4)), Down(part, new RegionLoad("press", "top", null, 3)), 1e-3);
+            Assert.Equal(-3 * 32, Down(part, new RegionLoad("press", "top", null, 3)), 1e-3);
             // A force is what was asked for either way.
             Assert.Equal(-3, Down(part, new RegionLoad("push", "top", new Triple(0, 0, -3), null)), 1e-9);
         }
 
-        double Down(VoxelGrid part, RegionLoad load) => Create(part, load, inner, BottomOf(30, 30)).Forces.Sum(it => it.ZN);
-    }
-
-    [Fact]
-    public void A_pressure_that_would_rest_on_a_guess_is_refused()
-    {
-        // Only 2 mm of its 4 mm are marked.
-        var narrow = Parts.Flat("top", new(1, 1, 2), new(6, 0, 0), new(0, 2, 0)) with { StripMm2 = SurfaceRegion.Strip(16, 1) };
-        SurfaceRegion[] regions = [narrow, BottomOf(8, 4)];
-        Assert.Contains("only a few voxels wide or deep, so its area isn't known well enough for the pressure \"press\"", Refused(Parts.Box(8, 4, 2), new RegionLoad("press", "top", null, 3), regions, [Bottom]));
-        Assert.Equal(-3, Create(Parts.Box(8, 4, 2), new RegionLoad("push", "top", new Triple(0, 0, -3), null), regions).Forces.Sum(it => it.ZN), 1e-9);
+        double Down(VoxelGrid part, RegionLoad load) => Create(part, load, region, BottomOf(8, 4)).Forces.Sum(it => it.ZN);
     }
 
     /// <summary>The underside of a part that is that long and wide.</summary>
