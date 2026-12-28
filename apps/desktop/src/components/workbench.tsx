@@ -9,6 +9,7 @@ import { type ParametersApi, ParametersPanel } from "@/components/parameters-pan
 import { RequirementsPanel } from "@/components/requirements-panel.tsx";
 import { type ReviewApi, ReviewPanel } from "@/components/review-panel.tsx";
 import { type SettingsApi, SettingsPanel } from "@/components/settings-panel.tsx";
+import { UpdateBar } from "@/components/updates.tsx";
 import { VersionsPanel } from "@/components/versions-panel.tsx";
 import { type LoadedPart, type LockedRange, type Place, Viewer } from "@/components/viewer.tsx";
 import { type CoreState, Session } from "@/lib/session.ts";
@@ -21,7 +22,9 @@ import {
   restartCore,
   tauriBridge,
   terminalBridge,
+  updatesApi,
 } from "@/lib/tauri.ts";
+import { type Updates, useUpdates } from "@/lib/updates.ts";
 import { decodeChunks, decodeField, type Field, type FieldKind } from "@/lib/view.ts";
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -202,7 +205,20 @@ function CoreStatus({ state }: { state: CoreState }) {
   return null;
 }
 
+/** The window, with what there is to say about updates above it, whether or not a project is open. */
 export function Workbench() {
+  const updates = useUpdates(inWindow() ? updatesApi : undefined);
+  return (
+    <div className="flex h-full flex-col">
+      <UpdateBar updates={updates} />
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <Project updates={updates} />
+      </div>
+    </div>
+  );
+}
+
+function Project({ updates }: { updates: Updates }) {
   const session = useMemo(() => (inWindow() ? new Session(tauriBridge) : undefined), []);
   const terminals = terminalBridge;
   const subscribe = useCallback(
@@ -354,7 +370,13 @@ export function Workbench() {
       {/* Kept while hidden, so that a conversation in a panel goes on behind the settings. */}
       <div hidden={!showSettings} className="min-h-0 flex-1 overflow-y-auto">
         {showSettings ? (
-          <SettingsPanel api={settingsApi} terminal={terminals} ready={ready} close={() => setShowSettings(false)} />
+          <SettingsPanel
+            api={settingsApi}
+            terminal={terminals}
+            ready={ready}
+            close={() => setShowSettings(false)}
+            updates={updates}
+          />
         ) : null}
       </div>
       {state.status === "restarting" ? (

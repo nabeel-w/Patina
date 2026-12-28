@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { Bridge, CoreEvent } from "./session.ts";
 import type { TerminalBridge, TerminalEvent } from "./terminal.ts";
+import type { Offer, UpdatesApi } from "./updates.ts";
 
 /** Whether the page is inside Patina's window, rather than a browser during development. */
 export const inWindow = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -22,6 +23,15 @@ export const approveChange = (target: string, textHash: string) =>
 export const makeExample = (path: string) => invoke<string>("make_example", { path });
 /** The core's last start or stop, for a window that opened after it. */
 export const coreStatus = () => invoke<CoreEvent | null>("core_status");
+
+/** Updates (#65). The shell asks GitHub, checks the signature, and installs only the version it showed. */
+export const updatesApi: UpdatesApi = {
+  version: () => invoke<string>("app_version"),
+  check: () => invoke<Offer | null>("update_check"),
+  install: (version) => invoke<string>("update_install", { version }),
+  listen: async (listener) =>
+    listen<{ received: number; total: number | null }>("update", (event) => listener(event.payload)),
+};
 
 /** The terminal panels' side of the shell (#53). */
 export const terminalBridge: TerminalBridge = {

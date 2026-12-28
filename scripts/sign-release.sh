@@ -22,7 +22,8 @@ cd "$folder"
 sha256sum -- * > ../SHA256SUMS
 mv ../SHA256SUMS .
 for file in *; do
-  # The comment is signed too, so an older file can't be passed off as this version.
-  printf '%s\n' "${MINISIGN_PASSWORD:-}" | minisign -S -s "$secret" -m "$file" -t "Patina $version, $file" > /dev/null
+  # The comment is signed too, so an older file can't be passed off as this version. Patina's window reads the version
+  # after the tab, and refuses an update without it (#65).
+  printf '%s\n' "${MINISIGN_PASSWORD:-}" | minisign -S -s "$secret" -m "$file" -t "Patina $version, $file"$'\t'"version:$version" > /dev/null
   minisign -V -p "$public" -m "$file"
 done

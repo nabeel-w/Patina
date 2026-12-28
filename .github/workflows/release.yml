@@ -92,10 +92,12 @@ jobs:
       - name: Sign with a throwaway key
         env:
           VERSION: ${{ needs.prepare.outputs.installer }}
+          SECTION: ${{ needs.prepare.outputs.version }}
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq minisign
           printf 'throwaway\nthrowaway\n' | minisign -G -p throwaway.pub -s throwaway.key > /dev/null
           MINISIGN_SECRET_KEY="$(cat throwaway.key)" MINISIGN_PASSWORD=throwaway scripts/sign-release.sh assets throwaway.pub "$VERSION"
+          node scripts/latest.mjs assets "$VERSION" "$SECTION"
           ls -l assets
           # A changed file must be refused.
           echo >> assets/SHA256SUMS
@@ -134,6 +136,10 @@ jobs:
           MINISIGN_PASSWORD: ${{ secrets.MINISIGN_PASSWORD }}
           VERSION: ${{ needs.prepare.outputs.version }}
         run: scripts/sign-release.sh assets minisign.pub "$VERSION"
+      - name: Write the list that the app reads to look for updates
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: node scripts/latest.mjs assets "$VERSION"
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: assets/*

@@ -83,6 +83,17 @@ export function notes(text, version) {
   return body;
 }
 
+/** What each release up to `version` says under "Check results", the newest first, for the list of updates (#65). */
+export function resultsChanges(text, version, section = version) {
+  const sections = parse(text);
+  const from = sections.findIndex((s) => s.name === section);
+  return sections.slice(Math.max(from, 0)).flatMap((s) => {
+    const body = s.body.join("\n");
+    const said = body.match(/^### Check results\s*$([\s\S]*?)(?=^### |(?![\s\S]))/m)?.[1]?.trim();
+    return said ? [{ version: s.name === section ? version : s.name, text: said }] : [];
+  });
+}
+
 export function release(text, version, date) {
   if (!SEMVER.test(version)) throw new Error(`"${version}" is not a valid version. Use 1.2.3 or 1.2.3-beta.1.`);
   notes(text, "Unreleased");

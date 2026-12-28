@@ -33,6 +33,13 @@
       }
     }
   },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXkgNDk5QzBBNzdDNzg0MUU1OQpSV1JaSG9USGR3cWNTUjFLNVJHY2ZHdDJ2dGFSdVBHdDBITEJqWXhyaFNkUlNLSlA2UUNXTWU1Nwo=",
+      "endpoints": ["https://github.com/nabeel-w/Patina/releases/latest/download/latest.json"],
+      "requireSignedVersion": true
+    }
+  },
   "bundle": {
     "active": true,
     "externalBin": ["binaries/patina"],

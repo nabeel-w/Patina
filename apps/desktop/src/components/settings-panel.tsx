@@ -4,7 +4,9 @@ import type { Defaults, SettingsView } from "@patina/app-protocol";
 import { Button, Panel } from "@patina/ui";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import type { AccountStep, TerminalBridge } from "@/lib/terminal.ts";
+import type { Updates } from "@/lib/updates.ts";
 import { TerminalPanel } from "./terminal-panel.tsx";
+import { UpdatesPanel } from "./updates.tsx";
 
 export type SettingsApi = {
   read(): Promise<SettingsView>;
@@ -95,11 +97,13 @@ export function SettingsPanel({
   terminal,
   ready,
   close,
+  updates,
 }: {
   api: SettingsApi;
   terminal: TerminalBridge;
   ready: boolean;
   close: () => void;
+  updates?: Updates;
 }) {
   const [view, setView] = useState<SettingsView>();
   const [problem, setProblem] = useState<string>();
@@ -324,6 +328,7 @@ export function SettingsPanel({
       ) : problem ? null : (
         <p className="text-sm text-ash">Reading the settings…</p>
       )}
+      {updates ? <UpdatesPanel updates={updates} /> : null}
     </div>
   );
 }

@@ -101,6 +101,12 @@ if (kind.bundle === "app") {
   await timed("Making the disk image", () =>
     run(["hdiutil", "create", "-volname", "Patina", "-srcfolder", image, "-format", "ULFO", "-ov", installer]),
   );
+  // What an installed copy replaces itself with (#65). Without COPYFILE_DISABLE, macOS adds files of its own, which
+  // break the app's signature.
+  const archive = installer.replace(/\.dmg$/, ".app.tar.gz");
+  await timed("Making the update", () =>
+    run(["env", "COPYFILE_DISABLE=1", "tar", "-czf", archive, "-C", bundles, "Patina.app"]),
+  );
   await rm(image, { recursive: true, force: true });
 } else {
   const made = (await readdir(bundles)).filter((it) => it.endsWith(`.${kind.extension}`));
