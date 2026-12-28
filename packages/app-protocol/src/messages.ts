@@ -163,6 +163,34 @@ export const VersionComparison = z.union([
 ]);
 export type VersionComparison = z.infer<typeof VersionComparison>;
 
+/** The person's defaults for new projects (#58). Any left out use Patina's own. */
+export const Defaults = z.object({
+  material: z.string().min(1).max(100).optional(),
+  voxelMm: z.number().min(0.05).max(5).optional(),
+  timeSeconds: z
+    .number()
+    .positive()
+    .max(7 * 24 * 60 * 60)
+    .optional(),
+  memoryMb: z.number().min(256).max(1_048_576).optional(),
+});
+export type Defaults = z.infer<typeof Defaults>;
+
+/** What the settings show: whether each way to a model is ready, and the defaults. Never a key or a token. */
+export const SettingsView = z.object({
+  claude: z.object({ installed: z.boolean(), connected: z.boolean() }),
+  chatgpt: z.object({ signedIn: z.boolean() }),
+  keys: z.array(z.object({ provider: z.string().max(50), label: z.string().max(100), kept: z.boolean() })).max(20),
+  local: z.object({ reachable: z.boolean(), models: z.array(z.string().max(100)).max(100), url: z.string().max(200) }),
+  defaults: Defaults,
+  /** Patina's own, for any default the person hasn't set. */
+  builtIn: z.object({ voxelMm: z.number(), timeSeconds: z.number(), memoryMb: z.number() }),
+  materials: z.array(z.string().max(100)).max(500),
+  /** False when this computer's keychain couldn't be read, so keys, sign-ins and defaults can't be kept. */
+  keychain: z.boolean(),
+});
+export type SettingsView = z.infer<typeof SettingsView>;
+
 /** Each request: what it takes and what it gives back. */
 export const REQUESTS = {
   /** The first message. The core answers with its own version and the project it opened. */
@@ -203,6 +231,13 @@ export const REQUESTS = {
   "part.chunk": {
     params: z.object({ id: z.string().max(100), index: z.number().int().nonnegative() }),
     result: z.object({ data: z.string() }),
+  },
+  /** The settings, read afresh. */
+  "settings.read": { params: z.object({}), result: SettingsView },
+  /** Keeps the person's defaults for new projects. */
+  "settings.defaults": {
+    params: z.object({ defaults: Defaults }),
+    result: z.union([z.object({ ok: z.literal(true) }), z.object({ ok: z.literal(false), problem: z.string() })]),
   },
   /** Two saved versions side by side. */
   "version.compare": {

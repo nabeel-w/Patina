@@ -7,6 +7,7 @@ import { readParameters } from "@patina/mcp";
 import type { Stage } from "@patina/protocol";
 import { printable, runBuild } from "./build.ts";
 import { projectCore, readLastBuild } from "./mcp.ts";
+import { readStartVoxel } from "./project.ts";
 import { summarise } from "./requirements.ts";
 import { ProjectVersions } from "./versions.ts";
 
@@ -76,7 +77,7 @@ export function workFor(project: string, notify: (line: string) => void, build: 
       };
     }
     if (kind === "check") {
-      const result = await core.check({ voxelSizeMm: CHECK_VOXEL_MM, parameters: values }, stage, signal);
+      const result = await core.check({ voxelSizeMm: readStartVoxel(project), parameters: values }, stage, signal);
       if (!result.ok) return { ok: false, problem: result.message };
       return {
         ok: true,
@@ -85,7 +86,13 @@ export function workFor(project: string, notify: (line: string) => void, build: 
     }
     const notes: string[] = [];
     const saved = await new ProjectVersions(project).save(
-      { voxelSizeMm: CHECK_VOXEL_MM, parameters: values, note, signal, refine: (message) => notes.push(message) },
+      {
+        voxelSizeMm: readStartVoxel(project),
+        parameters: values,
+        note,
+        signal,
+        refine: (message) => notes.push(message),
+      },
       (params) => build(params, signal, (it) => stage(it, params.voxelSizeMm)),
     );
     const verdict = saved.results.verdict;

@@ -3,6 +3,7 @@
 import type { ProjectView, VersionComparison } from "@patina/app-protocol";
 import { Button, Panel } from "@patina/ui";
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { AgentPanel } from "@/components/agent-panel.tsx";
 import { ComparePanel } from "@/components/compare-panel.tsx";
 import { type ParametersApi, ParametersPanel } from "@/components/parameters-panel.tsx";
 import { RequirementsPanel } from "@/components/requirements-panel.tsx";
@@ -10,7 +11,7 @@ import { type ReviewApi, ReviewPanel } from "@/components/review-panel.tsx";
 import { VersionsPanel } from "@/components/versions-panel.tsx";
 import { type LoadedPart, type Place, Viewer } from "@/components/viewer.tsx";
 import { type CoreState, Session } from "@/lib/session.ts";
-import { coreStatus, inWindow, openProject, restartCore, tauriBridge } from "@/lib/tauri.ts";
+import { coreStatus, inWindow, openProject, restartCore, tauriBridge, terminalBridge } from "@/lib/tauri.ts";
 import { decodeChunks, decodeStress, type Stress } from "@/lib/view.ts";
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -112,6 +113,7 @@ function CoreStatus({ state }: { state: CoreState }) {
 
 export function Workbench() {
   const session = useMemo(() => (inWindow() ? new Session(tauriBridge) : undefined), []);
+  const terminals = terminalBridge;
   const subscribe = useCallback(
     (listener: () => void) => (session ? session.subscribe(listener) : () => undefined),
     [session],
@@ -223,7 +225,10 @@ export function Workbench() {
         </p>
       ) : null}
       {view ? (
-        <main className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-y-auto p-3 lg:grid-cols-[2fr_1fr] lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden">
+        <main className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-y-auto p-3 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,2fr)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden">
+          <div className="flex min-h-[32rem] flex-col gap-3 lg:min-h-0 [&>*]:flex-1">
+            <AgentPanel bridge={terminals} ready={ready} />
+          </div>
           <div className="flex min-h-0 flex-col gap-3 lg:overflow-y-auto [&>*]:shrink-0">
             {compared && "versions" in compared ? (
               <>
@@ -308,7 +313,7 @@ export function Workbench() {
                 <ParametersPanel api={parameters} ready={ready} changed={`${partKey(view)}|${builds}`} built={built} />
               </Panel>
             </div>
-            <ReviewPanel ready={ready} waiting={view.waiting} api={review} />
+            <ReviewPanel ready={ready} waiting={view.waiting} api={review} terminal={terminals} />
           </div>
         </main>
       ) : (

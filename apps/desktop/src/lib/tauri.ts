@@ -2,6 +2,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { Bridge, CoreEvent } from "./session.ts";
+import type { TerminalBridge, TerminalEvent } from "./terminal.ts";
 
 /** Whether the page is inside Patina's window, rather than a browser during development. */
 export const inWindow = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -16,3 +17,12 @@ export const openProject = (path: string) => invoke<string>("open_project", { pa
 export const restartCore = () => invoke<void>("restart_core");
 /** The core's last start or stop, for a window that opened after it. */
 export const coreStatus = () => invoke<CoreEvent | null>("core_status");
+
+/** The terminal panels' side of the shell (#53). */
+export const terminalBridge: TerminalBridge = {
+  open: (kind, cols, rows) => invoke<number>("terminal_open", { kind, cols, rows }),
+  write: (id, data) => invoke("terminal_write", { id, data }),
+  resize: (id, cols, rows) => invoke("terminal_resize", { id, cols, rows }),
+  close: (id) => invoke("terminal_close", { id }),
+  listen: async (listener) => listen<TerminalEvent>("terminal", (event) => listener(event.payload)),
+};
