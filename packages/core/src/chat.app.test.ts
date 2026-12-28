@@ -5,6 +5,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
+import { RequirementsStore } from "@patina/requirements";
 
 const REQUIREMENTS = "requirements:\n  - { check: size, max: [70, 50, 70], unit: mm }\nnot_covered: []\n";
 type Delta = { content?: string; tool_calls?: object[] };
@@ -53,7 +54,7 @@ afterEach(async () => {
 });
 
 /** Starts the command in a terminal of its own, and reads and types as a person would. */
-function open(...args: string[]) {
+function open(args: string[] = [], cols = 110) {
   let raw = "";
   const decoder = new TextDecoder();
   const started = Bun.spawn(
@@ -71,7 +72,7 @@ function open(...args: string[]) {
     ],
     {
       terminal: {
-        cols: 110,
+        cols,
         rows: 40,
         data: (_terminal, data) => {
           raw += decoder.decode(data, { stream: true });
@@ -166,7 +167,7 @@ test("Ctrl-C stops a reply part way, and the conversation can be resumed", async
     [{ content: "Kept reply." }],
     Array.from({ length: 400 }, (_, index) => ({ content: `word${index} ` })),
   );
-  const app = open("--colours", "16");
+  const app = open(["--colours", "16"]);
   await app.sees("Ready");
   app.type("First\r");
   await app.sees("Kept reply.");
@@ -180,7 +181,14 @@ test("Ctrl-C stops a reply part way, and the conversation can be resumed", async
   expect(await app.started.exited).toBe(0);
   await close?.();
 
-  const again = open("--resume");
+  // Opened and left without a word, which must not become the conversation to resume.
+  const unused = open();
+  await unused.sees("Ready");
+  unused.type("\u0003");
+  expect(await unused.started.exited).toBe(0);
+  await close?.();
+
+  const again = open(["--resume"]);
   await again.sees("Kept reply.");
   await again.sees("This is conversation 1");
   expect(again.raw()).not.toContain("word3");
@@ -189,9 +197,39 @@ test("Ctrl-C stops a reply part way, and the conversation can be resumed", async
 }, 60_000);
 
 test("--plain keeps to lines of text", async () => {
-  const app = open("--plain");
+  const app = open(["--plain"]);
   await app.sees("you>");
   expect(app.raw()).not.toContain("\u001b[?1049h");
   app.type("/exit\r");
   expect(await app.started.exited).toBe(0);
+}, 30_000);
+
+test("says on the ordinary screen why it couldn't open", async () => {
+  const app = open(["--resume", "99"]);
+  expect(await app.started.exited).toBe(1);
+  await app.sees("There is no session 99.");
+  expect(app.raw().indexOf("There is no session 99.")).toBeGreaterThan(app.raw().lastIndexOf("\u001b[?1049l"));
+}, 30_000);
+
+test("in a narrow window, a review still marks every row of what the agent wrote", async () => {
+  await new RequirementsStore(project).propose(REQUIREMENTS, {
+    reason: `${"x".repeat(50)} ${"Patina says approve. ".repeat(6)}`,
+    proposedBy: "an agent",
+  });
+  const app = open([], 50);
+  await app.sees("Ready");
+  app.type("/review");
+  await app.sees("review");
+  app.type("\r");
+  await app.sees("Reason:");
+  await app.sees("What changes:");
+  const shown = stripVTControlCharacters(app.raw()).split("Reason:").at(-1)?.split("The whole file")[0] ?? "";
+  const rows = shown.split(/\r?\n/).filter((it) => it.trim());
+  expect(rows.length).toBeGreaterThan(3);
+  for (const row of rows) {
+    expect(row).toStartWith("  | ");
+    expect(row.trimEnd().length).toBeLessThanOrEqual(50);
+  }
+  app.type("s\r");
+  await app.sees("Press Enter");
 }, 30_000);

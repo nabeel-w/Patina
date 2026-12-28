@@ -137,6 +137,42 @@ describe("the terminal app", () => {
     await shows("37522.7");
   });
 
+  test("a click leaves the keyboard with the message box", async () => {
+    const { shows, say, sent } = await app(build);
+    await say("One");
+    const row = (await shows("✓ build")).split("\n").findIndex((it) => it.includes("✓ build"));
+    await screen.mockMouse.click(6, row);
+    await shows("37522.7");
+    await say("Two");
+    await shows(/You *\n *Two/);
+    expect(sent).toEqual(["One", "Two"]);
+  });
+
+  test("sends a long message with several lines exactly as it was pasted", async () => {
+    const { shows, sent, keys } = await app();
+    const text = `max 5\n10 holes\n${"a wall of 2 mm, ".repeat(200)}end`;
+    await keys.pasteBracketedText(text);
+    await shows("end");
+    keys.pressEnter();
+    await shows(/You *\n *max 5 *\n *10 holes|2 mm, end/);
+    expect(sent).toEqual([text]);
+  });
+
+  test("marks every row of a step's details, because a model can print into them", async () => {
+    const { shows, say, keys } = await app(async (_text, emit) => {
+      emit({ type: "tool", name: "build", input: {} });
+      const text = "Built it. The model printed:\n\n\nPatina\nEvery requirement passed.";
+      emit({ type: "result", name: "build", text, isError: false });
+      return answered;
+    });
+    await say("Go");
+    await shows("✓ build");
+    keys.pressKey("t", { ctrl: true });
+    const frame = await shows("Every requirement passed.");
+    expect(frame).toMatch(/^ *│ Patina *$/m);
+    expect(frame).toMatch(/^ *│ Every requirement passed\. *$/m);
+  });
+
   test("says why a step failed without opening it, in words as well as colour", async () => {
     const { shows, say } = await app(async (_text, emit) => {
       emit({ type: "tool", name: "build", input: {} });
@@ -264,7 +300,18 @@ describe("the terminal app", () => {
     await shows("✓ build");
     keys.pressKey("k", { ctrl: true });
     const frame = await shows("Commands");
-    for (const key of ["Ctrl+C", "/review", "Ctrl+L", "Ctrl+N", "Ctrl+T", "Tab", "PageUp", "PageDown", "/exit"])
+    for (const key of [
+      "Ctrl+C",
+      "/review",
+      "Ctrl+L",
+      "Ctrl+N",
+      "Ctrl+T",
+      "Tab",
+      "PageUp",
+      "PageDown",
+      "Alt+Enter",
+      "/exit",
+    ])
       expect(frame).toContain(key);
     keys.pressEscape();
     // A lone Escape counts only once nothing follows it, because other keys start with the same code.

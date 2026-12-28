@@ -194,18 +194,11 @@ const terminal: ChatDeps = {
   model: (options) => localModel({ model: options.model ?? "", baseURL: options.url }),
   core: projectCore,
   interactive: Boolean(process.stdin.isTTY && process.stdout.isTTY),
-  app: async (options) => {
-    let app: typeof import("@patina/tui");
-    try {
-      app = await import("@patina/tui");
-    } catch (error) {
-      throw new Error(
-        `The full-screen chat can't run on this system. Add --plain to use lines of text. It said: ${error instanceof Error ? error.message : error}`,
-      );
-    }
-    await app.runApp(options);
-  },
+  app: async (options) => (await import("@patina/tui")).runApp(options),
 };
+
+/** The real width, so that the review can mark every row of an agent's text, also those that would wrap. */
+const columns = () => process.stdout.columns || 80;
 
 /** "patina review" on the ordinary screen, while the app is away. Only the person at the terminal can answer it. */
 async function reviewAtTerminal(project: string, deps: ChatDeps) {
@@ -217,7 +210,7 @@ async function reviewAtTerminal(project: string, deps: ChatDeps) {
       reader.drop();
       return reader.ask(question);
     };
-    await review(project, ask, (line) => deps.write(`${line}\n`));
+    await review(project, ask, (line) => deps.write(`${line}\n`), columns());
     await ask("\nPress Enter to go back to the conversation. ");
   } finally {
     lines.close();
@@ -314,7 +307,12 @@ export async function runChat(args: string[], deps: ChatDeps = terminal): Promis
               reader.drop();
               return reader.ask(question);
             };
-            await review(options.project, deps.interactive ? ask : undefined, (line) => deps.write(`${line}\n`));
+            await review(
+              options.project,
+              deps.interactive ? ask : undefined,
+              (line) => deps.write(`${line}\n`),
+              columns(),
+            );
           } finally {
             reviewing = false;
           }

@@ -8,8 +8,9 @@ The terminal app ([#38](https://github.com/nabeel-w/Patina/issues/38)): a conver
 
 - **It only shows the work.** `packages/core` starts it and gives it the agent. The app has no way to approve a requirement or change a result. `/review` leaves the full screen and runs `patina review`, and only a person can type it.
 - **Replies appear as the model writes them.** Those words are a preview: the whole reply replaces them when it is finished. A reply that was stopped is marked, and isn't saved.
-- **The model can't pass for Patina.** A line runs down the side of everything the model says, on every row. Control characters are replaced, and tool names that aren't plain names show as "an unknown tool".
+- **The model can't pass for Patina.** A line runs down the side of everything the model says, on every row. Control characters are replaced, and tool names that aren't plain names show as "an unknown tool". The details of a tool step have such a line too, because a model can print into them.
 - **Tool steps** are one line each, with an icon and a word: … running, ✓ done, ✗ failed, ■ stopped. "Done" means that the tool ran, not that the part passed, so it isn't in the colour for a pass.
+- **The message box** grows with what you type, up to five lines, and keeps the lines of anything you paste. Enter sends, and Alt+Enter starts a new line.
 
 `Ctrl+K` lists every key and command.
 

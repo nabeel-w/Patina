@@ -23,7 +23,7 @@ const ICONS: Record<Status, string> = { running: "…", done: "✓", failed: "�
 class Step {
   readonly box: BoxRenderable;
   readonly #line: TextRenderable;
-  #details: TextRenderable | undefined;
+  #details: { box: BoxRenderable; text: TextRenderable } | undefined;
   #status: Status = "running";
   #note = "";
   #result = "";
@@ -77,21 +77,29 @@ class Step {
     this.#line.fg = this.#status === "failed" ? theme.fail : this.#selected ? theme.accent : theme.secondary;
     this.#line.attributes = this.#selected ? TextAttributes.BOLD : TextAttributes.NONE;
     if (!this.open) {
-      if (this.#details) this.#details.visible = false;
+      if (this.#details) this.#details.box.visible = false;
       return;
     }
     this.#details ??= (() => {
-      const details = new TextRenderable(this.renderer, { fg: theme.secondary, wrapMode: "char", marginLeft: 5 });
-      this.box.add(details);
-      return details;
+      // The line down the side marks every row, because a tool's result can hold text that the model wrote.
+      const box = new BoxRenderable(this.renderer, {
+        marginLeft: 3,
+        paddingLeft: 1,
+        border: ["left"],
+        borderColor: theme.divider,
+      });
+      const text = new TextRenderable(this.renderer, { fg: theme.secondary, wrapMode: "char" });
+      box.add(text);
+      this.box.add(box);
+      return { box, text };
     })();
     const input = Object.keys(this.input).length ? `Asked with: ${JSON.stringify(this.input, null, 2)}\n` : "";
     const text = clean(`${input}${this.#result || (this.#status === "running" ? "Still running." : "No details.")}`);
-    this.#details.content =
+    this.#details.text.content =
       text.length > DETAIL_CHARACTERS
         ? `${text.slice(0, DETAIL_CHARACTERS)}\n… (${text.length} characters in all)`
         : text;
-    this.#details.visible = true;
+    this.#details.box.visible = true;
   }
 }
 
@@ -117,6 +125,8 @@ export class Conversation {
         trackOptions: { foregroundColor: theme.divider, backgroundColor: theme.background },
       },
     });
+    // A click must not take the keyboard away from the message box.
+    this.view.focusable = false;
   }
 
   clear() {

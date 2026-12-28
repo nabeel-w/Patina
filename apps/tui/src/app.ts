@@ -5,12 +5,11 @@ import {
   BoxRenderable,
   type CliRenderer,
   createCliRenderer,
-  InputRenderable,
-  InputRenderableEvents,
   type KeyEvent,
   SelectRenderable,
   SelectRenderableEvents,
   TextAttributes,
+  TextareaRenderable,
   TextRenderable,
 } from "@opentui/core";
 import type { AgentEvent, Message, SessionInfo, Stop, Usage } from "@patina/agent";
@@ -52,9 +51,7 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 
 export async function runApp(options: AppOptions): Promise<void> {
   const theme = themeFor(options.colours ?? chooseColours());
-  const renderer =
-    options.renderer ??
-    (await createCliRenderer({ exitOnCtrlC: false, consoleMode: "disabled", backgroundColor: theme.background }));
+  const renderer = options.renderer ?? (await openScreen(theme));
   const app = new App(options, renderer, theme);
   try {
     await app.start();
@@ -62,6 +59,25 @@ export async function runApp(options: AppOptions): Promise<void> {
   } finally {
     await app.close();
     renderer.destroy();
+    // Anything printed before the ordinary screen is back would be lost, such as why the command failed.
+    await renderer.closed;
+  }
+}
+
+/** OpenTUI's native library is loaded here, not when it is imported, so this is where an unsuitable system shows. */
+async function openScreen(theme: Theme): Promise<CliRenderer> {
+  try {
+    return await createCliRenderer({
+      exitOnCtrlC: false,
+      consoleMode: "disabled",
+      backgroundColor: theme.background,
+      // A click must not take the keyboard away from the message box.
+      autoFocus: false,
+    });
+  } catch (error) {
+    throw new Error(
+      `The full-screen chat can't run on this system. Add --plain to use lines of text. It said: ${message(error)}`,
+    );
   }
 }
 
@@ -70,7 +86,7 @@ class App {
   readonly left: Promise<void>;
   #leave!: () => void;
   readonly #conversation: Conversation;
-  readonly #input: InputRenderable;
+  readonly #input: TextareaRenderable;
   readonly #status: TextRenderable;
   readonly #root: BoxRenderable;
   #agent: AppAgent | undefined;
@@ -107,8 +123,19 @@ class App {
       wrapMode: "none",
     });
     this.#conversation = new Conversation(renderer, theme);
-    const box = new BoxRenderable(renderer, { height: 3, flexShrink: 0, border: true, borderColor: theme.divider });
-    this.#input = new InputRenderable(renderer, {
+    const box = new BoxRenderable(renderer, { flexShrink: 0, border: true, borderColor: theme.divider });
+    // It grows with the message, and keeps the lines of a pasted one.
+    this.#input = new TextareaRenderable(renderer, {
+      minHeight: 1,
+      maxHeight: 5,
+      wrapMode: "word",
+      keyBindings: [
+        { name: "return", action: "submit" },
+        { name: "kpenter", action: "submit" },
+        { name: "return", shift: true, action: "newline" },
+        { name: "return", meta: true, action: "newline" },
+      ],
+      onSubmit: () => this.#entered(),
       placeholder: "Describe the part you need",
       placeholderColor: theme.secondary,
       textColor: theme.text,
@@ -125,7 +152,6 @@ class App {
     });
     for (const part of [header, this.#conversation.view, box, this.#status]) root.add(part);
     renderer.root.add(root);
-    this.#input.on(InputRenderableEvents.ENTER, () => this.#entered());
     renderer.keyInput.on("keypress", this.#key);
     renderer.once("destroy", this.#leave);
     this.#input.focus();
@@ -159,6 +185,7 @@ class App {
     },
     { name: "Scroll up", key: "PageUp", run: () => this.#conversation.scroll(-1) },
     { name: "Scroll down", key: "PageDown", run: () => this.#conversation.scroll(1) },
+    { name: "Start a new line in the message", key: "Alt+Enter", run: () => this.#input.insertText("\n") },
     { name: "Leave", key: "/exit", run: () => this.#leave() },
   ];
 
@@ -184,12 +211,12 @@ class App {
     else if (name === "pageup") act(() => this.#conversation.scroll(-1));
     else if (name === "pagedown") act(() => this.#conversation.scroll(1));
     else if (name === "escape") act(() => this.#conversation.unselect());
-    else if (name === "return" && this.#conversation.selected && !this.#input.value)
+    else if (name === "return" && this.#conversation.selected && !this.#input.plainText)
       act(() => this.#conversation.toggle());
   };
 
   #entered() {
-    const text = this.#input.value.trim();
+    const text = this.#input.plainText.trim();
     if (!text) return;
     const commands: Record<string, () => void | Promise<void>> = {
       "/exit": () => this.#leave(),
@@ -200,10 +227,10 @@ class App {
     };
     const command = Object.hasOwn(commands, text) ? commands[text] : undefined;
     if (command) {
-      this.#input.value = "";
+      this.#input.setText("");
       void command();
     } else if (this.#isFree()) {
-      this.#input.value = "";
+      this.#input.setText("");
       this.#send(text);
     }
   }
