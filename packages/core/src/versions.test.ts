@@ -1,7 +1,7 @@
 // Uses a stand-in for the build, so these run without the geometry worker. versions.e2e.ts uses the real one.
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { link, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Parameter, RequirementResult, Requirements } from "@patina/protocol";
@@ -219,6 +219,25 @@ test("two saves at the same moment get their own numbers", async () => {
 
   expect(saved.map((it) => it.number).sort()).toEqual([1, 2, 3]);
   expect((await project.list()).map((it) => it.number)).toEqual([1, 2, 3]);
+});
+
+test("params.json is replaced in one step, so that nothing reads it half written", async () => {
+  await save({ Plate: 6 });
+  await save({ Plate: 7 });
+  const before = read("params.json");
+  // A second name for the same file. Writing into the file would change both, and replacing it changes only one.
+  await link(at("params.json"), at("same-file.json"));
+
+  await save({ Plate: 8 });
+  expect(read("params.json")).toContain("8");
+  expect(read("same-file.json")).toBe(before);
+
+  await rm(at("same-file.json"));
+  await link(at("params.json"), at("same-file.json"));
+  await project.restore(1);
+  expect(read("params.json")).toContain("6");
+  expect(read("same-file.json")).toContain("8");
+  expect(readdirSync(folder).filter((name) => name.endsWith(".tmp"))).toEqual([]);
 });
 
 test("a version edited after it was saved is refused, and doesn't hide the others", async () => {

@@ -112,6 +112,17 @@ async function move(from: string, to: string): Promise<void> {
   }
 }
 
+/** Writes beside the file and then renames, so that something reading it meanwhile never gets half a file. */
+async function replaceFile(path: string, data: string | Buffer): Promise<void> {
+  const fresh = `${path}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(fresh, data);
+    await move(fresh, path);
+  } finally {
+    await remove(fresh);
+  }
+}
+
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** For a step after the real work is done, where a failure must not make the work look failed. */
@@ -379,7 +390,7 @@ export class ProjectVersions {
       await remove(fresh);
       if (placed) await remove(target);
       for (const { path, keptAs } of aside) await move(keptAs, path);
-      if (oldParameters) await writeFile(parametersFile, oldParameters);
+      if (oldParameters) await replaceFile(parametersFile, oldParameters);
       else await remove(parametersFile);
       throw error;
     }
@@ -525,7 +536,7 @@ export class ProjectVersions {
     const path = join(this.folder, "params.json");
     const defaults = new Map(definitions.map((it) => [it.name, it.default]));
     const changed = Object.entries(values).filter(([name, value]) => value !== defaults.get(name));
-    if (changed.length) await writeFile(path, json(Object.fromEntries(changed)));
+    if (changed.length) await replaceFile(path, json(Object.fromEntries(changed)));
     else await rm(path, { force: true });
   }
 
