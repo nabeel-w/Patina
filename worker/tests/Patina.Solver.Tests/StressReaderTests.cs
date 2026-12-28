@@ -109,13 +109,13 @@ public sealed class StressReaderTests
     [Fact]
     public void The_other_side_of_a_gap_is_not_read()
     {
-        // Two bars, 2 voxels apart. Only the upper one is pulled.
-        var part = Parts.Part(30, 6, 14, 1, (_, _, z) => z is < 6 or > 7);
+        // Two bars, 1 voxel apart, so that a fit could reach across. Only the upper one is pulled.
+        var part = Parts.Part(30, 6, 13, 1, (_, _, z) => z != 6);
         var problem = new StressProblem(part, Parts.Steel, [.. Solid(part).Where(it => it.X == 0).Select(Parts.Fixed)],
-            [.. Parts.OnEnd(part, 1000, 0, 0).Where(it => it.Node.Z > 7)]);
+            [.. Parts.OnEnd(part, 1000, 0, 0).Where(it => it.Node.Z > 6)]);
         var reader = Read(part, problem);
         Assert.InRange(reader.StressAt(new SurfacePatch(new(15, 3, 6), new(0, 0, 1)))!.Value.VonMises, 0, 1e-3);
-        Assert.InRange(reader.StressAt(new SurfacePatch(new(15, 3, 8), new(0, 0, -1)))!.Value.VonMises, 5, 100);
+        Assert.InRange(reader.StressAt(new SurfacePatch(new(15, 3, 7), new(0, 0, -1)))!.Value.VonMises, 5, 100);
     }
 
     [Fact]
