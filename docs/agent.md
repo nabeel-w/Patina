@@ -171,7 +171,7 @@ Not tested yet: a design from a request to a checked part with either agent, whi
 
 ### Patina's own agent
 
-**Built**, as a [terminal app](../apps/tui/README.md), and tried on Windows with a small local model. API keys (#35) and ChatGPT plans (#34) come later. For now it works with a local model, through [Ollama](https://ollama.com) or any server that speaks OpenAI's chat API, so no key is involved.
+**Built**, as a [terminal app](../apps/tui/README.md), and tried on Windows with a small local model. It works with a local model, through [Ollama](https://ollama.com) or any server that speaks OpenAI's chat API, or with your own API key for Anthropic, OpenAI, Amazon Bedrock, OpenRouter or Vercel AI Gateway, which has been tested only with stand-in providers. ChatGPT plans (#34) come later.
 
 ```sh
 ollama pull qwen3
@@ -179,6 +179,11 @@ bun run patina chat --model qwen3 --project /path/to/project
 bun run patina chat --sessions --project /path/to/project       # the saved conversations
 bun run patina chat --model qwen3 --plain --project /path/to/project    # lines of text only
 bun run patina chat --model qwen3 --resume --project /path/to/project   # carry on with the latest
+
+bun run patina keys set anthropic           # asks for the key without showing it, tests it, then keeps it
+bun run patina chat --provider anthropic --model claude-sonnet-5-6 --max-cost 2 --project /path/to/project
+bun run patina keys list                    # which providers have a key, never the key itself
+bun run patina keys remove anthropic
 ```
 
 - **The same tools as other agents.** It uses Patina's own MCP server, in the same process, so every rule that the tools enforce holds.
@@ -186,14 +191,19 @@ bun run patina chat --model qwen3 --resume --project /path/to/project   # carry 
 - **You approve requirements** by typing `/review`, which runs `patina review` in the same terminal. The model can't type it.
 - **Conversations are saved** in `.patina/session.db`, which Git ignores, and can be resumed.
 - **Before it starts, it says where the model runs.** With a server on this computer, nothing leaves it. With any other address, your messages, the model code, results and requirements go there.
-- **Images aren't sent** to a local model yet, because most can't read them. The tool reply says how many were made.
+- **Keys stay in the system keychain:** Keychain on macOS, Credential Manager on Windows and the Secret Service on Linux. Patina never takes a key on the command line or from an environment variable, never keeps one in a file, and never sends one anywhere but its provider's own address, whatever the environment variables say. Where Linux has no keychain, `patina keys set` says so and keeps nothing.
+- **Bedrock** takes an AWS access key ID, secret access key and region, in AWS's standard regions. AWS profiles, Bedrock's own API keys and the China and GovCloud-style partitions aren't supported yet.
+- **`patina keys set` tests a key before it keeps it.** A key that the provider refuses isn't kept. A key that may use models but not list them, which is how Patina tests it, is kept with a warning.
+- **Each reply shows the tokens and the estimated cost** of the conversation so far. Prices for Anthropic's and OpenAI's current models are in [prices.ts](../packages/agent/src/prices.ts), with the page and the date each was read. OpenRouter reports what each request cost, and so can Vercel AI Gateway, which otherwise charges the same list prices. For any other model, the cost shows as unknown.
+- **`--max-cost` sets a limit in US dollars** for the whole conversation, resumed parts included. Patina stops before a reply that would likely go past it, judging by what the last reply cost. The first reply of a new conversation isn't checked, because nothing has been spent yet. It is refused for a model whose cost Patina can't estimate, and a reply whose cost it can't tell stops the conversation. The token limit always applies.
+- **Images aren't sent** to a model yet, because most local models can't read them. The tool reply says how many were made.
 - **The model's words are marked,** so the model can't write a line that looks like a result. The app draws a line beside them, and plain text starts each of them with `agent>` and Patina's own with `[Patina]`.
 - **It fills the screen at a terminal.** Replies appear as they are written, each tool step is one line that opens, and `Ctrl+K` lists every command. With `--plain`, or when its input or output isn't a terminal, it prints lines of text.
 - **Ollama's context is short by default,** and it drops the start of a long conversation without saying so. Patina's instructions and tools alone need several thousand tokens, so start Ollama with a longer one, such as `OLLAMA_CONTEXT_LENGTH=32768 ollama serve`.
 
 Tried on Windows 11 in December 2026 with `qwen3:4b`, a 2.5 GB model, on a graphics card with 8 GB. It proposed the right requirements on its first try. In a test with the example bracket, where it could change only the parameters, it brought the mass from 109 g to 87 g, under a limit of 95 g, in 5 minutes. Both limits that were tried stopped it. Its advice after a stop was partly wrong, such as thicker walls to save mass.
 
-Not tested yet: building C# that a real model wrote, which needs the sandbox on macOS. Smaller models may not manage that at all, which is what the guided mode below is for.
+Not tested yet: any real API key or cloud model, and building C# that a real model wrote, which needs the sandbox on macOS. Smaller models may not manage that at all, which is what the guided mode below is for.
 
 ### Local models
 
@@ -201,7 +211,7 @@ Smaller models will struggle to write geometry code from scratch. For them, a **
 
 ## Cost and privacy
 
-- With an API key, each session shows tokens and estimated cost, and you can set a limit. With a subscription, usage counts against that plan and Patina links to where you can see it.
+- With an API key, each session shows tokens and estimated cost, and you can set a limit (**built**, see [Patina's own agent](#patinas-own-agent)). The estimate counts cached input at the full rate, so it errs high. With a subscription, usage counts against that plan and Patina links to where you can see it.
 - Long histories are summarised, but requirements and the latest results are always kept word for word.
 - With a local model, nothing leaves your computer. With the built-in agent and a cloud model, Patina shows what is sent: your messages, model code, results and any images. With your own agent, that agent's privacy terms apply.
 - No telemetry unless you opt in.
