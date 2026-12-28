@@ -1,13 +1,9 @@
 name: Solver speed
 
 # Measures the solvers on every system, for the tables in docs/simulation.md. It decides nothing, so it runs only when someone
-# starts it, or when the measuring itself changes.
+# starts it, and never on a pull request.
 on:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - .github/workflows/speed.yml
-      - worker/tools/Patina.SolverSpeed/**
 
 permissions:
   contents: read
