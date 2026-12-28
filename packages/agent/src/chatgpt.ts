@@ -5,7 +5,7 @@
 // scopes, and keeps the tokens in the system keychain. They are never logged, put in a URL or sent anywhere but
 // OpenAI's own addresses. When plan usage isn't available, Patina says so and never switches to an API key itself.
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { mkdirSync, rmSync, statSync } from "node:fs";
+import { mkdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createOpenAI } from "@ai-sdk/openai";
@@ -41,6 +41,8 @@ const HOST = "chatgpt:host";
  * that signing in again reuses the client and the welcome isn't shown twice, as OpenAI's flow asks.
  */
 const REGISTRATIONS = "chatgpt:registrations";
+/** The account signed in last, so that signing in again picks its registration. */
+const LAST = "chatgpt:last";
 
 export type Registration = { clientId: string; email: string; welcomed: boolean };
 
@@ -136,8 +138,6 @@ export type AuthorizeRequest = {
   challenge: string;
   /** To choose the account in the browser. */
   loginHint?: string;
-  /** The ID token from the last sign-in, as OpenAI suggests. Never shown, because it is a token. */
-  idTokenHint?: string;
 };
 
 /** The address that opens "Continue with ChatGPT" in the browser. */
@@ -148,7 +148,6 @@ export function authorizeUrl(request: AuthorizeRequest): string {
     client_id: request.clientId,
     ...(first ? { agent_name_hint: "Patina" } : {}),
     ext_agent_host_id: request.hostId,
-    ...(request.idTokenHint ? { id_token_hint: request.idTokenHint } : {}),
     ...(request.loginHint ? { login_hint: request.loginHint } : {}),
     response_type: "code",
     redirect_uri: request.redirectUri,
@@ -191,6 +190,8 @@ async function tokenRequest(fetch: Fetch, form: Record<string, string>): Promise
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
       body: new URLSearchParams(form).toString(),
+      // Well inside the lock's 30 seconds, so that a slow answer never outlives the lock.
+      signal: AbortSignal.timeout(20_000),
     });
   } catch (error) {
     throw new ChatGptError(
@@ -212,7 +213,7 @@ async function tokenRequest(fetch: Fetch, form: Record<string, string>): Promise
   // A brief problem at OpenAI keeps the sign-in, so the user can try again.
   if (response.status >= 500 || response.status === 429)
     throw new ChatGptError(
-      `OpenAI's sign-in service had a problem (${code}). You're still signed in. Try again in a little while.`,
+      `OpenAI's sign-in service had a problem (${code}).${refreshing ? " You're still signed in." : ""} Try again in a little while.`,
       "unavailable",
     );
   if (code === "invalid_client")
@@ -352,9 +353,17 @@ export async function signIn(deps: SignInDeps & { newAccount?: boolean }): Promi
   const existing = await loadAccount(deps.secrets).catch(() => undefined);
   const host = await hostId(deps.secrets);
   const known = await registrations(deps.secrets);
+  if (existing && deps.newAccount)
+    throw new ChatGptError(
+      `You're signed in to ChatGPT as ${existing.email}. Sign out first with "patina chatgpt sign-out", then sign in with --new-account.`,
+    );
   const subjects = Object.keys(known);
-  // The account signed in now, or else the only one Patina has registered.
-  const subject = existing?.subject ?? (subjects.length === 1 && !deps.newAccount ? subjects[0] : undefined);
+  const last = await deps.secrets.get(LAST);
+  // The account signed in now, or else the one used last, or the only one Patina has registered.
+  const subject = deps.newAccount
+    ? undefined
+    : (existing?.subject ??
+      (last && Object.hasOwn(known, last) ? last : subjects.length === 1 ? subjects[0] : undefined));
   const registration = subject && Object.hasOwn(known, subject) ? known[subject] : undefined;
   const clientId = registration?.clientId ?? FIRST_CLIENT;
   const state = base64url(randomBytes(24));
@@ -373,11 +382,9 @@ export async function signIn(deps: SignInDeps & { newAccount?: boolean }): Promi
       ...(registration?.email ? { loginHint: registration.email } : {}),
     };
     deps.say(`${BUTTON}: Patina is opening your browser so that you can sign in to ChatGPT.`);
-    // The ID token is a hint only for the browser. When the address has to be shown, it goes without it.
-    const opened = await deps.openBrowser(
-      authorizeUrl({ ...request, ...(existing ? { idTokenHint: existing.idToken } : {}) }),
-    );
-    if (!opened) deps.say(`Open this address in your browser to sign in:\n${authorizeUrl(request)}`);
+    // The address holds no token, so it can be shown.
+    const url = authorizeUrl(request);
+    if (!(await deps.openBrowser(url))) deps.say(`Open this address in your browser to sign in:\n${url}`);
     deps.say("Waiting for the browser. Ctrl-C stops.");
     const timeout = new Promise<never>((_, fail) => {
       const timer = setTimeout(
@@ -449,6 +456,7 @@ export async function signIn(deps: SignInDeps & { newAccount?: boolean }): Promi
       savedAt: new Date().toISOString(),
     };
     await saveAccount(deps.secrets, account);
+    await deps.secrets.set(LAST, signedIn);
     return account;
   } finally {
     server.stop(true);
@@ -466,10 +474,20 @@ export function folderLock(path = join(tmpdir(), `patina-chatgpt-${process.getui
       try {
         mkdirSync(path);
         break;
-      } catch {
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EEXIST")
+          throw new ChatGptError(
+            `Patina couldn't make its lock for refreshing the ChatGPT sign-in, at ${path}. It said: ${(error as Error).message}`,
+          );
         const age = Date.now() - (statSync(path, { throwIfNoEntry: false })?.mtimeMs ?? Date.now());
-        if (age > 30_000) rmSync(path, { recursive: true, force: true });
-        else if (Date.now() - started > 35_000)
+        if (age > 30_000) {
+          // Moved aside first, so that two Patinas that both find it stale can't remove a new lock.
+          const aside = `${path}.${randomUUID()}`;
+          try {
+            renameSync(path, aside);
+            rmSync(aside, { recursive: true, force: true });
+          } catch {}
+        } else if (Date.now() - started > 35_000)
           throw new ChatGptError(
             "Another Patina is refreshing the ChatGPT sign-in and hasn't finished. Try again.",
             "unavailable",
@@ -514,12 +532,17 @@ export class ChatGptSession {
     // Another Patina may have refreshed while this one waited, and the old refresh token is then used up.
     const mine = this.account.accessToken;
     const kept = await loadAccount(this.secrets).catch(() => undefined);
-    if (kept && kept.subject === this.account.subject) {
-      this.account = kept;
-      // A token that another Patina got since this one read it is newer, and is used as it is.
-      if (kept.accessToken !== mine && kept.accessToken !== refused) return kept;
-      if (!refused && kept.expiresAt - 60_000 > now) return kept;
-    }
+    // A sign-out, or a sign-in as another account, in another Patina stands. Nothing is refreshed or saved.
+    if (!kept || kept.subject !== this.account.subject)
+      throw new ChatGptError(
+        'The ChatGPT sign-in that this conversation used has gone, perhaps signed out in another window. Sign in again with "patina chatgpt sign-in".',
+        "sign_in",
+      );
+    this.account = kept;
+    const fresh = kept.expiresAt - 60_000 > now;
+    // A token that another Patina got since this one read it is newer, and is used as it is.
+    if (fresh && kept.accessToken !== mine && kept.accessToken !== refused) return kept;
+    if (fresh && !refused) return kept;
     let tokens: TokenReply;
     try {
       tokens = await tokenRequest(this.fetch, {
@@ -680,7 +703,7 @@ export function describeChatGpt(error: unknown, secrets: string[]): ChatGptError
     );
   if (status === 401 || /subscription_sharing_invalid_user/.test(text))
     return new ChatGptError(
-      `ChatGPT didn't accept the sign-in (HTTP 401), even after a refresh. Sign in again with "patina chatgpt sign-in". It said: ${said}`,
+      `ChatGPT didn't accept the sign-in (HTTP 401). Sign in again with "patina chatgpt sign-in". It said: ${said}`,
     );
   if (status === 403)
     return new ChatGptError(
@@ -717,6 +740,7 @@ export function chatGptModel(options: {
   const fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const response = await send(input, init, await options.session.accessToken());
     if (response.status !== 401) return response;
+    await response.body?.cancel();
     return send(input, init, await options.session.accessToken(Date.now(), true));
   }) as Fetch;
   const provider = createOpenAI({

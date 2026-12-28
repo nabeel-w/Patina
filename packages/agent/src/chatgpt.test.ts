@@ -65,6 +65,8 @@ function openAi(
     sub?: string;
     /** The client_id the browser comes back with on a later sign-in, to try a mismatch. */
     otherClient?: string;
+    /** Seconds until the first access token runs out, so that a test can refresh on the real clock. */
+    firstExpiresIn?: number;
   } = {},
 ) {
   const seen: Seen[] = [];
@@ -100,7 +102,7 @@ function openAi(
         access_token: `${ACCESS}-${refreshes}`,
         refresh_token: `${REFRESH}-${refreshes}`,
         token_type: "Bearer",
-        expires_in: 3600,
+        expires_in: refreshes === 0 && options.firstExpiresIn ? options.firstExpiresIn : 3600,
         scope: options.scope ?? SCOPES,
       });
     }
@@ -338,24 +340,23 @@ describe("Continue with ChatGPT", () => {
 
   test("two Patinas that refresh at once use one refresh, and neither signs the other out", async () => {
     const secrets = memorySecrets();
-    const stand = openAi();
+    const stand = openAi({ firstExpiresIn: 30 });
     const account = await signIn({ secrets, fetch: stand.fetch, openBrowser: stand.browser(), say: quiet, port: 0 });
     const lock = folderLock(join(tmpdir(), `patina-lock-test-${Math.random()}`));
     const one = new ChatGptSession(secrets, account, stand.fetch, lock);
     const two = new ChatGptSession(secrets, account, stand.fetch, lock);
-    const later = account.expiresAt - 30_000;
-    expect(await Promise.all([one.accessToken(later), two.accessToken(later)])).toEqual([`${ACCESS}-1`, `${ACCESS}-1`]);
+    expect(await Promise.all([one.accessToken(), two.accessToken()])).toEqual([`${ACCESS}-1`, `${ACCESS}-1`]);
     expect(stand.refreshes()).toBe(1);
   });
 
   test("a used-up refresh token is cleared only if no other Patina has replaced it", async () => {
     const secrets = memorySecrets();
-    const stand = openAi();
+    const stand = openAi({ firstExpiresIn: 30 });
     const account = await signIn({ secrets, fetch: stand.fetch, openBrowser: stand.browser(), say: quiet, port: 0 });
     // Another Patina refreshed first, so this one's copy is old.
-    await new ChatGptSession(secrets, account, stand.fetch).accessToken(account.expiresAt);
+    await new ChatGptSession(secrets, account, stand.fetch).accessToken();
     const old = new ChatGptSession(secrets, account, openAi({ tokenError: "refresh_token_reused" }).fetch);
-    expect(await old.accessToken(account.expiresAt - 30_000)).toBe(`${ACCESS}-1`);
+    expect(await old.accessToken()).toBe(`${ACCESS}-1`);
     expect((await loadAccount(secrets))?.refreshToken).toBe(`${REFRESH}-1`);
   });
 
@@ -429,6 +430,52 @@ describe("Continue with ChatGPT", () => {
       port: 0,
     });
     expect(new URL(opened[0] ?? "").searchParams.get("client_id")).toBe("oaiapp_123");
+  });
+
+  test("a refresh never undoes a sign-out made in another window", async () => {
+    const secrets = memorySecrets();
+    const stand = openAi();
+    const account = await signIn({ secrets, fetch: stand.fetch, openBrowser: stand.browser(), say: quiet, port: 0 });
+    const session = new ChatGptSession(
+      secrets,
+      account,
+      stand.fetch,
+      folderLock(join(tmpdir(), `patina-lock-${Math.random()}`)),
+    );
+    await signOut(secrets, stand.fetch, async () => {});
+    await expect(session.accessToken(account.expiresAt)).rejects.toMatchObject({ kind: "sign_in" });
+    expect(await loadAccount(secrets)).toBeUndefined();
+    expect(stand.refreshes()).toBe(0);
+  });
+
+  test("a newer token from another window is used only while it is still fresh", async () => {
+    const secrets = memorySecrets();
+    const stand = openAi();
+    const account = await signIn({ secrets, fetch: stand.fetch, openBrowser: stand.browser(), say: quiet, port: 0 });
+    const lock = folderLock(join(tmpdir(), `patina-lock-${Math.random()}`));
+    await new ChatGptSession(secrets, account, stand.fetch, lock).accessToken(account.expiresAt);
+    const kept = await loadAccount(secrets);
+    // Long after the other window's token ran out, this one refreshes with the newest refresh token.
+    const later = (kept?.expiresAt ?? 0) + 60_000;
+    expect(await new ChatGptSession(secrets, account, stand.fetch, lock).accessToken(later)).toBe(`${ACCESS}-2`);
+    expect(
+      stand.seen
+        .filter((it) => it.form.get("grant_type") === "refresh_token")
+        .at(-1)
+        ?.form.get("refresh_token"),
+    ).toBe(`${REFRESH}-1`);
+  });
+
+  test("--new-account while signed in, and a lock that can't be made, say what to do", async () => {
+    const secrets = memorySecrets();
+    const stand = openAi();
+    const account = await signIn({ secrets, fetch: stand.fetch, openBrowser: stand.browser(), say: quiet, port: 0 });
+    await expect(
+      signIn({ secrets, fetch: stand.fetch, openBrowser: stand.browser(), say: quiet, port: 0, newAccount: true }),
+    ).rejects.toThrow("Sign out first");
+    const nowhere = folderLock(join(tmpdir(), `missing-${Math.random()}`, "inside", "lock"));
+    const session = new ChatGptSession(secrets, account, stand.fetch, nowhere);
+    await expect(session.accessToken(account.expiresAt)).rejects.toThrow("couldn't make its lock");
   });
 
   test("signing out revokes the refresh token at OpenAI, then clears it here", async () => {
