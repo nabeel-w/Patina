@@ -199,6 +199,37 @@ Two more go from a PicoGK model through the whole worker, at 0.5 mm voxels:
 
 The tests allow 0.2 percentage points around these two. The handbook's formula is for a long plate: one of 216 mm was 2.0% too low, and one of 90 mm 3.0% too high.
 
+### Compared with CalculiX
+
+Formulas exist only for simple shapes, and not for lattices. So for [#48](https://github.com/nabeel-w/Patina/issues/48) we also solved three whole parts with [CalculiX](http://www.dhondt.de/) 2.23, which works in another way: on tetrahedra that follow the surface, with ten nodes each. Both programs had the same part, load, support and titanium.
+
+| Part | Voxels | Tetrahedra | Largest movement | Stress, half of the surface within | 95% within |
+| --- | --- | --- | --- | --- | --- |
+| Plate with a 24 mm hole | 0.5 mm | 119,896 | −1.3% | 0.1% | 0.5% |
+| Benchmark's shelf bracket | 0.5 mm | 612,938 | +2.9% | 0.4% | 3.0% |
+| | 0.25 mm | 246,771 | +1.0% | 0.2% | 1.3% |
+| Example bracket with a gyroid lattice | 0.5 mm | 645,027 | +1.0% | 0.5% | 3.7% |
+
+Minus means that Patina is lower. The differences in stress are a share of CalculiX's highest. They leave out places that Patina calls [sharp](#when-a-number-cant-be-trusted), places with a load, and everything within 3 mm of what is held.
+
+Patina reads a stress from inside the part, [over 2.5 voxels](#reading-stress-and-movement), and CalculiX gives one for each point of its mesh. With CalculiX's stresses read over the same distance as Patina's, only the solvers differ:
+
+| Part | Voxels | Surface compared | Highest stress | 95% within |
+| --- | --- | --- | --- | --- |
+| Plate with a 24 mm hole | 0.5 mm | 97% | +0.7% | 0.6% |
+| Benchmark's shelf bracket | 0.5 mm | 76% | +0.2% | 3.5% |
+| Example bracket with a gyroid lattice | 0.5 mm | 81% | −2.4% | 1.0% |
+
+At 0.25 mm voxels the mesh was too coarse for this. What doesn't agree, and why:
+
+- **Beside a held screw hole, Patina is lower,** which is the unsafe side. Counting those places too, except the sharp ones, its highest stress on the two brackets was 7% to 20% below CalculiX's, depending on the mesh and on how it was read. Stress rises steeply there, and depends on just which points are held. On both brackets Patina's own highest stress is at such a place or at a sharp corner, and it says that it can't be trusted.
+- **On the surface itself, CalculiX finds higher peaks than Patina.** Voxels leave small steps on the exported surface, and CalculiX sees each as a notch: 50 MPa at the rim of the plate's hole, where the handbook says 34.7 and Patina 34.4. On the same plate with a smooth hole it gave 35.5. On the brackets such peaks were up to 32% above Patina's highest. We think the cause is the same, but haven't tried smooth ones. A real print is rough too, and neither number includes that.
+- **On the shelf bracket the mesh matters little.** With three meshes at 0.5 mm voxels, from 74,948 to 612,938 tetrahedra, no number in its row of the first table changed by more than 0.6 percentage points. The lattice was solved on one mesh only, because it took CalculiX 27 minutes.
+
+**What this doesn't show:** both programs treat the material as the same in every direction and perfectly elastic, so they would be wrong together about a print that isn't. No printed part was measured.
+
+`worker/tools/Patina.CrossCheck` makes this comparison again, on Windows so far. It isn't part of CI. CalculiX and [fTetWild](https://github.com/wildmeshing/fTetWild), which makes the mesh, have to be installed by hand and are never shipped with Patina.
+
 ## Choosing a solver
 
 **Decided:** our own voxel solver first, with CalculiX as an independent comparison.
@@ -212,9 +243,9 @@ The tests allow 0.2 percentage points around these two. The handbook's formula i
 | [SfePy](https://github.com/sfepy/sfepy) | BSD-3-Clause | Easy to read and modify | Adds a Python runtime |
 | [VoxelFEM](https://github.com/MeshFEM/VoxelFEM) | MIT | Closest to our approach, a useful reference | No updates since 2022 |
 
-Licences are as shown on each project's repository in December 2026. We have not run any of these yet. If our own solver proves too slow or inaccurate, MFEM is the first alternative to try, because its licence allows us to include it.
+Licences are as shown on each project's repository in December 2026. We have only run CalculiX. If our own solver proves too slow or inaccurate, MFEM is the first alternative to try, because its licence allows us to include it.
 
-CalculiX's licence differs from ours, so it stays a separate program for development and is **not** shipped with Patina. Comparing against it needs a volume mesh, and [fTetWild](https://github.com/wildmeshing/fTetWild) (MPL-2.0) is a candidate for making one.
+CalculiX's licence differs from ours, so it stays a separate program for development and is **not** shipped with Patina. Comparing against it needs a volume mesh, which [fTetWild](https://github.com/wildmeshing/fTetWild) (MPL-2.0) makes. [How they compare](#compared-with-calculix) is above.
 
 ### Solver interface
 
