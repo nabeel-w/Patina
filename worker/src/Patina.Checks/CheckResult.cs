@@ -31,4 +31,10 @@ public sealed record CheckResult
 
     /// <summary>How the values were obtained, for the report.</summary>
     public string Method { get; }
+
+    /// <summary>
+    /// The voxel size to try next, in mm, if the answer is inconclusive only because the voxels are too large. Null if smaller
+    /// voxels wouldn't help.
+    /// </summary>
+    public double? FinerVoxelSizeMm { get; internal init; }
 }

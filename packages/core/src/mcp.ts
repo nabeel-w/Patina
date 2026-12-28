@@ -203,14 +203,21 @@ export function projectCore(
       let modelPath = "The model";
       try {
         modelPath = (await versions.currentModel()).path;
-        // The part is kept while its folder still exists, so that render shows what was checked. The hash is of the
-        // copy that was built, which check reads again.
-        const result = await versions.check({ voxelSizeMm, parameters }, async (params) => {
-          const code = await readFile(params.modelPath);
-          const built = await build(params, signal, onStage);
-          if (!signal.aborted) await keepLastBuild(project, built.result, code, "check");
-          return built;
-        });
+        const notes: string[] = [];
+        const result = await versions.check(
+          {
+            voxelSizeMm,
+            parameters,
+            signal,
+            refine: (message) => notes.push(message),
+            // So that render shows the part that was checked, which isn't always the last one built.
+            keep: async (part, code) => {
+              if (!signal.aborted) await keepLastBuild(project, part, code, "check");
+            },
+          },
+          // Progress may only go up, so a second build can't report its stages from the start again.
+          (params) => build(params, signal, notes.length ? () => {} : onStage),
+        );
         if (signal.aborted) throw new PatinaError({ message: "The check was cancelled." });
         // The file may have changed after it was found approved. Only the text that was checked counts.
         const after = await approvalOf(project);
@@ -220,7 +227,7 @@ export function projectCore(
           ok: true,
           voxelSizeMm: result.voxelSizeMm,
           described: describeResults(result.checks),
-          summary: summarise(result.checks),
+          summary: [summarise(result.checks), ...notes].join("\n"),
           outcomes: result.checks.map((it) => it.outcome),
           notCovered: result.notCovered,
           log: result.log,

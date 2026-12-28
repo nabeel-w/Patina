@@ -100,6 +100,7 @@ internal static class RequirementChecks
             Unit = found.Unit,
             Explanation = found.Explanation,
             Method = found.Method,
+            FinerVoxelSizeMm = found.FinerVoxelSizeMm is { } finer ? Rounded((float)finer) : null,
             VoxelSizeMm = Rounded(part.VoxelSizeMm),
         };
 

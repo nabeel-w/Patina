@@ -17,11 +17,15 @@ import {
 import { RequirementsStore } from "@patina/requirements";
 import { z } from "zod";
 import { readLimits } from "./project.ts";
+import { buildUntilSure, Untrusted } from "./refine.ts";
 import { answersAll, notCoveredBy, requirementsFrom, verdictOf } from "./requirements.ts";
 import { PatinaError } from "./worker.ts";
 
 /** Runs one build. Passed in, so that this file doesn't depend on how a build is started or shown. */
 export type RunBuild = (params: BuildParams) => Promise<{ result: BuildResult; versions: InitializeResult }>;
+
+/** Told when a check needs smaller voxels, and why Patina stopped. Without one, there is only one build. */
+type Refine = (message: string) => void;
 
 export type Parameters = Record<string, number>;
 
@@ -235,10 +239,18 @@ export class ProjectVersions {
 
   /**
    * Builds the current model and checks it against requirements.yaml. Keeps nothing, so there are no files to point to.
+   * With `refine`, the voxel size is only the first to try, and `refine` is told about every other. `keep` can copy
+   * the files of the part that was checked, and gets the model it was built from.
    * `requirementsSha256` is of the text that was checked, so a caller can tell whether that text was approved.
    */
   async check(
-    options: { voxelSizeMm: number; parameters?: Parameters },
+    options: {
+      voxelSizeMm: number;
+      parameters?: Parameters;
+      refine?: Refine | undefined;
+      signal?: AbortSignal;
+      keep?: (result: BuildResult, model: Buffer) => Promise<void>;
+    },
     build: RunBuild,
   ): Promise<
     Omit<BuildResult, "stlPath" | "vdbPath"> & { notCovered: string[] | undefined; requirementsSha256: string }
@@ -258,18 +270,29 @@ export class ProjectVersions {
       chosen,
       options.voxelSizeMm,
       build,
-      async ({ result: { stlPath: _, vdbPath: __, ...rest } }) => ({
-        ...rest,
-        notCovered: notCoveredBy(requirements.text.toString("utf8")),
-        requirementsSha256: sha256(requirements.text),
-      }),
+      async ({ result }) => {
+        await options.keep?.(result, model.text);
+        const { stlPath: _, vdbPath: __, ...rest } = result;
+        return {
+          ...rest,
+          notCovered: notCoveredBy(requirements.text.toString("utf8")),
+          requirementsSha256: sha256(requirements.text),
+        };
+      },
       requirements.toCheck,
+      { say: options.refine, signal: options.signal },
     );
   }
 
-  /** Builds the current model and keeps everything needed to get the same part again. */
+  /** Builds the current model and keeps everything needed to get the same part again. `refine` is as for `check`. */
   async save(
-    options: { voxelSizeMm: number; parameters?: Parameters; note?: string; signal?: AbortSignal },
+    options: {
+      voxelSizeMm: number;
+      parameters?: Parameters;
+      note?: string;
+      signal?: AbortSignal;
+      refine?: Refine | undefined;
+    },
     build: RunBuild,
   ): Promise<SavedVersion> {
     await this.#refuseLinks();
@@ -288,7 +311,7 @@ export class ProjectVersions {
         const parameters = Object.fromEntries(result.parameters.map((it) => [it.name, it.value]));
         const inputs = {
           modelFile: model.file,
-          voxelSizeMm: options.voxelSizeMm,
+          voxelSizeMm: result.voxelSizeMm,
           picogkVersion: versions.picogkVersion,
           workerVersion: versions.workerVersion,
         };
@@ -306,7 +329,7 @@ export class ProjectVersions {
           surfaceSha256: await sha256OfFile(result.stlPath),
           voxelsSha256: await hashOfVoxels(result.vdbPath),
           checks: result.checks,
-          verdict: verdictOf(result.checks, options.voxelSizeMm, isApproved),
+          verdict: verdictOf(result.checks, result.voxelSizeMm, isApproved),
           resultsHash: sha256(""), // Replaced below.
         });
         // The model and its inputs are written from memory, so that nothing the model did can change what is kept.
@@ -327,7 +350,10 @@ export class ProjectVersions {
           );
         return published;
       };
-      const number = await this.#buildCopy(model, chosen, options.voxelSizeMm, build, keep, approved?.toCheck);
+      const number = await this.#buildCopy(model, chosen, options.voxelSizeMm, build, keep, approved?.toCheck, {
+        say: options.refine,
+        signal: options.signal,
+      });
       return await this.read(number);
     } finally {
       await remove(saving);
@@ -510,19 +536,33 @@ export class ProjectVersions {
     build: RunBuild,
     use: (built: Awaited<ReturnType<RunBuild>>) => Promise<T>,
     requirements?: Requirements,
+    refine?: { say: Refine | undefined; signal: AbortSignal | undefined },
   ): Promise<T> {
     // Read from the project, because its patina.yaml can't be found from the temporary folder.
     const limits = readLimits(join(this.folder, "model", model.file));
     const folder = await mkdtemp(join(tmpdir(), "patina-"));
     try {
-      const modelPath = join(folder, model.file);
-      await writeFile(modelPath, model.text);
-      const built = await build({ modelPath, outputFolder: folder, voxelSizeMm, parameters, limits, requirements });
-      if (!answersAll(requirements, built.result.checks))
-        throw failed(
-          "Some requirements got no result, so none can be trusted. This is a mistake in Patina. Please report it.",
-        );
-      return await use(built);
+      const once = async (size: number, timeSeconds: number) => {
+        // Its own folder and its own copy of the model, so that one build can't touch the files of another.
+        const outputFolder = await mkdtemp(join(folder, "build-"));
+        const modelPath = join(outputFolder, model.file);
+        await writeFile(modelPath, model.text);
+        const built = await build({
+          modelPath,
+          outputFolder,
+          voxelSizeMm: size,
+          parameters,
+          limits: { ...limits, timeSeconds },
+          requirements,
+        });
+        if (!answersAll(requirements, built.result.checks))
+          throw new Untrusted({
+            message:
+              "Some requirements got no result, so none can be trusted. This is a mistake in Patina. Please report it.",
+          });
+        return built;
+      };
+      return await use(await buildUntilSure(once, { voxelSizeMm, timeSeconds: limits.timeSeconds, ...refine }));
     } finally {
       // A locked temporary file must not turn a finished save into a failure.
       await remove(folder).catch(warn(`Could not delete the temporary folder ${folder}.`));

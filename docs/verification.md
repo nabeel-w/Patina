@@ -26,6 +26,17 @@ Simulated checks run at two voxel sizes. If the results differ by more than 10%,
 
 **A pass covers only what was checked.** No check notices whether a part still has its screw holes. So `requirements.yaml` can list such needs under `not_covered`. Every check repeats that list and asks you to look for yourself. It never changes a result. A check for holes is proposed in [#145](https://github.com/nabeel-w/Patina/issues/145).
 
+#### When the voxels are too large
+
+**Built.** A wall can be too close to its limit to measure with 0.5 mm voxels, or too thin for them to show. The check then says which voxel size to try next, and `patina check`, `patina save` and the agent's `check` tool build the whole part again with it.
+
+- **Only when the voxel size is the reason.** Smaller voxels don't settle a missing material, a damaged surface, or a sharp edge once 3 voxels fit in the limit, so those don't start a rebuild. Nor does anything once a requirement has failed, because the design has to change first.
+- **At most two rebuilds,** in steps of about half where possible, so that one very small limit can't keep the other results from an answer. All the builds share the project's time limit, and each must stay within its memory limit. Patina says when it stops, and why.
+- **The part that was checked is the part that is kept.** All results come from the last build that finished and could be measured, and so do the saved version, its voxel size and the image an agent sees. Results of different builds are never mixed, and a failure found with smaller voxels stands.
+- **`--voxel` is exact.** If you choose a size, Patina uses only that one. An agent's `voxelSizeMm` is only where it starts, and the result says which size it ended with.
+
+This settles what the voxels hide, not what is truly at the limit. A 1.5 mm wall with a limit of 1.5 mm can stay inconclusive at any size, and costs two rebuilds each time. Make it slightly thicker.
+
 ### Passing a version
 
 **Built**, as part of `patina save`. Code decides this when the version is saved, and keeps the verdict, with its reason, in `results.json`. A version passes only when all of these are true:
