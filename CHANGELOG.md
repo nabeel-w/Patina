@@ -107,6 +107,7 @@ Use only the headings you need, in this order:
 ### Changed
 
 - Requirements are approved only in the desktop app's review, for now. `patina review`, `/review` in `patina chat` and Ctrl+R in the terminal app show each change and can reject or skip it. An agent can no longer approve by running `patina review` in a terminal it imitates, but a program running as you can still edit the files itself (#205).
+- Stress is simulated 9 to 20 times as fast at 0.25 mm voxels, and 3 to 9 times at 0.5 mm, with the same answers. It needs about twice the memory, and works as before if that isn't there (#206).
 
 ### Fixed
 
