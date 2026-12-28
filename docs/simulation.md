@@ -360,42 +360,40 @@ If one fails, the run stops with an error that says what to change.
 
 ### What is stored
 
-Results join the existing [version folder](architecture.md#projects-on-disk):
+**Built** ([#88](https://github.com/nabeel-w/Patina/issues/88)). `patina save` puts results in the existing [version folder](architecture.md#projects-on-disk):
 
 ```text
 versions/0005/
   results.json         status, values, limits, locations, settings, input hash
   simulation/
-    shelf-load.vdb     geometry, stress and movement for one load case
+    load-1.vdb         the part, its stress and its movement under one load
 ```
 
-The input hash covers voxels, material, loads, supports, solver version and settings. A matching hash means a result can be reused. Fields can be large, so by default they are kept for the latest and passing versions only. They can always be recalculated.
+- **`results.json` lists each load** under `simulations`: the solver and its version, both voxel sizes, the steps, what was left unbalanced, the highest stress and the largest movement with their places, and the name of its file. A load that couldn't be solved has an `error` instead.
+- **Each VDB file has three fields:** `part`, `von_mises_mpa` and `movement_mm`. PicoGK and other programs that read OpenVDB can open them. Temperature will join them once `requirements.yaml` can describe heat.
+- **The stress in the file is rougher than the one in the results.** It is the average of the voxels around each corner, so at the surface it can differ from the [stress that checks use](#reading-stress-and-movement).
+- **They are large:** 19 MB for a cube of a million voxels. Git doesn't get them, and only the latest version and those that passed keep them. The numbers stay in `results.json`.
+
+The input hash covers the model, parameters, requirements with their loads and supports, voxel size, and the versions of PicoGK and the worker, which the solver is part of. After a change to the model, its parameters or the requirements, `patina watch` and `patina chat` say that the latest results are out of date.
 
 ### What the agent sees
 
-Full fields would be millions of numbers. The agent gets a summary instead. The values here are invented to show the format:
+**Built** ([#88](https://github.com/nabeel-w/Patina/issues/88)). Full fields would be millions of numbers. With the result of each requirement, `check` gives an agent a few lines instead. The values here are invented:
 
-```json
-{
-  "load": "shelf load",
-  "status": "fail",
-  "voxel_size_mm": 0.5,
-  "checks": [
-    {
-      "check": "safety_factor", "value": 1.6, "min": 2.0, "status": "fail",
-      "peak": { "stress_mpa": 143, "at_mm": [5.0, 20.0, 5.5], "near": "inner corner of upright plate" }
-    },
-    { "check": "max_movement", "value_mm": 0.21, "max_mm": 0.5, "status": "pass" }
-  ],
-  "underused": ["base plate, far edge: below 5% of allowed stress"],
-  "since_last_version": { "safety_factor": "+0.3", "mass_g": "+4.1" }
-}
+```text
+What the simulation found on the whole part, to show where to change it. These aren't results:
+- shelf load: highest stress 143 MPa at (5.0, 20.0, 5.5) mm, 5.04 mm from region plate back; largest movement 0.21 mm at (60.0, 20.0, 6.0) mm, at region shelf top.
+- side knock: error, no answer. This needs about 9.2 GB of memory [...] This says nothing about whether the design is strong enough.
+Since version 4, saved last:
+- safety_factor under "shelf load": 1.3 → 1.6
+- volume: +4.1%
 ```
 
-- **Where** uses region and building-block names, because coordinates alone mean little to a language model.
-- **Underused areas** show where material could be removed.
-- **Change since the last version** shows whether the last edit helped.
-- Models that accept images can also ask for a stress picture.
+- **Where** names the nearest region, because coordinates alone mean little to a language model.
+- **Change since the last version** shows whether the last edit helped. Only the same requirement is compared, so an easier limit can't look like progress.
+- **An error isn't a judgement on the design,** and the agent is told so.
+
+Showing where material could be removed, and pictures of the stress, are planned with [#89](https://github.com/nabeel-w/Patina/issues/89).
 
 People see the same data as [overlays in the desktop app](design.md#desktop), planned for M3.
 

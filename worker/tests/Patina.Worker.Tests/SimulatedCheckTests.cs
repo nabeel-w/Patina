@@ -188,6 +188,7 @@ public sealed class SimulatedCheckTests
         public IReadOnlyList<Geometry.Overhang> FindOverhangs(double limitDegrees, System.Numerics.Vector3 up, double bridgeMm = 0) => throw new NotSupportedException();
         public IReadOnlyList<Geometry.PartPiece> FindSealedVoids() => throw new NotSupportedException();
         public void SaveStl(string path) => throw new NotSupportedException();
+        public void SaveWithFields(string path, IEnumerable<Geometry.FieldValue> values) => throw new NotSupportedException();
         public void Dispose() { }
 
         private static Geometry.RegionSurface Region(string name, (System.Numerics.Vector3, System.Numerics.Vector3 AreaMm2)[] patches) =>

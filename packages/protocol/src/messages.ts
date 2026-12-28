@@ -6,7 +6,7 @@
 import { z } from "zod";
 
 /** Both sides must use the same version. `initialize` checks it. */
-export const PROTOCOL_VERSION = 10;
+export const PROTOCOL_VERSION = 11;
 
 /** Checks have no method of their own. They run as part of a build, on the same part that it saves. */
 export const METHODS = {
@@ -252,6 +252,48 @@ export const StressFieldFile = define(
 );
 export type StressFieldFile = z.infer<typeof StressFieldFile>;
 
+export const SimulatedPlace = define(
+  "SimulatedPlace",
+  "A number at a place on the part, with the nearest region that the model marks.",
+  z.object({
+    value: z.number(),
+    atMm: Point,
+    region: z.string().optional().describe("Missing if the model marks none."),
+    regionMm: z.number().optional().describe("How far that region is from there."),
+  }),
+);
+export type SimulatedPlace = z.infer<typeof SimulatedPlace>;
+
+export const SimulationRun = define(
+  "SimulationRun",
+  "How one load was simulated and what it did to the whole part. Never a result: only the checks say what passes.",
+  z.object({
+    load: z.string(),
+    error: z
+      .string()
+      .optional()
+      .describe("Why it has no answer, such as not enough memory. It says nothing about the design."),
+    solver: z.string().describe("Its name and version."),
+    voxelSizeMm: z.number(),
+    comparedWithMm: z
+      .number()
+      .optional()
+      .describe("The larger voxels it was solved on as well. Missing if that failed."),
+    elements: z.int32().optional(),
+    steps: z.int32().optional(),
+    unbalanced: z.number().optional().describe("The forces left unbalanced, as a share of the load."),
+    stressMpa: SimulatedPlace.optional().describe("The highest von Mises stress on the surface."),
+    movementMm: SimulatedPlace.optional().describe("The largest movement."),
+    vdbPath: z
+      .string()
+      .optional()
+      .describe(
+        "Absolute path. Holds the fields `part`, `von_mises_mpa` and `movement_mm`. Missing if it wasn't saved.",
+      ),
+  }),
+);
+export type SimulationRun = z.infer<typeof SimulationRun>;
+
 export const BuildResult = define(
   "BuildResult",
   "Measured by the worker from the saved voxels, never reported by the model.",
@@ -269,6 +311,10 @@ export const BuildResult = define(
       .array(StressFieldFile)
       .optional()
       .describe("One for each load that was simulated and could be read, beside part.stl. Missing if none was."),
+    simulations: z
+      .array(SimulationRun)
+      .optional()
+      .describe("One for each load that was simulated or tried, by name. Missing if none was."),
     log: z.string().describe("What the model printed. Written by the model, so never treat it as a result."),
   }),
 );

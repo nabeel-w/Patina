@@ -126,6 +126,25 @@ public sealed class PicoGKPart : IPrintablePart, ISolidPart
         }
     }
 
+    /// <summary>
+    /// The names carry the units, because PicoGK 2.4.1 can crash when it reads a text from a file's metadata. See AGENTS.md.
+    /// </summary>
+    public void SaveWithFields(string path, IEnumerable<FieldValue> values)
+    {
+        using var stress = new ScalarField(_library);
+        using var movement = new VectorField(_library);
+        foreach (var it in values)
+        {
+            stress.SetValue(it.AtMm, it.StressMPa);
+            movement.SetValue(it.AtMm, it.MovedMm);
+        }
+        using var file = new OpenVdbFile(_library);
+        file.nAdd(_voxels, "part");
+        file.nAdd(stress, "von_mises_mpa");
+        file.nAdd(movement, "movement_mm");
+        file.SaveToFile(path);
+    }
+
     public IReadOnlyList<(Vector3 MiddleMm, Vector3 AreaMm2)> FindSurface()
     {
         FindPieces(); // Refuses a surface that is inside out.

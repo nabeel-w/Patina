@@ -9,7 +9,7 @@ namespace Patina.Protocol;
 
 public static class ProtocolVersion
 {
-    public const int Current = 10;
+    public const int Current = 11;
 }
 
 public static class Methods
@@ -369,6 +369,69 @@ public sealed record StressFieldFile
     public required double HighestMpa { get; init; }
 }
 
+/// <summary>A number at a place on the part, with the nearest region that the model marks.</summary>
+public sealed record SimulatedPlace
+{
+    [JsonPropertyName("value")]
+    public required double Value { get; init; }
+
+    [JsonPropertyName("atMm")]
+    public required Point AtMm { get; init; }
+
+    [JsonPropertyName("region")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Region { get; init; }
+
+    [JsonPropertyName("regionMm")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? RegionMm { get; init; }
+}
+
+/// <summary>How one load was simulated and what it did to the whole part. Never a result: only the checks say what passes.</summary>
+public sealed record SimulationRun
+{
+    [JsonPropertyName("load")]
+    public required string Load { get; init; }
+
+    [JsonPropertyName("error")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Error { get; init; }
+
+    [JsonPropertyName("solver")]
+    public required string Solver { get; init; }
+
+    [JsonPropertyName("voxelSizeMm")]
+    public required double VoxelSizeMm { get; init; }
+
+    [JsonPropertyName("comparedWithMm")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? ComparedWithMm { get; init; }
+
+    [JsonPropertyName("elements")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Elements { get; init; }
+
+    [JsonPropertyName("steps")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Steps { get; init; }
+
+    [JsonPropertyName("unbalanced")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? Unbalanced { get; init; }
+
+    [JsonPropertyName("stressMpa")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SimulatedPlace? StressMpa { get; init; }
+
+    [JsonPropertyName("movementMm")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SimulatedPlace? MovementMm { get; init; }
+
+    [JsonPropertyName("vdbPath")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? VdbPath { get; init; }
+}
+
 /// <summary>Measured by the worker from the saved voxels, never reported by the model.</summary>
 public sealed record BuildResult
 {
@@ -402,6 +465,10 @@ public sealed record BuildResult
     [JsonPropertyName("stressFields")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<StressFieldFile>? StressFields { get; init; }
+
+    [JsonPropertyName("simulations")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<SimulationRun>? Simulations { get; init; }
 
     [JsonPropertyName("log")]
     public required string Log { get; init; }

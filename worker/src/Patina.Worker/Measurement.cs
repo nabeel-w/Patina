@@ -25,12 +25,18 @@ internal static partial class Measurement
 
     private sealed record Reply(
         double VolumeMm3, Bounds? Bounds, IReadOnlyList<Region> Regions, IReadOnlyList<RequirementResult> Checks, string? Error, string? RegionError = null,
-        IReadOnlyList<FieldFile>? Fields = null);
+        IReadOnlyList<FieldFile>? Fields = null, IReadOnlyCollection<SimulationRun>? Simulations = null);
+
+    /// <summary>What measuring found.</summary>
+    /// <param name="Simulations">Their paths are names of files beside part.stl.</param>
+    public sealed record Found(
+        double VolumeMm3, Bounds Bounds, IReadOnlyList<Region> Regions, IReadOnlyList<RequirementResult> Checks, IReadOnlyList<FieldFile> Fields,
+        IReadOnlyList<SimulationRun> Simulations);
 
     /// <summary>A stress field written beside part.stl. Its name is made here, never from a load's name.</summary>
     public sealed record FieldFile(string Load, string FileName, int Triangles, double HighestMpa);
 
-    public static async Task<(double VolumeMm3, Bounds Bounds, IReadOnlyList<Region> Regions, IReadOnlyList<RequirementResult> Checks, IReadOnlyList<FieldFile> Fields)> Run(
+    public static async Task<Found> Run(
         ChildProcess programs, string vdbPath, string? regionsPath, string stlPath, float voxelSizeMm, MaxSize maxSize, Requirements? requirements,
         double secondsLeft, double memoryMb, CancellationToken cancel)
     {
@@ -52,7 +58,9 @@ internal static partial class Measurement
             throw new BuildException(FailureKind.MissingRegion, reply.RegionError);
         // Only names this code makes, and only files that are there, so that nothing outside the folder can be named.
         var fields = (reply.Fields ?? []).Where(it => FieldName().IsMatch(it.FileName) && File.Exists(Path.Combine(folder, it.FileName))).ToList();
-        return (reply.VolumeMm3, reply.Bounds, reply.Regions, reply.Checks, fields);
+        var simulations = (reply.Simulations ?? []).Select(it => it.VdbPath is { } name && SimulationName().IsMatch(name) && File.Exists(Path.Combine(folder, name))
+            ? it : it with { VdbPath = null });
+        return new Found(reply.VolumeMm3, reply.Bounds, reply.Regions, reply.Checks, fields, [.. simulations]);
     }
 
     /// <summary>What the second copy does.</summary>
@@ -73,12 +81,12 @@ internal static partial class Measurement
             // hide the real reason.
             var fits = SizeLimit.Fits(job.MaxSize, bounds, job.VoxelSizeMm);
             var regions = fits && job.RegionsPath is not null ? part.FindRegions(job.RegionsPath) : [];
-            using var simulation = new Simulation(part, job.RegionsPath, new SimulationLimits(TimeSpan.FromSeconds(job.SimulationSeconds) - clock.Elapsed, job.MemoryMb));
+            using var simulation = new Simulation(part, job.RegionsPath, new SimulationLimits(TimeSpan.FromSeconds(job.SimulationSeconds) - clock.Elapsed, job.MemoryMb), Path.GetDirectoryName(job.StlPath));
             // Checks can take much longer than this, and a load on nothing would leave their results without meaning.
             var regionError = fits ? RegionProblems.Find(regions, job.Requirements?.Regions ?? []) : null;
             var checks = fits && regionError is null ? RequirementChecks.Run(part, size, job.Requirements, simulation) : [];
             part.SaveStl(job.StlPath);
-            reply = new Reply(size.VolumeMm3, bounds, [.. regions.Select(Region)], checks, null, regionError, WriteFields(simulation, Path.GetDirectoryName(job.StlPath)!));
+            reply = new Reply(size.VolumeMm3, bounds, [.. regions.Select(Region)], checks, null, regionError, WriteFields(simulation, Path.GetDirectoryName(job.StlPath)!), simulation.Runs);
         }
         catch (PartException error)
         {
@@ -107,6 +115,9 @@ internal static partial class Measurement
 
     [System.Text.RegularExpressions.GeneratedRegex("^stress-[0-9]{1,3}\\.bin$")]
     internal static partial System.Text.RegularExpressions.Regex FieldName();
+
+    [System.Text.RegularExpressions.GeneratedRegex("^simulation-[0-9]{1,3}\\.vdb$")]
+    private static partial System.Text.RegularExpressions.Regex SimulationName();
 
     // Work that is spread over several threads wraps its errors.
     private static bool IsOutOfMemory(Exception error) =>

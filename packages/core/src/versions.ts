@@ -14,6 +14,7 @@ import {
   Region,
   RequirementResult,
   type Requirements,
+  SimulationRun,
 } from "@patina/protocol";
 import { RequirementsStore } from "@patina/requirements";
 import { z } from "zod";
@@ -32,6 +33,18 @@ const Sha256 = z.string().regex(/^[0-9a-f]{64}$/);
 
 /** Only a plain file name. A project may come from someone else, and restoring writes to this path. */
 const ModelFile = z.string().regex(/^[^/\\:]+\.cs$/i, "it must be a plain file name that ends in .cs");
+
+/** A load's stress and movement, beside results.json. The name is made here, never from the load's. */
+const SIMULATION = "simulation";
+const simulationFile = (index: number) => `load-${index + 1}.vdb`;
+
+/** As the worker gave it, with the name of its file in the simulation folder instead of a path. */
+const KeptSimulation = SimulationRun.omit({ vdbPath: true }).extend({
+  file: z
+    .string()
+    .regex(/^load-[0-9]{1,3}\.vdb$/)
+    .optional(),
+});
 
 /** results.json. It has a result for each requirement, and says whether the version as a whole passed. */
 const Results = z.object({
@@ -56,6 +69,8 @@ const Results = z.object({
   voxelsSha256: Sha256,
   /** Empty if there were no requirements, or the version was saved before Patina ran checks. */
   checks: z.array(RequirementResult),
+  /** How each load was solved and what it did, or why it has no answer. Missing if nothing was simulated. */
+  simulations: z.array(KeptSimulation).optional(),
   /**
    * Whether the version passed as a whole, worked out by verdictOf when it was saved. Missing in versions saved before
    * Patina decided this, which count as not passed.
@@ -352,6 +367,10 @@ export class ProjectVersions {
           surfaceSha256: await sha256OfFile(result.stlPath),
           voxelsSha256: await hashOfVoxels(result.vdbPath),
           checks: result.checks,
+          simulations: result.simulations?.map(({ vdbPath, ...it }, index) => ({
+            ...it,
+            file: vdbPath === undefined ? undefined : simulationFile(index),
+          })),
           verdict: verdictOf(result.checks, result.voxelSizeMm, isApproved),
           resultsHash: sha256(""), // Replaced below.
         });
@@ -373,11 +392,15 @@ export class ProjectVersions {
         for (const [index, it] of (result.stressFields ?? []).entries())
           await copyFile(it.path, join(saving, `stress-${index + 1}.bin`));
         if (stress.length) await writeFile(join(saving, "stress.json"), json(stress));
+        await this.#copySimulations(result, saving);
         await writeFile(join(saving, "results.json"), json({ ...results, resultsHash: hashResults(results) }));
         // Read again, because the file may have been edited during the build.
         const current = { ...(await this.currentParameters()), ...options.parameters };
         if (options.signal?.aborted) throw failed("The save was cancelled.");
         const published = await this.#publish(saving);
+        await this.#dropOldSimulations(published).catch(
+          warn(`Version ${published} was saved, but large simulation files of older versions are still there.`),
+        );
         if (requirements && result.checks.length) await this.#keepLastCheck(result, model.text, requirements);
         // Keeps the project in step with what was just saved.
         if (options.parameters && Object.keys(options.parameters).length)
@@ -394,6 +417,35 @@ export class ProjectVersions {
     } finally {
       await remove(saving);
     }
+  }
+
+  /** They are large and can be made again, so Git never gets them, whatever the project's own .gitignore says. */
+  async #copySimulations(result: BuildResult, saving: string) {
+    const files = (result.simulations ?? []).map((it, index) => ({ from: it.vdbPath, to: simulationFile(index) }));
+    if (!files.some((it) => it.from !== undefined)) return;
+    await mkdir(join(saving, SIMULATION));
+    await writeFile(join(saving, SIMULATION, ".gitignore"), "*\n");
+    for (const { from, to } of files) if (from !== undefined) await copyFile(from, join(saving, SIMULATION, to));
+  }
+
+  /** Only the latest version and those that passed keep their stress and movement. The numbers stay in results.json. */
+  async #dropOldSimulations(latest: number) {
+    for (const number of await this.#numbers()) {
+      const folder = join(this.pathOf(number), SIMULATION);
+      if (number >= latest || !existsSync(folder)) continue;
+      await refuseLink(this.pathOf(number));
+      await refuseLink(folder);
+      const version = await this.read(number).catch(() => undefined);
+      // A version that can't be read may have passed.
+      if (!version || version.results.verdict?.passed) continue;
+      for (const { file } of version.results.simulations ?? []) if (file) await remove(join(folder, file));
+    }
+  }
+
+  /** The version saved last, or undefined if there is none or it can't be read. */
+  async latest(): Promise<SavedVersion | undefined> {
+    const number = (await this.#numbers()).at(-1);
+    return number === undefined ? undefined : this.read(number).catch(() => undefined);
   }
 
   /** Showing the results later is an extra, so a failure here must not make the check look failed. */

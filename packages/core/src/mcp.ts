@@ -15,6 +15,7 @@ import { readLimits } from "./project.ts";
 import { recordChecks } from "./record-checks.ts";
 import { describeRegions } from "./regions.ts";
 import { describeResults, requirementsFrom, summarise } from "./requirements.ts";
+import { describeProgress, describeSimulations } from "./simulations.ts";
 import { describeComparison } from "./version-commands.ts";
 import { approvalOf, compareVersions, ProjectVersions, valuesDiffer } from "./versions.ts";
 import { GeometryWorker, PatinaError } from "./worker.ts";
@@ -276,6 +277,7 @@ export function projectCore(
         const after = await approvalOf(project);
         if (after.state !== "approved" || after.hash !== result.requirementsSha256)
           return { ok: false, message: UNAPPROVED, kind: "unapproved", codes: [] };
+        const last = await versions.latest();
         return {
           ok: true,
           voxelSizeMm: result.voxelSizeMm,
@@ -291,6 +293,11 @@ export function projectCore(
           requirementsSha256: result.requirementsSha256,
           notCovered: result.notCovered,
           regions: describeRegions(result.regions),
+          simulations: describeSimulations(result.simulations ?? []),
+          progress: {
+            since: last?.number,
+            lines: describeProgress(last && { number: last.number, ...last.results }, result),
+          },
           log: result.log,
         };
       } catch (error) {

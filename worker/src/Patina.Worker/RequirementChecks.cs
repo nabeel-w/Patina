@@ -232,7 +232,7 @@ internal static class RequirementChecks
         }
         catch (OperationCanceledException) when (simulation.Deadline.IsCancellationRequested)
         {
-            return SimulationChecks.NoAnswer(it.Check, "The simulation was stopped to stay within the time limit. Use larger voxels, or raise time_seconds in patina.yaml.");
+            return SimulationChecks.NoAnswer(it.Check, Simulation.OutOfTime);
         }
     }
 
@@ -263,5 +263,5 @@ internal static class RequirementChecks
         it.TypicalMm, it.NarrowMm, it.WideMm, it.PositionMm, it.MinMm, it.MaxMm, it.AreaMm2, it.IsParallel))];
 
     // PicoGK keeps the size in single precision, where 0.2 is 0.200000003.
-    private static double Rounded(float voxelSizeMm) => double.Parse(voxelSizeMm.ToString("R", System.Globalization.CultureInfo.InvariantCulture), System.Globalization.CultureInfo.InvariantCulture);
+    internal static double Rounded(float voxelSizeMm) => double.Parse(voxelSizeMm.ToString("R", System.Globalization.CultureInfo.InvariantCulture), System.Globalization.CultureInfo.InvariantCulture);
 }
