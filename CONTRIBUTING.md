@@ -63,12 +63,14 @@ To rehearse without publishing, run the workflow by hand from the Actions tab. I
 
 ### The signing key
 
-**There isn't one yet,** and a release stops until a maintainer makes it. Only the maintainer should ever see it: never paste it into an issue, a chat or a coding agent. You need [minisign](https://jedisct1.github.io/minisign/) and the [GitHub CLI](https://cli.github.com).
+The maintainer has the secret key. GitHub has a copy, which only the last job of a release can read. `minisign.pub` is its public half. Only the maintainer should ever see the secret one or its password: never paste them into an issue, a chat or a coding agent.
 
-1. Make the key, outside the repository. Choose a password when it asks.
+To make another one, for example because this one was lost or stolen, you need [minisign](https://jedisct1.github.io/minisign/) 2.0 or later, and the [GitHub CLI](https://cli.github.com).
+
+1. Make the key, outside the repository. Choose a password when it asks. `-E` is needed, because minisign 0.12 and earlier can't read the newer kind of key, and most people and our CI still have those.
 
    ```sh
-   mkdir -p ~/.minisign && minisign -G -p ~/.minisign/patina-cad.pub -s ~/.minisign/patina-cad.key
+   mkdir -p ~/.minisign && minisign -G -E -p ~/.minisign/patina-cad.pub -s ~/.minisign/patina-cad.key
    ```
 
 2. Make a place for it on GitHub that only version tags can use:
