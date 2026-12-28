@@ -1,6 +1,6 @@
 # Simulation-driven design
 
-> **Status: being built, for milestone [M2](roadmap.md#m2-simulation). The [material list](#material-properties), the [stress solver](#the-stress-solver), the [heat solver](#the-heat-solver) and [loads and supports](#boundary-conditions) are built, and `patina check` [shows what the stress solver finds](#reading-stress-and-movement). It can't pass or fail anything with it yet.** The rest of this page is a plan. For what works today, see the [README](../README.md#what-works-today).
+> **Status: being built, for milestone [M2](roadmap.md#m2-simulation). The [material list](#material-properties), the [stress solver](#the-stress-solver), the [heat solver](#the-heat-solver) and [loads and supports](#boundary-conditions) are built, and `patina check` [shows what the stress solver finds](#reading-stress-and-movement), and the [heat solver's highest temperature](#reading-the-temperature). It can't pass or fail anything with them yet.** The rest of this page is a plan. For what works today, see the [README](../README.md#what-works-today).
 
 Finite Element Analysis (FEA) divides a part into small elements and calculates how it responds to loads. This page plans how Patina will use FEA to improve a design, not only to approve or reject it.
 
@@ -56,7 +56,7 @@ The agent is best at changing the design's shape, such as adding a rib. Numerica
 | Safety factor | Yield strength ÷ peak von Mises stress. Ductile materials only | M2 |
 | Deformation | Largest movement, overall or for a named region | M2 |
 | Stiffness | Load ÷ movement at the loaded region | M2 |
-| Maximum temperature | Highest value, overall or for a named region | M2 |
+| Maximum temperature | Highest value on the surface, overall or for a named region. **Built**, always inconclusive for now | M2 |
 | Stress from temperature | Combined heat and stress result | M5 |
 | Buckling, vibration, fatigue | Separate analyses | Backlog |
 
@@ -239,7 +239,7 @@ How long it takes is under [speed and memory](#speed-and-memory).
 
 ### The heat solver
 
-**Built**, in the same library ([#45](https://github.com/nabeel-w/Patina/issues/45)). No command uses it yet, and `requirements.yaml` can't describe temperatures or heat yet. It finds the temperatures in a part once they no longer change.
+**Built**, in the same library ([#45](https://github.com/nabeel-w/Patina/issues/45)). It finds the temperatures in a part once they no longer change. `patina check` and `patina save` run it for a `max_temperature` requirement, with the [heat list in requirements.yaml](../packages/requirements/README.md#heat) ([#57](https://github.com/nabeel-w/Patina/issues/57)), always as inconclusive for now.
 
 - **It shares the voxels, the steps and the refusals of the stress solver.** Each voxel is a plain eight-node brick, which is enough here.
 - **Three things can happen at a region:** it is kept at a temperature, heat flows into it, or a fluid flows past it (convection). Surfaces that aren't named let no heat through.
@@ -253,6 +253,15 @@ How it compares with the formulas:
 | Heat through a flat wall, with a limit of 1% | Less than 0.0001% |
 | A thick pipe, heated inside and cooled by a fluid outside, 0.125 to 1 mm voxels | At most 0.7% |
 | A cooling fin, at 4 voxels through its thickness | Less than 0.5% |
+
+#### Reading the temperature
+
+- **On the real surface,** from the corners of the solid voxel that stands for each place, by how near each corner is (`TemperatureReader.cs`). The temperature changes smoothly, so it needs no fit like the stress does. The highest is on the surface, because heat goes in and out only there.
+- **It runs at two voxel sizes,** like the stress. A temperature has no zero of its own, so the two are compared by how far each rises above the coldest temperature that the file gives, of a region or a fluid. More than 10% apart near the highest is a doubt, said in the result.
+- **A material needs a thermal conductivity** with a source. Without one the result says so.
+- **Tested** through a real worker on a bar of 60 × 10 × 10 mm at 0.5 mm voxels, kept at 20 °C at one end with 10 W going in at the other: the hottest place is within 2% of what conduction gives, 68.4 °C, and so is the top face's.
+- **The window and the agent see it too.** The worker saves the temperature on every triangle of the surface beside the part, and `results.json` lists the run under `heat`, with the hottest place and any doubts. Neither decides a result.
+- **Not saved in a VDB file yet,** unlike the stress and the movement.
 
 ### Speed and memory
 
@@ -333,8 +342,8 @@ Loads and supports attach to [**named regions**](architecture.md#named-regions) 
 | Force | 500 N on a shelf face | Shared across the region by area | M2 |
 | Pressure | Fluid on a wall | Along the smooth surface normal | M2 |
 | Gravity or acceleration | Part's own weight | From density | M2 |
-| Fixed temperature | Cooled face | Set value | M2 |
-| Heat flow, convection | Heated face, air cooling | Across the region by area | M2 |
+| Fixed temperature | Cooled face | Set value | **Built** |
+| Heat flow, convection | Heated face, air cooling | Across the region by area | **Built** |
 | Bolt preload, contact | Clamped joint | Needs a more advanced solver | Not planned |
 
 Checks before every run:
@@ -371,7 +380,8 @@ versions/0005/
 ```
 
 - **`results.json` lists each load** under `simulations`: the solver and its version, both voxel sizes, the steps, what was left unbalanced, the highest stress and the largest movement with their places, why either can't be trusted, and the name of its file. A load that couldn't be solved has an `error` instead.
-- **Each VDB file has three fields:** `part`, `von_mises_mpa` and `movement_mm`. PicoGK and other programs that read OpenVDB can open them. Temperature will join them once `requirements.yaml` can describe heat.
+- **Each VDB file has three fields:** `part`, `von_mises_mpa` and `movement_mm`. PicoGK and other programs that read OpenVDB can open them. The temperature isn't saved in one yet.
+- **`results.json` lists the heat** under `heat`, when a `max_temperature` requirement asked for it, and `temperature.bin` beside the part holds the temperature on each triangle, for the window.
 - **The stress in the file is rougher than the one in the results.** It is the average of the voxels around each corner, so at the surface it can differ from the [stress that checks use](#reading-stress-and-movement).
 - **They never cost a result.** Only `patina save` writes them, after the checks of that load. Patina leaves the file out if 60% of the simulation's time or 80% of the memory is used.
 - **They are large:** 19 MB for a cube of a million voxels. Git doesn't get them, and only the latest version and those that passed keep them. The numbers stay in `results.json`.

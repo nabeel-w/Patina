@@ -27,6 +27,7 @@ Use only the headings you need, in this order:
 
 ### Added
 
+- `requirements.yaml` can say where heat goes in and out, with a `heat` list of regions kept at a temperature, heated, or cooled by air or a liquid, and a `max_temperature` check. `patina check` and `patina save` simulate it and give the highest temperature, always as inconclusive for now, and the desktop app can colour the part by the temperature (#57).
 - `patina save` keeps the stress and movement of each load in a VDB file, and how it was solved in `results.json`. `check` tells agents where the stress and the movement are highest, near which region, and what changed since the version saved last (#88).
 - The errors of the stress and heat solvers on problems with an exact answer are published in the [simulation document](docs/simulation.md#validation-cases), and CI fails if they change. Simulated checks still can't pass a part (#47).
 - A first desktop app, built from source: a window that runs Patina's core beside it over standard input and output, with no network port, and starts it again if it stops. It shows the requirements with each result's method, voxel size and source, the changes waiting for review, and the versions, in Patina's colours. Edited limits wait in the review like an agent's, and approving stays in `patina review` (#50, #51, #54).
