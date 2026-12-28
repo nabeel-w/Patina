@@ -51,6 +51,7 @@ public sealed class VoxelNotesTests
             part.oMetaData().SetValue("patina_approved", "PASSED all requirements");
             part.oMetaData().SetValue("patina_version", 1f); // Another type, which text can't replace.
             part.oMetaData().SetValue("patina_results", "PASSED");
+            part.oMetaData().SetValue("patina_é_✓", "PASSED"); // Not UTF-8 on Windows.
             return part;
             """));
 
