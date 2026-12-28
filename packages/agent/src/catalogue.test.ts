@@ -120,7 +120,7 @@ describe("the list of models", () => {
     expect(names(group(groups, "openrouter"))).toEqual(["maker/tools-model"]);
   });
 
-  test("lists Bedrock's text models, with a signed request to its own region", async () => {
+  test("lists Bedrock's text models that can be called as they are, with a signed request to its own region", async () => {
     const secrets = memorySecrets({
       [keyName("bedrock")]: JSON.stringify({
         accessKeyId: "AKIAEXAMPLE1234",
@@ -130,7 +130,14 @@ describe("the list of models", () => {
     });
     const { fetch, asked } = stand({
       "https://bedrock.eu-west-1.amazonaws.com/foundation-models": {
-        body: { modelSummaries: [{ modelId: "anthropic.claude-sonnet-5-6-v1:0" }] },
+        body: {
+          modelSummaries: [
+            { modelId: "anthropic.claude-sonnet-5-6-v1:0", inferenceTypesSupported: ["ON_DEMAND"] },
+            // Only through an inference profile, which Patina doesn't make, so it would fail.
+            { modelId: "anthropic.claude-opus-5-6-v1:0", inferenceTypesSupported: ["INFERENCE_PROFILE"] },
+            { modelId: "maker.no-types" },
+          ],
+        },
       },
     });
     const groups = await catalogue({ secrets, fetch });

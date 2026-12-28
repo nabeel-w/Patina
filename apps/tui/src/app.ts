@@ -86,8 +86,8 @@ export type AppOptions = {
 };
 
 /** One command, with its key, its slash command, or both. Ctrl+K and the hints above the message box both list these. */
-type Action = { name: string; key?: string; slash?: string; run: () => void | Promise<void> };
-type MenuItem = { name: string; run: () => void | Promise<void> };
+type Action = { name: string; key?: string; slash?: string; run: () => unknown };
+type MenuItem = { name: string; run: () => unknown };
 /** The agent's current turn: how to stop it, when it started, when it has ended, and the tool it is running. */
 type Working = { stop: AbortController; since: number; done: Promise<void>; tool?: string };
 
@@ -177,6 +177,8 @@ class App {
   /** The model in use, and what to read before talking to it. They change when another model is picked. */
   #model: string | undefined;
   #intro: string;
+  /** Opening a conversation for a model just picked, whose failure is told in the conversation, not by leaving. */
+  #picking = false;
 
   constructor(
     private readonly options: AppOptions,
@@ -324,7 +326,7 @@ class App {
     return this.#chatActions.filter(
       (it) =>
         (it.slash !== "/model" || this.options.chat?.models) &&
-        (it.slash !== "/view" || this.options.preview) &&
+        ((it.slash !== "/view" && it.key !== "Ctrl+G") || this.options.preview) &&
         (it.slash !== "/versions" || this.options.version),
     );
   }
@@ -347,7 +349,8 @@ class App {
     { name: "Scroll the requirements and versions up", key: "Alt+Up", run: () => this.#panels.scroll(-0.5) },
     { name: "Scroll the requirements and versions down", key: "Alt+Down", run: () => this.#panels.scroll(0.5) },
     { name: "Choose the model", key: "Ctrl+O", slash: "/model", run: () => this.#pickModel() },
-    { name: "Show the part, or draw it again", key: "Ctrl+G", slash: "/view", run: () => this.#showPreview() },
+    { name: "Show or hide the part", key: "Ctrl+G", run: () => this.#togglePreview() },
+    { name: "Show the part, or draw it again", slash: "/view", run: () => this.#showPreview() },
     { name: "Open a saved version", key: "Ctrl+Y", slash: "/versions", run: () => this.#pickVersion() },
     { name: "Open a saved conversation", key: "Ctrl+L", slash: "/sessions", run: () => this.#pickSession() },
     { name: "Start a new conversation", key: "Ctrl+N", slash: "/new", run: () => this.#open(undefined) },
@@ -365,7 +368,7 @@ class App {
 
   readonly #key = (key: KeyEvent) => {
     const name = `${key.ctrl ? "ctrl+" : ""}${key.meta || key.option ? "alt+" : ""}${key.shift ? "shift+" : ""}${key.name}`;
-    const act = (run: () => void | Promise<void>) => {
+    const act = (run: () => unknown) => {
       key.preventDefault();
       this.#closeMenu();
       void run();
@@ -378,11 +381,11 @@ class App {
       return;
     }
     if (this.#version) {
-      // An open version has the keys, apart from Ctrl-C, which still stops the agent or leaves.
-      if (name === "escape" || name === "ctrl+y") return act(() => this.#closeVersion());
+      // An open version has the keys. Ctrl-C closes it, as it closes the review, rather than leaving.
+      if (name === "escape" || name === "ctrl+y" || name === "ctrl+c") return act(() => this.#closeVersion());
       if (name === "pageup" || name === "up") return act(() => this.#version?.scroll(name === "up" ? -0.2 : -1));
       if (name === "pagedown" || name === "down") return act(() => this.#version?.scroll(name === "down" ? 0.2 : 1));
-      if (name !== "ctrl+c") return key.preventDefault();
+      return key.preventDefault();
     }
     if (name === "ctrl+c") return act(() => this.#interrupt());
     if (this.#menu) {
@@ -459,7 +462,7 @@ class App {
       this.#drawStatus("Choose a model first, with Ctrl+O or /model.");
     } else if (this.#isFree()) {
       this.#input.setText("");
-      this.#send(text.startsWith("//") ? text.slice(1) : text);
+      this.#send(text.startsWith("//") ? text.slice(1) : text, text);
     }
   }
 
@@ -489,6 +492,7 @@ class App {
         ? this.#actions.filter((it) => it.slash?.startsWith(text) && it.slash !== text)
         : [];
     this.#hints.visible = this.#hinted.length > 0;
+    this.#placePreview();
     const width = Math.max(...this.#hinted.map((it) => it.slash?.length ?? 0), 0) + 2;
     this.#hints.content = this.#hinted
       .slice(0, HINTS)
@@ -517,12 +521,13 @@ class App {
     return !this.#working && !this.#busy;
   }
 
-  #send(text: string) {
+  /** `typed` is what Up brings back, which may start with "//" where the message starts with "/". */
+  #send(text: string, typed = text) {
     const agent = this.#agent;
     if (!agent) return;
     this.#conversation.unselect();
     this.#dropBanner();
-    this.#history.push(text);
+    this.#history.push(typed);
     this.#recall = undefined;
     this.#conversation.you(text);
     this.#conversation.view.scrollTo(this.#conversation.view.scrollHeight);
@@ -583,9 +588,15 @@ class App {
     }
   };
 
-  async #open(session: number | undefined) {
+  /** Whether a conversation was opened. */
+  async #open(session: number | undefined): Promise<boolean> {
     const { chat } = this.options;
-    if (!chat || !this.#model || !this.#isFree()) return;
+    if (!chat) return false;
+    if (!this.#model) {
+      this.#drawStatus("Choose a model first, with Ctrl+O or /model.");
+      return false;
+    }
+    if (!this.#isFree()) return false;
     this.#busy = "Opening the conversation.";
     this.#drawStatus();
     try {
@@ -606,7 +617,10 @@ class App {
       this.#conversation.view.stickyStart = this.#banner ? "top" : "bottom";
       this.#conversation.patina(this.#intro);
       this.#conversation.restore(agent.messages);
-      this.#history = agent.messages.flatMap((it) => (it.role === "user" && !it.fromPatina ? [it.text] : []));
+      // What was sent, as it would have to be typed: a message that starts with "/" was typed with "//".
+      this.#history = agent.messages.flatMap((it) =>
+        it.role === "user" && !it.fromPatina ? [it.text.startsWith("/") ? `/${it.text}` : it.text] : [],
+      );
       this.#recall = undefined;
       if (session !== undefined)
         this.#conversation.patina(
@@ -615,10 +629,12 @@ class App {
               ? ` It was started with ${earlier}, and carries on now with ${this.#model}.`
               : ""),
         );
+      return true;
     } catch (error) {
       // Without any conversation there is nothing to show, so the command itself reports it.
-      if (!this.#agent) throw error;
+      if (!this.#agent && !this.#picking) throw error;
       this.#conversation.patina(`That conversation couldn't be opened. ${message(error)}`);
+      return false;
     } finally {
       this.#busy = undefined;
       this.#drawStatus();
@@ -696,12 +712,24 @@ class App {
       this.#busy = undefined;
       this.#drawStatus();
     }
+    // The conversation so far carries on with the new model, as --resume does. The first one starts as asked. If it
+    // can't, the model before stays, with what was said about it, so the screen never names a model not in use.
+    const before = { model: this.#model, intro: this.#intro };
     this.#model = used.model;
     this.#intro = used.intro;
-    // The conversation so far carries on with the new model, as --resume does. The first one starts as asked.
-    await this.#open(first ? chat.resume : this.#agent?.sessionId).catch((error) =>
-      this.#conversation.patina(`The conversation couldn't be opened. ${message(error)}`),
-    );
+    this.#picking = true;
+    try {
+      if (!(await this.#open(first ? chat.resume : this.#agent?.sessionId))) {
+        this.#model = before.model;
+        this.#intro = before.intro;
+        this.#conversation.patina(
+          before.model ? `${before.model} is still the model in use.` : "Choose another model, with Ctrl+O or /model.",
+        );
+      }
+    } finally {
+      this.#picking = false;
+      this.#drawStatus();
+    }
   }
 
   #commands() {
@@ -736,7 +764,8 @@ class App {
     const theme = this.#theme;
     const menu = new BoxRenderable(this.renderer, {
       position: "absolute",
-      zIndex: 10,
+      // Above the part and an open version, which are 15 and 18, and below the review, which is 20.
+      zIndex: 19,
       left: 2,
       right: 2,
       top: 2,
@@ -867,7 +896,7 @@ class App {
   #placePreview() {
     if (!this.#preview) return;
     const { width } = this.renderer;
-    const below = this.options.chat ? 4 + (this.#hints.visible ? this.#hinted.length + 1 : 0) : 1;
+    const below = this.options.chat ? 4 + (this.#hints.visible ? Math.min(this.#hinted.length, HINTS) + 1 : 0) : 1;
     if (!this.options.chat || width < WIDE) return this.#preview.place(0, width, below);
     const side = Math.max(this.#panels.besideColumns, Math.floor(width * 0.45));
     this.#preview.place(width - side, side, below);

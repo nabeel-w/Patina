@@ -169,6 +169,8 @@ describe("the terminal app", () => {
       return answered;
     });
     await say("How thick?");
+    // Words that arrive close together are drawn together, a moment later.
+    await Bun.sleep(150);
     expect(await shows("The plate is 5 mm")).toMatch(/Working, \d+ s/);
     more();
     const frame = await shows("5 mm thick.");
@@ -1219,5 +1221,60 @@ describe("opening a version", () => {
     keys.pressKey("k", { ctrl: true });
     await screen.waitForFrame((it) => it.includes(" Commands "));
     expect(screen.captureCharFrame()).not.toContain("/versions");
+  });
+});
+
+describe("what the review of these changes found", () => {
+  test("a model whose conversation can't start leaves the one before in use, and says so", async () => {
+    const { shows, keys } = await app(undefined, {
+      models: async () => [{ id: "local:qwen3", provider: "Local model", model: "qwen3", detail: "free to use" }],
+      useModel: async () => ({ model: "qwen3", intro: "With qwen3." }),
+      // Only opening the conversation again for the new model reads the saved ones, and here that fails.
+      sessions: () => {
+        throw new Error("The conversation file is locked.");
+      },
+    });
+    keys.pressKey("o", { ctrl: true });
+    await shows("Type to filter");
+    keys.pressEnter();
+    const frame = await shows("local/test is still the model in use.");
+    expect(frame).toContain("The conversation file is locked.");
+    expect(frame).toContain("│  local/test  │");
+  });
+
+  test("keys that open a conversation say why they can't before a model is picked", async () => {
+    const { shows, keys } = await app(undefined, {
+      view: empty,
+      noModel: true,
+      models: async () => [],
+      useModel: async () => ({ model: "", intro: "" }),
+    });
+    await shows("Type to filter");
+    keys.pressEscape();
+    await Bun.sleep(100);
+    keys.pressKey("n", { ctrl: true });
+    await shows("Choose a model first, with Ctrl+O or /model.");
+  });
+
+  test("a message sent with // comes back with // from Up, and is sent again the same way", async () => {
+    const { shows, say, keys, sent } = await app();
+    await say("//etc is wrong");
+    await shows("/etc is wrong");
+    keys.pressArrow("up");
+    await shows("│//etc is wrong");
+    keys.pressEnter();
+    await Bun.sleep(50);
+    expect(sent).toEqual(["/etc is wrong", "/etc is wrong"]);
+  });
+
+  test("the logo keeps its pale core in 16 colours", async () => {
+    const { shows } = await app(undefined, { height: 40, colours: "16" });
+    await shows(TAGLINE);
+    const colours = new Set<string>();
+    for (const line of screen.captureSpans().lines.slice(1, 13))
+      for (const span of line.spans.filter((it) => /^[▀▄█ ]+$/.test(it.text.trim()) && /[▀▄█]/.test(it.text)))
+        colours.add(span.fg.toInts().join(","));
+    // Rust, the pale core and verdigris, besides the scroll bar's colour.
+    expect(colours.size).toBeGreaterThanOrEqual(3);
   });
 });

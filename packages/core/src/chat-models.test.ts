@@ -95,7 +95,14 @@ const model = (name: string): Model => ({
 });
 
 /** Runs "patina chat" with the app replaced by a stand-in that hands over what it was given. */
-async function inApp(args: string[], secrets: Secrets = memorySecrets(), interactive = true) {
+async function inApp(
+  args: string[],
+  secrets: Secrets = memorySecrets(),
+  interactive = true,
+  /** What the person does while the app is open, when the conversation's store is open too. */
+  during?: (chat: NonNullable<AppOptions["chat"]>) => Promise<void>,
+  coreFails = false,
+) {
   let given: AppOptions | undefined;
   const opened: Pick<ChatOptions, "provider" | "model">[] = [];
   const deps: ChatDeps = {
@@ -106,10 +113,14 @@ async function inApp(args: string[], secrets: Secrets = memorySecrets(), interac
       if (options.model === "broken") throw new Error("That model is gone.");
       return { model: model(options.model ?? "") };
     },
-    core: () => ({}) as ReturnType<ChatDeps["core"]>,
+    core: () => {
+      if (coreFails) throw new Error("The project can't be read.");
+      return {} as ReturnType<ChatDeps["core"]>;
+    },
     interactive,
     app: async (options) => {
       given = options;
+      if (during && options.chat) await during(options.chat);
     },
     secrets: () => secrets,
     catalogue: async () => groups,
@@ -131,9 +142,14 @@ describe("patina chat without --model", () => {
 
   test("a pick opens that model, says where messages go, and is remembered on this computer", async () => {
     const secrets = memorySecrets();
-    const first = await inApp([], secrets);
-    await first.chat?.models?.();
-    const used = await first.chat?.useModel?.("anthropic:claude-sonnet-5-6");
+    let used: { model: string; intro: string } | undefined;
+    const first = await inApp([], secrets, true, async (chat) => {
+      await chat.models?.();
+      used = await chat.useModel?.("anthropic:claude-sonnet-5-6");
+      // Remembered only once a conversation has started with it.
+      expect(await secrets.get("chat:last-model")).toBeUndefined();
+      await (await chat.open(undefined, () => {})).close();
+    });
     expect(used?.model).toBe("claude-sonnet-5-6");
     expect(used?.intro).toContain("go to Anthropic, under your own account with them");
     expect(first.opened).toEqual([{ provider: "anthropic", model: "claude-sonnet-5-6" }]);
@@ -195,5 +211,54 @@ describe("patina chat without --model", () => {
   test("a conversation can't start before a model is picked", async () => {
     const { chat } = await inApp([]);
     expect(() => chat?.open(undefined, () => {})).toThrow("Choose a model first");
+  });
+});
+
+describe("what was named on the command line", () => {
+  const lastAnthropic = async () => {
+    const secrets = memorySecrets();
+    await secrets.set("chat:last-model", JSON.stringify({ provider: "anthropic", model: "claude-sonnet-5-6" }));
+    return secrets;
+  };
+
+  test.each([[["--url", "http://gpu-box:11434/v1"]], [["--provider", "local"]], [["--provider", "openai"]]])(
+    "wins over the model picked last: %j",
+    async (args) => {
+      const { chat, opened } = await inApp(args, await lastAnthropic());
+      expect(chat?.model).toBeUndefined();
+      expect(opened).toEqual([]);
+    },
+  );
+
+  test("the model picked last is used when its own provider is named", async () => {
+    const { chat } = await inApp(["--provider", "anthropic"], await lastAnthropic());
+    expect(chat?.model).toBe("claude-sonnet-5-6");
+  });
+
+  test("a named provider's models come first in the list", async () => {
+    const { chat } = await inApp(["--provider", "anthropic"]);
+    const choices = (await chat?.models?.()) ?? [];
+    expect(choices[0]?.provider).toBe("Anthropic");
+  });
+
+  test("a model whose conversation can't start is neither used nor remembered", async () => {
+    const secrets = memorySecrets();
+    await inApp(
+      [],
+      secrets,
+      true,
+      async (chat) => {
+        await chat.models?.();
+        await chat.useModel?.("local:qwen3");
+        await expect(Promise.resolve().then(() => chat.open(undefined, () => {}))).rejects.toThrow("can't be read");
+        // Nothing became the model in use, so there is still none to start with.
+        await expect(Promise.resolve().then(() => chat.open(undefined, () => {}))).rejects.toThrow(
+          "Choose a model first",
+        );
+        expect(chat.spent?.({ inputTokens: 1, outputTokens: 1 }, false)).toBe("2 tokens");
+      },
+      true,
+    );
+    expect(await secrets.get("chat:last-model")).toBeUndefined();
   });
 });

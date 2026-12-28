@@ -62,6 +62,12 @@ describe("Markdown in a reply", () => {
   });
 
   test("shows HTML and entities as they were written", () => {
-    expect(shown("<b>bold</b> &amp; 5 < 6")).toBe("<b>bold</b> & 5 < 6");
+    expect(shown("<b>bold</b> &amp; 5 < 6 &lt; 7")).toBe("<b>bold</b> &amp; 5 < 6 &lt; 7");
+  });
+
+  test("draws Markdown inside a table's cells, and lines the columns up by what is shown", () => {
+    const text = "| Check | Value |\n| --- | --- |\n| **Mass** | 24 g |\n| Wall | `1.8` mm |";
+    expect(shown(text)).toBe("Check  Value\n─────  ──────\nMass   24 g\nWall   1.8 mm");
+    expect((chunkOf(text, "Mass")?.attributes ?? 0) & TextAttributes.BOLD).toBeTruthy();
   });
 });

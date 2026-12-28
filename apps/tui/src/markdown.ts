@@ -69,17 +69,19 @@ export function markdown(text: string, theme: Theme): StyledText {
     return new StyledText([chunk(text, styles.plain)]);
   }
 
-  const inline = (items: Token[] | undefined, style: Style) => {
+  /** `into` is where the pieces go: the reply, or a table cell that is measured first. */
+  const inline = (items: Token[] | undefined, style: Style, into: TextChunk[] = out) => {
+    const out = into;
     for (const token of items ?? []) {
       switch (token.type) {
         case "strong":
-          inline(token.tokens, { ...style, attributes: style.attributes | TextAttributes.BOLD });
+          inline(token.tokens, { ...style, attributes: style.attributes | TextAttributes.BOLD }, out);
           break;
         case "em":
-          inline(token.tokens, { ...style, attributes: style.attributes | TextAttributes.ITALIC });
+          inline(token.tokens, { ...style, attributes: style.attributes | TextAttributes.ITALIC }, out);
           break;
         case "del":
-          inline(token.tokens, { ...style, attributes: style.attributes | TextAttributes.STRIKETHROUGH });
+          inline(token.tokens, { ...style, attributes: style.attributes | TextAttributes.STRIKETHROUGH }, out);
           break;
         case "codespan":
           out.push(chunk(token.text, { ...styles.code, attributes: style.attributes }));
@@ -90,7 +92,7 @@ export function markdown(text: string, theme: Theme): StyledText {
         case "link": {
           // Text only: nothing in a reply can be opened. The address is shown, so the person sees where it leads.
           const { href } = token as Tokens.Link;
-          inline(token.tokens, style);
+          inline(token.tokens, style, out);
           if (href && href !== token.text) out.push(chunk(` (${href})`, styles.quiet));
           break;
         }
@@ -100,8 +102,8 @@ export function markdown(text: string, theme: Theme): StyledText {
           break;
         }
         case "text":
-          if ("tokens" in token && token.tokens?.length) inline(token.tokens, style);
-          else out.push(chunk(fromEntities(token.text), style));
+          if ("tokens" in token && token.tokens?.length) inline(token.tokens, style, out);
+          else out.push(chunk(token.text, style));
           break;
         case "escape":
           out.push(chunk(token.text, style));
@@ -187,25 +189,30 @@ export function markdown(text: string, theme: Theme): StyledText {
         case "table": {
           newBlock();
           const table = token as Tokens.Table;
-          const cellText = (cell: Tokens.TableCell) => fromEntities(cell.text);
-          const widths = table.header.map((cell, column) =>
-            Math.max(
-              Bun.stringWidth(cellText(cell)),
-              ...table.rows.map((row) => Bun.stringWidth(cellText(row[column] ?? ({ text: "" } as Tokens.TableCell)))),
-            ),
+          // Each cell's own Markdown, such as bold, measured once it is drawn, so that the columns line up.
+          const drawn = (cell: Tokens.TableCell | undefined, style: Style) => {
+            const pieces: TextChunk[] = [];
+            inline(cell?.tokens, style, pieces);
+            return { pieces, width: Bun.stringWidth(pieces.map((it) => it.text).join("")) };
+          };
+          const bold = { ...styles.plain, attributes: TextAttributes.BOLD };
+          const header = table.header.map((cell) => drawn(cell, bold));
+          const rows = table.rows.map((cells) => cells.map((cell) => drawn(cell, styles.plain)));
+          const widths = header.map((cell, column) =>
+            Math.max(cell.width, ...rows.map((it) => it[column]?.width ?? 0)),
           );
-          const row = (cells: Tokens.TableCell[], style: Style) =>
+          const row = (cells: ReturnType<typeof drawn>[]) =>
             cells.forEach((cell, column) => {
-              const content = cellText(cell);
+              if (column) out.push(chunk("  ", styles.plain));
+              out.push(...cell.pieces);
               const last = column === cells.length - 1;
-              const pad = last ? "" : " ".repeat(Math.max(0, (widths[column] ?? 0) - Bun.stringWidth(content)));
-              out.push(chunk(`${column ? "  " : ""}${content}${pad}`, style));
+              if (!last) out.push(chunk(" ".repeat(Math.max(0, (widths[column] ?? 0) - cell.width)), styles.plain));
             });
-          row(table.header, { ...styles.plain, attributes: TextAttributes.BOLD });
+          row(header);
           out.push(chunk(`\n${indent}${widths.map((it) => "─".repeat(it)).join("  ")}`, styles.quiet));
-          for (const cells of table.rows) {
+          for (const cells of rows) {
             out.push(chunk(`\n${indent}`, styles.plain));
-            row(cells, styles.plain);
+            row(cells);
           }
           break;
         }
@@ -222,16 +229,6 @@ export function markdown(text: string, theme: Theme): StyledText {
 
   block(tokens, "");
   return new StyledText(out);
-}
-
-/** marked keeps the entities it would write in HTML. Here they are shown as the characters they stand for. */
-function fromEntities(text: string): string {
-  return text
-    .replaceAll("&lt;", "<")
-    .replaceAll("&gt;", ">")
-    .replaceAll("&quot;", '"')
-    .replaceAll("&#39;", "'")
-    .replaceAll("&amp;", "&");
 }
 
 /** All the text of styled text, for tests and for measuring. */

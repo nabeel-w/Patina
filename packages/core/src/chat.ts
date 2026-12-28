@@ -55,6 +55,8 @@ export type ChatOptions = {
   model: string | undefined;
   /** "local" for Ollama or another server at --url, or a cloud provider. */
   provider: "local" | "chatgpt" | ProviderName;
+  /** Whether --provider or --url was given, so that the model picked last never overrides either. */
+  named?: { provider: boolean; url: boolean };
   url: string;
   /** US dollars for the whole conversation. */
   maxCost: number | undefined;
@@ -89,7 +91,7 @@ export function parseChat(args: string[], { modelOptional = false } = {}): ChatO
         project: { type: "string", default: "." },
         model: { type: "string" },
         url: { type: "string" },
-        provider: { type: "string", default: "local" },
+        provider: { type: "string" },
         "max-cost": { type: "string" },
         resume: { type: "boolean", default: false },
         sessions: { type: "boolean", default: false },
@@ -118,7 +120,7 @@ export function parseChat(args: string[], { modelOptional = false } = {}): ChatO
     throw new UsageError(`There is no folder at ${project}.`);
   if (values.sessions && (values.model || values.resume))
     throw new UsageError('"--sessions" only lists conversations, so it takes no --model or --resume.');
-  const provider = values.provider;
+  const provider = values.provider ?? "local";
   if (provider !== "local" && provider !== "chatgpt" && !isProvider(provider))
     throw new UsageError(
       `There is no provider "${provider}". Use local, chatgpt, or one of ${PROVIDER_NAMES.join(", ")}.`,
@@ -155,6 +157,7 @@ export function parseChat(args: string[], { modelOptional = false } = {}): ChatO
     project,
     model: values.model,
     provider,
+    named: { provider: values.provider !== undefined, url: values.url !== undefined },
     url,
     maxCost,
     resume,
@@ -470,10 +473,12 @@ async function runInApp(
     }
   } else {
     const last = await lastPicked(secrets);
-    // A provider named on the command line wins over the one used last. "local" is also what no --provider means.
+    // A provider or an address named on the command line wins over the model picked last.
+    const named = options.named ?? { provider: true, url: true };
     const fits =
       last !== undefined &&
-      (options.provider === "local" || options.provider === last.provider) &&
+      !named.url &&
+      (!named.provider || options.provider === last.provider) &&
       (options.maxCost === undefined ||
         (last.provider !== "local" && last.provider !== "chatgpt" && canEstimateCost(last.provider, last.model)));
     if (last && fits)
@@ -487,6 +492,8 @@ async function runInApp(
     `${opened.notice ? `${opened.notice}\n\n` : ""}${beforeYouStart(opened.model.name, whereOf(opened, provider, options), options.project, true)}`;
   const limits = options.maxCost === undefined ? {} : { limits: { costUsd: options.maxCost } };
   let shown = new Map<string, Listed>();
+  /** A model picked but not yet used. It becomes the current one only once a conversation has started with it. */
+  let pending: (Current & { picked: Picked }) | undefined;
   await app({
     ...appFor(options.project),
     colours: options.colours,
@@ -498,29 +505,37 @@ async function runInApp(
       spent: (usage, costUnknown) => spentShort(usage, current?.provider ?? "local", costUnknown),
       ...(sessionId === undefined ? {} : { resume: sessionId }),
       models: async () => {
-        const listed = modelChoices(await list(secrets, options.url), options.maxCost);
+        const groups = await list(secrets, options.url);
+        // A provider named on the command line comes first.
+        const first = options.named?.provider ? groups.filter((it) => it.provider === options.provider) : [];
+        const listed = modelChoices([...first, ...groups.filter((it) => !first.includes(it))], options.maxCost);
         shown = new Map(listed.map((it) => [it.choice.id, it]));
         return listed.map((it) => it.choice);
       },
       useModel: async (id) => {
         const listed = shown.get(id);
         if (!listed?.picked) throw new Error(listed?.choice.unavailable ?? "That model isn't in the list any more.");
-        current = await open(listed.picked);
-        // Remembering it is only a convenience, so a keychain that can't keep it doesn't stop the conversation.
-        await secrets.set(LAST_MODEL, JSON.stringify(listed.picked)).catch(() => {});
-        return { model: current.opened.model.name, intro: introOf(current) };
+        pending = { ...(await open(listed.picked)), picked: listed.picked };
+        return { model: pending.opened.model.name, intro: introOf(pending) };
       },
-      open: (id, onEvent) => {
-        if (!current) throw new Error("Choose a model first, with Ctrl+O or /model.");
-        return Agent.start({
+      open: async (id, onEvent) => {
+        const using = pending ?? current;
+        const picked = pending?.picked;
+        pending = undefined;
+        if (!using) throw new Error("Choose a model first, with Ctrl+O or /model.");
+        const agent = await Agent.start({
           project: options.project,
           core: deps.core(options.project),
-          model: current.opened.model,
+          model: using.opened.model,
           store,
           onEvent,
           ...limits,
           ...(id === undefined ? {} : { sessionId: id }),
         });
+        current = using;
+        // Remembering it is only a convenience, so a keychain that can't keep it doesn't stop the conversation.
+        if (picked) await secrets.set(LAST_MODEL, JSON.stringify(picked)).catch(() => {});
+        return agent;
       },
       sessions: () => store.list(),
     },

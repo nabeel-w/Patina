@@ -58,7 +58,7 @@ export async function catalogue(options: CatalogueOptions): Promise<CatalogueGro
   const groups = await Promise.all([
     local(options.localUrl ?? OLLAMA_URL, timed),
     ...PROVIDER_NAMES.map((provider) => cloud(provider, options.secrets, timed)),
-    chatGpt(options.secrets, timed),
+    chatGpt(options.secrets, fetch, timed),
   ]);
   const rank = (group: CatalogueGroup) => (group.provider === "local" ? 0 : group.ready ? 1 : 2);
   return groups.sort((a, b) => rank(a) - rank(b));
@@ -193,12 +193,21 @@ async function providerList(provider: ProviderName, credentials: Credentials, fe
         `https://bedrock.${credentials.region}.amazonaws.com/foundation-models?byOutputModality=TEXT`,
       );
       const body = await json(await fetch(signed));
-      return ids(body.modelSummaries, "modelId");
+      // Many models can be called only through an inference profile, which Patina doesn't make, so they'd fail.
+      const summaries = (Array.isArray(body.modelSummaries) ? body.modelSummaries : []) as {
+        modelId?: unknown;
+        inferenceTypesSupported?: unknown;
+      }[];
+      return summaries
+        .filter((it) => Array.isArray(it.inferenceTypesSupported) && it.inferenceTypesSupported.includes("ON_DEMAND"))
+        .map((it) => it.modelId)
+        .filter(plainName);
     }
   }
 }
 
-async function chatGpt(secrets: Secrets, fetch: Fetch): Promise<CatalogueGroup> {
+/** `fetch` for the sign-in's own requests, which are never cut off, and `timed` for the list. */
+async function chatGpt(secrets: Secrets, fetch: Fetch, timed: Fetch): Promise<CatalogueGroup> {
   const label = "ChatGPT plan";
   let account: Awaited<ReturnType<typeof loadAccount>>;
   try {
@@ -215,8 +224,9 @@ async function chatGpt(secrets: Secrets, fetch: Fetch): Promise<CatalogueGroup> 
       problem: 'You aren\'t signed in. Continue with ChatGPT with "patina chatgpt sign-in".',
     };
   try {
-    // Only the models the account lists, as OpenAI's flow asks.
-    const models = await listChatGptModels(new ChatGptSession(secrets, account, fetch), fetch);
+    // Only the models the account lists, as OpenAI's flow asks. A refreshed sign-in that was cut off part way could
+    // lose a refresh token that OpenAI had already replaced, so only the list itself has a time limit.
+    const models = await listChatGptModels(new ChatGptSession(secrets, account, fetch), timed);
     return {
       provider: "chatgpt",
       label,

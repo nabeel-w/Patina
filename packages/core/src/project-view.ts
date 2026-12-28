@@ -20,6 +20,9 @@ import {
 import { describeComparison } from "./version-commands.ts";
 import { compareVersions, LAST_CHECK, ProjectVersions } from "./versions.ts";
 
+/** What the last build wrote beside its part. A copy of LAST_BUILD_INFO in mcp.ts, which would be a cycle to import. */
+const LAST_BUILD_INFO = join(".patina", "last-build.json");
+
 const MARKS: Record<Outcome, Mark> = { pass: "pass", fail: "fail", inconclusive: "doubt", not_checked: "none" };
 /** Older versions are in "patina versions". */
 const SHOWN_VERSIONS = 50;
@@ -165,7 +168,7 @@ async function fingerprint(folder: string): Promise<string> {
   const under = async (name: string) =>
     (await readdir(join(folder, name), { recursive: true }).catch(() => [])).map((it) => join(name, it));
   const names = [
-    ...["requirements.yaml", "requirements-history.jsonl", "params.json", ".patina", LAST_CHECK],
+    ...["requirements.yaml", "requirements-history.jsonl", "params.json", ".patina", LAST_CHECK, LAST_BUILD_INFO],
     ...(await Promise.all(["model", "versions", join(".patina", "proposals")].map(under))).flat(),
   ];
   const states = await Promise.all(

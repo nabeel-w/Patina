@@ -206,6 +206,27 @@ describe("the part preview", () => {
     await screen.waitForFrame((it) => !it.includes("Part:"));
   });
 
+  test("a menu opened over the part is drawn above it", async () => {
+    const { draw } = drawing();
+    const { shows, keys } = await app(draw);
+    keys.pressKey("g", { ctrl: true });
+    await shows("Part: Isometric");
+    keys.pressKey("k", { ctrl: true });
+    const frame = await shows("Type to filter");
+    // The rows reach across the part, so they would be cut where it covered them.
+    expect(frame).toContain("Show the part, or draw it again");
+    expect(frame).toContain("Review the changes that wait for you");
+  });
+
+  test("the hints for slash commands stay above the part", async () => {
+    const { draw } = drawing();
+    const { shows, keys } = await app(draw);
+    keys.pressKey("g", { ctrl: true });
+    await shows("Part: Isometric");
+    await keys.typeText("/");
+    expect(await shows("Tab completes")).toContain("/review");
+  });
+
   test("words from the core can't control the screen", async () => {
     const { draw } = drawing(() => ({ problem: "No part\u001b[2J here\u0007." }));
     const { shows, keys } = await app(draw);
