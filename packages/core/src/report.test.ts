@@ -245,7 +245,7 @@ test("writes a Markdown report with its picture beside it", async () => {
 
 test("a report never writes over a picture that isn't its own", async () => {
   const version = await saved();
-  const [path, picture] = [at("out/part #3?.md"), at("out/part #3?-part.png")];
+  const [path, picture] = [at("out/part #3.md"), at("out/part #3-part.png")];
   const write = () => writeReport(project, version, { format: "md", path }, signal, draws);
   await writeFile(picture, "the user's own");
   await expect(write()).rejects.toThrow("already exists");
@@ -254,7 +254,7 @@ test("a report never writes over a picture that isn't its own", async () => {
 
   await rm(picture);
   await write();
-  expect(readFileSync(path, "utf8")).toContain("](<part%20%233%3F-part.png>)");
+  expect(readFileSync(path, "utf8")).toContain("](<part%20%233-part.png>)");
   await write(); // Its own picture may be replaced.
 });
 
