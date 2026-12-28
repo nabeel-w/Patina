@@ -377,7 +377,7 @@ public sealed class PicoGKPart : IPrintablePart, ISolidPart
     public void SaveVdb(string path, IReadOnlyDictionary<string, string> notes)
     {
         var metadata = _voxels.oMetaData();
-        foreach (var name in NotesIn(metadata).Except(OwnNotes))
+        foreach (var name in NotesIn(metadata).Where(it => !IsPicoGKs(it)))
             metadata.RemoveValue(name);
         foreach (var (name, text) in notes)
             metadata.SetValue(name, text);
@@ -398,9 +398,13 @@ public sealed class PicoGKPart : IPrintablePart, ISolidPart
         return names;
     }
 
-    /// <summary>What PicoGK stores itself. It lets nobody set or remove these, and a test checks that.</summary>
-    public static IReadOnlyList<string> OwnNotes { get; } =
-        ["PicoGK.Class", "PicoGK.Library", "PicoGK.Version", "PicoGK.VoxelSize", "class", "name", "file_bbox_max", "file_bbox_min", "file_compression", "file_mem_bytes", "file_voxel_count"];
+    /// <summary>
+    /// Whether PicoGK, or OpenVDB inside it, stores this itself. PicoGK lets nobody set or remove these, by the same rule,
+    /// and a test checks that. A list wouldn't do, because each system's library stores different ones.
+    /// </summary>
+    public static bool IsPicoGKs(string name) =>
+        name.StartsWith("PicoGK.", StringComparison.OrdinalIgnoreCase) || name.StartsWith("file_", StringComparison.OrdinalIgnoreCase)
+        || name.Equals("class", StringComparison.OrdinalIgnoreCase) || name.Equals("name", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The text saved beside the voxels under this name, or null.</summary>
     public string? NoteOf(string name) => _voxels.oMetaData().bGetValueAt(name, out string text) ? text : null;
