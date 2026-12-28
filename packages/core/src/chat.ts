@@ -250,7 +250,10 @@ function show(write: (text: string) => void) {
 }
 
 /** The model to talk to. A cloud model's key comes from the keychain, and stays in this process. */
-export async function openModel(options: ChatOptions, secrets: Secrets): Promise<Model> {
+export async function openModel(
+  options: Pick<ChatOptions, "model" | "provider" | "url">,
+  secrets: Secrets,
+): Promise<Model> {
   const model = options.model ?? "";
   if (options.provider === "local") return localModel({ model, baseURL: options.url });
   const credentials = await loadCredentials(secrets, options.provider);

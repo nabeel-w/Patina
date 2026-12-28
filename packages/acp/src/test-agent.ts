@@ -4,6 +4,7 @@
  * "servers" sends back what Patina offered it, "ask" asks for permission, "ask late" says what the
  * step would do only just after asking, as OpenCode does, "ask silent" never says, "wait" runs until it is cancelled,
  * "fail" fails that turn, "fail with details" says why apart from the message, "crash" exits, "tools" reports a tool call and a plan, and "patina" calls Patina's tools over MCP.
+ * With "--design" it takes any message as a request, asks to run a shell command, and writes and checks a model.
  * Anything else is echoed. "--auth" makes it ask for a sign-in, and "--protocol N" sets its ACP version.
  */
 import { agent, methods, ndJsonStream, RequestError } from "@agentclientprotocol/sdk";
@@ -35,7 +36,33 @@ const app = agent({ name: "test-agent" })
         sessionId: params.sessionId,
         update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: words } },
       });
-    if (text === "servers") await say(JSON.stringify(offered));
+    if (flags.includes("--design")) {
+      const update = (value: object) =>
+        client.notify(methods.client.session.update, { sessionId: params.sessionId, update: value as never });
+      const ask = (toolCallId: string, title: string) =>
+        client.request(methods.client.session.requestPermission, {
+          sessionId: params.sessionId,
+          toolCall: { toolCallId, title, rawInput: { asked: title } },
+          options: [
+            { optionId: "always", name: "Always", kind: "allow_always" },
+            { optionId: "yes", name: "Allow", kind: "allow_once" },
+            { optionId: "no", name: "Reject", kind: "reject_once" },
+          ],
+        });
+      await update({ sessionUpdate: "tool_call", toolCallId: "own", title: "whoami", status: "pending" });
+      const shell = await ask("own", "whoami");
+      const own = await ask("mcp", "patina: write_model");
+      await say(JSON.stringify([shell.outcome, own.outcome]));
+      const server = offered.servers?.[0];
+      if (!server) throw new Error("No MCP server was offered.");
+      const mcp = new Client({ name: "test-agent", version: "0" });
+      await mcp.connect(new StdioClientTransport({ command: server.command, args: server.args }));
+      await update({ sessionUpdate: "tool_call", toolCallId: "t1", title: "patina: write_model", status: "completed" });
+      await mcp.callTool({ name: "write_model", arguments: { file: "Part.cs", code: "// by the test agent\n" } });
+      await mcp.callTool({ name: "check", arguments: { voxelSizeMm: 1 } });
+      await mcp.close();
+      await update({ sessionUpdate: "usage_update", used: 10, size: 100, cost: { amount: 0.25, currency: "USD" } });
+    } else if (text === "servers") await say(JSON.stringify(offered));
     else if (text === "ask") {
       const answer = await client.request(methods.client.session.requestPermission, {
         sessionId: params.sessionId,

@@ -1,0 +1,445 @@
+// The "patina bench" command (#40): runs an agent on the problems in bench/problems with nobody at the keyboard, and
+// reports what Patina measured. See bench/README.md.
+import { join, resolve } from "node:path";
+import { parseArgs } from "node:util";
+import { type FoundAgent, findAgents } from "@patina/acp";
+import {
+  canEstimateCost,
+  DEFAULT_LIMITS,
+  isProvider,
+  keychain,
+  type Model,
+  PROVIDERS,
+  type ProviderName,
+} from "@patina/agent";
+import {
+  type BenchAgent,
+  compareRuns,
+  countedTries,
+  INSTRUCTIONS,
+  isCutShort,
+  type Judge,
+  loadProblems,
+  money,
+  type Problem,
+  pickProblems,
+  type Run,
+  RunStore,
+  report,
+  runBench,
+  spentOn,
+} from "@patina/bench";
+import { hashText } from "@patina/requirements";
+import { acpAgent, builtInAgent, claudeAgent, hasAnthropicKey, sourceOf } from "./bench-agents.ts";
+import { judgeWith } from "./bench-judge.ts";
+import { interruptible, parseNumber, printable, UsageError } from "./build.ts";
+import { openModel, parseChat } from "./chat.ts";
+import { skillText } from "./connect.ts";
+import { GeometryWorker, PatinaError } from "./worker.ts";
+
+export const BENCH_USAGE = `       patina bench --model <name> [--url <server>] [options]
+                                       Run Patina's own agent on the design problems, with a local model
+       patina bench --provider <provider> --model <name> --max-cost <dollars> [options]
+                                       The same with a cloud model and your own key, kept with "patina keys set"
+       patina bench --agent codex [options]
+                                       Run your own Codex, with its login. It uses your plan or your credit
+       patina bench --agent claude --model <name> --max-cost <dollars> [options]
+                                       Run your own Claude Code, with the key in ANTHROPIC_API_KEY only
+
+         --problem <01>    Only this problem. Repeat for more than one
+         --repeat <n>      Go at each problem this many times. Default 1
+         --minutes <n>     Time limit for one try. Default 30
+         --note <text>     Kept with the run, such as which model Codex uses
+         --out <folder>    Where the run is kept. Default bench/runs/<date and name>
+
+       patina bench --resume <run> [--max-cost <dollars>]
+                                       Carry on with a run that stopped
+       patina bench report <run>       Show a run again
+       patina bench compare <run> <run>
+                                       Show two runs side by side`;
+
+const root = resolve(import.meta.dir, "../../..");
+const RUNS = join(root, "bench", "runs");
+
+type Start = {
+  connection: Run["connection"];
+  problems: string[];
+  repeats: number;
+  minutes: number;
+  note: string;
+  out: string | undefined;
+  maxCostUsd: number | undefined;
+};
+export type BenchCommand =
+  | ({ kind: "start" } & Start)
+  | { kind: "resume"; run: string; maxCostUsd: number | undefined }
+  | { kind: "report"; run: string }
+  | { kind: "compare"; runs: [string, string] };
+
+const parse = (args: string[]) =>
+  parseArgs({
+    args,
+    allowPositionals: true,
+    options: {
+      model: { type: "string" },
+      url: { type: "string" },
+      provider: { type: "string" },
+      agent: { type: "string" },
+      "max-cost": { type: "string" },
+      problem: { type: "string", multiple: true, default: [] },
+      repeat: { type: "string" },
+      minutes: { type: "string" },
+      note: { type: "string" },
+      out: { type: "string" },
+      resume: { type: "string" },
+    },
+  });
+type Values = ReturnType<typeof parse>["values"];
+
+/** Why an agent that Patina can connect isn't run unattended. */
+const NOT_UNATTENDED = ["opencode", "gemini", "copilot"];
+
+function amount(text: string | undefined): number | undefined {
+  if (text === undefined) return undefined;
+  const value = Number(text.replace(/^\$/, ""));
+  if (!/^\$?\d+(\.\d+)?$/.test(text) || !(value > 0))
+    throw new UsageError(`--max-cost is an amount in US dollars, such as 2.50, not "${text}".`);
+  return value;
+}
+
+function connectionFrom(values: Values): Run["connection"] {
+  const { agent, provider = "local", model } = values;
+  const cost = values["max-cost"];
+  if (agent !== undefined) {
+    const other = (["provider", "url"] as const).find((name) => values[name] !== undefined);
+    if (other) throw new UsageError(`--${other} is for Patina's own agent, so it can't go with --agent.`);
+    if (NOT_UNATTENDED.includes(agent))
+      throw new UsageError(
+        `The benchmark doesn't run "${agent}", because nobody has confirmed yet that its terms allow use without a person there. Use codex, claude, or Patina's own agent with --model.`,
+      );
+    if (agent === "codex") {
+      if (model !== undefined || cost !== undefined)
+        throw new UsageError(
+          `Patina can't set ${model !== undefined ? "Codex's model" : "a cost limit for Codex"}. Choose it in Codex's own settings${model !== undefined ? ", and name it here with --note" : ""}.`,
+        );
+      return { kind: "login", name: "Codex", options: { agent } };
+    }
+    if (agent !== "claude")
+      throw new UsageError(`The benchmark doesn't know the agent "${agent}". Use codex or claude.`);
+    if (!model) throw new UsageError('Name the model for Claude Code, such as "--model claude-sonnet-5-6".');
+    if (cost === undefined) throw new UsageError(NEEDS_LIMIT);
+    return { kind: "key", name: `Claude Code with ${model}`, options: { agent, model } };
+  }
+  // A model whose price isn't known gets its own message here, because the limit can't be left out.
+  if (isProvider(provider)) {
+    if (model && !canEstimateCost(provider, model))
+      throw new UsageError(
+        `Patina doesn't know the price of ${model} on ${PROVIDERS[provider].label}, so it can't keep to a cost limit, which the benchmark needs. Pick a model whose price it knows.`,
+      );
+    if (model && cost === undefined) throw new UsageError(NEEDS_LIMIT);
+  }
+  // The same rules as "patina chat", for the model, the provider and the address.
+  const chosen = parseChat(
+    ["model", "provider", "url", "max-cost"].flatMap((name) => {
+      const value = values[name as "model"];
+      return value === undefined ? [] : [`--${name}=${value}`];
+    }),
+  );
+  if (chosen.provider === "local")
+    return {
+      kind: "local",
+      name: `Patina's agent with ${chosen.model}`,
+      options: { model: model ?? "", url: chosen.url },
+    };
+  return {
+    kind: "key",
+    name: `Patina's agent with ${chosen.model} at ${PROVIDERS[chosen.provider].label}`,
+    options: { provider, model: model ?? "" },
+  };
+}
+
+const NEEDS_LIMIT =
+  "Give the most that this run may spend, such as --max-cost 5, because nobody is there to stop it. It is in US dollars and covers the whole run.";
+
+export function parseBench(args: string[]): BenchCommand {
+  let parsed: ReturnType<typeof parse>;
+  try {
+    parsed = parse(args);
+  } catch (error) {
+    throw new UsageError(error instanceof Error ? error.message : String(error));
+  }
+  const { values, positionals } = parsed;
+  const given = Object.entries(values)
+    .filter(([, value]) => (Array.isArray(value) ? value.length : value !== undefined))
+    .map(([name]) => name);
+  const [action, ...runs] = positionals;
+  if (action !== undefined) {
+    if (given.length) throw new UsageError(`"patina bench ${action}" takes no --${given[0]}.`);
+    const [first, second] = runs;
+    if (action === "report" && first && runs.length === 1) return { kind: "report", run: first };
+    if (action === "compare" && first && second && runs.length === 2) return { kind: "compare", runs: [first, second] };
+    if (action === "report" || action === "compare")
+      throw new UsageError(`"patina bench ${action}" needs ${action === "report" ? "one run" : "two runs"}.`);
+    throw new UsageError(`There is no "patina bench ${positionals.join(" ")}".`);
+  }
+  const maxCostUsd = amount(values["max-cost"]);
+  if (values.resume !== undefined) {
+    const other = given.find((name) => name !== "resume" && name !== "max-cost");
+    if (other) throw new UsageError(`A run is carried on with its own settings, so --resume takes no --${other}.`);
+    return { kind: "resume", run: values.resume, maxCostUsd };
+  }
+  const repeats = parseNumber(values.repeat ?? "1", "--repeat");
+  if (!Number.isInteger(repeats) || repeats < 1 || repeats > 50)
+    throw new UsageError("--repeat is a whole number from 1 to 50.");
+  const minutes = parseNumber(values.minutes ?? "30", "--minutes");
+  if (!(minutes > 0 && minutes <= 24 * 60)) throw new UsageError("--minutes must be more than 0, and at most a day.");
+  return {
+    kind: "start",
+    connection: connectionFrom(values),
+    problems: values.problem ?? [],
+    repeats,
+    minutes,
+    note: values.note ?? "",
+    out: values.out,
+    maxCostUsd,
+  };
+}
+
+/** What the user reads before anything starts. */
+export function beforeTheRun(run: Run, tries: number, maxCostUsd: number | undefined): string {
+  const { kind, name, options } = run.connection;
+  const limit = `Patina stops when the run has cost about ${money(maxCostUsd ?? 0)}. It is an estimate from list prices, so set a limit with the provider too if you need a firm one.`;
+  const lines = {
+    local: [`The model is at ${options.url}. The problems and the model code go there.`],
+    key: [`The problems, the model code and the results go to the provider, under your own key.`, limit],
+    login: [
+      `${name} uses your own login, so this uses up your plan or your credit. Patina can't limit that.`,
+      `${name}'s own tools, such as its shell, run outside Patina's sandbox and under its own settings. Patina refuses every request for them, but a step that ${name} doesn't ask about still runs.`,
+    ],
+  }[kind];
+  const hours = (tries * run.minutes) / 60;
+  return [
+    `Benchmark of ${name}: ${tries === 1 ? "1 try" : `${tries} tries`}, up to ${run.minutes} minutes each, so at most about ${hours < 1 ? `${Math.ceil(hours * 60)} minutes` : `${hours.toFixed(1)} hours`} and Patina's own builds.`,
+    "",
+    ...lines.map((it) => `- ${it}`),
+    "- Nobody is asked anything during the run. Starting it approves each problem's own requirements, in a fresh copy.",
+    "- Patina builds and checks each final model itself. What the agent says doesn't count.",
+    "- Stop with Ctrl-C. You can carry on later.",
+  ].join("\n");
+}
+
+/** A run's folder, from its path or its name in bench/runs. */
+async function openRun(name: string, runs: string): Promise<RunStore> {
+  const isPath = /[/\\]/.test(name) || name.startsWith(".");
+  return RunStore.open(isPath ? resolve(name) : join(runs, name));
+}
+
+export type BenchDeps = {
+  write: (text: string) => void;
+  problems: () => Promise<Problem[]>;
+  runs: string;
+  /** What can change a result apart from the agent. Throws if Patina can't build here. */
+  prepare: () => Promise<Record<string, string>>;
+  model: (options: { provider: "local" | ProviderName; model: string; url: string }) => Promise<Model>;
+  findAgents: () => FoundAgent[];
+  findClaude: () => string | null;
+  hasKey: () => boolean;
+  judge: Judge;
+  /** For tests. */
+  agent?: (connection: Run["connection"]) => Promise<BenchAgent>;
+  now?: () => Date;
+};
+
+const NO_SANDBOX =
+  "Patina can't build models on this system yet, because it has no sandbox for it, so the benchmark can't run here. It works on macOS. Nothing was started.";
+
+const real: BenchDeps = {
+  write: (text) => process.stdout.write(text),
+  problems: () => loadProblems(join(root, "bench", "problems")),
+  runs: RUNS,
+  async prepare() {
+    if (process.platform !== "darwin") throw new PatinaError({ message: NO_SANDBOX });
+    const worker = await GeometryWorker.start();
+    const { picogkVersion, workerVersion, dotnetVersion } = worker.versions;
+    await worker.close();
+    return {
+      "Patina commit": await sourceOf(root),
+      PicoGK: picogkVersion,
+      "Geometry worker": workerVersion,
+      ".NET": dotnetVersion,
+      System: `${process.platform}-${process.arch}`,
+    };
+  },
+  model: (options) => openModel(options, keychain()),
+  findAgents: () => findAgents(),
+  findClaude: () => Bun.which("claude"),
+  hasKey: () => hasAnthropicKey(),
+  judge: judgeWith(),
+};
+
+/** The agent to run, or an error that says what is missing, before anything starts. */
+async function agentFor({ options }: Run["connection"], deps: BenchDeps): Promise<BenchAgent> {
+  if (options.agent === "codex") {
+    const codex = deps.findAgents().find((it) => it.id === "codex");
+    if (!codex)
+      throw new PatinaError({
+        message:
+          'Patina can\'t find "codex-acp", the adapter it runs Codex with. Install it, run "codex login", then try again.',
+      });
+    return acpAgent(codex);
+  }
+  if (options.agent === "claude") {
+    const claude = deps.findClaude();
+    if (!claude)
+      throw new PatinaError({
+        message: "Claude Code isn't installed. Install it from https://code.claude.com, then try again.",
+      });
+    if (!deps.hasKey())
+      throw new PatinaError({
+        message:
+          "The benchmark runs Claude Code only with an API key, never with your Claude plan, because Anthropic hasn't said that a plan may be used for this. Put a key in ANTHROPIC_API_KEY and try again.",
+      });
+    return claudeAgent([claude], options.model ?? "");
+  }
+  const provider = options.provider ?? "local";
+  if (provider !== "local" && !isProvider(provider))
+    throw new PatinaError({ message: `run.json names a provider that Patina doesn't know: ${provider}.` });
+  return builtInAgent(await deps.model({ provider, model: options.model ?? "", url: options.url ?? "" }));
+}
+
+const isBuiltIn = ({ options }: Run["connection"]) => options.agent === undefined;
+
+/** Of what the agent is told, so that a change of instructions shows when runs are compared. */
+const instructionsOf = (connection: Run["connection"]) =>
+  hashText(connection.options.agent === "claude" ? INSTRUCTIONS + skillText() : INSTRUCTIONS).slice(0, 12);
+
+/** A name such as "2026-12-28-1530-qwen3", with only characters that every system allows. */
+function runName({ options, name }: Run["connection"], now: Date): string {
+  const date = now.toISOString().slice(0, 16).replace("T", "-").replace(":", "");
+  const label = [options.agent, options.model].filter(Boolean).join("-") || name;
+  return `${date}-${label
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 60)}`;
+}
+
+async function start(command: Start, deps: BenchDeps, signal: AbortSignal): Promise<number> {
+  const { connection, repeats, minutes, note, maxCostUsd } = command;
+  let problems: Problem[];
+  const all = await deps.problems();
+  try {
+    problems = pickProblems(all, command.problems);
+  } catch (error) {
+    throw new UsageError(error instanceof Error ? error.message : String(error));
+  }
+  const setup = { ...(await deps.prepare()), Instructions: instructionsOf(connection) };
+  const agent = await (deps.agent ?? ((it) => agentFor(it, deps)))(connection);
+  const now = deps.now?.() ?? new Date();
+  const run: Run = {
+    format: 1,
+    startedAt: now.toISOString(),
+    connection,
+    note,
+    problems: problems.map(({ id, sha256, solvable }) => ({ id, sha256, solvable })),
+    repeats,
+    minutes,
+    limits: isBuiltIn(connection) ? { ...DEFAULT_LIMITS } : {},
+    maxCostUsd: maxCostUsd ?? null,
+    setup,
+  };
+  const folder = command.out ? resolve(command.out) : join(deps.runs, runName(connection, now));
+  const store = await RunStore.create(folder, run).catch((error) => {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    throw new PatinaError({ message: `There is already a run at ${folder}. Choose another folder with --out.` });
+  });
+  return work(store, { problems, agent, maxCostUsd, tries: problems.length * repeats }, deps, signal);
+}
+
+async function resume(
+  { run: name, maxCostUsd: raised }: Extract<BenchCommand, { kind: "resume" }>,
+  deps: BenchDeps,
+  signal: AbortSignal,
+): Promise<number> {
+  const store = await openRun(name, deps.runs);
+  const { run } = store;
+  if (raised !== undefined && run.maxCostUsd === null)
+    throw new UsageError("This run has no cost limit, so --resume takes no --max-cost.");
+  const all = await deps.problems();
+  const problems = run.problems.map(({ id, sha256 }) => {
+    const found = all.find((it) => it.id === id);
+    if (found?.sha256 !== sha256)
+      throw new PatinaError({ message: `The problem ${id} changed since this run started. Start a new run.` });
+    return found;
+  });
+  const setup: Record<string, string> = { ...(await deps.prepare()), Instructions: instructionsOf(run.connection) };
+  // Tries made with another Patina aren't tries of the same thing.
+  const changed = [...new Set([...Object.keys(setup), ...Object.keys(run.setup)])].find(
+    (it) => setup[it] !== run.setup[it],
+  );
+  if (changed)
+    throw new PatinaError({
+      message: `${changed} changed since this run started, from ${run.setup[changed] ?? "none"} to ${setup[changed] ?? "none"}, so its tries couldn't be counted together. Start a new run.`,
+    });
+  const maxCostUsd = raised ?? run.maxCostUsd ?? undefined;
+  const tries = await store.tries();
+  const agent = await (deps.agent ?? ((it) => agentFor(it, deps)))(run.connection);
+  if (maxCostUsd !== undefined) deps.write(`This run has cost about ${money(spentOn(tries))} so far.\n`);
+  const waiting = run.problems.length * run.repeats - countedTries(tries).filter((it) => !isCutShort(it.ended)).length;
+  if (waiting === 0) {
+    deps.write("This run is finished, so there is nothing to carry on with.\n\n");
+    deps.write(printable(report(run, tries)));
+    return 0;
+  }
+  return work(store, { problems, agent, maxCostUsd, tries: waiting }, deps, signal);
+}
+
+async function work(
+  store: RunStore,
+  options: { problems: Problem[]; agent: BenchAgent; maxCostUsd: number | undefined; tries: number },
+  deps: BenchDeps,
+  signal: AbortSignal,
+): Promise<number> {
+  const { problems, agent, maxCostUsd, tries } = options;
+  const say = (line: string) => deps.write(`${printable(line)}\n`);
+  say(`${beforeTheRun(store.run, tries, maxCostUsd)}\n\nThe run is kept in ${store.folder}\n`);
+  const early = await runBench({ store, problems, agent, judge: deps.judge, signal, maxCostUsd, say });
+  const text = report(store.run, await store.tries());
+  await store.writeReport(text);
+  deps.write(`\n${printable(text)}`);
+  if (!early) return 0;
+  const more = early.kind === "cost" ? " --max-cost <a higher limit>" : "";
+  say(`\n${early.message}\nCarry on with: patina bench --resume ${JSON.stringify(store.folder)}${more}`);
+  return 1;
+}
+
+export async function runBenchCommand(args: string[], deps: BenchDeps = real): Promise<number> {
+  const command = parseBench(args);
+  try {
+    switch (command.kind) {
+      case "report": {
+        const store = await openRun(command.run, deps.runs);
+        deps.write(printable(report(store.run, await store.tries())));
+        return 0;
+      }
+      case "compare": {
+        const [a, b] = await Promise.all(
+          command.runs.map(async (name) => {
+            const store = await openRun(name, deps.runs);
+            return { run: store.run, tries: await store.tries() };
+          }),
+        );
+        if (a && b) deps.write(printable(compareRuns(a, b)));
+        return 0;
+      }
+      case "start":
+        return await interruptible((signal) => start(command, deps, signal));
+      case "resume":
+        return await interruptible((signal) => resume(command, deps, signal));
+    }
+  } catch (error) {
+    if (!(error instanceof PatinaError)) throw error;
+    console.error(printable(error.message));
+    return 1;
+  }
+}

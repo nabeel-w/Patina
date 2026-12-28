@@ -306,6 +306,7 @@ PicoGK 2.x has moved to [maintenance mode](https://github.com/leap71/PicoGK.Lega
 ```text
 apps/desktop/        Tauri and Next.js
 apps/tui/            terminal app
+packages/bench/      benchmark runs, scores and reports
 packages/core/       agent loop, providers, projects
 packages/protocol/   shared message types
 packages/ui/         shadcn components and theme
