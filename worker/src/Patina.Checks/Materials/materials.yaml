@@ -24,6 +24,12 @@ materials:
         condition: "As built, along Z, ±2 GPa, Renishaw AM250, machined, ASTM E8, ambient temperature"
         source: "Renishaw AlSi10Mg-0403 data sheet, H-5800-1061-01-B, 07.2015, page 2"
         url: https://www.renishaw.com/media/pdf/en/0c48b4800c17480393f17ceaacb4ecdb.pdf
+      poissons_ratio:
+        value: 0.337
+        unit: none
+        condition: "As built, room temperature, average (Reuss) over all directions, resonant ultrasound. The source found it almost the same in every direction"
+        source: "Scientific Reports 11 (2021), \"Unravelling the multi-scale structure-property relationship of laser powder bed fusion processed and heat-treated AlSi10Mg\", supplementary Table A1"
+        url: https://doi.org/10.1038/s41598-021-85047-2
       yield_strength:
         value: 206
         unit: MPa
@@ -52,6 +58,12 @@ materials:
         condition: "Stress relieved at 300 °C for 2 h, along Z, ±3 GPa, Renishaw AM250, machined, ASTM E8, ambient temperature"
         source: "Renishaw AlSi10Mg-0403 data sheet, H-5800-1061-01-B, 07.2015, page 2"
         url: https://www.renishaw.com/media/pdf/en/0c48b4800c17480393f17ceaacb4ecdb.pdf
+      poissons_ratio:
+        value: 0.340
+        unit: none
+        condition: "Stress relieved at 270 °C for 2 h, room temperature, average (Reuss) over all directions, resonant ultrasound. The source found it almost the same in every direction"
+        source: "Scientific Reports 11 (2021), \"Unravelling the multi-scale structure-property relationship of laser powder bed fusion processed and heat-treated AlSi10Mg\", supplementary Table A1"
+        url: https://doi.org/10.1038/s41598-021-85047-2
       yield_strength:
         value: 174
         unit: MPa
@@ -170,6 +182,12 @@ materials:
         condition: "Printed flat, 100% infill, 0.2 mm layers, Original Prusa i3 MK3, ISO 527-1, ±0.1 GPa"
         source: "Prusament PLA technical data sheet, version 1.0, 20-09-2018, page 2"
         url: https://cdn.shopify.com/s/files/1/1745/6181/files/PRUSA_PLA_TechSheet_ENG.pdf
+      poissons_ratio:
+        value: 0.3289
+        unit: none
+        condition: "Printed with 100% infill, 0.15 mm layers, Original Prusa i3 MK3, pulled along the filament, sideways strain in the plane of the layers, strain gauges, ISO 527-2. Across the filament it was 0.3267. Not measured across the layers"
+        source: "Heczko, Krystek and Kottner, \"Tensile Tests of 3D Printed PLA and Calibration of an Orthotropic Material Model\", EAN conference, 19 to 22 October 2020, page 4"
+        url: https://hdl.handle.net/11025/45147
       yield_strength:
         value: 37.6
         unit: MPa

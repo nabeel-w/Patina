@@ -1020,11 +1020,38 @@ function simulatedAmong({ results = [] }: Checked): "none" | "some" | "all" {
   return !unsure.includes(true) ? "none" : unsure.includes(false) ? "some" : "all";
 }
 
-/** Which size to change for each failure, in the guided mode. Advice only: the results above say what is true. */
+/** How far off a wall or a gap can be read, in voxels. WidthErrorVoxels in PartChecks.cs, which a test compares. */
+export const WIDTH_ERROR_VOXELS = 0.75;
+
+/**
+ * A width that the check can be sure of, for a limit in mm. At exactly the limit it never can, whatever the voxel size.
+ * There is room for the error at the largest voxels that can pass a version, up to the next tenth of a millimetre.
+ */
+function clearOf(limitMm: number, voxelSizeMm: number): number {
+  const room = WIDTH_ERROR_VOXELS * Math.max(voxelSizeMm, FINE_VOXEL_MM);
+  return Math.ceil(Number(((limitMm + room) * 10).toFixed(6))) / 10;
+}
+
+/**
+ * Which size to change, in the guided mode: for each failure, and for a wall or a gap that is too close to its limit to
+ * be sure about. Advice only: the results above say what is true.
+ */
 function whatToChange(results: CheckResult[]): string[] {
-  const advice = results.flatMap(({ requirement, outcome, values }) => {
-    if (outcome !== "fail") return [];
+  const advice = results.flatMap(({ requirement, outcome, values, voxelSizeMm }) => {
     const { check, max } = requirement;
+    if (check === "min_wall" || check === "min_gap") {
+      const [width, least] = [values[0], requirement.min?.[0]];
+      if (width === undefined || least === undefined) return [];
+      // Anything narrower that is inconclusive is a sharp edge, which more thickness doesn't settle.
+      const close = outcome === "inconclusive" && width >= least - WIDTH_ERROR_VOXELS * voxelSizeMm;
+      if (outcome !== "fail" && !close) return [];
+      const enough = clearOf(least, voxelSizeMm);
+      const why = close ? `exactly ${least} mm is too close to the limit to confirm, with any voxels. ` : "";
+      return check === "min_wall"
+        ? [`min_wall: ${why}Make wallThickness, armThickness and every other thickness at least ${enough} mm.`]
+        : [`min_gap: ${why}Make that gap or hole at least ${enough} mm wide.`];
+    }
+    if (outcome !== "fail") return [];
     const [value, limit] = [values[0], max?.[0]];
     if (check === "mass" && value && limit !== undefined && value > limit) {
       const less = Math.round((1 - limit / value) * 100) + 5;
@@ -1032,7 +1059,6 @@ function whatToChange(results: CheckResult[]): string[] {
     }
     if (["safety_factor", "max_stress", "deflection", "stiffness"].includes(check))
       return [`${check}: make armThickness and armWidth larger, and wallThickness too.`];
-    if (check === "min_wall") return ["min_wall: make the thinnest piece thicker."];
     if (check === "size") return ["size: make reach, width or height fit the limit exactly."];
     if (check === "overhang_angle")
       return ["overhang_angle: keep the slope, as wide as the arm. If it is under 45°, make reach smaller."];
@@ -1093,6 +1119,7 @@ function describeCheck(result: Checked, askedMm: number, command: string, guided
   const unsure = result.outcomes.filter((it) => it === "inconclusive").length > (result.unconfirmed?.length ?? 0);
   // Patina's own rule, decided by code when a version is saved: only a check this fine can pass one.
   const fine = result.voxelSizeMm <= FINE_VOXEL_MM;
+  const advice = guided ? whatToChange(result.results ?? []) : [];
   if (passed && !fine)
     lines.push(
       `This can't pass a version: only a check at ${FINE_VOXEL_MM} mm voxels or finer can.`,
@@ -1104,8 +1131,13 @@ function describeCheck(result: Checked, askedMm: number, command: string, guided
     );
   else if (has("fail"))
     lines.push(
-      ...(guided ? whatToChange(result.results ?? []) : []),
+      ...advice,
       `Next: ${guided ? "put the pieces that must change again, with new sizes," : "change the model or parameters"} to fix what failed, using the numbers above, then check again.${unchecked}`,
+    );
+  else if (advice.length)
+    lines.push(
+      ...advice,
+      `Next: put those pieces again with these sizes, then check again. Smaller voxels won't settle it.${unchecked}`,
     );
   else if (unsure) lines.push(`${nextWhenInconclusive(result.stopped, askedMm, simulatedAmong(result))}${unchecked}`);
   else if (unconfirmed)

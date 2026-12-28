@@ -31,7 +31,7 @@ This guide writes commands as `patina …`. From source, that is `bun run patina
 3. Under **Parameters**, choose **Build and check the part**.
 4. Look at each requirement and its result. Then move a slider, such as the plate thickness, and see what changes.
 
-The safety factor will say "Inconclusive". That isn't an error: we have no sourced value for how this aluminium behaves sideways when it is pulled, and Patina doesn't guess one. [Reading the results](#5-read-the-results) says what to make of that.
+The safety factor will say "Inconclusive". That isn't an error: the bracket's lattice is too fine for the simulation at this voxel size, and Patina says so instead of guessing. [Reading the results](#5-read-the-results) says what to make of that.
 
 ## 3. Connect your subscription
 
@@ -129,7 +129,7 @@ These come from a simulation of the forces that you listed. They need a load, a 
 
 Ask for a larger safety factor to leave room for these.
 
-**Only three materials can be simulated so far:** 316L steel as built (`316l-lpbf-as-built`), Ti-6Al-4V titanium as built (`ti-6al-4v-lpbf-as-built`) and laser-sintered PA12 nylon (`pa12-sls`). For PLA, PETG, the aluminium AlSi10Mg and heat-treated titanium we found no source for one value, the Poisson's ratio. The strength of those parts stays inconclusive whatever their shape.
+**Two materials can't be simulated yet:** PETG (`petg-fdm`) and heat-treated titanium (`ti-6al-4v-lpbf-heat-treated`). For them we found no measured Poisson's ratio that we could check, and Patina doesn't guess one. The strength of those parts stays inconclusive whatever their shape. For PLA that value was measured only within a layer, not across the layers, so leave more room there.
 
 ### Does it get too hot?
 
@@ -141,7 +141,7 @@ Each is a project of its own. Patina's tests build them and check that they stil
 
 | Project | What it shows |
 | --- | --- |
-| [Bracket](../examples/bracket) | A shelf bracket with a light web. Sliders, regions, and a safety factor that stays inconclusive because of the material |
+| [Bracket](../examples/bracket) | A shelf bracket with a light web. Sliders, regions, and a safety factor that stays inconclusive because the lattice is too fine for the voxels |
 | [Light block](../examples/light-block) | A block with a lattice inside, 37% lighter than a solid one: thinnest wall and trapped powder |
 | [Test strip](../examples/test-strip) | A strip held at one end, simple enough to work out by hand. Patina's movement is within 1% of the formula, and the safety factor stays inconclusive at the held end |
 

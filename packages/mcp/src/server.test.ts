@@ -24,6 +24,7 @@ import {
 } from "./index.ts";
 import { revisionOf } from "./project.ts";
 import { BUILT_CHECKS, REQUIREMENTS_EXAMPLE } from "./requirements-guide.ts";
+import { WIDTH_ERROR_VOXELS } from "./server.ts";
 
 const MODEL = "public class Bracket : IDesign\n{\n    float Thickness = 4;\n}\n";
 const approved = "not_covered: [One 4 mm hole]\nrequirements:\n  - { check: mass, max: 120, unit: g }\n";
@@ -1504,6 +1505,12 @@ describe("check", () => {
   });
 });
 
+test("the guided advice leaves as much room as the wall check can be off", async () => {
+  const file = new URL("../../../worker/src/Patina.Checks/PartChecks.cs", import.meta.url);
+  const [, error] = /double WidthErrorVoxels = ([\d.]+);/.exec(await Bun.file(file).text()) ?? [];
+  expect(error).toBe(`${WIDTH_ERROR_VOXELS}`);
+});
+
 test("the guided mode offers blocks instead of C#, and the same rules", async () => {
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   await createServer({ project, core, guided: true }).connect(serverSide);
@@ -1561,6 +1568,27 @@ test("the guided mode offers blocks instead of C#, and the same rules", async ()
   expect(failed).toContain("mass: about 25% less material");
   // Neither is the model's task here.
   expect(failed).not.toContain("propose");
+  // A wall at exactly its limit never passes, so the advice leaves room, and the result stays what it was.
+  const width = async (check: string, outcome: "fail" | "inconclusive", value: number, least: number, voxel = 0.25) => {
+    core.checkResult = async () => ({
+      ...CHECKED,
+      described: "THE RESULT",
+      outcomes: [outcome],
+      results: [{ requirement: { check, min: [least] }, outcome, values: [value], voxelSizeMm: voxel }],
+    });
+    return (await put("check")).text;
+  };
+  const close = await width("min_wall", "inconclusive", 1.19, 1.2);
+  expect(close).toStartWith("THE RESULT");
+  expect(close).toContain("exactly 1.2 mm is too close to the limit to confirm");
+  expect(close).toContain("every other thickness at least 1.4 mm");
+  expect(close).toContain("Smaller voxels won't settle it.");
+  expect(await width("min_wall", "inconclusive", 0.79, 0.8)).toContain("at least 1 mm");
+  expect(await width("min_wall", "inconclusive", 0.999, 1, 0.0625)).toContain("at least 1.2 mm");
+  expect(await width("min_wall", "fail", 0.5, 1)).toContain("at least 1.2 mm");
+  expect(await width("min_gap", "inconclusive", 0.98, 1)).toContain("gap or hole at least 1.2 mm wide");
+  // A sharp edge, which isn't close to the limit. More thickness doesn't help there.
+  expect(await width("min_wall", "inconclusive", 0.6, 1.2)).not.toContain("What would help");
   expect((await put("put_bracket", GUIDED_EXAMPLE)).text).toContain("slope: rib");
   await guided.close();
 });

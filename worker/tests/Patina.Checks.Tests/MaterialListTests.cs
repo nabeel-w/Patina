@@ -45,8 +45,23 @@ public class MaterialListTests
     [Fact]
     public void Properties_without_a_trustworthy_source_are_missing_not_guessed()
     {
-        Assert.Null(MaterialList.Starter.Find("pla-fdm")!.PoissonsRatio);
+        Assert.Null(MaterialList.Starter.Find("petg-fdm")!.PoissonsRatio);
+        Assert.Null(MaterialList.Starter.Find("ti-6al-4v-lpbf-heat-treated")!.PoissonsRatio);
     }
+
+    [Theory]
+    [InlineData("alsi10mg-lpbf-as-built", 0.337)]
+    [InlineData("alsi10mg-lpbf-stress-relieved", 0.340)]
+    [InlineData("pla-fdm", 0.3289)]
+    public void Poissons_ratios_are_the_measured_ones(string id, double ratio) =>
+        Assert.Equal(ratio, MaterialList.Starter.Find(id)!.PoissonsRatio!.Value);
+
+    // The same source gives E and G, measured on the same pieces: E = 2G(1 + ν) for a material that is alike in all directions.
+    [Theory]
+    [InlineData("alsi10mg-lpbf-as-built", 67.7, 25.3)]
+    [InlineData("alsi10mg-lpbf-stress-relieved", 71.1, 26.5)]
+    public void The_aluminium_values_fit_the_sources_own_moduli(string id, double youngsGPa, double shearGPa) =>
+        Assert.Equal(youngsGPa / (2 * shearGPa) - 1, MaterialList.Starter.Find(id)!.PoissonsRatio!.Value, 0.003);
 
     // 1 cm³ is 1000 mm³, so 2.7 g/cm³ is 2.7 kg per million mm³.
     [Theory]
