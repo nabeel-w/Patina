@@ -7,10 +7,12 @@ let server: ReturnType<typeof Bun.serve>;
 type Sent = { model: string; messages: { role: string; content?: unknown; tool_calls?: unknown }[]; tools?: unknown[] };
 let received: Sent[];
 let answers: object[];
+let countsTokens: boolean;
 
 beforeEach(() => {
   received = [];
   answers = [];
+  countsTokens = true;
   server = Bun.serve({
     port: 0,
     async fetch(request) {
@@ -19,14 +21,27 @@ beforeEach(() => {
       const { finish = "stop", ...message } = (answers.shift() ?? { role: "assistant", content: "Done." }) as {
         finish?: string;
       };
-      return Response.json({
+      const { content, tool_calls = [] } = message as { content?: string; tool_calls?: object[] };
+      const chunk = (delta: object, rest: object = {}) => ({
         id: "1",
-        object: "chat.completion",
+        object: "chat.completion.chunk",
         created: 0,
         model: "test",
-        choices: [{ index: 0, message, finish_reason: finish }],
-        usage: { prompt_tokens: 12, completion_tokens: 3, total_tokens: 15 },
+        choices: [{ index: 0, delta, finish_reason: null, ...rest }],
       });
+      // As Ollama streams it: the words in pieces, each call whole, then the reason it ended and the tokens.
+      const chunks = [
+        ...(content?.match(/.{1,8}/gs) ?? []).map((piece) => chunk({ role: "assistant", content: piece })),
+        ...(tool_calls.length
+          ? [chunk({ role: "assistant", tool_calls: tool_calls.map((it, index) => ({ index, ...it })) })]
+          : []),
+        chunk({}, { finish_reason: finish }),
+        ...(countsTokens
+          ? [{ ...chunk({}), choices: [], usage: { prompt_tokens: 12, completion_tokens: 3, total_tokens: 15 } }]
+          : []),
+      ];
+      const body = [...chunks.map((it) => JSON.stringify(it)), "[DONE]"].map((it) => `data: ${it}\n\n`).join("");
+      return new Response(body, { headers: { "content-type": "text/event-stream" } });
     },
   });
 });
@@ -131,4 +146,59 @@ test("says when a reply was cut off at the length limit", async () => {
   answers.push({ role: "assistant", content: "The bracket needs", finish: "length" });
   const reply = await model().generate({ system: "", messages: [{ role: "user", text: "Go" }], tools, signal: live() });
   expect(reply.cutOff).toBe(true);
+});
+
+test("passes on the words as they arrive, and returns the same reply whole", async () => {
+  answers.push({ role: "assistant", content: "A 4 mm plate would be lighter." });
+  const words: string[] = [];
+  const reply = await model().generate({
+    system: "",
+    messages: [{ role: "user", text: "Go" }],
+    tools,
+    signal: live(),
+    onText: (it) => words.push(it),
+  });
+  expect(words.length).toBeGreaterThan(1);
+  expect(words.join("")).toBe("A 4 mm plate would be lighter.");
+  expect(reply.text).toBe("A 4 mm plate would be lighter.");
+});
+
+test("stops at once when asked to in the middle of a reply", async () => {
+  server.stop(true);
+  server = Bun.serve({
+    port: 0,
+    fetch: () => {
+      const first = { id: "1", object: "chat.completion.chunk", created: 0, model: "test" };
+      const data = { ...first, choices: [{ index: 0, delta: { role: "assistant", content: "Thinking" } }] };
+      return new Response(
+        new ReadableStream({
+          // Never ends by itself, like a model that is still writing.
+          start: (stream) => stream.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(data)}\n\n`)),
+        }),
+        { headers: { "content-type": "text/event-stream" } },
+      );
+    },
+  });
+  const stop = new AbortController();
+  const asking = model().generate({
+    system: "",
+    messages: [{ role: "user", text: "Go" }],
+    tools,
+    signal: stop.signal,
+    onText: () => stop.abort(),
+  });
+  await expect(asking).rejects.toThrow();
+});
+
+test("counts tokens roughly when the server doesn't, so that the token limit still works", async () => {
+  countsTokens = false;
+  answers.push({ role: "assistant", content: "x".repeat(400) });
+  const reply = await model().generate({
+    system: "y".repeat(4000),
+    messages: [{ role: "user", text: "Go" }],
+    tools,
+    signal: live(),
+  });
+  expect(reply.usage.inputTokens).toBeGreaterThan(1000);
+  expect(reply.usage.outputTokens).toBeGreaterThan(100);
 });

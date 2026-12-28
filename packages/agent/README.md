@@ -2,7 +2,7 @@
 
 The built-in agent's design loop ([#33](https://github.com/nabeel-w/Patina/issues/33)), for when Patina runs the conversation itself: with a local model, an API key (#35) or a ChatGPT plan (#34).
 
-**Status:** built, and used by `patina chat` in [packages/core](../core/src/chat.ts). Tested only with stand-in models: no real model has been tried yet.
+**Status:** built, and used by `patina chat` in [packages/core](../core/src/chat.ts). [Tried on Windows with a small local model](../../docs/agent.md#patinas-own-agent).
 
 ## How it works
 
@@ -22,9 +22,9 @@ The built-in agent's design loop ([#33](https://github.com/nabeel-w/Patina/issue
 
 ## Models
 
-`Model` is a small interface: a system prompt, the messages and the tools go in, words and tool calls come out, with the tokens used. Each provider gets an adapter to it.
+`Model` is a small interface: a system prompt, the messages and the tools go in, words and tool calls come out, with the tokens used. An adapter can also pass on the words as they arrive, for showing only. Each provider gets an adapter to it.
 
-- `localModel()` talks to Ollama, at `http://localhost:11434/v1` unless told otherwise, or any server that speaks OpenAI's chat API. It needs no key. It sends no images, because most local models can't read them, and says how many were left out.
+- `localModel()` talks to Ollama, at `http://localhost:11434/v1` unless told otherwise, or any server that speaks OpenAI's chat API. It needs no key. It sends no images, because most local models can't read them, and says how many were left out. It streams each reply. If the server doesn't count tokens, it estimates them from the length of the text, so that the token limit still works.
 
 Adapters for API keys (#35) and ChatGPT plans (#34) come later. They will use the same [AI SDK](https://ai-sdk.dev).
 

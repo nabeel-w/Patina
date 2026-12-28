@@ -1,7 +1,7 @@
 // A local model, through Ollama or any server that speaks OpenAI's chat API (#33). It needs no key, so nothing
 // secret is involved. Keys for cloud providers come with #35.
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
-import { generateText, jsonSchema, type ModelMessage, tool } from "ai";
+import { jsonSchema, type ModelMessage, streamText, tool } from "ai";
 import type { Message, Model, ToolSpec } from "./model.ts";
 
 /** Ollama's own address for OpenAI's API. */
@@ -53,21 +53,40 @@ function toTools(specs: ToolSpec[]) {
   );
 }
 
+/** About four characters to a token. Images aren't sent, so they don't count. */
+const roughTokens = (...parts: unknown[]) =>
+  Math.ceil(JSON.stringify(parts, (key, value) => (key === "images" ? undefined : value)).length / 4);
+
 export function localModel(options: { model: string; baseURL?: string }): Model {
   const baseURL = options.baseURL ?? OLLAMA_URL;
-  const provider = createOpenAICompatible({ name: "local", baseURL });
+  const provider = createOpenAICompatible({ name: "local", baseURL, includeUsage: true });
   return {
     name: `local/${options.model}`,
-    async generate({ system, messages, tools, signal }) {
-      const request = () =>
-        generateText({
+    async generate({ system, messages, tools, signal, onText }) {
+      const request = async () => {
+        const reply = streamText({
           model: provider(options.model),
           system,
           messages: toModelMessages(messages),
           tools: toTools(tools),
           abortSignal: signal,
           maxRetries: 1,
+          // Errors come through the stream below. Without this, the SDK also prints them over the screen.
+          onError: () => {},
         });
+        for await (const part of reply.fullStream) {
+          if (part.type === "text-delta") onText?.(part.text);
+          else if (part.type === "error") throw part.error;
+          else if (part.type === "abort") throw signal.reason ?? new Error("The request was stopped.");
+        }
+        const [text, toolCalls, finishReason, usage] = await Promise.all([
+          reply.text,
+          reply.toolCalls,
+          reply.finishReason,
+          reply.usage,
+        ]);
+        return { text, toolCalls, finishReason, usage };
+      };
       let result: Awaited<ReturnType<typeof request>>;
       try {
         result = await request();
@@ -95,7 +114,16 @@ export function localModel(options: { model: string; baseURL?: string }): Model 
           };
         }),
         ...(result.finishReason === "length" ? { cutOff: true } : {}),
-        usage: { inputTokens: result.usage.inputTokens ?? 0, outputTokens: result.usage.outputTokens ?? 0 },
+        // Some servers don't count tokens in a stream. A rough count keeps the token limit working.
+        usage: {
+          inputTokens: result.usage.inputTokens ?? roughTokens(system, messages, tools),
+          outputTokens:
+            result.usage.outputTokens ??
+            roughTokens(
+              result.text,
+              result.toolCalls.map((it) => it.input),
+            ),
+        },
       };
     },
   };
