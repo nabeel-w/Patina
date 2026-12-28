@@ -262,10 +262,14 @@ mod tests {
 
     const ID: &str = "0123abcd-0000-4000-8000-0123456789ab";
 
+    /// A folder of its own for each test. The tests run side by side, and macOS keeps time only to the
+    /// microsecond, so the time alone could give two of them the same folder.
     fn project() -> PathBuf {
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let folder = std::env::temp_dir().join(format!(
-            "patina-approval-{}-{}",
+            "patina-approval-{}-{}-{}",
             std::process::id(),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap()
