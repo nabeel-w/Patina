@@ -70,7 +70,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: ["debian:12-slim", "ubuntu:22.04", "almalinux:9"]
+        include:
+          - { image: "debian:12-slim", needs: "apt-get update && apt-get install -y --no-install-recommends libssl3" }
+          - { image: "ubuntu:22.04", needs: "true" }
+          - { image: "almalinux:9", needs: "true" }
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -78,7 +81,11 @@ jobs:
         with:
           name: clean-linux-x64
       - run: tar -xf clean.tar
-      - run: docker run --rm --network none -v "$PWD/clean:/clean:ro" ${{ matrix.image }} /clean/try /clean/patina /clean/Bracket.cs
+      - name: Install only what the documents say Linux needs
+        run: |
+          docker run --name prepared ${{ matrix.image }} sh -c "${{ matrix.needs }}"
+          docker commit prepared ready
+      - run: docker run --rm --network none -v "$PWD/clean:/clean:ro" ready /clean/try /clean/patina /clean/Bracket.cs
 
   windows:
     name: Try on Windows Server Core with the Visual C++ runtime
@@ -93,6 +100,8 @@ jobs:
       # PicoGK can't load without this runtime. The Windows installer will add it (#64).
       - shell: pwsh
         run: |
+          # Docker is sometimes still starting when the job begins.
+          for ($i = 0; $i -lt 30; $i++) { Start-Service docker -ErrorAction SilentlyContinue; docker info *> $null; if ($?) { break }; Start-Sleep 5 }
           Invoke-WebRequest https://aka.ms/vs/17/release/vc_redist.x64.exe -OutFile clean\vc_redist.x64.exe
           docker run --rm --network none -v "${PWD}\clean:C:\clean" mcr.microsoft.com/windows/servercore:ltsc2022 cmd /c "C:\clean\vc_redist.x64.exe /install /quiet /norestart & C:\clean\try.exe C:\clean\patina C:\clean\Bracket.cs"
 
