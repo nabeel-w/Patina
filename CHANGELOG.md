@@ -29,6 +29,11 @@ Use only the headings you need, in this order:
 
 - The errors of the stress and heat solvers on problems with an exact answer are published in the [simulation document](docs/simulation.md#validation-cases), and CI fails if they change. Simulated checks still can't pass a part (#47).
 - A first desktop app, built from source: a window that runs Patina's core beside it over standard input and output, with no network port, and starts it again if it stops. It shows the requirements with each result's method, voxel size and source, the changes waiting for review, and the versions, in Patina's colours. Edited limits wait in the review like an agent's, and approving stays in `patina review` (#50, #51, #54).
+- The desktop app shows the part in 3D, simplified so that large parts stay quick, with the standard views and a section cut. A failed or doubtful result can show where on the part its problem is (#52).
+- The desktop app can colour the part by the simulated stress under each load, on the Inferno scale, with the value under the pointer and grey where the stress can't be trusted. The range can be locked to compare versions (#57).
+- Parameter sliders in the desktop app: moving one builds the part roughly and checks it once you let go, and the values can be typed, reset and saved as a version (#55).
+- Two saved versions can be compared side by side in the desktop app: both parts, each one's verdict, each requirement's result, the parameters and the model's changed lines (#56).
+- Results of the size, wall, gap, overhang, single body, trapped powder and simulation checks now say where on the part they are, and each saved version keeps its surface and simulated stress (#52, #57).
 - The terminal app opens on the Patina logo, shows the model's Markdown formatted, lists every command in a searchable Ctrl+K menu with hints for slash commands, brings back earlier messages with Up, and shows which tool is running (#171, #174, #175, #176).
 - `patina chat` with no `--model` lets you pick a local model, a cloud model for each key, or your ChatGPT plan from a list, and `/model` changes the model during a conversation. The next conversation starts with the model you picked last (#172).
 - The terminal app can show the last part built, as an image in terminals that can show one and in block characters elsewhere, with Ctrl+G or `/view` (#173).
@@ -97,6 +102,7 @@ Use only the headings you need, in this order:
 
 ### Fixed
 
+- `patina agent` no longer leaves the agent running when Patina is ended from outside or its terminal window is closed, and a second Ctrl-C no longer hangs when the agent refuses to stop (#189).
 - `patina agent codex` no longer lets Codex change files in the project without asking. Patina sets Codex to its read-only mode first, so it now also asks before it uses Patina's tools that change something (#188).
 - `patina bench` with Codex in its read-only mode no longer refuses Patina's own tools (#188).
 - A pressure in a round hole was simulated too high: by 8% in a deep one that lies exactly on the voxels, and by up to 27% in one only a few voxels deep. Patina now measures how much of a face a mark leaves out along its edges, instead of estimating it (#187).

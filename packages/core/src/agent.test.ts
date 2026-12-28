@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
@@ -268,6 +268,52 @@ describe("patina agent", () => {
     expect(ended).toBe(1);
     lines.close();
   });
+
+  // Windows has no such signals: ending a process there gives it no chance to do anything.
+  test.if(process.platform !== "win32").each([
+    ["SIGTERM", 143],
+    ["SIGHUP", 129],
+    ["SIGINT", 130],
+  ] as const)(
+    "ends an agent that ignores a polite stop when Patina itself is ended with %s",
+    async (name, code) => {
+      const program = join(project, "opencode");
+      await writeFile(program, `#!/bin/sh\nexec "${bun}" "${TEST_AGENT}" --stubborn\n`, { mode: 0o755 });
+      const cli = join(import.meta.dir, "cli.ts");
+      const running = Bun.spawn([bun, cli, "agent", "opencode", "--project", project], {
+        env: { ...process.env, PATH: `${project}:${process.env.PATH}` },
+        stdin: "pipe",
+        stdout: "pipe",
+        stderr: "ignore",
+      });
+      let agent: number | undefined;
+      const alive = () => {
+        try {
+          return process.kill(agent as number, 0);
+        } catch {
+          return false;
+        }
+      };
+      try {
+        running.stdin.write("pid\nwait\n");
+        await running.stdin.flush();
+        let shown = "";
+        for await (const chunk of running.stdout) {
+          shown += new TextDecoder().decode(chunk);
+          if (shown.includes("waiting")) break;
+        }
+        agent = Number(/pid (\d+)\./.exec(shown)?.[1]);
+        expect(alive()).toBe(true);
+        running.kill(name);
+        expect(await running.exited).toBe(code);
+        expect(alive()).toBe(false);
+      } finally {
+        running.kill("SIGKILL");
+        if (agent && alive()) process.kill(agent, "SIGKILL");
+      }
+    },
+    20_000,
+  );
 
   test("gives the agent Patina's real tools, which it can call", async () => {
     const { shown } = await typing(["patina"]);

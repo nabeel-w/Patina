@@ -2,7 +2,7 @@
 // themselves are in packages/mcp. This file gives them the core's builds and versions.
 import { createHash, randomUUID } from "node:crypto";
 import { statSync } from "node:fs";
-import { copyFile, lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { copyFile, lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -25,13 +25,37 @@ export const MCP_USAGE = `       patina mcp [--project <folder>]  Serve Patina's
 export const LAST_BUILD = join(".patina", "last-build.stl");
 /** What that part was built from, so that render can say which part it shows. */
 export const LAST_BUILD_INFO = join(".patina", "last-build.json");
+/** A load's stress on the last part built, for the desktop app. */
+export const LAST_BUILD_STRESS = (number: number) => join(".patina", `last-build-stress-${number}.bin`);
+
+/** A load's stress on each triangle of a kept part, for the desktop app to colour (#57). Never a result. */
+export const KeptStress = z.object({
+  load: z.string(),
+  file: z.string().regex(/^stress-[0-9]{1,3}\.bin$/),
+  triangles: z.number().int().nonnegative(),
+  highestMpa: z.number(),
+});
+export type KeptStress = z.infer<typeof KeptStress>;
 
 const LastBuild = z.object({
   from: z.enum(["build", "check"]),
   voxelSizeMm: z.number(),
   sizeMm: z.array(z.number()).length(3),
-  parameters: z.array(z.object({ name: z.string(), value: z.number(), default: z.number() })),
+  /** With each slider's label, unit and limits, for the desktop app. Records from before these had only the numbers. */
+  parameters: z.array(
+    z.object({
+      name: z.string(),
+      value: z.number(),
+      default: z.number(),
+      label: z.string().optional(),
+      unit: z.string().optional(),
+      min: z.number().optional(),
+      max: z.number().optional(),
+    }),
+  ),
   modelSha256: z.string(),
+  /** Beside last-build.stl in .patina, named last-build-stress-1.bin and so on. Missing if no load was simulated. */
+  stress: z.array(KeptStress).optional(),
 });
 type LastBuild = z.infer<typeof LastBuild>;
 
@@ -54,22 +78,44 @@ async function keepLastBuild(project: string, result: BuildResult, modelText: Bu
   for (const path of [join(project, ".patina"), stl, info]) await refuseLink(path);
   await mkdir(join(project, ".patina"), { recursive: true });
   const { min, max } = result.bounds;
+  const stress = (result.stressFields ?? []).map((it, index) => ({
+    load: it.load,
+    file: `stress-${index + 1}.bin`,
+    triangles: it.triangles,
+    highestMpa: it.highestMpa,
+  }));
   const record: LastBuild = {
     from,
     voxelSizeMm: result.voxelSizeMm,
     sizeMm: [max.x - min.x, max.y - min.y, max.z - min.z],
-    parameters: result.parameters.map(({ name, value, default: fallback }) => ({ name, value, default: fallback })),
+    parameters: result.parameters.map(({ name, value, default: fallback, label, unit, min, max }) => ({
+      name,
+      value,
+      default: fallback,
+      label,
+      ...(unit === undefined ? {} : { unit }),
+      ...(min === undefined ? {} : { min }),
+      ...(max === undefined ? {} : { max }),
+    })),
     modelSha256: sha256(modelText),
+    ...(stress.length ? { stress } : {}),
   };
   // The record goes first, so that a part never sits beside a record of another one.
   await rm(info, { force: true });
   await replaceWith(stl, (temporary) => copyFile(result.stlPath, temporary));
+  for (const name of await readdir(join(project, ".patina")))
+    if (/^last-build-stress-[0-9]+\.bin$/.test(name)) await rm(join(project, ".patina", name), { force: true });
+  for (const [index, it] of (result.stressFields ?? []).entries()) {
+    const target = join(project, LAST_BUILD_STRESS(index + 1));
+    await refuseLink(target);
+    await replaceWith(target, (temporary) => copyFile(it.path, temporary));
+  }
   await replaceWith(info, (temporary) => writeFile(temporary, `${JSON.stringify(record, null, 2)}\n`, { flag: "wx" }));
   return stl;
 }
 
 /** The record of the last build, or undefined when there is none or it can't be trusted. */
-async function readLastBuild(project: string): Promise<LastBuild | undefined> {
+export async function readLastBuild(project: string): Promise<LastBuild | undefined> {
   const path = join(project, LAST_BUILD_INFO);
   try {
     await refuseLink(path);

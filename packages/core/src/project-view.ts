@@ -2,11 +2,13 @@
 // and whether a change waits for the user. It only reads, so it can show the work of any agent.
 import { lstat, readdir } from "node:fs/promises";
 import { join } from "node:path";
+import type { VersionComparison } from "@patina/app-protocol";
 import { materialIds } from "@patina/mcp";
-import type { Outcome, RequirementResult } from "@patina/protocol";
+import type { Outcome, RequirementResult, ResultPlace } from "@patina/protocol";
 import { FINE_VOXEL_MM, RequirementsStore } from "@patina/requirements";
 import type { Mark, ProjectView, Row, VersionDetail } from "@patina/tui";
 import { printable } from "./build.ts";
+import { diffLines } from "./line-diff.ts";
 import {
   answersAll,
   describeLimit,
@@ -19,7 +21,7 @@ import {
   summarise,
 } from "./requirements.ts";
 import { describeComparison } from "./version-commands.ts";
-import { compareVersions, LAST_CHECK, ProjectVersions } from "./versions.ts";
+import { compareVersions, LAST_CHECK, ProjectVersions, type SavedVersion, type UnreadableVersion } from "./versions.ts";
 
 /** What the last build wrote beside its part. A copy of LAST_BUILD_INFO in mcp.ts, which would be a cycle to import. */
 const LAST_BUILD_INFO = join(".patina", "last-build.json");
@@ -31,6 +33,11 @@ const SHOWN_VERSIONS = 50;
 const oneLine = (text: string) => printable(text).replace(/\s+/g, " ").trim();
 const when = (iso: string) => `${iso.slice(0, 16).replace("T", " ")} UTC`;
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+const placeOf = ({ atMm, radiusMm }: ResultPlace) => ({
+  atMm: [atMm.x, atMm.y, atMm.z] as [number, number, number],
+  radiusMm,
+});
 
 /** `source` is where the requirement's limit came from, as requirements.yaml says. */
 function resultRow(result: RequirementResult, source?: string): Row {
@@ -44,22 +51,25 @@ function resultRow(result: RequirementResult, source?: string): Row {
     ...(method
       ? { facts: { method: oneLine(method), voxelSizeMm, ...(source ? { source: oneLine(source) } : {}) } }
       : {}),
+    ...(result.places?.length ? { places: result.places.slice(0, 5).map(placeOf) } : {}),
+  };
+}
+
+/** A version passes only when Patina decided, as it saved it, that every requirement passed (decision 23). */
+function versionRow(it: SavedVersion | UnreadableVersion): Row {
+  if ("problem" in it) return { mark: "doubt", label: "? Not readable", text: `v${it.number}  ${oneLine(it.problem)}` };
+  const passed = it.results.verdict?.passed === true;
+  return {
+    mark: passed ? "pass" : "none",
+    label: passed ? "✓ Passed" : "– Not passed",
+    text: [`v${it.number}`, when(it.results.createdAt), oneLine(it.results.note)].filter(Boolean).join("  "),
+    version: it.number,
   };
 }
 
 async function versionRows(folder: string): Promise<Row[]> {
   const all = (await new ProjectVersions(folder).list()).reverse();
-  const rows = all.slice(0, SHOWN_VERSIONS).map((it): Row => {
-    if ("problem" in it)
-      return { mark: "doubt", label: "? Not readable", text: `v${it.number}  ${oneLine(it.problem)}` };
-    const passed = it.results.verdict?.passed;
-    return {
-      mark: passed ? "pass" : "none",
-      label: passed ? "✓ Passed" : "– Not passed",
-      text: [`v${it.number}`, when(it.results.createdAt), oneLine(it.results.note)].filter(Boolean).join("  "),
-      version: it.number,
-    };
-  });
+  const rows = all.slice(0, SHOWN_VERSIONS).map(versionRow);
   const older = all.length - rows.length;
   return older
     ? [...rows, { mark: "none", label: "", text: `and ${older} older. "patina versions" lists them.` }]
@@ -167,6 +177,81 @@ export async function versionDetail(folder: string, number: number): Promise<Ver
     lines.push(`Version ${earlier.number}, the one before it, can't be read: ${oneLine(earlier.problem)}`);
   else lines.push(`What changed from version ${earlier.number}:`, describeComparison(compareVersions(earlier, it)));
   return { title: `Version ${number}`, text: lines.join("\n") };
+}
+
+/** Most lines of a model's changes that the window is sent. Beyond that, it is only said to have changed. */
+const MOST_DIFF_LINES = 5_000;
+/** About as many bytes of them, so that the comparison fits in one message, under 4 MB. */
+const MOST_DIFF_BYTES = 1_500_000;
+
+/** Two saved versions side by side, for the desktop app (#56). */
+export async function compareInApp(folder: string, from: number, to: number): Promise<VersionComparison> {
+  const versions = new ProjectVersions(folder);
+  let pair: [SavedVersion, SavedVersion];
+  try {
+    pair = [await versions.read(from), await versions.read(to)];
+  } catch (error) {
+    return { problem: messageOf(error) };
+  }
+  const [a, b] = pair;
+  const comparison = compareVersions(a, b);
+  const label = (result: RequirementResult) =>
+    oneLine([result.requirement.check, describeLimit(result.requirement)].filter(Boolean).join(": "));
+  // Paired by the whole requirement, so that a limit that changed shows as two requirements, not one result that moved.
+  const paired = new Map<string, { requirement: string; from?: Row; to?: Row }>();
+  for (const [side, version] of [
+    ["from", a],
+    ["to", b],
+  ] as const)
+    for (const result of version.results.checks) {
+      const key = JSON.stringify(result.requirement);
+      const entry = paired.get(key) ?? { requirement: label(result) };
+      entry[side] = resultRow(result);
+      paired.set(key, entry);
+    }
+  const names = [...new Set([...Object.keys(a.parameters), ...Object.keys(b.parameters)])];
+  const changed = !comparison.modelChanged ? undefined : diffLines(a.model.toString("utf8"), b.model.toString("utf8"));
+  // The model's text is shown as text, with control characters made visible, and kept to what one message can hold.
+  let bytes = 0;
+  const lines = changed
+    ?.map((line) => (line.kind === "skipped" ? line : { ...line, text: printable(line.text.slice(0, 2_000)) }))
+    .filter((line) => {
+      bytes += line.kind === "skipped" ? 20 : line.text.length * 3 + 30;
+      return bytes <= MOST_DIFF_BYTES;
+    });
+  const cut = Boolean(changed && lines && lines.length < Math.min(changed.length, MOST_DIFF_LINES));
+  const onlyEndings = Boolean(lines?.every((line) => line.kind === "same" || line.kind === "skipped"));
+  const [sizeFrom, sizeTo] = [comparison.sizeMm.from, comparison.sizeMm.to].map((it) =>
+    it.map((mm) => mm.toFixed(1)).join(" × "),
+  );
+  const notes = [
+    `Volume ${comparison.volumeMm3.from.toFixed(1)} mm³ in v${from}, ${comparison.volumeMm3.to.toFixed(1)} mm³ in v${to}.`,
+    sizeFrom === sizeTo ? `Size ${sizeFrom} mm in both.` : `Size ${sizeFrom} mm in v${from}, ${sizeTo} mm in v${to}.`,
+    ...(comparison.requirementsChanged
+      ? ["requirements.yaml is different in each, so their results answer different questions."]
+      : []),
+    ...(comparison.modelChanged && !lines
+      ? [
+          'The model changed, but it is too large to compare line by line here. "patina compare" says what else changed.',
+        ]
+      : comparison.modelChanged && onlyEndings
+        ? ["Only the model's line endings, or its last line break, changed."]
+        : comparison.modelChanged && lines && (cut || lines.length > MOST_DIFF_LINES)
+          ? ["The model changed in more lines than are shown here. Only the first are."]
+          : []),
+    ...comparison.notComparable.map((it) => `Not comparable: ${oneLine(it)}`),
+  ];
+  return {
+    versions: [versionRow(a), versionRow(b)],
+    results: [...paired.values()],
+    parameters: names.map((name) => ({
+      name: oneLine(name),
+      ...(a.parameters[name] === undefined ? {} : { from: a.parameters[name] }),
+      ...(b.parameters[name] === undefined ? {} : { to: b.parameters[name] }),
+    })),
+    code: { changed: comparison.modelChanged, ...(lines ? { lines: lines.slice(0, MOST_DIFF_LINES) } : {}) },
+    notes,
+  };
 }
 
 /** Changes whenever a file that the view depends on does. Watching for events works differently on each system. */

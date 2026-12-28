@@ -4,7 +4,7 @@
 import { z } from "zod";
 
 /** Raise it whenever a message changes. The first message carries it, and a mismatch is refused. */
-export const APP_PROTOCOL_VERSION = 1;
+export const APP_PROTOCOL_VERSION = 2;
 
 /** Which colour a label gets. The label itself always says the same in words, with an icon. */
 export const Mark = z.enum(["pass", "fail", "doubt", "none"]);
@@ -19,6 +19,13 @@ export const ResultFacts = z.object({
 });
 export type ResultFacts = z.infer<typeof ResultFacts>;
 
+/** A place on the part that a result is about, in mm. Only for showing it. */
+export const ResultPlace = z.object({
+  atMm: z.tuple([z.number(), z.number(), z.number()]),
+  radiusMm: z.number().nonnegative(),
+});
+export type ResultPlace = z.infer<typeof ResultPlace>;
+
 export const Row = z.object({
   mark: Mark,
   label: z.string(),
@@ -28,6 +35,8 @@ export const Row = z.object({
   version: z.number().int().positive().optional(),
   /** Set on a requirement's row when it has a result. */
   facts: ResultFacts.optional(),
+  /** Where its problem or doubt is, the worst first, when the check knows. */
+  places: z.array(ResultPlace).max(5).optional(),
 });
 export type Row = z.infer<typeof Row>;
 
@@ -67,6 +76,93 @@ export const RequirementsFile = z.object({
 });
 export type RequirementsFile = z.infer<typeof RequirementsFile>;
 
+/** The part's triangles, sent in pieces. A large part is simplified first, which `cellMm` says. */
+export const PartMesh = z.union([
+  z.object({
+    id: z.string().max(100),
+    triangles: z.number().int().nonnegative(),
+    /** How many pieces "part.chunk" gives, each little-endian 32-bit floats, nine for each triangle, in base64. */
+    chunks: z.number().int().nonnegative(),
+    min: z.tuple([z.number(), z.number(), z.number()]),
+    max: z.tuple([z.number(), z.number(), z.number()]),
+    /** Set when the part was simplified for showing: the size of the cubes its corners were merged in, in mm. */
+    cellMm: z.number().positive().optional(),
+    /** The triangles in the part's own file, before it was simplified. */
+    fullTriangles: z.number().int().nonnegative(),
+    /** For the last part, whether a check or a plain build made it, so the window knows if a result's places fit it. */
+    madeBy: z.enum(["build", "check"]).optional(),
+    /**
+     * Each simulated load's stress on the triangles shown (#57), fetched like the mesh: for each triangle a little-endian
+     * 32-bit float in MPa, NaN where it couldn't be read, then for each a byte, 1 where it can't be trusted. Only a picture.
+     */
+    stress: z
+      .array(
+        z.object({
+          load: z.string(),
+          highestMpa: z.number(),
+          id: z.string().max(100),
+          chunks: z.number().int().nonnegative(),
+        }),
+      )
+      .max(100),
+  }),
+  z.object({ problem: z.string() }),
+]);
+export type PartMesh = z.infer<typeof PartMesh>;
+
+/** A field marked [Param], as a slider (#55): its value in the part on screen, and the one in params.json. */
+export const Slider = z.object({
+  name: z.string().max(200),
+  label: z.string().max(500),
+  unit: z.string().max(50).optional(),
+  min: z.number().optional(),
+  max: z.number().optional(),
+  default: z.number(),
+  value: z.number(),
+  saved: z.number(),
+});
+export type Slider = z.infer<typeof Slider>;
+
+/** Slow work the window can start: a rough build while a slider moves, a check, or saving a version. */
+export const WorkKind = z.enum(["preview", "check", "save"]);
+export type WorkKind = z.infer<typeof WorkKind>;
+
+/** What slow work is doing now. */
+export const WorkStage = z.object({ id: z.number().int().positive(), kind: WorkKind, text: z.string() });
+export type WorkStage = z.infer<typeof WorkStage>;
+
+/** How slow work ended: what it came to, or why it didn't finish. */
+export const WorkDone = z.union([
+  z.object({ id: z.number().int().positive(), kind: WorkKind, ok: z.literal(true), text: z.string() }),
+  z.object({ id: z.number().int().positive(), kind: WorkKind, ok: z.literal(false), problem: z.string() }),
+]);
+export type WorkDone = z.infer<typeof WorkDone>;
+
+/** A line of a model, as it changed between two versions, or how many unchanged lines were left out. */
+export const DiffLine = z.union([
+  z.object({ kind: z.enum(["same", "added", "removed"]), text: z.string().max(10_000) }),
+  z.object({ kind: z.literal("skipped"), count: z.number().int().positive() }),
+]);
+export type DiffLine = z.infer<typeof DiffLine>;
+
+/** Two saved versions side by side (#56), in the core's words. Each version passes only when every requirement does. */
+export const VersionComparison = z.union([
+  z.object({
+    versions: z.tuple([Row, Row]),
+    /** Each requirement with its result in each version, or none where that version didn't have it. */
+    results: z.array(z.object({ requirement: z.string(), from: Row.optional(), to: Row.optional() })).max(500),
+    parameters: z
+      .array(z.object({ name: z.string(), from: z.number().optional(), to: z.number().optional() }))
+      .max(500),
+    /** The model's lines, or none when it is the same, or too large to compare line by line. */
+    code: z.object({ changed: z.boolean(), lines: z.array(DiffLine).max(5_000).optional() }),
+    /** What else changed, and why some numbers can't be compared fairly. */
+    notes: z.array(z.string()).max(100),
+  }),
+  z.object({ problem: z.string() }),
+]);
+export type VersionComparison = z.infer<typeof VersionComparison>;
+
 /** Each request: what it takes and what it gives back. */
 export const REQUESTS = {
   /** The first message. The core answers with its own version and the project it opened. */
@@ -98,6 +194,43 @@ export const REQUESTS = {
     params: z.object({ id: z.number().int().nonnegative(), choice: Choice }),
     result: Decided,
   },
+  /** The last part built, or a saved version's, ready to be fetched in pieces. Nothing in it is a result. */
+  "part.mesh": {
+    params: z.object({ version: z.number().int().positive().optional() }),
+    result: PartMesh,
+  },
+  /** One piece of a mesh that "part.mesh" made ready. Only the latest few are kept. */
+  "part.chunk": {
+    params: z.object({ id: z.string().max(100), index: z.number().int().nonnegative() }),
+    result: z.object({ data: z.string() }),
+  },
+  /** Two saved versions side by side. */
+  "version.compare": {
+    params: z.object({ from: z.number().int().positive(), to: z.number().int().positive() }),
+    result: VersionComparison,
+  },
+  /** The sliders, from the last build. */
+  "parameters.read": {
+    params: z.object({}),
+    result: z.union([
+      z.object({ sliders: z.array(Slider).max(500), voxelSizeMm: z.number() }),
+      z.object({ problem: z.string() }),
+    ]),
+  },
+  /**
+   * Starts slow work with these values, after stopping any that runs, and answers at once. "work.stage" and then
+   * "work.done" follow with the same id. A check or save here decides nothing that the same command wouldn't.
+   */
+  "work.start": {
+    params: z.object({
+      kind: WorkKind,
+      parameters: z.record(z.string().max(200), z.number().finite()),
+      note: z.string().max(2_000).optional(),
+    }),
+    result: z.object({ id: z.number().int().positive() }),
+  },
+  /** Stops the work that runs, if any. */
+  "work.stop": { params: z.object({}), result: z.object({}) },
   /** One saved version's results, and what changed from the one before. */
   "version.detail": {
     params: z.object({ number: z.number().int().positive() }),
@@ -112,6 +245,8 @@ export type Result<M extends Method> = z.infer<(typeof REQUESTS)[M]["result"]>;
 /** Messages the core sends by itself. */
 export const NOTIFICATIONS = {
   "project.changed": ProjectView,
+  "work.stage": WorkStage,
+  "work.done": WorkDone,
 } as const;
 export type Notification = keyof typeof NOTIFICATIONS;
 

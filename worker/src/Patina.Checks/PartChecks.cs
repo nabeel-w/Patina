@@ -160,7 +160,10 @@ public static class PartChecks
         var more = pieces.Count - 1 - MostPiecesListed;
         var explanation = $"The part is in {pieces.Count} separate pieces. Join the others to the largest, or remove them: " +
             $"{string.Join("; ", loose)}{(more > 0 ? $"; and {more} more" : "")}.";
-        return new("single_body", Outcome.Fail, [pieces.Count], "", explanation, method);
+        return new("single_body", Outcome.Fail, [pieces.Count], "", explanation, method)
+        {
+            Places = CheckResult.Listed(sorted.Skip(1).Select(PlaceOf), voxelSizeMm),
+        };
     }
 
     /// <param name="find">Finds every wall thinner than a limit in mm. It is called with this limit, and a little less.</param>
@@ -180,7 +183,11 @@ public static class PartChecks
             $"the exported part, built with {Number(voxelSizeMm)} mm voxels. A {what} too {narrow} for the voxels is not in the " +
             "part, so it can't be found.";
         CheckResult Result(Outcome outcome, IReadOnlyList<ThinPlace> about, string explanation) => new(
-            check, outcome, about.Count > 0 ? [about.Min(place => place.TypicalMm)] : [], "mm", explanation, method);
+            check, outcome, about.Count > 0 ? [about.Min(place => place.TypicalMm)] : [], "mm", explanation, method)
+        {
+            Places = outcome == Outcome.Pass ? [] : CheckResult.Listed(about.OrderBy(place => place.TypicalMm)
+                .Select(place => new CheckPlace(place.PositionMm, (place.MaxMm - place.MinMm).Length() / 2)), voxelSizeMm),
+        };
 
         var places = find(minMm);
         if (!places.All(IsMeasurable))
@@ -293,7 +300,11 @@ public static class PartChecks
             (bridgeMm > 0 ? $", and bridges held up on both sides up to {Number(bridgeMm)} mm. " : ". ") +
             "What stands on the plate is left out.";
         CheckResult Result(Outcome outcome, IReadOnlyList<Overhang> about, string explanation) => new(
-            "overhang_angle", outcome, about.Count > 0 ? [about.Min(it => it.AngleDegrees)] : [], "deg", explanation, method);
+            "overhang_angle", outcome, about.Count > 0 ? [about.Min(it => it.AngleDegrees)] : [], "deg", explanation, method)
+        {
+            Places = outcome == Outcome.Pass ? [] : CheckResult.Listed(about.OrderByDescending(it => it.WidthMm)
+                .Select(it => new CheckPlace(it.PositionMm, it.WidthMm / 2)), voxelSizeMm),
+        };
 
         var all = find(
             Math.Max(minDegrees - AngleRoundingDegrees, minDegrees / 2), Math.Max(bridgeMm - BridgeErrorVoxels * voxelSizeMm, 0));
@@ -363,7 +374,7 @@ public static class PartChecks
             return new("trapped_powder", Outcome.Inconclusive, [real.Sum(it => it.VolumeMm3)], "mm3",
                 $"{Count(real.Count, "sealed space")} too small to tell from rounding. The largest is centred on " +
                 $"({string.Join(", ", Centre(real[0]).Select(Rounded))}) mm. Use another voxel size, or fill it in.{ignored}", method)
-            { FinerVoxelSizeMm = voxelSizeMm / 2 };
+            { FinerVoxelSizeMm = voxelSizeMm / 2, Places = CheckResult.Listed(real.Select(PlaceOf), voxelSizeMm) };
         }
         if (real.Count == 0)
         {
@@ -376,7 +387,8 @@ public static class PartChecks
         return new("trapped_powder", Outcome.Fail, [real.Sum(it => it.VolumeMm3)], "mm3",
             $"{Count(real.Count, "space")} sealed, so powder can't get out: {string.Join("; ", listed)}" +
             $"{(more > 0 ? $"; and {more} more" : "")}. Add a hole to the outside, or fill {(real.Count == 1 ? "it" : "them")} in.{ignored}",
-            method);
+            method)
+        { Places = CheckResult.Listed(real.Select(PlaceOf), voxelSizeMm) };
 
         bool IsBubble(Piece it)
         {
@@ -394,6 +406,8 @@ public static class PartChecks
         var more = overhangs.Count - MostPiecesListed;
         return $"{string.Join("; ", listed)}{(more > 0 ? $"; and {more} more" : "")}";
     }
+
+    private static CheckPlace PlaceOf(Piece piece) => new((piece.MinMm + piece.MaxMm) / 2, (piece.MaxMm - piece.MinMm).Length() / 2);
 
     private static bool IsMeasurable(Piece piece) =>
         double.IsFinite(piece.VolumeMm3) && piece.VolumeMm3 > 0 && Centre(piece).All(double.IsFinite);

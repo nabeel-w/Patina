@@ -446,6 +446,47 @@ public class PartChecksTests
         Assert.Equal(Outcome.Inconclusive, PartChecks.TrappedPowder([Cube(double.NaN, 0)], 0.5).Outcome);
     }
 
+    [Fact]
+    public void A_failed_result_says_where_and_a_pass_says_nowhere()
+    {
+        // Loose pieces: every piece but the largest, at the middle of its box, as far as its corners.
+        var loose = PartChecks.SingleBody([Cube(8, -20), Cube(1000, 0), Cube(27, 30)], 0.5);
+        Assert.Equal([new Vector3(30, 0, 0), new Vector3(-20, 0, 0)], loose.Places.Select(it => it.PositionMm));
+        Assert.Equal(Math.Sqrt(3) * 1.5, loose.Places[0].RadiusMm, 5);
+        Assert.Empty(PartChecks.SingleBody([Cube(1000, 0)], 0.5).Places);
+
+        // A thin wall: its middle, and half the box around its middle, which is (0, 0, 3) to (9, 9, 3).
+        var wall = PartChecks.MinWall(Find(Even(0.5)), 0.25, 1.5);
+        Assert.Equal(Outcome.Fail, wall.Outcome);
+        var place = Assert.Single(wall.Places);
+        Assert.Equal(new Vector3(1, 2, 3), place.PositionMm);
+        Assert.Equal(Math.Sqrt(81 + 81) / 2, place.RadiusMm, 5); // Measured in single precision.
+        Assert.Empty(PartChecks.MinWall(Find(), 0.25, 1.5).Places);
+
+        // An overhang: half its width, but never less than a voxel.
+        var flat = Overhangs(0.5, Strip(10), Strip(0.1));
+        Assert.Equal(Outcome.Fail, flat.Outcome);
+        Assert.Equal(5, flat.Places[0].RadiusMm, 5);
+        Assert.All(flat.Places, it => Assert.True(it.RadiusMm >= 0.5));
+    }
+
+    [Fact]
+    public void A_sealed_space_is_located_and_at_most_five_places_are_named()
+    {
+        var voids = PartChecks.TrappedPowder([.. Enumerable.Range(1, 8).Select(it => Cube(it * 100, it * 10))], 0.5);
+        Assert.Equal(Outcome.Fail, voids.Outcome);
+        Assert.Equal(CheckResult.MostPlaces, voids.Places.Count);
+        Assert.Equal(new Vector3(80, 0, 0), voids.Places[0].PositionMm); // The largest first.
+    }
+
+    [Fact]
+    public void A_place_that_isnt_a_number_is_left_out()
+    {
+        var nowhere = new ThinPlace(0.5, 0.45, 0.6, new Vector3(float.NaN, 0, 0), Vector3.Zero, Vector3.One, 50, true);
+        var wall = PartChecks.MinWall(Find(Even(0.5), nowhere), 0.25, 1.5);
+        Assert.All(wall.Places, it => Assert.True(float.IsFinite(it.PositionMm.X)));
+    }
+
     private static Piece Cube(double volumeMm3, float x)
     {
         var half = new Vector3((float)Math.Cbrt(volumeMm3) / 2);

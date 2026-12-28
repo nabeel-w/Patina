@@ -1,8 +1,9 @@
 // The panels in a document, clicked as a person would. happy-dom stands in for the window's web view, only in this file.
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import type { Choice, Decided, RequirementsFile, ReviewList, ReviewLook } from "@patina/app-protocol";
+import type { Choice, Decided, RequirementsFile, ReviewList, ReviewLook, Slider, WorkKind } from "@patina/app-protocol";
 import type { Root } from "react-dom/client";
+import type { WorkNotice } from "../lib/session.ts";
 
 beforeAll(() => GlobalRegistrator.register());
 afterAll(() => GlobalRegistrator.unregister());
@@ -153,4 +154,261 @@ test("an edit is proposed with its reason, and a refusal says what is wrong", as
   await click(container, "Propose this change");
   expect(container.querySelector("textarea")).toBeNull();
   expect(container.textContent).toContain("Your change waits in the review.");
+});
+
+test("a result with places offers to show where, and passes on the worst first", async () => {
+  const { RequirementsPanel } = await import("./requirements-panel.tsx");
+  const shown: [string, number[]][] = [];
+  const view = {
+    waiting: 0,
+    notes: [],
+    versions: [],
+    requirements: [
+      {
+        mark: "fail" as const,
+        label: "✕ Fail",
+        text: "min_wall: 0.5 mm, at least 1.5 mm",
+        places: [
+          { atMm: [1, 2, 3] as [number, number, number], radiusMm: 2 },
+          { atMm: [4, 5, 6] as [number, number, number], radiusMm: 1 },
+        ],
+      },
+      { mark: "pass" as const, label: "✓ Pass", text: "mass: 20 g, at most 30 g" },
+    ],
+  };
+  const container = await show(
+    <RequirementsPanel
+      view={view}
+      readFile={async () => ({ text: "", exists: false, approved: false })}
+      propose={async () => ({ ok: true })}
+      show={(row, places) => void shown.push([row.text, places.map((it) => it.atMm[0])])}
+    />,
+  );
+  const buttons = [...container.querySelectorAll("button")].filter((it) => it.textContent?.startsWith("Show where"));
+  expect(buttons).toHaveLength(1);
+  expect(buttons[0]?.textContent).toBe("Show where on the part (2 places)");
+  await click(container, "Show where on the part (2 places)");
+  expect(shown).toEqual([["min_wall: 0.5 mm, at least 1.5 mm", [1, 4]]]);
+});
+
+/** Types into a field, or moves a slider, as a person would. */
+async function setValue(element: HTMLInputElement, text: string) {
+  const { act } = await import("react");
+  const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(element), "value")?.set;
+  await act(async () => {
+    setter?.call(element, text);
+    element.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+const wait = async (ms: number) => {
+  const { act } = await import("react");
+  await act(async () => new Promise((done) => setTimeout(done, ms)));
+};
+
+function parametersApi(sliders: Slider[] | { problem: string }) {
+  const started: [WorkKind, Record<string, number>, string | undefined][] = [];
+  let listener: ((notice: WorkNotice) => void) | undefined;
+  const api = {
+    read: async () => ("problem" in sliders ? sliders : { sliders, voxelSizeMm: 1 }),
+    start: async (kind: WorkKind, values: Record<string, number>, note?: string) => {
+      started.push([kind, values, note]);
+      return { id: started.length };
+    },
+    onWork: (it: (notice: WorkNotice) => void) => {
+      listener = it;
+      return () => {
+        listener = undefined;
+      };
+    },
+  };
+  const say = async (notice: WorkNotice) => {
+    const { act } = await import("react");
+    await act(async () => listener?.(notice));
+  };
+  return { api, started, say };
+}
+
+const SLIDERS: Slider[] = [
+  { name: "Thickness", label: "Plate thickness", unit: "mm", min: 2, max: 20, default: 5, value: 6, saved: 6 },
+  { name: "Holes", label: "Holes", default: 4, value: 4, saved: 4 },
+];
+const DELAYS = { previewMs: 5, checkMs: 30 };
+
+test("without a build there are no sliders, and the panel says why", async () => {
+  const { ParametersPanel } = await import("./parameters-panel.tsx");
+  const { api } = parametersApi({ problem: "Build the part once, and its parameters will show here as sliders." });
+  const container = await show(<ParametersPanel api={api} ready changed="" built={() => {}} delays={DELAYS} />);
+  expect(container.textContent).toContain("Build the part once");
+});
+
+test("moving a slider builds roughly, checks once it settles, and shows what the core said", async () => {
+  const { ParametersPanel } = await import("./parameters-panel.tsx");
+  const { api, started, say } = parametersApi(SLIDERS);
+  let builds = 0;
+  const container = await show(<ParametersPanel api={api} ready changed="" built={() => builds++} delays={DELAYS} />);
+  const slider = container.querySelector('input[type="range"]') as HTMLInputElement;
+  expect(slider.min).toBe("2");
+  expect(slider.max).toBe("20");
+  expect(slider.step).toBe("0.1");
+  // Without limits from the model, the value can only be typed.
+  expect(container.textContent).toContain("The model gives no limits for this one, so type a value.");
+
+  await setValue(slider, "7");
+  await setValue(slider, "8");
+  await wait(15);
+  expect(started).toEqual([["preview", { Thickness: 8, Holes: 4 }, undefined]]);
+  expect(container.textContent).toContain("Unsaved, was 6 mm");
+
+  await say({ method: "work.stage", id: 1, kind: "preview", text: "Building, with 1 mm voxels…" });
+  expect(container.querySelector('[role="status"]')?.textContent).toBe("Building, with 1 mm voxels…");
+  await wait(40);
+  expect(started[1]).toEqual(["check", { Thickness: 8, Holes: 4 }, undefined]);
+
+  // Word about older work is dropped.
+  await say({
+    method: "work.done",
+    id: 1,
+    kind: "preview",
+    ok: false,
+    problem: "Stopped, because newer work started.",
+  });
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+  await say({ method: "work.done", id: 2, kind: "check", ok: true, text: "All 1 requirement passed." });
+  expect(container.querySelector('[role="status"]')?.textContent).toBe("All 1 requirement passed.");
+  expect(builds).toBe(1);
+});
+
+test("a typed value is held to the model's ends, and a value can be reset", async () => {
+  const { ParametersPanel } = await import("./parameters-panel.tsx");
+  const { api, started, say } = parametersApi(SLIDERS);
+  const container = await show(<ParametersPanel api={api} ready changed="" built={() => {}} delays={DELAYS} />);
+  const typed = container.querySelector('input[aria-label="Plate thickness, typed"]') as HTMLInputElement;
+  const { act } = await import("react");
+  await setValue(typed, "99");
+  await act(async () => typed.dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
+  await wait(40);
+  expect(started[0]).toEqual(["preview", { Thickness: 20, Holes: 4 }, undefined]);
+  expect(typed.value).toBe("20");
+
+  await setValue(typed, "thick");
+  await act(async () => typed.dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
+  expect(typed.value).toBe("20");
+
+  await click(container, "Reset to 5 mm");
+  await wait(40);
+  expect(started.at(-1)?.[1]).toEqual({ Thickness: 5, Holes: 4 });
+  await say({
+    method: "work.done",
+    id: started.length,
+    kind: "check",
+    ok: false,
+    problem: "Approve requirements.yaml first.",
+  });
+  expect(container.querySelector('[role="alert"]')?.textContent).toBe("Approve requirements.yaml first.");
+});
+
+test("saving sends the values and the note, and nothing can move until it is done", async () => {
+  const { ParametersPanel } = await import("./parameters-panel.tsx");
+  const { api, started, say } = parametersApi(SLIDERS);
+  const container = await show(<ParametersPanel api={api} ready changed="" built={() => {}} delays={DELAYS} />);
+  await setValue(container.querySelector("#version-note") as HTMLInputElement, "thicker");
+  await click(container, "Save as a version");
+  expect(started).toEqual([["save", { Thickness: 6, Holes: 4 }, "thicker"]]);
+  const slider = container.querySelector('input[type="range"]') as HTMLInputElement;
+  expect(slider.disabled).toBe(true);
+  await say({ method: "work.done", id: 1, kind: "save", ok: true, text: "Saved version 3. It passed." });
+  expect(slider.disabled).toBe(false);
+  expect(container.textContent).toContain("Saved version 3. It passed.");
+});
+
+test("two versions are picked from the list, the newest two to begin with", async () => {
+  const { VersionsPanel } = await import("./versions-panel.tsx");
+  const compared: [number, number][] = [];
+  const rows = [3, 2, 1].map((version) => ({
+    mark: "none" as const,
+    label: "– Not passed",
+    text: `v${version}`,
+    version,
+  }));
+  const container = await show(
+    <VersionsPanel
+      versions={rows}
+      open={async () => ({ title: "", text: "" })}
+      compare={(a, b) => compared.push([a, b])}
+    />,
+  );
+  await click(container, "Compare");
+  const first = container.querySelector('select[aria-label="First version to compare"]') as HTMLSelectElement;
+  const { act } = await import("react");
+  await act(async () => {
+    first.value = "1";
+    first.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await click(container, "Compare");
+  expect(compared).toEqual([
+    [2, 3],
+    [1, 3],
+  ]);
+  // The same version twice is nothing to compare.
+  await act(async () => {
+    first.value = "3";
+    first.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  const button = [...container.querySelectorAll("button")].find((it) => it.textContent === "Compare");
+  expect(button?.disabled).toBe(true);
+});
+
+test("a comparison shows each version's verdict, each result in both, the values and the changed lines", async () => {
+  const { ComparePanel } = await import("./compare-panel.tsx");
+  let closed = false;
+  const container = await show(
+    <ComparePanel
+      close={() => {
+        closed = true;
+      }}
+      compared={{
+        versions: [
+          { mark: "none", label: "– Not passed", text: "v1", version: 1 },
+          { mark: "pass", label: "✓ Passed", text: "v2", version: 2 },
+        ],
+        results: [
+          {
+            requirement: "mass: at most 30 g",
+            from: { mark: "fail", label: "✕ Fail", text: "mass: 32 g, at most 30 g" },
+            to: { mark: "pass", label: "✓ Pass", text: "mass: 28 g, at most 30 g" },
+          },
+          { requirement: "size: at most 70 mm", to: { mark: "pass", label: "✓ Pass", text: "size" } },
+        ],
+        parameters: [
+          { name: "Plate", from: 4, to: 6 },
+          { name: "Hole", from: 4.5, to: 4.5 },
+        ],
+        code: {
+          changed: true,
+          lines: [
+            { kind: "skipped", count: 4 },
+            { kind: "removed", text: "float Plate = 4f;" },
+            { kind: "added", text: "float Plate = 6f;" },
+          ],
+        },
+        notes: ["Volume 1200.0 mm³ in v1, 1300.0 mm³ in v2."],
+      }}
+    />,
+  );
+  const text = container.textContent ?? "";
+  expect(text).toContain("Version 1 and version 2");
+  // Each badge has its word, beside an icon, so that no result shows by colour alone.
+  expect(text).toContain("v1Not passedv2Passed");
+  expect(text).toContain("Failmass: 32 g");
+  expect(text).toContain("Not a requirement then");
+  expect(text).toContain("Plate (changed)");
+  expect(text).not.toContain("Hole (changed)");
+  // Changed lines carry + and -, not only a colour.
+  expect(container.querySelector("pre")?.textContent).toBe(
+    "  … 4 unchanged lines- float Plate = 4f;+ float Plate = 6f;",
+  );
+  expect(text).toContain("Volume 1200.0 mm³ in v1");
+  await click(container, "Close the comparison");
+  expect(closed).toBe(true);
 });

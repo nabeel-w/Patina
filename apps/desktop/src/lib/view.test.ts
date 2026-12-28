@@ -1,0 +1,107 @@
+import { expect, test } from "bun:test";
+import {
+  cameraFor,
+  centreOf,
+  colourTriangles,
+  decodeChunks,
+  decodeStress,
+  radiusOf,
+  readingAt,
+  sectionPlane,
+  UNSURE_RGB,
+} from "./view.ts";
+
+const BOX = { min: [0, 0, 0] as [number, number, number], max: [60, 40, 20] as [number, number, number] };
+
+test("the camera sees the whole part from each standard view", () => {
+  const target = centreOf(BOX);
+  const radius = radiusOf(BOX);
+  expect(target).toEqual([30, 20, 10]);
+  const front = cameraFor("front", target, radius);
+  expect(front[0]).toBeCloseTo(30, 6);
+  expect(front[1]).toBeLessThan(0); // In front is −y.
+  expect(front[2]).toBeCloseTo(10, 6);
+  const right = cameraFor("right", target, radius);
+  expect(right[0]).toBeGreaterThan(60);
+  const top = cameraFor("top", target, radius);
+  expect(top[2]).toBeGreaterThan(20);
+  // Every view stands at the same distance, far enough for the sphere around the part to fit the field of view.
+  for (const view of ["isometric", "front", "right", "top"] as const) {
+    const at = cameraFor(view, target, radius, 35);
+    const distance = Math.hypot(at[0] - target[0], at[1] - target[1], at[2] - target[2]);
+    expect(Math.asin(radius / distance)).toBeCloseTo((17.5 * Math.PI) / 180, 6);
+  }
+});
+
+test("a part with no size still has a camera distance", () => {
+  expect(radiusOf({ min: [1, 1, 1], max: [1, 1, 1] })).toBe(1);
+  expect(radiusOf({ min: [0, 0, 0], max: [Number.NaN, 0, 0] })).toBe(1);
+});
+
+test("a section cut keeps what is below it", () => {
+  expect(sectionPlane(BOX, "z", 0.5)).toEqual({ normal: [0, 0, -1], constant: 10, atMm: 10 });
+  expect(sectionPlane(BOX, "x", 0.25).atMm).toBe(15);
+  // A point at height 5 is kept: normal · p + constant is above 0.
+  const { normal, constant } = sectionPlane(BOX, "z", 0.5);
+  expect(normal[2] * 5 + constant).toBeGreaterThan(0);
+  expect(normal[2] * 15 + constant).toBeLessThan(0);
+  expect(sectionPlane(BOX, "y", 7).atMm).toBe(40);
+  expect(sectionPlane(BOX, "y", -1).atMm).toBe(0);
+  expect(sectionPlane(BOX, "y", Number.NaN).atMm).toBe(40);
+});
+
+test("the pieces join back into triangles, and broken ones are refused", () => {
+  const values = Float32Array.from({ length: 18 }, (_, index) => index / 2);
+  const bytes = new Uint8Array(values.buffer);
+  const half = (from: number, to: number) => Buffer.from(bytes.subarray(from, to)).toString("base64");
+  expect([...decodeChunks([half(0, 36), half(36, 72)], 2)]).toEqual([...values]);
+  expect(() => decodeChunks([half(0, 36)], 2)).toThrow("Show it again");
+  const broken = new Float32Array(9).fill(Number.NaN);
+  expect(() => decodeChunks([Buffer.from(new Uint8Array(broken.buffer)).toString("base64")], 1)).toThrow(
+    "isn't a number",
+  );
+  expect(decodeChunks([], 0)).toEqual(new Float32Array());
+});
+
+test("stress arrives as values then marks, and must fit the part", () => {
+  const bytes = new Uint8Array(10);
+  const view = new DataView(bytes.buffer);
+  view.setFloat32(0, 12.5, true);
+  view.setFloat32(4, Number.NaN, true);
+  bytes[9] = 1;
+  const stress = decodeStress([Buffer.from(bytes).toString("base64")], 2);
+  expect(stress.values[0]).toBe(12.5);
+  expect(Number.isNaN(stress.values[1])).toBe(true);
+  expect([...stress.unsure]).toEqual([0, 1]);
+  expect(() => decodeStress([Buffer.from(bytes).toString("base64")], 3)).toThrow("wrong size");
+});
+
+test("each triangle is coloured by its stress, and grey where it can't be trusted or read", () => {
+  const scale = (t: number): [number, number, number] => [t, t, t];
+  const colours = colourTriangles(
+    { values: Float32Array.from([0, 50, 100, 80, Number.NaN]), unsure: Uint8Array.from([0, 0, 0, 1, 0]) },
+    [0, 100],
+    scale,
+  );
+  const first = (triangle: number) => [...colours.slice(triangle * 9, triangle * 9 + 3)];
+  expect(first(0)).toEqual([0, 0, 0]);
+  expect(first(1)).toEqual([0.5, 0.5, 0.5]);
+  expect(first(2)).toEqual([1, 1, 1]);
+  expect(first(3)).toEqual([...UNSURE_RGB].map((it) => Math.fround(it)));
+  expect(first(4)).toEqual([...UNSURE_RGB].map((it) => Math.fround(it)));
+  // All three corners of a triangle have its colour.
+  expect([...colours.slice(9, 18)]).toEqual([0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5]);
+  // A range of nothing shows everything at the top, rather than dividing by zero.
+  expect([
+    ...colourTriangles({ values: Float32Array.from([5]), unsure: new Uint8Array(1) }, [5, 5], scale).slice(0, 3),
+  ]).toEqual([1, 1, 1]);
+});
+
+test("the reading under the pointer says when it can't be trusted or read", () => {
+  const stress = { values: Float32Array.from([12.34, 80, Number.NaN]), unsure: Uint8Array.from([0, 1, 0]) };
+  expect(readingAt(stress, 0)).toBe("12.3 MPa here.");
+  expect(readingAt(stress, 1)).toBe("? About 80.0 MPa here, but it can't be trusted.");
+  expect(readingAt(stress, 2)).toBe("? The stress here couldn't be read.");
+  expect(readingAt(stress, 3)).toBeUndefined();
+  expect(readingAt(stress, -1)).toBeUndefined();
+});

@@ -10,7 +10,7 @@ namespace Patina.Worker;
 /// Measures and checks saved voxels in a second, short-lived copy of the worker. The file comes from generated code, so a
 /// corrupt one could crash the native library that reads it. Only our own code runs in that copy.
 /// </summary>
-internal static class Measurement
+internal static partial class Measurement
 {
     public const string Command = "measure";
 
@@ -24,9 +24,13 @@ internal static class Measurement
     private sealed record Job(string VdbPath, string? RegionsPath, string StlPath, float VoxelSizeMm, MaxSize MaxSize, Requirements? Requirements, double SimulationSeconds, double MemoryMb);
 
     private sealed record Reply(
-        double VolumeMm3, Bounds? Bounds, IReadOnlyList<Region> Regions, IReadOnlyList<RequirementResult> Checks, string? Error, string? RegionError = null);
+        double VolumeMm3, Bounds? Bounds, IReadOnlyList<Region> Regions, IReadOnlyList<RequirementResult> Checks, string? Error, string? RegionError = null,
+        IReadOnlyList<FieldFile>? Fields = null);
 
-    public static async Task<(double VolumeMm3, Bounds Bounds, IReadOnlyList<Region> Regions, IReadOnlyList<RequirementResult> Checks)> Run(
+    /// <summary>A stress field written beside part.stl. Its name is made here, never from a load's name.</summary>
+    public sealed record FieldFile(string Load, string FileName, int Triangles, double HighestMpa);
+
+    public static async Task<(double VolumeMm3, Bounds Bounds, IReadOnlyList<Region> Regions, IReadOnlyList<RequirementResult> Checks, IReadOnlyList<FieldFile> Fields)> Run(
         ChildProcess programs, string vdbPath, string? regionsPath, string stlPath, float voxelSizeMm, MaxSize maxSize, Requirements? requirements,
         double secondsLeft, double memoryMb, CancellationToken cancel)
     {
@@ -46,7 +50,9 @@ internal static class Measurement
             throw new BuildException(FailureKind.InvalidOutput, $"{reply.Error} Change the model or its parameters and build again.");
         if (reply.RegionError is not null)
             throw new BuildException(FailureKind.MissingRegion, reply.RegionError);
-        return (reply.VolumeMm3, reply.Bounds, reply.Regions, reply.Checks);
+        // Only names this code makes, and only files that are there, so that nothing outside the folder can be named.
+        var fields = (reply.Fields ?? []).Where(it => FieldName().IsMatch(it.FileName) && File.Exists(Path.Combine(folder, it.FileName))).ToList();
+        return (reply.VolumeMm3, reply.Bounds, reply.Regions, reply.Checks, fields);
     }
 
     /// <summary>What the second copy does.</summary>
@@ -72,7 +78,7 @@ internal static class Measurement
             var regionError = fits ? RegionProblems.Find(regions, job.Requirements?.Regions ?? []) : null;
             var checks = fits && regionError is null ? RequirementChecks.Run(part, size, job.Requirements, simulation) : [];
             part.SaveStl(job.StlPath);
-            reply = new Reply(size.VolumeMm3, bounds, [.. regions.Select(Region)], checks, null, regionError);
+            reply = new Reply(size.VolumeMm3, bounds, [.. regions.Select(Region)], checks, null, regionError, WriteFields(simulation, Path.GetDirectoryName(job.StlPath)!));
         }
         catch (PartException error)
         {
@@ -85,6 +91,22 @@ internal static class Measurement
         File.WriteAllText(Path.Combine(Path.GetDirectoryName(job.StlPath)!, ReplyFile), JsonSerializer.Serialize(reply, Wire.Options));
         return 0;
     }
+
+    /// <summary>Writes each load's stress beside part.stl, in the order of the loads' names.</summary>
+    private static List<FieldFile> WriteFields(Simulation simulation, string folder)
+    {
+        var written = new List<FieldFile>();
+        foreach (var (load, field) in simulation.Fields.OrderBy(it => it.Key, StringComparer.Ordinal))
+        {
+            var name = $"stress-{written.Count + 1}.bin";
+            File.WriteAllBytes(Path.Combine(folder, name), field.ToBytes());
+            written.Add(new FieldFile(load, name, field.VonMisesMPa.Length, field.HighestMPa));
+        }
+        return written;
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex("^stress-[0-9]{1,3}\\.bin$")]
+    internal static partial System.Text.RegularExpressions.Regex FieldName();
 
     // Work that is spread over several threads wraps its errors.
     private static bool IsOutOfMemory(Exception error) =>

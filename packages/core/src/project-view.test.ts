@@ -6,7 +6,7 @@ import type { RequirementResult } from "@patina/protocol";
 import { hashText, RequirementsStore } from "@patina/requirements";
 import type { ProjectView } from "@patina/tui";
 import { UsageError } from "./build.ts";
-import { readProject, versionDetail, watchProject } from "./project-view.ts";
+import { compareInApp, readProject, versionDetail, watchProject } from "./project-view.ts";
 import { reviewInApp } from "./review.ts";
 import { LAST_CHECK, ProjectVersions, type RunBuild } from "./versions.ts";
 import { parseWatch } from "./watch.ts";
@@ -141,6 +141,20 @@ test("each result says how it was found and where its limit came from, as the fi
   const [mass, size] = (await readProject(folder)).requirements;
   expect(mass?.facts).toEqual({ method: "Measured", voxelSizeMm: 0.25, source: "Shelf limit, rounded down" });
   expect(size?.facts).toEqual({ method: "Measured", voxelSizeMm: 0.25 });
+});
+
+test("a result says where on the part its problem is, when the check knows", async () => {
+  await approve(FILE);
+  await new ProjectVersions(folder).check({ voxelSizeMm: 0.25 }, async (params) => {
+    const built = await build("fail")(params);
+    const checks = built.result.checks.map((it) =>
+      it.requirement.check === "mass" ? it : { ...it, places: [{ atMm: { x: 1, y: 2, z: 3 }, radiusMm: 0.5 }] },
+    );
+    return { ...built, result: { ...built.result, checks } };
+  });
+  const [mass, size] = (await readProject(folder)).requirements;
+  expect(mass?.places).toBeUndefined();
+  expect(size?.places).toEqual([{ atMm: [1, 2, 3], radiusMm: 0.5 }]);
 });
 
 test("a result with no method has no facts, because nothing was checked", async () => {
@@ -376,4 +390,70 @@ test("a version says when the one before it can't be read", async () => {
   await versions.save({ voxelSizeMm: 0.25 }, build());
   await writeFile(join(versions.pathOf(1), "results.json"), "not json");
   expect((await versionDetail(folder, 2)).text).toContain("Version 1, the one before it, can't be read:");
+});
+
+test("two versions side by side show each result, the values and the model's changed lines", async () => {
+  await approve(FILE);
+  const versions = new ProjectVersions(folder);
+  await versions.save({ voxelSizeMm: 0.25, note: "First" }, build("fail"));
+  await writeFile(at("model", "Part.cs"), "// part\n// thicker\n");
+  await versions.save({ voxelSizeMm: 0.25, note: "Thicker", parameters: { Plate: 6 } }, build());
+
+  const compared = await compareInApp(folder, 1, 2);
+  if ("problem" in compared) throw new Error(compared.problem);
+  // Only the version where every requirement passed shows a pass.
+  expect(compared.versions.map((it) => it.label)).toEqual(["– Not passed", "✓ Passed"]);
+  const mass = compared.results.find((it) => it.requirement.startsWith("mass"));
+  expect([mass?.from?.label, mass?.to?.label]).toEqual(["✕ Fail", "✓ Pass"]);
+  expect(compared.parameters).toEqual([{ name: "Plate", from: 4, to: 6 }]);
+  expect(compared.code).toEqual({
+    changed: true,
+    lines: [
+      { kind: "same", text: "// part" },
+      { kind: "added", text: "// thicker" },
+    ],
+  });
+  expect(compared.notes[0]).toBe("Volume 1200.0 mm³ in v1, 1200.0 mm³ in v2.");
+
+  const same = await compareInApp(folder, 2, 2);
+  expect("problem" in same ? undefined : same.code).toEqual({ changed: false });
+  expect(await compareInApp(folder, 1, 9)).toEqual({ problem: expect.stringContaining("There is no version 9.") });
+});
+
+test("a requirement whose limit changed shows as two, so that a result never seems to move between limits", async () => {
+  await approve(FILE);
+  const versions = new ProjectVersions(folder);
+  await versions.save({ voxelSizeMm: 0.25 }, build());
+  await approve(FILE.replace("max: 30", "max: 25"));
+  await versions.save({ voxelSizeMm: 0.25 }, build());
+  const compared = await compareInApp(folder, 1, 2);
+  if ("problem" in compared) throw new Error(compared.problem);
+  const masses = compared.results.filter((it) => it.requirement.startsWith("mass"));
+  expect(masses.map((it) => [Boolean(it.from), Boolean(it.to)])).toEqual([
+    [true, false],
+    [false, true],
+  ]);
+  expect(compared.notes).toContain(
+    "requirements.yaml is different in each, so their results answer different questions.",
+  );
+});
+
+test("a model that only changed its line endings says so, and its text is shown printable", async () => {
+  await approve(FILE);
+  const versions = new ProjectVersions(folder);
+  await writeFile(at("model", "Part.cs"), "// part\u202e\n");
+  await versions.save({ voxelSizeMm: 0.25 }, build());
+  await writeFile(at("model", "Part.cs"), "// part\u202e\r\n");
+  await versions.save({ voxelSizeMm: 0.25 }, build());
+  await writeFile(at("model", "Part.cs"), "// part\u202e\r\n// more\r\n");
+  await versions.save({ voxelSizeMm: 0.25 }, build());
+  const endings = await compareInApp(folder, 1, 2);
+  if ("problem" in endings) throw new Error(endings.problem);
+  expect(endings.notes).toContain("Only the model's line endings, or its last line break, changed.");
+  const more = await compareInApp(folder, 2, 3);
+  if ("problem" in more) throw new Error(more.problem);
+  expect(more.code.lines).toEqual([
+    { kind: "same", text: "// part�" },
+    { kind: "added", text: "// more" },
+  ]);
 });

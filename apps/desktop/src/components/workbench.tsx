@@ -1,15 +1,58 @@
 "use client";
 
-import { Button } from "@patina/ui";
+import type { ProjectView, VersionComparison } from "@patina/app-protocol";
+import { Button, Panel } from "@patina/ui";
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { ComparePanel } from "@/components/compare-panel.tsx";
+import { type ParametersApi, ParametersPanel } from "@/components/parameters-panel.tsx";
 import { RequirementsPanel } from "@/components/requirements-panel.tsx";
 import { type ReviewApi, ReviewPanel } from "@/components/review-panel.tsx";
 import { VersionsPanel } from "@/components/versions-panel.tsx";
+import { type LoadedPart, type Place, Viewer } from "@/components/viewer.tsx";
 import { type CoreState, Session } from "@/lib/session.ts";
 import { coreStatus, inWindow, openProject, restartCore, tauriBridge } from "@/lib/tauri.ts";
+import { decodeChunks, decodeStress, type Stress } from "@/lib/view.ts";
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const CLOSED: CoreState = { status: "closed" };
+
+/** The last part built, fetched in pieces from the core. */
+async function fetchPart(
+  session: Session,
+  version?: number,
+  stopped: () => boolean = () => false,
+): Promise<LoadedPart | { problem: string }> {
+  const mesh = await session.request("part.mesh", version === undefined ? {} : { version });
+  if ("problem" in mesh) return mesh;
+  const pieces = async (id: string, count: number) => {
+    const chunks: string[] = [];
+    for (let index = 0; index < count; index++) {
+      // A part that is no longer wanted isn't fetched further, so that it can't push out the one that is.
+      if (stopped()) throw new Error("The part is no longer wanted.");
+      chunks.push((await session.request("part.chunk", { id, index })).data);
+    }
+    return chunks;
+  };
+  const positions = decodeChunks(await pieces(mesh.id, mesh.chunks), mesh.triangles);
+  const stress: Stress[] = [];
+  for (const it of mesh.stress)
+    stress.push({
+      load: it.load,
+      highestMpa: it.highestMpa,
+      ...decodeStress(await pieces(it.id, it.chunks), mesh.triangles),
+    });
+  return {
+    positions,
+    box: { min: mesh.min, max: mesh.max },
+    cellMm: mesh.cellMm,
+    fullTriangles: mesh.fullTriangles,
+    stress,
+    ...(mesh.madeBy ? { madeBy: mesh.madeBy } : {}),
+  };
+}
+
+/** Changes whenever the core says something about the latest build or the versions, which is when the part may have. */
+const partKey = (view: ProjectView) => JSON.stringify([view.notes, view.versions[0]]);
 
 function OpenProject({ problem: shown }: { problem?: string }) {
   const [path, setPath] = useState("");
@@ -93,6 +136,45 @@ export function Workbench() {
     };
   }, [session]);
 
+  const [focus, setFocus] = useState<Place>();
+  const [side, setSide] = useState<"requirements" | "parameters">("requirements");
+  /** Two versions side by side, or a reason they can't be. */
+  const [compared, setCompared] = useState<VersionComparison>();
+  /** One stress range for both parts, while comparing, when the person locks it. */
+  const [range, setRange] = useState<[number, number]>();
+  const locked = useMemo(() => ({ range, lock: setRange }), [range]);
+  // Made once for each comparison, so that the viewers don't fetch their parts again on every change.
+  const loaders = useMemo(
+    () =>
+      new Map(
+        session && compared && "versions" in compared
+          ? compared.versions.flatMap((row) =>
+              row.version
+                ? [[row.version, (stopped: () => boolean) => fetchPart(session, row.version, stopped)] as const]
+                : [],
+            )
+          : [],
+      ),
+    [session, compared],
+  );
+  /** Counts the work that ended, each of which may have built the part again. */
+  const [builds, setBuilds] = useState(0);
+  const built = useCallback(() => setBuilds((it) => it + 1), []);
+  const loadPart = useMemo(
+    () => session && ((stopped: () => boolean) => fetchPart(session, undefined, stopped)),
+    [session],
+  );
+  const parameters: ParametersApi | undefined = useMemo(
+    () =>
+      session && {
+        read: () => session.request("parameters.read", {}),
+        start: (kind, values, note) =>
+          session.request("work.start", { kind, parameters: values, ...(note ? { note } : {}) }),
+        onWork: session.onWork,
+      },
+    [session],
+  );
+
   const review: ReviewApi | undefined = useMemo(
     () =>
       session && {
@@ -103,7 +185,7 @@ export function Workbench() {
     [session],
   );
 
-  if (!session || !review)
+  if (!session || !review || !loadPart || !parameters)
     return (
       <main className="p-6 text-sm text-ash">
         This page is Patina&apos;s desktop window. Open it with the Patina app, which starts the core beside it.
@@ -141,18 +223,92 @@ export function Workbench() {
         </p>
       ) : null}
       {view ? (
-        <main className="grid min-h-0 flex-1 grid-cols-1 gap-3 p-3 lg:grid-cols-[2fr_3fr]">
-          <div className="flex min-h-0 flex-col gap-3">
-            <RequirementsPanel
-              ready={ready}
-              view={view}
-              readFile={() => session.request("requirements.read", {})}
-              propose={(text, reason) => session.request("requirements.propose", { text, reason })}
+        <main className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-y-auto p-3 lg:grid-cols-[2fr_1fr] lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden">
+          <div className="flex min-h-0 flex-col gap-3 lg:overflow-y-auto [&>*]:shrink-0">
+            {compared && "versions" in compared ? (
+              <>
+                <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
+                  {[...loaders].map(([number, load]) => (
+                    <Viewer
+                      key={number}
+                      title={`Version ${number}`}
+                      load={load}
+                      version={`v${number}`}
+                      locked={locked}
+                    />
+                  ))}
+                </div>
+                <ComparePanel compared={compared} close={() => setCompared(undefined)} />
+              </>
+            ) : (
+              <Viewer
+                load={loadPart}
+                version={`${partKey(view)}|${builds}`}
+                focus={focus}
+                clearFocus={() => setFocus(undefined)}
+                locked={locked}
+              />
+            )}
+            {compared && "problem" in compared ? (
+              <p role="alert" className="text-sm text-amber">
+                {compared.problem}
+              </p>
+            ) : null}
+            <VersionsPanel
+              versions={view.versions}
+              open={(number) => session.request("version.detail", { number })}
+              compare={(from, to) =>
+                void session
+                  .request("version.compare", { from, to })
+                  .then(setCompared, (error) =>
+                    setCompared({ problem: error instanceof Error ? error.message : String(error) }),
+                  )
+              }
             />
           </div>
-          <div className="flex min-h-0 flex-col gap-3">
+          <div className="flex min-h-0 flex-col gap-3 lg:overflow-y-auto [&>*]:shrink-0">
+            <div role="tablist" aria-label="Side panel" className="flex gap-1">
+              {(["requirements", "parameters"] as const).map((tab) => (
+                <Button
+                  key={tab}
+                  role="tab"
+                  id={`tab-${tab}`}
+                  aria-selected={side === tab}
+                  aria-controls={`side-${tab}`}
+                  variant={side === tab ? "secondary" : "ghost"}
+                  onClick={() => setSide(tab)}
+                >
+                  {tab === "requirements" ? "Requirements" : "Parameters"}
+                </Button>
+              ))}
+            </div>
+            <div
+              id="side-requirements"
+              role="tabpanel"
+              aria-labelledby="tab-requirements"
+              hidden={side !== "requirements"}
+            >
+              <RequirementsPanel
+                ready={ready}
+                view={view}
+                readFile={() => session.request("requirements.read", {})}
+                propose={(text, reason) => session.request("requirements.propose", { text, reason })}
+                show={(row, places) => {
+                  const [worst] = places;
+                  if (!worst) return;
+                  // The place is on the latest part, so the comparison makes way for it.
+                  setCompared(undefined);
+                  setFocus({ ...worst, label: row.text });
+                }}
+              />
+            </div>
+            {/* Kept while hidden, so that values the person moved stay. */}
+            <div id="side-parameters" role="tabpanel" aria-labelledby="tab-parameters" hidden={side !== "parameters"}>
+              <Panel title="Parameters">
+                <ParametersPanel api={parameters} ready={ready} changed={`${partKey(view)}|${builds}`} built={built} />
+              </Panel>
+            </div>
             <ReviewPanel ready={ready} waiting={view.waiting} api={review} />
-            <VersionsPanel versions={view.versions} open={(number) => session.request("version.detail", { number })} />
           </div>
         </main>
       ) : (

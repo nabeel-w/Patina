@@ -8,7 +8,12 @@ import {
   type ProjectView,
   RequestFailed,
   type Result,
+  type WorkDone,
+  type WorkStage,
 } from "@patina/app-protocol";
+
+/** A stage of slow work, or its end, as the core said it. */
+export type WorkNotice = ({ method: "work.stage" } & WorkStage) | ({ method: "work.done" } & WorkDone);
 
 /**
  * What the native shell tells the window, as its "core" event. `generation` counts the projects opened: anything from
@@ -40,6 +45,7 @@ export class Session {
   #client: CoreClient | undefined;
   #generation = -1;
   readonly #listeners = new Set<(state: CoreState) => void>();
+  readonly #workListeners = new Set<(notice: WorkNotice) => void>();
   #listening: Promise<() => void> | undefined;
   #disconnected = false;
 
@@ -55,6 +61,12 @@ export class Session {
   subscribe = (listener: (state: CoreState) => void) => {
     this.#listeners.add(listener);
     return () => void this.#listeners.delete(listener);
+  };
+
+  /** What the core says about slow work the window started, until the returned function is called. */
+  onWork = (listener: (notice: WorkNotice) => void) => {
+    this.#workListeners.add(listener);
+    return () => void this.#workListeners.delete(listener);
   };
 
   /** Starts listening. If it was disconnected before the listener was ready, the listener is removed at once. */
@@ -135,6 +147,11 @@ export class Session {
       client.on("project.changed", (view) => {
         if (current() && this.#state.status === "ready") this.#set({ ...this.#state, view });
       });
+      for (const method of ["work.stage", "work.done"] as const)
+        client.on(method, (params) => {
+          if (!current()) return;
+          for (const listener of this.#workListeners) listener({ method, ...params } as WorkNotice);
+        });
       this.#set({ status: "ready", project: hello.project, name: hello.name, restarts, view: this.#view() });
       const view = await client.request("project.view", {});
       if (current() && this.#state.status === "ready") this.#set({ ...this.#state, view });
