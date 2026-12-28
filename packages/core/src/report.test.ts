@@ -138,7 +138,7 @@ test("lists every requirement with its result, method, voxel size, source and wh
   expect(text).toContain("| wind | load_face | 2 MPa into the surface | Not stated |");
   expect(text).toContain("| bolt_holes | x, y, z | Not stated |");
   expect(text).toContain("| youngs modulus | 110 GPa | As built | Data sheet, page 2 https\\://example.com/a_b.pdf |");
-  expect(text).toContain("The simulation is linear");
+  expect(text).toContain("The simulation of stress is linear");
   expect(text).toContain("The material is solid");
   expect(text).not.toContain("printed with z upwards"); // No check here depends on it.
   expect(text).toContain("The holes are 24 mm apart");
@@ -218,7 +218,7 @@ test("says where heat goes, and what a temperature takes for granted", async () 
 heat:
   - { region: chip, heat_flow: 15, unit: W, source: "The data sheet" }
   - { region: base, temperature: 20, unit: degC }
-  - { region: fins, convection: 25, unit: W/(m^2 K), fluid: 30, fluid_unit: degC }
+  - { region: fins, convection: 25, unit: W/(m^2*K), fluid: 30, fluid_unit: degC }
 requirements:
   - { check: max_temperature, max: 80, unit: degC }
 `;
