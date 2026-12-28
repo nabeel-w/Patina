@@ -85,6 +85,21 @@ public class LimitTests
         Assert.Contains(expected, error.Data.Log ?? "");
     }
 
+    // On Windows such a crash can wait for an answer that never comes. See Crashes.cs in Patina.Runner.
+    [Fact]
+    public async Task A_crash_on_another_thread_ends_by_the_time_limit()
+    {
+        await using var worker = await WorkerProcess.Start(unscreened: true);
+        await AssertWorks(worker);
+        worker.Limits = worker.Limits with { TimeSeconds = 5 };
+
+        var error = await worker.FailToBuild(Models.WithBuild(
+            "new System.Threading.Thread(() => Environment.FailFast(\"stop\")).Start(); System.Threading.Thread.Sleep(-1); return null;"));
+
+        Assert.Contains(error.Data!.Kind, new[] { FailureKind.Crashed, FailureKind.TimedOut });
+        await AssertWorks(worker);
+    }
+
     [Fact]
     public async Task A_program_that_leaves_the_group_is_still_stopped()
     {

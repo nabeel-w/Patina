@@ -37,14 +37,10 @@ use windows_sys::Win32::System::Com::CoTaskMemFree;
 use windows_sys::Win32::System::Console::{
     GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
 };
-use windows_sys::Win32::System::Diagnostics::Debug::{
-    SEM_FAILCRITICALERRORS, SEM_NOGPFAULTERRORBOX, SetErrorMode,
-};
 use windows_sys::Win32::System::JobObjects::{
-    CreateJobObjectW, JOB_OBJECT_LIMIT_ACTIVE_PROCESS, JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION,
-    JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_BASIC_UI_RESTRICTIONS,
-    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectBasicUIRestrictions,
-    JobObjectExtendedLimitInformation, SetInformationJobObject,
+    CreateJobObjectW, JOB_OBJECT_LIMIT_ACTIVE_PROCESS, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    JOBOBJECT_BASIC_UI_RESTRICTIONS, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+    JobObjectBasicUIRestrictions, JobObjectExtendedLimitInformation, SetInformationJobObject,
 };
 use windows_sys::Win32::System::StationsAndDesktops::{
     GetProcessWindowStation, GetThreadDesktop, GetUserObjectInformationW, UOI_FLAGS,
@@ -77,8 +73,6 @@ const WRITE: u32 = FILE_GENERIC_READ | FILE_GENERIC_WRITE | DELETE;
 
 /// The exit code of the program, or why it was not started.
 pub fn run(request: &Request) -> Result<u32, String> {
-    // SAFETY: only changes what happens after a crash. The program starts with the same setting.
-    unsafe { SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX) };
     let container = Container::new()?;
     let program_files = capability(PROGRAM_FILES)?;
 
@@ -636,16 +630,14 @@ fn environment(writable: &[PathBuf]) -> Vec<u16> {
 }
 
 /// Stops the program when this one ends, for any reason, and keeps it from starting others, the clipboard and the screen.
-/// A crash ends it at once. Otherwise Windows Server waits for its crash reporter, which can't start here.
 fn job() -> Result<HANDLE, String> {
     // SAFETY: each structure is plain numbers, and outlives the call that reads it. The job stays open until this
     // program ends.
     unsafe {
         let job = CreateJobObjectW(null(), null());
         let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
-        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-            | JOB_OBJECT_LIMIT_ACTIVE_PROCESS
-            | JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION;
+        limits.BasicLimitInformation.LimitFlags =
+            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_ACTIVE_PROCESS;
         limits.BasicLimitInformation.ActiveProcessLimit = 1;
         let screen = JOBOBJECT_BASIC_UI_RESTRICTIONS {
             UIRestrictionsClass: 0xFF,
