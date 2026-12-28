@@ -175,6 +175,13 @@ describe("the loop", () => {
     await agent.close();
   });
 
+  test("a pass says to save with the voxels it passed with, because larger ones may not settle it", async () => {
+    const { agent } = await start(scripted([reply("Confirm.", [check(0.1)])]), fakeCore([90]));
+    const stop = await agent.send("Make it under 100 g", live());
+    expect(stop).toMatchObject({ kind: "passed", message: expect.stringContaining('patina save --voxel 0.1"') });
+    await agent.close();
+  });
+
   test("a pass says what no check covers, so the user confirms it another way", async () => {
     const core = fakeCore([90]);
     core.notCovered = ["screw holes for M5"];

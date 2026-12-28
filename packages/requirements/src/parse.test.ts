@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { parse as parseYaml } from "yaml";
+import { FLAT_STRIP_DEFAULTS } from "./checks.ts";
 import { formatErrors, parseRequirements, type Requirements, type RequirementsError } from "./parse.ts";
 
 const valid = `# The example from docs/architecture.md, with units written out.
@@ -99,6 +101,34 @@ requirements:
     expect(stiffness?.min?.working).toBe(2000);
   });
 
+  test.each([
+    ["", 0.5, 2],
+    [", strip_mm: 0.3", 0.3, 2],
+    [", bridge_mm: 0", 0.5, 0],
+    [", strip_mm: 1, bridge_mm: 3", 1, 3],
+    [", strip_mm: 0", 0, 0], // No bridges either, so the default for them doesn't apply.
+    [", strip_mm: 0, bridge_mm: 0", 0, 0],
+  ])("the flat strips that an overhang check allows: '%s'", (widths, stripMm, bridgeMm) => {
+    const { requirements } = parsed(`requirements:\n  - { check: overhang_angle, min: 45, unit: deg${widths} }\n`);
+    expect(requirements[0]).toMatchObject({ stripMm, bridgeMm });
+  });
+
+  test("only an overhang check has flat strips", () => {
+    const [wall] = parsed("requirements:\n  - { check: min_wall, min: 1, unit: mm }\n").requirements;
+    expect(wall).not.toHaveProperty("stripMm");
+    expect(wall).not.toHaveProperty("bridgeMm");
+  });
+
+  test("the default widths are the ones that printing.yaml has a source for", async () => {
+    const file = new URL("../../../worker/src/Patina.Checks/Printing/printing.yaml", import.meta.url);
+    const { presets } = parseYaml(await Bun.file(file).text());
+    expect(presets.length).toBeGreaterThan(0);
+    for (const { overhang_width, bridge_width } of presets) {
+      expect(overhang_width).toMatchObject({ value: FLAT_STRIP_DEFAULTS.stripMm, unit: "mm" });
+      expect(bridge_width).toMatchObject({ value: FLAT_STRIP_DEFAULTS.bridgeMm, unit: "mm" });
+    }
+  });
+
   test("loads and supports are optional for geometry-only requirements", () => {
     const value = parsed("requirements:\n  - { check: min_gap, min: 0.8, unit: mm }\n");
     expect(value.loads).toEqual([]);
@@ -176,11 +206,26 @@ describe("errors point to the line and suggest a fix", () => {
     ["{ check: min_wall, min: 0, unit: mm }", "greater than zero"],
     ["{ check: min_wall, min: -1, unit: mm }", "greater than zero"],
     ["{ check: mass, max: 0, unit: g }", "greater than zero"],
-    ["{ check: overhang_angle, min: 95, unit: deg }", "from 0 to 90 deg"],
-    ["{ check: overhang_angle, min: 2, unit: rad }", "from 0 to 90 deg"],
+    ["{ check: overhang_angle, min: 0, unit: deg }", "over 0 deg"],
+    ["{ check: overhang_angle, min: 95, unit: deg }", "at most 90 deg"],
+    ["{ check: overhang_angle, min: 2, unit: rad }", "at most 90 deg"],
     ["{ check: size, max: [10, 0, 10], unit: mm }", "greater than zero"],
   ])("an impossible limit: %s", (requirement, reason) => {
     expect(only(`requirements:\n  - ${requirement}\n`).problem).toContain(reason);
+  });
+
+  test.each([
+    ["overhang_angle, min: 45, unit: deg, strip_mm: -1", "strip_mm", "can't be -1 mm wide", "from 0"],
+    ["overhang_angle, min: 45, unit: deg, bridge_mm: 1e40", "bridge_mm", "mm wide", "to 100"],
+    ["overhang_angle, min: 45, unit: deg, strip_mm: 0.3 mm", "strip_mm", '"0.3 mm" isn\'t', "always in mm"],
+    ["overhang_angle, min: 45, unit: deg, strip_mm: 0, bridge_mm: 1", "bridge_mm", "no bridges are", "Remove"],
+    ["min_wall, min: 1, unit: mm, strip_mm: 0.5", "strip_mm", "nothing to do with flat strips", 'Remove "strip_mm"'],
+    ["trapped_powder, bridge_mm: 2", "bridge_mm", "nothing to do with flat strips", 'Remove "bridge_mm"'],
+  ])("a flat strip that can't be used: %s", (requirement, key, problem, fix) => {
+    const error = only(`requirements:\n  - { check: ${requirement} }\n`);
+    expect(error.path).toBe(`requirements[0].${key}`);
+    expect(error.problem).toContain(problem);
+    expect(error.fix).toContain(fix);
   });
 
   test("a safety factor below 1 is impossible", () => {

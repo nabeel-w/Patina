@@ -35,7 +35,15 @@ export interface CheckDefinition {
    * be listed again for another size.
    */
   counted?: boolean;
+  /** Whether it lets short flat strips pass, up to `strip_mm` and `bridge_mm` wide. */
+  flatStrips?: boolean;
 }
+
+/**
+ * How wide a flat strip may be when the file doesn't say, in mm: held up at all, and held up on two opposite sides. Copied
+ * from worker/src/Patina.Checks/Printing/printing.yaml, which has their sources. A test compares them.
+ */
+export const FLAT_STRIP_DEFAULTS = { stripMm: 0.5, bridgeMm: 2 };
 
 const positive: Bound = { lowest: 0, lowestAllowed: false, reason: "it must be greater than zero" };
 
@@ -97,9 +105,15 @@ export const checks: Record<string, CheckDefinition> = {
     dimension: "angle",
     shape: "number",
     limits: ["min"],
-    bound: { lowest: 0, lowestAllowed: true, highest: 90, reason: "an angle to the build plate is from 0 to 90 deg" },
+    bound: {
+      lowest: 0,
+      lowestAllowed: false,
+      highest: 90,
+      reason: "the angle to the build plate must be over 0 deg, a level ceiling, and at most 90 deg, an upright wall",
+    },
     load: "none",
     region: false,
+    flatStrips: true,
   },
   trapped_powder: {
     description: "No empty space is sealed inside the part",

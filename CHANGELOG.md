@@ -37,7 +37,7 @@ Use only the headings you need, in this order:
 - Starter material list for AlSi10Mg, 316L, Ti-6Al-4V, PLA, PETG and PA12. Every value has a source and a condition, values without a trustworthy source are left out, and you can add your own (#26).
 - Preview images of a part from any angle, with section cuts and failed areas marked. They need no window or display (#28).
 - A check for undersides too flat to print without supports, with the angle, width and position of each. Narrow flat strips that are held up are allowed, 0.5 mm by default, and every result says how many. Bridges held up on two opposite sides are allowed up to 2 mm wide (#121). The build direction can be set. `patina check` doesn't run it yet (#24).
-- A check for sealed spaces that would trap powder, with the volume and position of each. `patina check` doesn't run it yet (#24).
+- A check for sealed spaces that would trap powder, with the volume and position of each (#24).
 - Suggested overhang and wall limits for metal powder bed printing, each with its source. You can add your own in a file (#24).
 - Models can use `GyroidBlock` for a box filled with a gyroid that lines up with its faces, has a rim and drain holes, and leaves no sealed pockets (#121).
 - Checks for the thinnest wall and the narrowest gap, with the width and position of each place that is too narrow. Ordinary corners don't count, and sharp edges where a lattice was cut are listed as inconclusive. (#23).
@@ -56,6 +56,7 @@ Use only the headings you need, in this order:
 - `patina check` builds a project's model and checks the part against `requirements.yaml`: mass, size, single body, minimum wall and minimum gap. Requirements that Patina can't check yet are listed and never count as passed. `patina save` keeps each result with the version, and now stops if `requirements.yaml` has a mistake (#112).
 - `patina check` can check that a part has its round through holes, with `through_holes`, a count and the smallest and largest diameter. It lists the size and position of each, but doesn't check where they are. A part that lost a screw hole now fails instead of passing (#145).
 - `patina check` and `patina save` build again with smaller voxels when that could settle an inconclusive result, up to twice and within the project's limits. The part that was checked is the part that is saved. With `--voxel` they use exactly that size (#122). The agent's `check` tool does the same, shows its progress, and gives a next step that fits why it stopped (#151).
+- `patina check` and `patina save` run the overhang and trapped powder checks. `strip_mm` and `bridge_mm` in `requirements.yaml` set how wide a flat strip may still be, 0.5 mm and 2 mm if you leave them out. An overhang limit of 0° is now refused, because every part would meet it (#135).
 - Release workflow that builds, checksums and publishes assets when a version is tagged.
 - `requirements.yaml` is read and validated, with the line and a suggested fix for each mistake, units converted in one place, and agent proposals kept apart until the user approves them (#19).
 - Ten bracket problems for the benchmark, from easy to hard, two of which can't be solved as stated. Every load, limit and material value has a source or a hand calculation (#41).

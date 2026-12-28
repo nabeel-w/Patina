@@ -1,6 +1,6 @@
 # Verification
 
-> **Status:** partly built. The [mass, size, single body, minimum wall, minimum gap and through hole](#level-1-geometry-and-printability) checks run with [`patina check`](#checking-a-part), and agents can run them over MCP with the `check` tool. The [overhang](#overhangs) and [trapped powder](#trapped-powder) checks are built as libraries that nothing calls yet. Agents can run the structural [formulas](#level-2-formulas) over MCP with `estimate`, as estimates that never pass a requirement. See [what works today](../README.md#what-works-today).
+> **Status:** partly built. The [mass, size, single body, minimum wall, minimum gap, through hole, overhang and trapped powder](#level-1-geometry-and-printability) checks run with [`patina check`](#checking-a-part), and agents can run them over MCP with the `check` tool. Agents can run the structural [formulas](#level-2-formulas) over MCP with `estimate`, as estimates that never pass a requirement. See [what works today](../README.md#what-works-today).
 
 This is the part of Patina that has to be right. Every check runs as ordinary, tested code, and every result says how it was obtained.
 
@@ -228,15 +228,24 @@ On a 100 mm gyroid with 0.25 mm voxels, which has no such holes, the search took
 
 ### Overhangs
 
-The limit is the smallest angle to the build plate that prints without supports: 0° is a level ceiling and 90° an upright wall. The part is built along +Z unless another direction is given. What stands on the plate is left out. Supports that are removed after printing are not modelled, so a part that relies on them fails.
+**Built**, as `overhang_angle`:
+
+```yaml
+- { check: overhang_angle, min: 45, unit: deg }
+- { check: overhang_angle, min: 45, unit: deg, strip_mm: 0.3, bridge_mm: 1 }   # stricter
+```
+
+The limit is the smallest angle to the build plate that prints without supports: 0° is a level ceiling and 90° an upright wall. The part is built along +Z. `requirements.yaml` has no other direction yet, so turn the model instead. What stands on the plate is left out. Supports that are removed after printing are not modelled, so a part that relies on them fails.
 
 Patina takes the angle from the distances around each triangle, not from the triangle itself, which can be 8° to 22° off on a curved surface. From distances, 98% of readings were within 2°. Undersides that are too flat and touch each other form a strip, and Patina measures how wide it is and how far it is from something that holds it up.
 
 To find what starts in mid-air, Patina looks for the lowest point of every underside, as printing layer by layer would. If the surface rises from there by half a voxel before it meets anything lower, that point starts in mid-air.
 
-**Narrow strips are allowed.** Voxels leave a small flat strip at the peak of every teardrop hole, and metal printers can bridge a short distance. A strip up to 0.5 mm wide passes by default, if it is held up. The result always says how many there were and how wide the widest was. The width is set beside the limit. With 0, no strip that is found ever passes, and a pass says how narrow a strip could have been missed. A strip that starts in mid-air never passes, however narrow.
+**Narrow strips are allowed.** Voxels leave a small flat strip at the peak of every teardrop hole, and metal printers can bridge a short distance. A strip up to 0.5 mm wide passes by default, if it is held up. The result always says how many there were and how wide the widest was. You can change the width with `strip_mm`, always in mm. With 0, no strip that is found ever passes, and a pass says how narrow a strip could have been missed. A strip that starts in mid-air never passes, however narrow.
 
-**Short bridges are allowed.** A flat strip held up on two opposite sides passes up to 2 mm wide by default, which is the longest unsupported distance that Protolabs recommends for bridges and for lattices. Patina looks at each point of the strip and walks along the surface in opposite directions. The point is on a bridge only if both walks reach a wall or a steep enough slope that holds it up, close enough together. Everything else keeps the 0.5 mm limit, so a ledge joined to a bridge still fails. What holds it up must be ahead of the walk, because a chamfer on the free end of a ledge is held up by the ledge behind it. With 0 for either limit, no bridges are allowed.
+**Short bridges are allowed.** A flat strip held up on two opposite sides passes up to 2 mm wide by default, which is the longest unsupported distance that Protolabs recommends for bridges and for lattices. Patina looks at each point of the strip and walks along the surface in opposite directions. The point is on a bridge only if both walks reach a wall or a steep enough slope that holds it up, close enough together. Everything else keeps the 0.5 mm limit, so a ledge joined to a bridge still fails. What holds it up must be ahead of the walk, because a chamfer on the free end of a ledge is held up by the ledge behind it. You can change the length with `bridge_mm`. With 0 for either limit, no bridges are allowed.
+
+**Only you can change these widths.** An agent can propose others, like any limit, and `patina review` marks wider as looser. Both defaults are advice for metal. We have no source for plastic, so they are the same for every material.
 
 | Result | When |
 | --- | --- |
@@ -288,7 +297,7 @@ The three barbs that passed were under 3 voxels long, and rounding had taken off
 
 **What it doesn't cover**
 
-- **Voxels over about 0.1 mm** often leave narrow strips inconclusive. With a 45° limit, teardrop holes with sides of 47° to 65° passed 11 of 11 times at 0.1 mm, 5 of 10 at 0.125 mm and 0 of 8 at 0.2 mm. With sides of exactly 45° it was 9 of 37 at 0.1 mm and none above, so use at least 50°.
+- **Voxels over about 0.1 mm** often leave narrow strips inconclusive. With a 45° limit, teardrop holes with sides of 47° to 65° passed 11 of 11 times at 0.1 mm, 5 of 10 at 0.125 mm and 0 of 8 at 0.2 mm. With sides of exactly 45° it was 9 of 37 at 0.1 mm and none above, so use at least 50°. `patina check` starts at 0.5 mm and halves twice, so it can stop at 0.125 mm with an inconclusive result that `--voxel 0.1` settles. This happened with a 6 mm teardrop hole with sides of 55°.
 - **Something smaller than about 3 voxels** may not be seen, even if it starts in mid-air.
 - **On a part turned to an odd angle,** a good teardrop hole can fail when rounding pinches its peak into a tube. This happened in 2 of about 1,700 holes. Try a slightly different voxel size. Also, edges can read up to about 7° too flat. A slope of up to about 52° can then be inconclusive at a 45° limit.
 - **A recess in the base** less than a third of a voxel deep counts as standing on the plate.
@@ -296,9 +305,11 @@ The three barbs that passed were under 3 voxels long, and rounding had taken off
 - **Most gyroid lattices still fail.** Their level strips are about 0.3 of a cell wide, so only cells of about 5 mm or less can pass. Gyroids are often printed without supports, but we have no source yet for how large a cell can be. A lattice whose own shape avoids level strips is an [open question](decisions.md#open).
 - **Heat, warping and the printer's own limits** aren't considered.
 
-On the 100 mm lattice above, at 0.25 mm voxels, the check took 23 s and memory reached 3.7 GB. Measured on one Windows x64 PC.
+On the 100 mm lattice above, at 0.25 mm voxels, the check took 23 s and memory reached 3.7 GB, measured on one Windows x64 PC. On one Apple Silicon Mac, `patina check` took 19 s without this check and 45 s with it, and the largest process went from 3.0 to 3.3 GB. That was one run of each.
 
 ### Trapped powder
+
+**Built**, as `trapped_powder`. It takes no limit.
 
 A closed surface that faces inwards encloses a space that nothing connects to the outside. This found the same voids as flooding the empty space from outside in all 386 parts we tried, and needs no extra memory.
 

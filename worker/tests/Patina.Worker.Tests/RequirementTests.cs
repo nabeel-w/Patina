@@ -34,16 +34,22 @@ public class RequirementTests
         }
         """;
 
-    private static Requirement Need(string check, double[]? min = null, double[]? max = null, string? load = null, string? region = null, int? count = null) =>
-        new() { Check = check, Min = min, Max = max, Load = load, Region = region, Count = count };
+    private static Requirement Need(string check, double[]? min = null, double[]? max = null, string? load = null, string? region = null, int? count = null,
+        double? strip = null, double? bridge = null) =>
+        new() { Check = check, Min = min, Max = max, Load = load, Region = region, Count = count, StripMm = strip, BridgeMm = bridge };
 
-    private static async Task<IReadOnlyList<RequirementResult>> Check(string source, params Requirement[] list)
+    private static Requirement Overhang(double degrees = 45, double strip = 0.5, double bridge = 2) =>
+        Need("overhang_angle", min: [degrees], strip: strip, bridge: bridge);
+
+    private static Task<IReadOnlyList<RequirementResult>> Check(string source, params Requirement[] list) => Check(source, 0.25, list);
+
+    private static async Task<IReadOnlyList<RequirementResult>> Check(string source, double voxelSizeMm, params Requirement[] list)
     {
         await using var worker = await WorkerProcess.Start();
         worker.Requirements = new() { Material = "alsi10mg-lpbf-as-built", List = list };
-        var result = await worker.Build(source, 0.25);
+        var result = await worker.Build(source, voxelSizeMm);
         Assert.Equal(list.Length, result.Checks.Count);
-        Assert.All(result.Checks, it => Assert.Equal(0.25, it.VoxelSizeMm));
+        Assert.All(result.Checks, it => Assert.Equal(voxelSizeMm, it.VoxelSizeMm));
         return result.Checks;
     }
 
@@ -128,7 +134,7 @@ public class RequirementTests
     public async Task What_can_not_be_checked_yet_is_listed_and_never_passes()
     {
         var checks = await Check(Boxes("0, 0, 0, 20, 20, 20"),
-            Need("safety_factor", min: [1], load: "shelf load"), Need("trapped_powder"), Need("min_wall", min: [2], region: "holes"),
+            Need("safety_factor", min: [1], load: "shelf load"), Need("deflection", max: [1], load: "shelf load"), Need("min_wall", min: [2], region: "holes"),
             Need("no_such_check"), Need("single_body"));
 
         Assert.Equal(
@@ -259,8 +265,65 @@ public class RequirementTests
         Assert.Matches(@"6 mm at \(0, 0, -?0(\.\d+)?\) mm\.$", checks[0].Explanation);
     }
 
+    [Theory]
+    [InlineData("overhang_angle", 45d, null, 2d)]
+    [InlineData("overhang_angle", 45d, 0.5, null)]
+    [InlineData("overhang_angle", 45d, -0.1, 2d)]
+    [InlineData("overhang_angle", 45d, 0.5, 1e40)]
+    [InlineData("overhang_angle", 45d, double.NaN, 2d)]
+    [InlineData("overhang_angle", 0d, 0.5, 2d)]
+    [InlineData("overhang_angle", 91d, 0.5, 2d)]
+    [InlineData("min_wall", 1d, 0.5, null)]
+    [InlineData("trapped_powder", null, null, 2d)]
+    public void Overhangs_need_an_angle_and_both_widths_and_nothing_else_takes_a_width(string check, double? min, double? strip, double? bridge) =>
+        Assert.Throws<BuildException>(() => RequirementChecks.EnsureValid(new()
+        {
+            List = [Need(check, min is { } limit ? [limit] : null, strip: strip, bridge: bridge)],
+        }));
+
+    [Fact]
+    public async Task Upright_walls_pass_and_a_shelf_fails_and_up_is_z()
+    {
+        var upright = await Check(Boxes("0, 0, 0, 6, 6, 6"), 0.2, Overhang());
+        // A shelf 4 mm out from a post. Standing on any side but the one along z, it would be fine.
+        var shelf = await Check(Boxes("0, 0, 0, 4, 4, 8", "0, 0, 6, 8, 4, 2"), 0.2, Overhang());
+        var onItsSide = await Check(Boxes("0, 0, 0, 8, 4, 4", "6, 0, 0, 2, 4, 8"), 0.2, Overhang());
+
+        Assert.Equal([Outcome.Pass, Outcome.Fail, Outcome.Pass], new[] { upright, shelf, onItsSide }.Select(it => Assert.Single(it).Outcome));
+        Assert.InRange(Assert.Single(shelf[0].Values), 0, 2);
+        Assert.Equal("deg", shelf[0].Unit);
+    }
+
+    // Two walls 1.5 mm apart with a roof across.
+    [Fact]
+    public async Task The_widths_that_the_user_allows_reach_the_overhang_check()
+    {
+        var checks = await Check(Boxes("0, 0, 0, 2, 4, 5", "3.5f, 0, 0, 2, 4, 5", "0, 0, 3, 5.5f, 4, 2"), 0.1,
+            Overhang(), Overhang(bridge: 1), Overhang(strip: 2, bridge: 0), Overhang(strip: 0, bridge: 0));
+
+        Assert.Equal([Outcome.Pass, Outcome.Fail, Outcome.Pass, Outcome.Fail], checks.Select(it => it.Outcome));
+        Assert.Contains("up to 0.5 mm wide", checks[0].Method);
+        Assert.Contains("up to 2 mm", checks[0].Method);
+        Assert.Equal(1, checks[1].Requirement.BridgeMm);
+    }
+
+    // A 10 mm box with walls of 2 mm, so 6 × 6 × 6 = 216 mm³ inside. The second has a 2 mm opening in one wall.
+    [Fact]
+    public async Task Sealed_powder_fails_and_an_opening_lets_it_out()
+    {
+        string[] sides = ["0, 0, 0, 10, 10, 2", "0, 0, 8, 10, 10, 2", "0, 0, 0, 2, 10, 10", "8, 0, 0, 2, 10, 10", "0, 0, 0, 10, 2, 10"];
+
+        var closed = Assert.Single(await Check(Boxes([.. sides, "0, 8, 0, 10, 2, 10"]), Need("trapped_powder")));
+        var open = Assert.Single(await Check(Boxes([.. sides, "0, 8, 0, 4, 2, 10", "6, 8, 0, 4, 2, 10"]), Need("trapped_powder")));
+
+        Assert.Equal(Outcome.Fail, closed.Outcome);
+        Assert.InRange(Assert.Single(closed.Values), 216 * 0.99, 216 * 1.01);
+        Assert.Equal("mm3", closed.Unit);
+        Assert.Equal(Outcome.Pass, open.Outcome);
+    }
+
     /// <summary>A part whose measurements look fine, but whose surface turns out to be damaged.</summary>
-    private sealed class Damaged(bool pieces) : IPart
+    private sealed class Damaged(bool pieces) : IPrintablePart
     {
         public float VoxelSizeMm => 0.2f;
         public PartSize Measure() => throw new NotSupportedException();
@@ -269,6 +332,8 @@ public class RequirementTests
         public IReadOnlyList<ThinPlace> FindThinWalls(double limitMm) => throw new PartException("The part is too large to search.");
         public IReadOnlyList<ThinPlace> FindNarrowGaps(double limitMm) => [];
         public IReadOnlyList<RoundHole> FindRoundHoles(double fromMm, double toMm) => [];
+        public IReadOnlyList<Geometry.Overhang> FindOverhangs(double limitDegrees, Vector3 up, double bridgeMm = 0) => throw new PartException("The part is too large to search.");
+        public IReadOnlyList<PartPiece> FindSealedVoids() => throw new PartException("The part is too large to search.");
         public void SaveStl(string path) => throw new NotSupportedException();
         public void Dispose() { }
     }
@@ -276,7 +341,8 @@ public class RequirementTests
     private static readonly Requirements Several = new()
     {
         Material = "alsi10mg-lpbf-as-built",
-        List = [Need("mass", max: [1]), Need("size", max: [20, 20, 20]), Need("min_wall", min: [1]), Need("min_gap", min: [1]), Need("deflection", max: [1], load: "a")],
+        List = [Need("mass", max: [1]), Need("size", max: [20, 20, 20]), Need("min_wall", min: [1]), Need("min_gap", min: [1]), Need("deflection", max: [1], load: "a"),
+            Overhang(), Need("trapped_powder")],
     };
 
     [Fact]
@@ -285,7 +351,7 @@ public class RequirementTests
         var checks = RequirementChecks.Run(new Damaged(pieces: true), new(1000, Vector3.Zero, new(10)), Several);
 
         Assert.Equal(
-            [Outcome.Inconclusive, Outcome.Inconclusive, Outcome.Inconclusive, Outcome.Inconclusive, Outcome.NotChecked], checks.Select(it => it.Outcome));
+            [Outcome.Inconclusive, Outcome.Inconclusive, Outcome.Inconclusive, Outcome.Inconclusive, Outcome.NotChecked, Outcome.Inconclusive, Outcome.Inconclusive], checks.Select(it => it.Outcome));
         Assert.Contains("inside out", checks[0].Explanation);
     }
 
@@ -295,7 +361,7 @@ public class RequirementTests
         var checks = RequirementChecks.Run(new Damaged(pieces: false), new(1000, Vector3.Zero, new(10)), Several);
 
         Assert.Equal(
-            [Outcome.Pass, Outcome.Pass, Outcome.Inconclusive, Outcome.Pass, Outcome.NotChecked], checks.Select(it => it.Outcome));
+            [Outcome.Pass, Outcome.Pass, Outcome.Inconclusive, Outcome.Pass, Outcome.NotChecked, Outcome.Inconclusive, Outcome.Inconclusive], checks.Select(it => it.Outcome));
         Assert.Contains("too large to search", checks[2].Explanation);
         Assert.Equal(0.2, checks[0].VoxelSizeMm);
     }
