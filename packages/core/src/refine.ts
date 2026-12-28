@@ -1,5 +1,6 @@
 // Decides whether a part has to be built again with smaller voxels before its checks can give an answer. See "When the
 // voxels are too large" in docs/verification.md.
+import type { Stopped } from "@patina/mcp";
 import type { BuildResult, FailureKind, RequirementResult } from "@patina/protocol";
 import { PatinaError } from "./worker.ts";
 
@@ -32,6 +33,15 @@ function whyItStopped(error: unknown): string | undefined {
 /** Such as a damaged surface, which leaves every check without an answer. */
 const nothingMeasured = (checks: RequirementResult[]) => checks.every((it) => it.method === "");
 
+/** What an agent can do about it. The message says the rest. */
+const REASONS: Partial<Record<FailureKind, Stopped["why"]>> = {
+  timed_out: "time",
+  out_of_memory: "memory",
+};
+
+/** Told about each rebuild. `stopped` is set when there won't be another, although a check asked for one. */
+export type Refine = (message: string, stopped?: Stopped) => void;
+
 const count = (number: number) => (number === 1 ? "1 result" : `${number} results`);
 
 /**
@@ -63,7 +73,7 @@ export async function buildUntilSure<T extends { result: BuildResult }>(
   options: {
     voxelSizeMm: number;
     timeSeconds: number;
-    say?: ((message: string) => void) | undefined;
+    say?: Refine | undefined;
     signal?: AbortSignal | undefined;
   },
   now: () => number = () => performance.now() / 1000,
@@ -78,15 +88,21 @@ export async function buildUntilSure<T extends { result: BuildResult }>(
     const { checks } = built.result;
     const next = nextVoxelSize(checks, size);
     if (next === undefined) return built;
-    const stop = (why: string) =>
-      say(`Patina has no results for ${next} mm voxels. ${why} These results are for ${size} mm voxels.`);
+    const stop = (message: string, why: Stopped["why"]) =>
+      say(`Patina has no results for ${next} mm voxels. ${message} These results are for ${size} mm voxels.`, {
+        why,
+        voxelSizeMm: next,
+      });
     if (rebuilds === MOST_REBUILDS) {
-      stop(`It has already built the part ${rebuilds + 1} times. Choose that voxel size yourself to go further.`);
+      stop(
+        `It has already built the part ${rebuilds + 1} times. Choose that voxel size yourself to go further.`,
+        "rebuilds",
+      );
       return built;
     }
     const left = timeSeconds - (now() - started);
     if (left < LEAST_SECONDS) {
-      stop(STOPS.timed_out ?? "");
+      stop(STOPS.timed_out ?? "", "time");
       return built;
     }
     const unsure = checks.filter((it) => it.outcome === "inconclusive" && it.finerVoxelSizeMm !== undefined).length;
@@ -94,7 +110,7 @@ export async function buildUntilSure<T extends { result: BuildResult }>(
     try {
       const finer = await build(next, left);
       if (nothingMeasured(finer.result.checks)) {
-        stop(`Nothing could be measured on that part. ${finer.result.checks[0]?.explanation ?? ""}`);
+        stop(`Nothing could be measured on that part. ${finer.result.checks[0]?.explanation ?? ""}`, "failed");
         return built;
       }
       built = finer;
@@ -102,7 +118,8 @@ export async function buildUntilSure<T extends { result: BuildResult }>(
     } catch (error) {
       const why = signal?.aborted ? undefined : whyItStopped(error);
       if (!why) throw error;
-      stop(why);
+      const kind = error instanceof PatinaError ? error.details?.kind : undefined;
+      stop(why, (kind && REASONS[kind]) ?? "failed");
       return built;
     }
   }

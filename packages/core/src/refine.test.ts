@@ -157,6 +157,30 @@ test("keeps the last finished part when the worker dies or the disk is full, and
   await expect(stops(new Untrusted({ message: "A mistake in Patina." }))).rejects.toThrow("A mistake");
 });
 
+test("says why it stopped in a form that code can use", async () => {
+  const stops = async (kind: FailureKind | undefined, limit = 120) => {
+    let clock = 0;
+    let stopped: unknown;
+    const build = async (size: number) => {
+      clock += 10;
+      if (kind && size < 0.5) throw new PatinaError({ message: "It stopped.", data: { kind } });
+      return { result: { voxelSizeMm: size, checks: [found("inconclusive", size / 2)] } as BuildResult };
+    };
+    const say = (_: string, why?: unknown) => {
+      stopped = why;
+    };
+    await buildUntilSure(build, { voxelSizeMm: 0.5, timeSeconds: limit, say }, () => clock);
+    return stopped;
+  };
+  expect(await stops(undefined)).toEqual({ why: "rebuilds", voxelSizeMm: 0.0625 });
+  expect(await stops(undefined, 10)).toEqual({ why: "time", voxelSizeMm: 0.25 });
+  expect(await stops("timed_out")).toEqual({ why: "time", voxelSizeMm: 0.25 });
+  expect(await stops("out_of_memory")).toEqual({ why: "memory", voxelSizeMm: 0.25 });
+  // The worker's message says whether it is the memory limit or [MaxSize].
+  expect(await stops("too_large")).toEqual({ why: "failed", voxelSizeMm: 0.25 });
+  expect(await stops("crashed")).toEqual({ why: "failed", voxelSizeMm: 0.25 });
+});
+
 test("cancelling, or a problem with Patina itself, is never hidden", async () => {
   await expect(failing("cancelled")).rejects.toThrow("It stopped.");
   await expect(failing("sandbox_unavailable")).rejects.toThrow("It stopped.");

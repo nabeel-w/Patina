@@ -65,19 +65,34 @@ export interface Core {
   compare(from: number, to: number): Promise<string>;
   /**
    * Builds the project's current model and checks it against the approved requirements.yaml. The worker decides
-   * every outcome. Throws only for a mistake in Patina itself.
+   * every outcome. It may build again with smaller voxels, which starts the stages again. Throws only for a mistake in Patina itself.
    */
-  check(request: BuildRequest, onStage: (stage: Stage) => void, signal: AbortSignal): Promise<Checked | BuildFailed>;
+  check(
+    request: BuildRequest,
+    onStage: (stage: Stage, voxelSizeMm: number) => void,
+    signal: AbortSignal,
+  ): Promise<Checked | BuildFailed>;
   /** Runs a formula, or lists them all when `formula` is undefined. */
   estimate(formula: string | undefined, inputs: Record<string, number>): Promise<Estimated | Refused>;
   /** Draws the part from the latest build. */
   render(request: RenderRequest, signal: AbortSignal): Promise<Rendered | Refused>;
 }
 
+/** Why Patina didn't build with a smaller voxel size that a check asked for. */
+export type Stopped = {
+  /** "rebuilds" means that it had already built as often as it does by itself, and nothing went wrong. */
+  why: "rebuilds" | "time" | "memory" | "failed";
+  voxelSizeMm: number;
+};
+
 /** What the worker found, already written out. Only "pass" in `outcomes` means a requirement is met. */
 export type Checked = {
   ok: true;
+  /** Of the part these results are about, which can be smaller than what was asked for. */
   voxelSizeMm: number;
+  /** What Patina says about building again with smaller voxels. Empty if it built once. */
+  notes: string[];
+  stopped?: Stopped | undefined;
   /** One entry per requirement, with its outcome, values and what to do. */
   described: string;
   summary: string;
@@ -402,7 +417,9 @@ export function createServer({ project, core }: ServerOptions): McpServer {
       description:
         "Builds the model and checks the part against the approved requirements.yaml: each requirement passes, fails, " +
         "is inconclusive, or isn't checked yet because Patina has no check for it. Patina's code decides every " +
-        'outcome. Uses params.json, with "parameters" overriding it for this check only. Reports progress, and stops ' +
+        "outcome. voxelSizeMm, 0.5 by default, is where it starts: if a result needs smaller voxels, it builds again by " +
+        "itself, at most twice, and the reply says which size the results are for. " +
+        'Uses params.json, with "parameters" overriding it for this check only. Reports progress, and stops ' +
         "if cancelled. It doesn't save or mark a version.",
       inputSchema: z.object({
         voxelSizeMm: z.number().positive().max(100).optional(),
@@ -602,18 +619,25 @@ function describePart(part: DrawnPart | undefined): string {
 const formatNumber = (value: number) => String(Number(value.toPrecision(4)));
 
 /** Sends a progress notification for each stage, when the client asked for them. */
-function progress(context: ServerContext): (stage: Stage) => void {
+function progress(context: ServerContext): (stage: Stage, voxelSizeMm?: number) => void {
   const token = context.mcpReq._meta?.progressToken;
   const order: Stage[] = ["compile", "build", "measure"];
-  return (stage) => {
+  // MCP allows progress only to go up, so the stages of a second build count on from the first.
+  let before = 0;
+  let last = -1;
+  return (stage, voxelSizeMm) => {
+    const index = order.indexOf(stage);
+    if (index <= last) before += order.length;
+    last = index;
     if (token === undefined) return;
+    const again = before > 0 && voxelSizeMm !== undefined ? ` again with ${voxelSizeMm} mm voxels` : "";
     const notification = {
       method: "notifications/progress" as const,
       params: {
         progressToken: token,
-        progress: order.indexOf(stage),
-        total: order.length,
-        message: `${STAGES[stage]}…`,
+        progress: before + index,
+        total: before + order.length,
+        message: `${STAGES[stage]}${again}…`,
       },
     };
     // Progress is a courtesy. A failed notification mustn't stop the build.
@@ -632,8 +656,35 @@ function blamedSavedValues(message: string, saved: ParameterValues, overrides: P
   return Object.fromEntries(Object.entries(saved).filter(([name]) => !Object.hasOwn(overrides, name) && named(name)));
 }
 
+/** Patina has already tried the smaller voxels that could settle it, so this must not send the agent round again. */
+function nextWhenInconclusive(stopped: Stopped | undefined): string {
+  if (!stopped)
+    return (
+      "Next: do what the explanation of each inconclusive result says. Smaller voxels wouldn't settle it, so don't " +
+      "check again until something has changed."
+    );
+  const clear = "change the model so that the part is clearly on one side of the limit";
+  const size = `voxelSizeMm ${stopped.voxelSizeMm}`;
+  switch (stopped.why) {
+    case "rebuilds":
+      return `Next: ${clear}, or check again with ${size}, which is slower.`;
+    case "time":
+      return (
+        `Next: ${clear}. Or check once with ${size}, which then has the whole time limit to itself. If that runs out ` +
+        "too, ask the user whether to raise the limit in patina.yaml."
+      );
+    case "memory":
+      return (
+        `Next: ${clear}, or ask the user whether to raise the memory limit in patina.yaml. Don't check again with ` +
+        `${size} before that, because it would fail the same way.`
+      );
+    case "failed":
+      return `Next: look at why the build with ${size} went wrong, as it says above, and correct that. Or ${clear}. Ask the user before you change a limit in patina.yaml.`;
+  }
+}
+
 function describeCheck(result: Checked): CallToolResult {
-  const lines = [result.described, "", result.summary];
+  const lines = [result.described, "", result.summary, ...result.notes];
   lines.push(`This is about the part built with ${result.voxelSizeMm} mm voxels, and no other.`);
   if (result.log.trim()) lines.push("The model printed:", result.log.trimEnd());
   const has = (outcome: Checked["outcomes"][number]) => result.outcomes.includes(outcome);
@@ -649,16 +700,13 @@ function describeCheck(result: Checked): CallToolResult {
     );
   else if (passed)
     lines.push(
-      `Next: this saves nothing. Ask the user to save this version with "patina save --voxel ${FINE_VOXEL_MM}". Patina decides then whether the version passed.`,
+      `Next: this saves nothing. Ask the user to save this version with "patina save --voxel ${result.voxelSizeMm}". Patina decides then whether the version passed.`,
     );
   else if (has("fail"))
     lines.push(
       `Next: change the model or parameters to fix what failed, using the numbers above, then check again.${unchecked}`,
     );
-  else if (has("inconclusive"))
-    lines.push(
-      `Next: check again with smaller voxels, as the explanation says, or change the model so the result is clear.${unchecked}`,
-    );
+  else if (has("inconclusive")) lines.push(`${nextWhenInconclusive(result.stopped)}${unchecked}`);
   else if (has("not_checked"))
     lines.push("Next: tell the user which requirements Patina can't check yet. They need another way to confirm them.");
   else lines.push("Next: there was nothing to check. Ask the user what the part has to meet.");

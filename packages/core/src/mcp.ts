@@ -6,7 +6,7 @@ import { copyFile, lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { type Core, createServer, type DrawnPart, serveStdio } from "@patina/mcp";
+import { type Core, createServer, type DrawnPart, type Stopped, serveStdio } from "@patina/mcp";
 import type { BuildResult } from "@patina/protocol";
 import { RequirementsStore } from "@patina/requirements";
 import { z } from "zod";
@@ -204,19 +204,22 @@ export function projectCore(
       try {
         modelPath = (await versions.currentModel()).path;
         const notes: string[] = [];
+        let stopped: Stopped | undefined;
         const result = await versions.check(
           {
             voxelSizeMm,
             parameters,
             signal,
-            refine: (message) => notes.push(message),
+            refine: (message, why) => {
+              notes.push(message);
+              stopped = why;
+            },
             // So that render shows the part that was checked, which isn't always the last one built.
             keep: async (part, code) => {
               if (!signal.aborted) await keepLastBuild(project, part, code, "check");
             },
           },
-          // Progress may only go up, so a second build can't report its stages from the start again.
-          (params) => build(params, signal, notes.length ? () => {} : onStage),
+          (params) => build(params, signal, (stage) => onStage(stage, params.voxelSizeMm)),
         );
         if (signal.aborted) throw new PatinaError({ message: "The check was cancelled." });
         // The file may have changed after it was found approved. Only the text that was checked counts.
@@ -227,7 +230,9 @@ export function projectCore(
           ok: true,
           voxelSizeMm: result.voxelSizeMm,
           described: describeResults(result.checks),
-          summary: [summarise(result.checks), ...notes].join("\n"),
+          summary: summarise(result.checks),
+          notes,
+          stopped,
           outcomes: result.checks.map((it) => it.outcome),
           log: result.log,
         };

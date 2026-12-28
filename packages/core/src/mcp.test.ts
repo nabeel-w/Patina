@@ -298,13 +298,36 @@ describe("checks for the MCP tools", () => {
           : { ...about, outcome: "pass" as const };
       return { ...built, result: { ...built.result, voxelSizeMm, checks: [result] } };
     };
-    const stages: Stage[] = [];
-    const result = await projectCore(folder, checking).check(request, (it) => stages.push(it), live());
-    expect(result).toMatchObject({ ok: true, voxelSizeMm: 0.25, outcomes: ["pass"] });
-    expect(stages).toEqual(["compile", "build", "measure"]); // MCP allows progress only to go up.
+    const stages: string[] = [];
+    const onStage = (stage: Stage, voxelSizeMm: number) => void stages.push(`${stage} ${voxelSizeMm}`);
+    const result = await projectCore(folder, checking).check(request, onStage, live());
+    expect(result).toMatchObject({ ok: true, voxelSizeMm: 0.25, outcomes: ["pass"], stopped: undefined });
+    const each = ["compile", "build", "measure"];
+    expect(stages).toEqual([...each.map((it) => `${it} 0.5`), ...each.map((it) => `${it} 0.25`)]);
     if (!result.ok) throw new Error(result.message);
-    expect(result.summary).toContain("Building again with 0.25 mm voxels");
+    expect(result.notes).toEqual([expect.stringContaining("Building again with 0.25 mm voxels")]);
     expect(JSON.parse(await readFile(join(folder, LAST_BUILD_INFO), "utf8"))).toMatchObject({ voxelSizeMm: 0.25 });
+  });
+
+  test("check says why it stopped, and keeps the part its results are about", async () => {
+    await approved(`material: pla-fdm\n${mass}`);
+    const checking: typeof runBuild = async (params, signal, onStage) => {
+      const { voxelSizeMm } = params;
+      if (voxelSizeMm < 0.5) throw new PatinaError({ message: "Too much.", data: { kind: "out_of_memory" } });
+      const built = await fakeBuild()(params, signal, onStage);
+      const [requirement = { check: "mass" }] = params.requirements?.list ?? [];
+      const about = { requirement, values: [], unit: "", explanation: "", method: "measured", voxelSizeMm };
+      const checks = [{ ...about, outcome: "inconclusive" as const, finerVoxelSizeMm: 0.25 }];
+      return { ...built, result: { ...built.result, voxelSizeMm, checks } };
+    };
+    const result = await projectCore(folder, checking).check(request, () => {}, live());
+    expect(result).toMatchObject({
+      ok: true,
+      voxelSizeMm: 0.5,
+      outcomes: ["inconclusive"],
+      stopped: { why: "memory", voxelSizeMm: 0.25 },
+    });
+    expect(JSON.parse(await readFile(join(folder, LAST_BUILD_INFO), "utf8"))).toMatchObject({ voxelSizeMm: 0.5 });
   });
 
   test("check says there is nothing to check without requirements, as a requirements problem", async () => {

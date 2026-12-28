@@ -15,6 +15,7 @@ export type {
   RenderView,
   ServerOptions,
   Stage,
+  Stopped,
 } from "./server.ts";
 export { createServer, materialIds, VIEWS } from "./server.ts";
 export { serveStdio } from "./stdio.ts";
