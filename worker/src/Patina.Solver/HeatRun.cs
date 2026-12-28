@@ -79,9 +79,9 @@ internal sealed class HeatRun : ConjugateGradients
     public double FluidWatts() =>
         _problem.Exchanges.Sum(it => it.WattsPerKelvin * (it.FluidCelsius - _zero - Answer[Mesh.Find(it.Node)]));
 
-    protected override double Inverse(int node) => 1 / (Mesh.Around[node] * 4 * _scale + _exchange[node]);
+    protected override double Inverse(int node) => 1 / ((Mesh.Around[node] / (double)VoxelGrid.Full * 4 * _scale) + _exchange[node]);
 
-    protected override double RowSize(int node) => Mesh.Around[node] * 8 * _scale + _exchange[node];
+    protected override double RowSize(int node) => (Mesh.Around[node] / (double)VoxelGrid.Full * 8 * _scale) + _exchange[node];
 
     protected override void AddLoads(double[] sum)
     {
@@ -120,16 +120,17 @@ internal sealed class HeatRun : ConjugateGradients
             var (i, j, k, l) = (edges[0], edges[1], edges[2], edges[3]);
             var (a, b, c, d) = (numbers[i], numbers[j], numbers[k], numbers[l]);
             var (e, f, g, h) = (numbers[i + 1], numbers[j + 1], numbers[k + 1], numbers[l + 1]);
+            var scale = Mesh.Fill[element] / (double)VoxelGrid.Full * _scale;
             var all = a + b + c + d + e + f + g + h;
             // 4 of its own, less all others but the three along an edge.
-            product[i] += _scale * (5 * a + (b + c + e) - all);
-            product[j] += _scale * (5 * b + (a + d + f) - all);
-            product[k] += _scale * (5 * c + (a + d + g) - all);
-            product[l] += _scale * (5 * d + (b + c + h) - all);
-            product[i + 1] += _scale * (5 * e + (f + g + a) - all);
-            product[j + 1] += _scale * (5 * f + (e + h + b) - all);
-            product[k + 1] += _scale * (5 * g + (e + h + c) - all);
-            product[l + 1] += _scale * (5 * h + (f + g + d) - all);
+            product[i] += scale * (5 * a + (b + c + e) - all);
+            product[j] += scale * (5 * b + (a + d + f) - all);
+            product[k] += scale * (5 * c + (a + d + g) - all);
+            product[l] += scale * (5 * d + (b + c + h) - all);
+            product[i + 1] += scale * (5 * e + (f + g + a) - all);
+            product[j + 1] += scale * (5 * f + (e + h + b) - all);
+            product[k + 1] += scale * (5 * g + (e + h + c) - all);
+            product[l + 1] += scale * (5 * h + (f + g + d) - all);
         }
     }
 

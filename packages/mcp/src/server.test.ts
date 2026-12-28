@@ -1320,6 +1320,25 @@ describe("check", () => {
     expect((await call("check", { voxelSizeMm: 0.125 })).text).not.toContain("with voxelSizeMm 0.03, which");
   });
 
+  test("a simulated check never sends an agent back to a model that is finished", async () => {
+    const outcomes: Checked["outcomes"] = ["pass", "inconclusive"];
+    core.checkResult = async () => ({ ...CHECKED, outcomes, unconfirmed: ["safety_factor"] });
+    const { text } = await call("check");
+    expect(text).toContain("tell the user that Patina can't confirm safety_factor yet");
+    expect(text).toContain("Don't change the model or the voxel size only to settle this");
+    expect(text).not.toContain("Smaller voxels");
+    expect(text).not.toContain("saves nothing");
+    // Another inconclusive result still has to be dealt with.
+    core.checkResult = async () => ({
+      ...CHECKED,
+      outcomes: [...outcomes, "inconclusive"],
+      unconfirmed: ["deflection"],
+    });
+    const mixed = (await call("check")).text;
+    expect(mixed).toContain("do what the explanation of each inconclusive result says");
+    expect(mixed).toContain("Patina can't confirm deflection yet");
+  });
+
   test("doesn't suggest smaller voxels when they can't settle the result, as for a sharp edge", async () => {
     core.checkResult = async () => ({ ...CHECKED, outcomes: ["inconclusive", "not_checked"] });
     const { text } = await call("check");

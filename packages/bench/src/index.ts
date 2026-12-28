@@ -32,4 +32,4 @@ export {
   type Task,
   type Worked,
 } from "./run.ts";
-export { countTries, describeTry, scoreTry } from "./score.ts";
+export { countTries, describeTry, isUnchecked, scoreTry } from "./score.ts";

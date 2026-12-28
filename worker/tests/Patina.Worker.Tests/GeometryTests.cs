@@ -193,7 +193,7 @@ public sealed class GeometryTests : IDisposable
             };
         }));
 
-        var walls = part.FindThinWalls(1.5);
+        var walls = part.FindThinWalls(1.5, TestContext.Current.CancellationToken);
 
         if (exactMm == 0)
         {
@@ -226,9 +226,9 @@ public sealed class GeometryTests : IDisposable
             });
         }));
 
-        var gaps = part.FindNarrowGaps(1.5);
+        var gaps = part.FindNarrowGaps(1.5, TestContext.Current.CancellationToken);
 
-        Assert.Empty(part.FindThinWalls(1.5));
+        Assert.Empty(part.FindThinWalls(1.5, TestContext.Current.CancellationToken));
         if (exactMm == 0)
             Assert.Empty(gaps);
         else
@@ -249,7 +249,7 @@ public sealed class GeometryTests : IDisposable
             return Math.Max(rim ? Math.Min(lattice, -InBox(p, 14, 14, 14)) : lattice, InBox(p, 18, 18, 18));
         }));
 
-        var walls = part.FindThinWalls(1.2);
+        var walls = part.FindThinWalls(1.2, TestContext.Current.CancellationToken);
 
         Assert.Equal(rim, walls.Count == 0);
         Assert.All(walls, wall => Assert.InRange(wall.NarrowMm / wall.WideMm, 0, 0.7));
@@ -264,9 +264,9 @@ public sealed class GeometryTests : IDisposable
             return Math.Max(InBox(p, 20, 20, 1.4f), -InBox(p - new Vector3(3, 3, 1.2f), 6, 6, 2.8f));
         }));
 
-        Assert.InRange(Assert.Single(part.FindThinWalls(1.5)).TypicalMm, 1.35, 1.42);
-        Assert.InRange(Assert.Single(part.FindThinWalls(1.3)).TypicalMm, 0.45, 0.52);
-        Assert.InRange(Assert.Single(part.FindThinWalls(1.5)).TypicalMm, 1.35, 1.42);
+        Assert.InRange(Assert.Single(part.FindThinWalls(1.5, TestContext.Current.CancellationToken)).TypicalMm, 1.35, 1.42);
+        Assert.InRange(Assert.Single(part.FindThinWalls(1.3, TestContext.Current.CancellationToken)).TypicalMm, 0.45, 0.52);
+        Assert.InRange(Assert.Single(part.FindThinWalls(1.5, TestContext.Current.CancellationToken)).TypicalMm, 1.35, 1.42);
     }
 
     [Theory]
@@ -282,7 +282,7 @@ public sealed class GeometryTests : IDisposable
             return Math.Max(Math.Abs(p.Y) * cos + (p.X - 6) * sin, Math.Max(-p.X - 6, Math.Abs(p.Z) - 6));
         }));
 
-        var walls = part.FindThinWalls(1.5);
+        var walls = part.FindThinWalls(1.5, TestContext.Current.CancellationToken);
 
         Assert.Equal(isFound, walls.Count > 0);
         Assert.All(walls, wall => Assert.Equal(isParallel, wall.IsParallel));
@@ -297,11 +297,11 @@ public sealed class GeometryTests : IDisposable
             return InBox(p with { Z = Math.Abs(p.Z) - 1 }, 14, 14, 0.8f);
         }));
 
-        var walls = part.FindThinWalls(1.5);
+        var walls = part.FindThinWalls(1.5, TestContext.Current.CancellationToken);
 
         Assert.Equal(2, walls.Count);
         Assert.All(walls, wall => Assert.InRange(wall.TypicalMm, 0.75, 0.82));
-        Assert.InRange(Assert.Single(part.FindNarrowGaps(1.5)).TypicalMm, 1.15, 1.22);
+        Assert.InRange(Assert.Single(part.FindNarrowGaps(1.5, TestContext.Current.CancellationToken)).TypicalMm, 1.15, 1.22);
     }
 
     [Fact]
@@ -309,8 +309,8 @@ public sealed class GeometryTests : IDisposable
     {
         using var part = Reopen(0.5f, library => Box(library, new Vector3(6)));
 
-        Assert.InRange(Assert.Single(part.FindThinWalls(1e30)).TypicalMm, 5.9, 6.1);
-        Assert.Empty(part.FindNarrowGaps(1e30));
+        Assert.InRange(Assert.Single(part.FindThinWalls(1e30, TestContext.Current.CancellationToken)).TypicalMm, 5.9, 6.1);
+        Assert.Empty(part.FindNarrowGaps(1e30, TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -321,7 +321,7 @@ public sealed class GeometryTests : IDisposable
             new Implicit(p => p.X < 8 ? InBox(p, 8, 8, 8) : -InBox(p - new Vector3(14, 0, 0), 6, 6, 0.8f)),
             new BBox3(new Vector3(-6), new Vector3(20, 6, 6))));
 
-        Assert.Contains("inside out", Assert.Throws<PartException>(() => part.FindThinWalls(1.5)).Message);
+        Assert.Contains("inside out", Assert.Throws<PartException>(() => part.FindThinWalls(1.5, TestContext.Current.CancellationToken)).Message);
     }
 
     // A block that stands on the plate, with something at its side. The part and the build direction are turned together. The
@@ -564,8 +564,8 @@ public sealed class GeometryTests : IDisposable
     {
         using var part = Reopen(0.5f, library => Shape(library, 8, p => p.Z));
 
-        Assert.Contains("has holes", Assert.Throws<PartException>(() => part.FindThinWalls(1)).Message);
-        Assert.Throws<ArgumentOutOfRangeException>(() => part.FindNarrowGaps(double.NaN));
+        Assert.Contains("has holes", Assert.Throws<PartException>(() => part.FindThinWalls(1, TestContext.Current.CancellationToken)).Message);
+        Assert.Throws<ArgumentOutOfRangeException>(() => part.FindNarrowGaps(double.NaN, TestContext.Current.CancellationToken));
     }
 
     [Fact]

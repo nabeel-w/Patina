@@ -1,10 +1,11 @@
 // Counts what happened in a run. Everything comes from what Patina measured, never from what an agent said.
+import { isSimulated } from "@patina/requirements";
 import { countedTries, isCutShort, type Run, type Try } from "./record.ts";
 
 export type Scored = {
   /** Every requirement passed, by the rule that passes a saved version. */
   solved: boolean;
-  /** Every requirement that Patina can check passed. Also true for a solved one. */
+  /** Every requirement that Patina can decide passed. Also true for a solved one. */
   passedChecked: boolean;
   /** A pass that a finer build overturned, or that a hand check says can't be. */
   falsePass: boolean;
@@ -80,11 +81,13 @@ export function countTries(run: Run, tries: Try[], problems: string[]): Counts {
   };
 }
 
-/** The requirements that no try could have checked, such as safety_factor. */
+/** Whether Patina can't decide this requirement yet, whatever the part is like. A simulated one shows a number, but no more. */
+export const isUnchecked = ({ outcome, requirement }: { outcome: string; requirement: { check: string } }): boolean =>
+  outcome === "not_checked" || (outcome === "inconclusive" && isSimulated(requirement.check));
+
+/** The requirements that no try could have met, such as safety_factor. */
 export function uncheckedIn(tries: Try[]): string[] {
-  const names = tries.flatMap(({ judged }) =>
-    judged?.kind === "built" ? judged.checks.filter((it) => it.outcome === "not_checked") : [],
-  );
+  const names = tries.flatMap(({ judged }) => (judged?.kind === "built" ? judged.checks.filter(isUnchecked) : []));
   return [...new Set(names.map((it) => it.requirement.check))].sort();
 }
 

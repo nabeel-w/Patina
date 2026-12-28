@@ -13,7 +13,6 @@ internal sealed class StressRun : ConjugateGradients
 
     private readonly StressProblem _problem;
     private readonly double[] _stiffness;
-    private readonly double[] _inverse = new double[9]; // 1 / the diagonal, for a node with that many elements around it.
     private readonly double _row;
 
     public StressRun(StressProblem problem, ElementMesh mesh, BrickElement element, SolverOptions options, CancellationToken cancel)
@@ -22,8 +21,6 @@ internal sealed class StressRun : ConjugateGradients
         _problem = problem;
         var scale = problem.Material.YoungsModulusMPa * problem.Part.SizeMm;
         _stiffness = [.. element.Stiffness.Select(it => it * scale)];
-        for (var around = 1; around <= 8; around++)
-            _inverse[around] = 1 / (around * _stiffness[0]); // The diagonal of a cube is the same number 24 times.
         _row = _stiffness.Take(BrickElement.Size).Sum(Math.Abs);
         foreach (var support in problem.Supports)
             Hold(support);
@@ -45,9 +42,9 @@ internal sealed class StressRun : ConjugateGradients
         return new Triple(sum[0], sum[1], sum[2]);
     }
 
-    protected override double Inverse(int node) => _inverse[Mesh.Around[node]];
+    protected override double Inverse(int node) => 1 / (Mesh.Around[node] / (double)VoxelGrid.Full * _stiffness[0]); // The diagonal of a cube is the same number 24 times.
 
-    protected override double RowSize(int node) => Mesh.Around[node] * _row;
+    protected override double RowSize(int node) => Mesh.Around[node] / (double)VoxelGrid.Full * _row;
 
     protected override void AddLoads(double[] sum)
     {
@@ -71,12 +68,13 @@ internal sealed class StressRun : ConjugateGradients
             var edges = Mesh.FirstNodes.AsSpan(element * ElementMesh.Edges, ElementMesh.Edges);
             for (var edge = 0; edge < edges.Length; edge++)
                 numbers.AsSpan(edges[edge] * 3, 6).CopyTo(corners[(edge * 6)..]);
+            var share = Mesh.Fill[element] / (double)VoxelGrid.Full;
             var (a, b, c) = (Vector256<double>.Zero, Vector256<double>.Zero, Vector256<double>.Zero);
             var (d, e, f) = (a, b, c);
             for (var i = 0; i < BrickElement.Size; i++)
             {
                 // The matrix is symmetric, so its rows are its columns.
-                var by = Vector256.Create(corners[i]);
+                var by = Vector256.Create(corners[i] * share);
                 ref var column = ref Unsafe.Add(ref stiffness, i * BrickElement.Size);
                 a = Vector256.FusedMultiplyAdd(by, Vector256.LoadUnsafe(ref column), a);
                 b = Vector256.FusedMultiplyAdd(by, Vector256.LoadUnsafe(ref column, 4), b);

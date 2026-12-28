@@ -3,17 +3,28 @@ using static System.FormattableString;
 namespace Patina.Solver;
 
 /// <summary>
-/// The solid voxels of a part, in a box. Each is a cube, and becomes one element. Node (x, y, z) is the corner of voxel
+/// The voxels of a part, in a box. Each is a cube, and becomes one element unless it is empty. One that the surface cuts
+/// through is as stiff, and conducts as well, as the share of it that is solid. Without that, the steps of a sloping surface
+/// disturb the stress there by a quarter. Node (x, y, z) is the corner of voxel
 /// (x, y, z) nearest the origin, so there is one more node than voxels in each direction.
 /// </summary>
 public sealed class VoxelGrid
 {
-    private readonly bool[] _solid;
+    /// <summary>The fill of a voxel that is solid all through.</summary>
+    public const byte Full = 255;
+
+    // Less than a twentieth isn't worth an element, and would make the equations hard to solve.
+    private const byte LeastFill = Full / 20;
+
+    private readonly byte[] _fill;
 
     public VoxelGrid(int countX, int countY, int countZ, double sizeMm) : this(countX, countY, countZ, sizeMm, null) { }
 
-    /// <param name="solid">For each voxel along x, then y, then z. It is used as it is, not copied.</param>
-    public VoxelGrid(int countX, int countY, int countZ, double sizeMm, bool[]? solid)
+    /// <param name="fill">
+    /// From 0 to <see cref="Full"/>, for each voxel along x, then y, then z. It isn't copied, and those that are nearly empty
+    /// are emptied.
+    /// </param>
+    public VoxelGrid(int countX, int countY, int countZ, double sizeMm, byte[]? fill)
     {
         if (countX < 1 || countY < 1 || countZ < 1)
             throw new ArgumentOutOfRangeException(nameof(countX), "A grid needs at least one voxel in each direction.");
@@ -24,9 +35,12 @@ public sealed class VoxelGrid
             throw new SolverException(
                 Invariant($"A box of {countX} × {countY} × {countZ} voxels is too large to simulate. Use larger voxels."));
         (CountX, CountY, CountZ, SizeMm) = (countX, countY, countZ, sizeMm);
-        _solid = solid ?? new bool[countX * countY * countZ];
-        if (_solid.Length != countX * countY * countZ)
-            throw new ArgumentException("There must be one value for each voxel.", nameof(solid));
+        _fill = fill ?? new byte[countX * countY * countZ];
+        if (_fill.Length != countX * countY * countZ)
+            throw new ArgumentException("There must be one value for each voxel.", nameof(fill));
+        for (var i = 0; i < _fill.Length; i++)
+            if (_fill[i] < LeastFill)
+                _fill[i] = 0;
     }
 
     public int CountX { get; }
@@ -37,22 +51,26 @@ public sealed class VoxelGrid
 
     public double SizeMm { get; }
 
-    /// <summary>Whether a voxel is solid. Outside the box nothing is.</summary>
+    /// <summary>Whether any of a voxel is solid. Outside the box nothing is. Setting it fills or empties the whole voxel.</summary>
     public bool this[int x, int y, int z]
     {
-        get => IsInside(x, y, z) && _solid[x + CountX * (y + CountY * z)];
+        get => Fill(x, y, z) > 0;
         set
         {
             if (!IsInside(x, y, z))
                 throw new ArgumentOutOfRangeException(nameof(x), $"There is no voxel ({x}, {y}, {z}) in this grid.");
-            _solid[x + CountX * (y + CountY * z)] = value;
+            _fill[x + CountX * (y + CountY * z)] = value ? Full : (byte)0;
         }
     }
+
+    /// <summary>How much of a voxel is solid, from 0 to <see cref="Full"/>.</summary>
+    public byte Fill(int x, int y, int z) => IsInside(x, y, z) ? _fill[x + CountX * (y + CountY * z)] : (byte)0;
 
     /// <summary>
     /// Clears specks: pieces that share no face with the largest one, if together they are at most this share of the part.
     /// Rounding leaves them where a surface only just reaches a voxel, and nothing would hold them. If they are more than
-    /// that, all of them stay, because the part may really be in pieces. Returns how many voxels it cleared.
+    /// that, they stay, because the part may really be in pieces. Pieces without any voxel that is half full always go.
+    /// Returns how many voxels it cleared.
     /// </summary>
     public int ClearSpecks(double mostShare, CancellationToken cancel = default)
     {
@@ -61,20 +79,26 @@ public sealed class VoxelGrid
             return 0;
         var mesh = new ElementMesh(this, size, cancel);
         var pieces = Holding.Pieces(mesh, cancel);
-        var largest = pieces.CountBy(it => it).MaxBy(it => it.Value);
-        var specks = mesh.Elements - largest.Value;
-        if (specks > mesh.Elements * mostShare)
-            return 0;
+        var counts = pieces.CountBy(it => it).ToDictionary();
+        var largest = counts.MaxBy(it => it.Value).Key;
+        var solid = new HashSet<int> { largest };
         for (var element = 0; element < mesh.Elements; element++)
-            if (pieces[element] != largest.Key)
+            if (mesh.Fill[element] > Full / 2)
+                solid.Add(pieces[element]);
+        if (counts.Where(it => it.Key != largest && solid.Contains(it.Key)).Sum(it => (long)it.Value) <= mesh.Elements * mostShare)
+            solid = [largest];
+        var cleared = 0;
+        for (var element = 0; element < mesh.Elements; element++)
+            if (!solid.Contains(pieces[element]))
             {
                 var (x, y, z) = mesh.Voxel(element);
                 this[x, y, z] = false;
+                cleared++;
             }
-        return specks;
+        return cleared;
     }
 
-    internal ReadOnlySpan<bool> Row(int y, int z) => _solid.AsSpan(CountX * (y + CountY * z), CountX);
+    internal ReadOnlySpan<byte> Row(int y, int z) => _fill.AsSpan(CountX * (y + CountY * z), CountX);
 
     private bool IsInside(int x, int y, int z) =>
         (uint)x < (uint)CountX && (uint)y < (uint)CountY && (uint)z < (uint)CountZ;

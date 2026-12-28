@@ -80,6 +80,12 @@ materials:
         condition: "As built, along Z, typical value, EOSINT M 280, ISO 6892 / ASTM E8M, room temperature"
         source: "EOS StainlessSteel 316L material data sheet, HHE / 05.2014, page 4"
         url: https://pro.sculpteo.com/media/imagecontent/EOSStainlessSteel316L%20copy.pdf
+      poissons_ratio:
+        value: 0.281
+        unit: none
+        condition: "As built, 0.48% porosity, 94.6 W sample, ±0.005, resonant ultrasound, treated as the same in all directions"
+        source: "Garlea et al., \"Variation of elastic mechanical properties with texture, porosity, and defect characteristics in laser powder bed fusion 316L stainless steel\", Materials Science and Engineering A (2019), Table 1"
+        url: https://www.osti.gov/servlets/purl/1570662
       yield_strength:
         value: 480
         unit: MPa

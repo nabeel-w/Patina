@@ -96,7 +96,7 @@ public sealed class Bracket : IDesign
 - **The area is off by up to a voxel or so along each edge,** low at the ends of a face, and high where something stands on it.
 - **It takes little time.** Six whole faces of a 100 mm lattice at 0.25 mm voxels added about 1.5 s to 19 s.
 
-Regions don't change any result yet. [Loads and supports](simulation.md#boundary-conditions) act on them, but no check uses the solver yet, and `min_wall` and `min_gap` can't be limited to one yet.
+[Loads and supports](simulation.md#boundary-conditions) act on regions, and a stress or a movement can be read on one. `min_wall` and `min_gap` can't be limited to one yet.
 
 ## The geometry worker
 
@@ -225,7 +225,7 @@ Each result records the PicoGK version, voxel size, solver version and a hash of
 
 ## Simulation (being built)
 
-The [stress solver](simulation.md#the-stress-solver) and the [heat solver](simulation.md#the-heat-solver) exist, in `Patina.Solver`, and so do [loads and supports](simulation.md#boundary-conditions). No check uses them yet.
+The [stress solver](simulation.md#the-stress-solver) and the [heat solver](simulation.md#the-heat-solver) exist, in `Patina.Solver`, and so do [loads and supports](simulation.md#boundary-conditions). `patina check` [reads stress and movement](simulation.md#reading-stress-and-movement) from the first, always as inconclusive for now. Nothing uses the heat solver yet.
 
 FEA runs in the geometry worker, next to the voxels it needs. Generated code never runs in the same process as the solver.
 

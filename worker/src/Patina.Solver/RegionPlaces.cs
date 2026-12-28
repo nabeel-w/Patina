@@ -80,7 +80,7 @@ internal static class RegionPlaces
         // Half a voxel into the part is nearly always in the right one.
         var start = at - (outwards * 0.5);
         var (x, y, z) = ((int)Math.Floor(start.X), (int)Math.Floor(start.Y), (int)Math.Floor(start.Z));
-        if (part[x, y, z])
+        if (IsSolid(part, x, y, z))
             return (new Node(x, y, z), Inside(at, x, y, z));
         (Node, Vector3d)? best = null;
         var least = Furthest;
@@ -88,7 +88,7 @@ internal static class RegionPlaces
             for (var j = y - 2; j <= y + 2; j++)
                 for (var i = x - 2; i <= x + 2; i++)
                 {
-                    if (!part[i, j, k])
+                    if (!IsSolid(part, i, j, k))
                         continue;
                     var inside = Inside(at, i, j, k);
                     var distance = (at - (inside + new Vector3d(i, j, k))).Size;
@@ -99,6 +99,9 @@ internal static class RegionPlaces
                 }
         return best;
     }
+
+    // A voxel that is less than half full is only the edge of the one behind it.
+    private static bool IsSolid(VoxelGrid part, int x, int y, int z) => part.Fill(x, y, z) > VoxelGrid.Full / 2;
 
     private static Vector3d Inside(Vector3d at, int x, int y, int z) =>
         new(Math.Clamp(at.X - x, 0, 1), Math.Clamp(at.Y - y, 0, 1), Math.Clamp(at.Z - z, 0, 1));
@@ -112,7 +115,7 @@ internal static class RegionPlaces
         {
             var side = facing[axis] >= 0 ? 1 : 0;
             var step = side == 1 ? 1 : -1;
-            if (!part[voxel.X + (axis == 0 ? step : 0), voxel.Y + (axis == 1 ? step : 0), voxel.Z + (axis == 2 ? step : 0)])
+            if (!IsSolid(part, voxel.X + (axis == 0 ? step : 0), voxel.Y + (axis == 1 ? step : 0), voxel.Z + (axis == 2 ? step : 0)))
                 faces.Add((axis, side, Math.Abs(facing[axis]) / length));
         }
         // Any surface faces one of the three directions by at least 0.57. If that face is covered, take the best that isn't.

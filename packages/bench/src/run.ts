@@ -50,7 +50,7 @@ export const INSTRUCTIONS = `You are designing a part with Patina, in the projec
 - requirements.yaml already holds the requirements of this request, and they are approved. Don't propose changes, because nobody will answer.
 - Use only Patina's tools. Any other tool may be refused.
 - Write the model, build it, check it and improve it from the numbers. Before you finish, check it at 0.25 mm voxels, with the values you want saved in params.json.
-- Patina has no check yet for some requirements, and reports them as "Not checked". Design for them anyway, with an estimate where a formula fits.
+- Patina can't confirm safety_factor, max_stress, deflection or stiffness yet. It simulates them, but always reports "Inconclusive", whatever the part is like, so don't keep changing a model only to settle them. Design for them anyway, with an estimate where a formula fits.
 - Patina judges the model that is in the project when you finish, not what you say about it.
 - If the requirements can't be met, say so and explain why.
 

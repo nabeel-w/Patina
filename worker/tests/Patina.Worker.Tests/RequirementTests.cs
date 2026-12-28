@@ -138,8 +138,9 @@ public class RequirementTests
             Need("no_such_check"), Need("single_body"));
 
         Assert.Equal(
-            [Outcome.NotChecked, Outcome.NotChecked, Outcome.NotChecked, Outcome.NotChecked, Outcome.Pass], checks.Select(it => it.Outcome));
-        Assert.Contains("can't check safety_factor yet", checks[0].Explanation);
+            [Outcome.Inconclusive, Outcome.Inconclusive, Outcome.NotChecked, Outcome.NotChecked, Outcome.Pass], checks.Select(it => it.Outcome));
+        Assert.Contains("has no Poisson's ratio with a source", checks[0].Explanation);
+        Assert.Contains("can't check no_such_check yet", checks[3].Explanation);
         Assert.Contains("in one region", checks[2].Explanation);
         Assert.Equal("holes", checks[2].Requirement.Region);
         Assert.All(checks.Take(4), it => Assert.Empty(it.Values));
@@ -333,8 +334,8 @@ public class RequirementTests
         public PartSize Measure() => throw new NotSupportedException();
         public IReadOnlyList<PartPiece> FindPieces() =>
             pieces ? throw new PartException("Part of the surface is inside out.") : [new(1000, Vector3.Zero, new(10))];
-        public IReadOnlyList<ThinPlace> FindThinWalls(double limitMm) => throw new PartException("The part is too large to search.");
-        public IReadOnlyList<ThinPlace> FindNarrowGaps(double limitMm) => [];
+        public IReadOnlyList<ThinPlace> FindThinWalls(double limitMm, CancellationToken cancel = default) => throw new PartException("The part is too large to search.");
+        public IReadOnlyList<ThinPlace> FindNarrowGaps(double limitMm, CancellationToken cancel = default) => [];
         public IReadOnlyList<RoundHole> FindRoundHoles(double fromMm, double toMm) => [];
         public IReadOnlyList<Geometry.Overhang> FindOverhangs(double limitDegrees, Vector3 up, double bridgeMm = 0) => throw new PartException("The part is too large to search.");
         public IReadOnlyList<PartPiece> FindSealedVoids() => throw new PartException("The part is too large to search.");

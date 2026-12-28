@@ -35,6 +35,9 @@ public sealed class StressSolution
     /// <summary>The voxel that an element was made from.</summary>
     public (int X, int Y, int Z) Voxel(int element) => _mesh.Voxel(element);
 
+    /// <summary>The elements of a row along x whose voxels are from one x up to and including another.</summary>
+    internal ElementMesh.Run InRow(int fromX, int toX, int y, int z) => _mesh.InRow(fromX, toX, y, z);
+
     /// <summary>How far a node moved, or null if no solid voxel touches it.</summary>
     public Triple? MovementMm(Node node)
     {

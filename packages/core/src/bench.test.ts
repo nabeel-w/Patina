@@ -189,6 +189,19 @@ describe("Patina's judgement", () => {
     expect(confirm([{ outcome: "pass" } as RequirementResult], [], 0.1).outcome).toBe("not_confirmed");
   });
 
+  test("a simulated check that can't pass yet doesn't hide what the others say", async () => {
+    const simulated = standInBuild((check) => (check === "safety_factor" ? "inconclusive" : "pass"));
+    expect(await judgeWith(simulated)(shelf, await project(), join(folder, "a"), signal())).toMatchObject({
+      passed: false,
+      passedChecked: true,
+      confirmation: { outcome: "confirmed" },
+    });
+    const unsure = standInBuild((check) => (check === "mass" ? "inconclusive" : outcomeOf(check)));
+    expect(await judgeWith(unsure)(shelf, await project(), join(folder, "b"), signal())).toMatchObject({
+      passedChecked: false,
+    });
+  });
+
   test("a failed check isn't built again", async () => {
     const seen: BuildParams[] = [];
     const build = standInBuild((check) => (check === "mass" ? "fail" : outcomeOf(check)), seen);

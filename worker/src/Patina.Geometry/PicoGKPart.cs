@@ -124,7 +124,7 @@ public sealed class PicoGKPart : IPrintablePart, ISolidPart
         return length;
     }
 
-    public SolidCubes FindSolid()
+    public SolidCubes FindSolid(long mostBytes = long.MaxValue, CancellationToken cancel = default)
     {
         var size = Measure();
         var voxel = VoxelSizeMm;
@@ -135,16 +135,44 @@ public sealed class PicoGKPart : IPrintablePart, ISolidPart
         var (x, y, z) = (Down(low.X), Down(low.Y), Down(low.Z));
         var (countX, countY, countZ) = (Math.Max(1, Up(high.X) - x), Math.Max(1, Up(high.Y) - y), Math.Max(1, Up(high.Z) - z));
         var count = (long)countX * countY * countZ;
-        if (count > Array.MaxLength)
+        if (count > Math.Min(mostBytes, Array.MaxLength))
             throw new PartException("The part is too large to simulate. Use a larger voxel size.");
-        var (field, solid) = (Field, new bool[count]);
-        Parallel.For(0, countZ, k =>
+        var (field, fill) = (Field, new byte[count]);
+        Parallel.For(0, countZ, new ParallelOptions { CancellationToken = cancel }, k =>
         {
             for (var j = 0; j < countY; j++)
                 for (var i = 0; i < countX; i++)
-                    solid[i + countX * (j + countY * k)] = field.Distance(new Vector3(x + i + 0.5f, y + j + 0.5f, z + k + 0.5f) * voxel) < 0;
+                    fill[i + countX * (j + countY * k)] = (byte)MathF.Round(SolidShare(new Vector3(x + i + 0.5f, y + j + 0.5f, z + k + 0.5f)) * byte.MaxValue);
         });
-        return new SolidCubes(countX, countY, countZ, new Vector3(x, y, z) * voxel, solid);
+        return new SolidCubes(countX, countY, countZ, new Vector3(x, y, z) * voxel, fill);
+
+        // In eight smaller cubes, so that an edge or a thin gap inside a cube isn't lost. A flat face cuts each into two parts by
+        // its distance.
+        float SolidShare(Vector3 middle)
+        {
+            var distance = field.Distance(middle * voxel) / voxel;
+            if (MathF.Abs(distance) > 1)
+                return distance < 0 ? 1 : 0;
+            var sum = 0f;
+            for (var corner = 0; corner < 8; corner++)
+            {
+                var part = new Vector3((corner & 1) - 0.5f, (corner >> 1 & 1) - 0.5f, (corner >> 2) - 0.5f) / 2;
+                sum += Math.Clamp(0.5f - (field.Distance((middle + part) * voxel) / voxel * 2), 0, 1);
+            }
+            return sum / 8;
+        }
+    }
+
+    public IReadOnlyList<(Vector3 MiddleMm, Vector3 AreaMm2)> FindSurface()
+    {
+        FindPieces(); // Refuses a surface that is inside out.
+        var patches = new (Vector3, Vector3)[Surface.nTriangleCount()];
+        for (var i = 0; i < patches.Length; i++)
+        {
+            Surface.GetTriangle(i, out var a, out var b, out var c);
+            patches[i] = ((a + b + c) / 3, Vector3.Cross(b - a, c - a) / 2);
+        }
+        return patches;
     }
 
     /// <summary>Calls back with every triangle of the part's surface that a region covers, and the number of that region.</summary>
@@ -264,18 +292,18 @@ public sealed class PicoGKPart : IPrintablePart, ISolidPart
         return (pieces, voids, rounding);
     }
 
-    public IReadOnlyList<ThinPlace> FindThinWalls(double limitMm) => FindThinPlaces(limitMm, gaps: false);
+    public IReadOnlyList<ThinPlace> FindThinWalls(double limitMm, CancellationToken cancel = default) => FindThinPlaces(limitMm, gaps: false, cancel);
 
-    public IReadOnlyList<ThinPlace> FindNarrowGaps(double limitMm) => FindThinPlaces(limitMm, gaps: true);
+    public IReadOnlyList<ThinPlace> FindNarrowGaps(double limitMm, CancellationToken cancel = default) => FindThinPlaces(limitMm, gaps: true, cancel);
 
-    private IReadOnlyList<ThinPlace> FindThinPlaces(double limitMm, bool gaps)
+    private IReadOnlyList<ThinPlace> FindThinPlaces(double limitMm, bool gaps, CancellationToken cancel)
     {
         if (!double.IsFinite(limitMm) || limitMm <= 0)
             throw new ArgumentOutOfRangeException(nameof(limitMm), limitMm, "A limit must be a number greater than zero.");
         // Finding nothing must mean that there is nothing thin. This refuses a surface that is empty, has holes or is inside
         // out, where a wall would look like a gap.
         FindPieces();
-        return Thin.Find(Surface, (float)limitMm, gaps);
+        return Thin.Find(Surface, (float)limitMm, gaps, cancel);
     }
 
     public IReadOnlyList<Overhang> FindOverhangs(double limitDegrees, Vector3 up, double bridgeMm = 0)

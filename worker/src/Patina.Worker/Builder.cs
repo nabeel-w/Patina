@@ -55,7 +55,7 @@ public static class Builder
         RequirementChecks.EnsureValid(request.Requirements);
 
         progress(Stage.Compile);
-        var clock = Stopwatch.StartNew();
+        var (clock, all) = (Stopwatch.StartNew(), Stopwatch.StartNew());
         var model = ModelCompiler.Compile(await ReadModel(request.ModelPath, cancel), screen, cancel);
         var parameters = ParameterValues.Resolve(model.Parameters, request.Parameters);
         SizeLimit.CheckVoxelCount(model.MaxSize, voxelSize, memoryMb);
@@ -79,7 +79,8 @@ public static class Builder
             progress(Stage.Measure);
             var measured = Directory.CreateDirectory(Path.Combine(temporary, "measured")).FullName;
             var stl = Path.Combine(measured, "part.stl");
-            var (volume, bounds, found, checks) = await Measurement.Run(programs, vdb, File.Exists(regions) ? regions : null, stl, voxelSize, model.MaxSize, request.Requirements, memoryMb, cancel);
+            var (volume, bounds, found, checks) = await Measurement.Run(programs, vdb, File.Exists(regions) ? regions : null, stl, voxelSize, model.MaxSize, request.Requirements,
+                Math.Max(0, request.Limits.TimeSeconds - all.Elapsed.TotalSeconds), memoryMb, cancel);
             SizeLimit.CheckPart(model.MaxSize, bounds, voxelSize);
 
             var (vdbPath, stlPath) = Publish(vdb, stl, request.OutputFolder);

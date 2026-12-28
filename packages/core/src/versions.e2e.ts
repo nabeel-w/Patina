@@ -88,7 +88,7 @@ onMac(
     expect(passed.output).toContain("The only requirement passed.");
     expect(passed.code).toBe(0);
 
-    // Patina has no check for a safety factor yet.
+    // A safety factor is simulated, and always inconclusive for now.
     const shelf = (region: string) =>
       `${mass}  - { check: size, max: [60, 40, 50], unit: mm }\n  - { check: safety_factor, min: 2, load: shelf }\n` +
       `loads:\n  - { name: shelf, region: ${region}, force: [0, 0, -30], unit: N }\nsupports:\n  - { region: bolt_holes, fixed: all }\n`;
@@ -103,7 +103,7 @@ onMac(
 
     await approve(folder, shelf("load_face"));
     const mixed = await patina("check", "--voxel", "0.5");
-    expect(mixed.output).toContain("1 of 3 requirements passed: 1 failed, 1 not checked.");
+    expect(mixed.output).toContain("1 of 3 requirements passed: 1 failed, 1 inconclusive.");
     expect(mixed.output).toMatch(/Region {2}bolt_holes: [\d.]+ mm² around \(2\.5, 20\.0, /);
     expect(mixed.code).toBe(1);
 
@@ -113,7 +113,7 @@ onMac(
     expect(saved.code).toBe(0);
     const { checks, regions } = await Bun.file(join(folder, "versions/0003/results.json")).json();
     expect(regions.map((it: { name: string }) => it.name)).toEqual(["bolt_holes", "load_face"]);
-    expect(checks.map((it: { outcome: string }) => it.outcome)).toEqual(["pass", "fail", "not_checked"]);
+    expect(checks.map((it: { outcome: string }) => it.outcome)).toEqual(["pass", "fail", "inconclusive"]);
     expect(checks[0]).toMatchObject({ unit: "kg", voxelSizeMm: 0.5, method: expect.stringContaining("AlSi10Mg") });
     await rm(join(folder, "requirements.yaml"));
     await rm(join(folder, "requirements-history.jsonl"));

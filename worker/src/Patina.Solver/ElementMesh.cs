@@ -21,7 +21,8 @@ internal sealed class ElementMesh
         _places = new int[size.Nodes];
         _voxels = new int[size.Elements];
         FirstNodes = new int[size.Elements * Edges];
-        Around = new byte[size.Nodes];
+        Fill = new byte[size.Elements];
+        Around = new ushort[size.Nodes];
         RowStarts = new int[part.CountY * part.CountZ + 1];
         var width = part.CountX + 1;
         var (low, high) = (new int[width * (part.CountY + 1)], new int[width * (part.CountY + 1)]);
@@ -38,7 +39,7 @@ internal sealed class ElementMesh
                     if (around == 0)
                         continue;
                     _places[node] = x + width * (y + (part.CountY + 1) * z);
-                    Around[node] = (byte)around;
+                    Around[node] = (ushort)around;
                     high[x + width * y] = node++;
                 }
             }
@@ -58,8 +59,11 @@ internal sealed class ElementMesh
     /// <summary><see cref="Edges"/> for each element.</summary>
     public int[] FirstNodes { get; }
 
-    /// <summary>How many elements share each node.</summary>
-    public byte[] Around { get; }
+    /// <summary>How much of each element is solid, from 1 to <see cref="VoxelGrid.Full"/>.</summary>
+    public byte[] Fill { get; }
+
+    /// <summary>The fill of all elements that share each node, added up.</summary>
+    public ushort[] Around { get; }
 
     /// <summary>The first element of each row along x, for each y and then each z, and the number of elements.</summary>
     public int[] RowStarts { get; }
@@ -76,14 +80,14 @@ internal sealed class ElementMesh
                     if (rows.Count(x) > 0)
                         nodes++;
                 if (y < part.CountY && z < part.CountZ)
-                    elements += part.Row(y, z).Count(true);
+                    elements += part.CountX - part.Row(y, z).Count((byte)0);
             }
         if (nodes * 3 > Array.MaxLength || elements * Edges > Array.MaxLength)
             throw new SolverException(Invariant($"A part with {elements:N0} voxels is too large to simulate. Use larger voxels."));
         var bytes =
             // The last number of each is for the check that the part is held.
-            nodes * (numbers * sizeof(double) + 2 * sizeof(byte) + sizeof(int) + sizeof(int)) +
-            elements * ((Edges + 1) * sizeof(int) + sizeof(int)) +
+            nodes * (numbers * sizeof(double) + sizeof(ushort) + sizeof(byte) + sizeof(int) + sizeof(int)) +
+            elements * ((Edges + 1) * sizeof(int) + sizeof(byte) + sizeof(int)) +
             2L * (part.CountX + 1) * (part.CountY + 1) * sizeof(int) +
             2L * part.CountY * part.CountZ * sizeof(int);
         return new SolverEstimate((int)elements, (int)nodes, bytes);
@@ -111,6 +115,28 @@ internal sealed class ElementMesh
         return (x, y, z);
     }
 
+    public Run InRow(int fromX, int toX, int y, int z)
+    {
+        if (y < 0 || z < 0 || y >= _part.CountY || z >= _part.CountZ)
+            return default;
+        var row = y + _part.CountY * z;
+        var (start, end, places) = (RowStarts[row], RowStarts[row + 1], _part.CountX * row);
+        var first = Array.BinarySearch(_voxels, start, end - start, places + Math.Max(0, fromX));
+        return new Run(_voxels, first < 0 ? ~first : first, end, places, toX);
+    }
+
+    /// <summary>Elements that follow each other along x, for foreach.</summary>
+    public struct Run(int[] voxels, int first, int end, int places, int toX)
+    {
+        private int _at = first - 1;
+
+        public readonly (int X, int Element) Current => (voxels[_at] - places, _at);
+
+        public readonly Run GetEnumerator() => this;
+
+        public bool MoveNext() => ++_at < end && voxels[_at] - places <= toX;
+    }
+
     private void AddLayer(int z, int width, int[] low, int[] high, ref int element)
     {
         for (var y = 0; y < _part.CountY; y++)
@@ -119,8 +145,9 @@ internal sealed class ElementMesh
             var row = _part.Row(y, z);
             for (var x = 0; x < row.Length; x++)
             {
-                if (!row[x])
+                if (row[x] == 0)
                     continue;
+                Fill[element] = row[x];
                 _voxels[element] = x + _part.CountX * (y + _part.CountY * z);
                 var corner = x + width * y;
                 var first = FirstNodes.AsSpan(element * Edges, Edges);
@@ -133,18 +160,18 @@ internal sealed class ElementMesh
     /// <summary>The four rows of voxels that touch a row of nodes.</summary>
     private readonly ref struct RowsAround(VoxelGrid part, int y, int z)
     {
-        private readonly ReadOnlySpan<bool> _a = RowOrNothing(part, y - 1, z - 1);
-        private readonly ReadOnlySpan<bool> _b = RowOrNothing(part, y, z - 1);
-        private readonly ReadOnlySpan<bool> _c = RowOrNothing(part, y - 1, z);
-        private readonly ReadOnlySpan<bool> _d = RowOrNothing(part, y, z);
+        private readonly ReadOnlySpan<byte> _a = RowOrNothing(part, y - 1, z - 1);
+        private readonly ReadOnlySpan<byte> _b = RowOrNothing(part, y, z - 1);
+        private readonly ReadOnlySpan<byte> _c = RowOrNothing(part, y - 1, z);
+        private readonly ReadOnlySpan<byte> _d = RowOrNothing(part, y, z);
 
-        /// <summary>How many of the eight voxels around a node are solid.</summary>
+        /// <summary>The fill of the eight voxels around a node, added up.</summary>
         public int Count(int x) => Two(_a, x) + Two(_b, x) + Two(_c, x) + Two(_d, x);
 
-        private static int Two(ReadOnlySpan<bool> row, int x) =>
-            (x > 0 && x <= row.Length && row[x - 1] ? 1 : 0) + (x < row.Length && row[x] ? 1 : 0);
+        private static int Two(ReadOnlySpan<byte> row, int x) =>
+            (x > 0 && x <= row.Length ? row[x - 1] : 0) + (x < row.Length ? row[x] : 0);
 
-        private static ReadOnlySpan<bool> RowOrNothing(VoxelGrid part, int y, int z) =>
+        private static ReadOnlySpan<byte> RowOrNothing(VoxelGrid part, int y, int z) =>
             y < 0 || z < 0 || y >= part.CountY || z >= part.CountZ ? default : part.Row(y, z);
     }
 }

@@ -12,13 +12,13 @@ This is the part of Patina that has to be right. Every check runs as ordinary, t
 | **Fail** | The limit is not met |
 | **Inconclusive** | The check ran but its answer can't be trusted, for example because it changed too much between voxel sizes |
 
-Simulated checks run at two voxel sizes. If the results differ by more than 10%, the check is inconclusive and Patina suggests a finer size. An inconclusive result never counts as a pass. The 10% figure is a starting point that we will tune against the validation cases.
+Simulated checks run at two voxel sizes. If the results differ by more than 10%, the check is inconclusive and Patina suggests a finer size. An inconclusive result never counts as a pass. **Until this is built, every simulated check is inconclusive.** The 10% figure is a starting point that we will tune against the validation cases.
 
 ### Checking a part
 
 **Built**, as `patina check` and as part of `patina save`. It works on a project folder, so for now only on macOS. Patina builds the model, and the same step that writes the STL runs each requirement in `requirements.yaml` on that part. The model can't reach this step.
 
-- **A requirement that Patina can't check yet is listed as "Not checked".** So is one limited to a region. It never counts as a pass.
+- **A requirement that Patina can't check yet is listed as "Not checked".** So is one limited to a region, unless it is [simulated](simulation.md#what-gets-evaluated). It never counts as a pass.
 - **A region that `requirements.yaml` names has to be marked by the model.** Otherwise nothing is checked, and the error names what is missing. See [named regions](architecture.md#named-regions).
 - **`patina check` succeeds only if every requirement passed.** Otherwise its exit code is 1.
 - **If the surface is inside out, nothing passes,** not even mass, because the volume can't be trusted either.
@@ -382,7 +382,7 @@ PicoGK's voxels can be used directly as simulation elements, which removes the m
 
 **Version 1:** linear elastic stress and steady heat conduction. The solver treats each voxel as an eight-node brick and solves iteratively without storing the full matrix, which saves memory. We start on the CPU, inside the worker, and move to the GPU only if measurements show we need to.
 
-The proposed solver interface, materials, loads and the way results guide the next design are described in [simulation](simulation.md).
+**Partly built:** `patina check` simulates strength and movement, always as inconclusive for now. The solver interface, materials, loads and the way results guide the next design are described in [simulation](simulation.md).
 
 **Later:** coupled heat and stress, buckling, vibration, and fluid flow.
 

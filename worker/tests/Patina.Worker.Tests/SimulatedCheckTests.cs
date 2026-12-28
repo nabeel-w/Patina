@@ -1,0 +1,158 @@
+using Patina.Protocol;
+using Xunit;
+
+namespace Patina.Worker.Tests;
+
+/// <summary>Requirements that need a simulation, from a model to its results, through a real worker.</summary>
+public sealed class SimulatedCheckTests
+{
+    /// <summary>A bar of 60 × 10 × 10 mm along x, held at one end.</summary>
+    private const string Bar = """
+        [MaxSize(80, 60, 60)]
+        public sealed class Bar : IDesign
+        {
+            [Param("Depth", Unit = "mm", Min = 1, Max = 20)] public float Depth = 10f;
+            [Param("Slot", Unit = "mm", Min = 0, Max = 3)] public float Slot = 0f;
+
+            public Regions Regions { get; } = new();
+
+            public Voxels Build(Library lib)
+            {
+                var bar = new Plate(new(0, 0, 0), new(60, 10, Depth));
+                Regions.Mark("root", bar.Face(lib, -Vector3.UnitX));
+                Regions.Mark("tip", bar.Face(lib, Vector3.UnitX));
+                Regions.Mark("top", bar.Face(lib, Vector3.UnitZ));
+                if (Slot == 0)
+                    return bar.Build(lib);
+                // Two prongs, joined where the bar is held.
+                var part = new Plate(new(0, 0, 0), new(20, 10, 10)).Build(lib);
+                part.BoolAdd(new Plate(new(0, 0, 0), new(60, 10, 4.63f)).Build(lib));
+                part.BoolAdd(new Plate(new(0, 0, 4.63f + Slot), new(60, 10, 10)).Build(lib));
+                return part;
+            }
+        }
+        """;
+
+    private static Requirement Need(string check, double? min = null, double? max = null, string load = "push", string? region = null) =>
+        new() { Check = check, Min = min is null ? null : [min.Value], Max = max is null ? null : [max.Value], Load = load, Region = region };
+
+    private static Requirements Asked(params Requirement[] list) => new()
+    {
+        Material = "ti-6al-4v-lpbf-as-built",
+        Loads =
+        [
+            new Load { Name = "push", Region = "tip", ForceN = [0, 0, -200] },
+            new Load { Name = "pull", Region = "tip", ForceN = [5000, 0, 0] },
+        ],
+        Supports = [new Support { Region = "root", Fixed = [Axis.X, Axis.Y, Axis.Z] }],
+        List = list,
+    };
+
+    private static async Task<IReadOnlyList<RequirementResult>> Check(Requirements asked, double voxelSizeMm = 0.5, params (string Name, double Value)[] parameters)
+    {
+        await using var worker = await WorkerProcess.Start();
+        worker.Requirements = asked;
+        var checks = (await worker.Build(Bar, voxelSizeMm, parameters)).Checks;
+        Assert.Equal(asked.List.Select(it => it.Check), checks.Select(it => it.Requirement.Check));
+        Assert.DoesNotContain(checks, it => it.Outcome is Outcome.Pass or Outcome.Fail); // Until #46 and #47.
+        return checks;
+    }
+
+    [Fact]
+    public async Task A_cantilever_moves_and_is_stressed_as_beam_theory_says()
+    {
+        var checks = await Check(Asked(
+            Need("deflection", max: 1), Need("deflection", max: 1, region: "tip"), Need("stiffness", min: 1), Need("max_stress", max: 1000, load: "pull", region: "top"),
+            Need("safety_factor", min: 2), Need("max_stress", max: 1000)));
+
+        // F L³ / (3 E I), and the part that shear adds: 6 F L / (5 G A).
+        var moved = (200 * 216_000 / (3 * 110_000 * (10_000 / 12.0))) + (1.2 * 200 * 60 / (110_000 / 2.622 * 100));
+        Assert.Equal(moved, checks[0].Values[0], moved * 0.05);
+        Assert.Equal(moved, checks[1].Values[0], moved * 0.05);
+        Assert.Equal(200 / moved, checks[2].Values[0], 200 / moved * 0.05);
+        // The pull gives 50 MPa, except close to the ends.
+        Assert.Equal(50, checks[3].Values[0], 50 * 0.05);
+        // Right at the held end the sides can't move, which lowers the von Mises stress. The highest is about 4 mm away from it.
+        Assert.Equal(6.0 * 200 * 56 / 1000, checks[5].Values[0], 67 * 0.05);
+        Assert.Equal(1120 / checks[5].Values[0], checks[4].Values[0], 1e-9);
+        Assert.Contains("Under the load \"push\"", checks[4].Explanation);
+        Assert.Contains("on 0.5 mm voxels (Patina voxel solver 1)", checks[4].Method);
+    }
+
+    [Fact]
+    public async Task What_has_no_answer_says_why()
+    {
+        var need = Need("deflection", max: 1);
+        var loose = Assert.Single(await Check(Asked(need) with { Supports = [new Support { Region = "root", Fixed = [Axis.X] }] }, 1));
+        Assert.StartsWith("The supports don't hold the part still", loose.Explanation);
+        Assert.Empty(loose.Values);
+
+        var material = Assert.Single(await Check(Asked(need) with { Material = "petg-fdm" }, 1));
+        Assert.Contains("has no Poisson's ratio with a source", material.Explanation);
+
+        var thin = Assert.Single(await Check(Asked(need), 0.8, ("Depth", 3)));
+        Assert.Contains("which is less than 4 voxels", thin.Explanation);
+        Assert.Empty(thin.Values);
+        // Exactly four voxels is enough.
+        var enough = Assert.Single(await Check(Asked(need), 0.5, ("Depth", 2)));
+        Assert.True(enough.Values.Count == 1, enough.Explanation);
+
+        var slotted = Assert.Single(await Check(Asked(need), 0.5, ("Slot", 0.75)));
+        Assert.Contains("which is less than 3 voxels", slotted.Explanation);
+        Assert.Empty(slotted.Values);
+    }
+
+    [Fact]
+    public async Task Another_check_that_needs_smaller_voxels_goes_first()
+    {
+        // 9.9 mm is too close to 10 mm to be sure, so the part is built again anyway.
+        var checks = await Check(Asked(Need("deflection", max: 1), new() { Check = "min_wall", Min = [9.9] }), 1);
+        Assert.NotNull(checks[1].FinerVoxelSizeMm);
+        Assert.Equal("Not simulated, because min_wall needs smaller voxels first.", checks[0].Explanation);
+    }
+
+    [Fact]
+    public void A_simulation_stays_within_its_time_and_memory_and_a_failed_one_is_not_repeated()
+    {
+        var part = new Cube();
+        var asked = Asked(Need("deflection", max: 1));
+        var slow = RequirementChecks.Run(part, new(1000, default, new(10)), asked, new Simulation(part, null, new SimulationLimits(TimeSpan.Zero, 4096)));
+        Assert.Contains("stopped to stay within the time limit", Assert.Single(slow).Explanation);
+
+        var large = RequirementChecks.Run(part, new(1000, default, new(10)), asked with { List = [Need("deflection", max: 1), Need("max_stress", max: 1)] },
+            new Simulation(part, "regions", new SimulationLimits(TimeSpan.FromMinutes(1), 1)));
+        Assert.All(large, it => Assert.Contains("GB is allowed", it.Explanation));
+        Assert.All([.. slow, .. large], it => Assert.Equal(Outcome.Inconclusive, it.Outcome));
+        Assert.Equal(1, part.Cut);
+    }
+
+    /// <summary>10 voxels of 1 mm wide, without PicoGK.</summary>
+    private sealed class Cube : Geometry.IPrintablePart, Geometry.ISolidPart
+    {
+        public int Cut { get; private set; }
+
+        public float VoxelSizeMm => 1;
+
+        public Geometry.SolidCubes FindSolid(long mostBytes = long.MaxValue, CancellationToken cancel = default)
+        {
+            Cut++;
+            return new(10, 10, 10, default, [.. Enumerable.Repeat(byte.MaxValue, 1000)]);
+        }
+
+        public IReadOnlyList<Geometry.RegionSurface> FindRegionSurfaces(string vdbPath) => [Face("root", 0, -1), Face("tip", 10, 1)];
+
+        public IReadOnlyList<Geometry.PartPiece> FindPieces() => [new(1000, default, new(10))];
+        public Geometry.PartSize Measure() => throw new NotSupportedException();
+        public IReadOnlyList<(System.Numerics.Vector3 MiddleMm, System.Numerics.Vector3 AreaMm2)> FindSurface() => throw new NotSupportedException();
+        public IReadOnlyList<Geometry.ThinPlace> FindThinWalls(double limitMm, CancellationToken cancel = default) => limitMm is > 3.7 and < 4 ? [] : throw new NotSupportedException();
+        public IReadOnlyList<Geometry.ThinPlace> FindNarrowGaps(double limitMm, CancellationToken cancel = default) => limitMm == 3 ? [] : throw new NotSupportedException();
+        public IReadOnlyList<Geometry.RoundHole> FindRoundHoles(double fromMm, double toMm) => throw new NotSupportedException();
+        public IReadOnlyList<Geometry.Overhang> FindOverhangs(double limitDegrees, System.Numerics.Vector3 up, double bridgeMm = 0) => throw new NotSupportedException();
+        public IReadOnlyList<Geometry.PartPiece> FindSealedVoids() => throw new NotSupportedException();
+        public void SaveStl(string path) => throw new NotSupportedException();
+        public void Dispose() { }
+
+        private static Geometry.RegionSurface Face(string name, float x, int side) => new(name,
+            [.. from y in Enumerable.Range(0, 10) from z in Enumerable.Range(0, 10) select (new System.Numerics.Vector3(x, y + 0.5f, z + 0.5f), new System.Numerics.Vector3(side, 0, 0))], 0);
+    }
+}

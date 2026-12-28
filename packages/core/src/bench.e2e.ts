@@ -72,13 +72,14 @@ test.if(process.platform === "darwin")(
     expect(tried).toMatchObject({ ended: { kind: "finished" }, checks: 1 });
     if (judged?.kind !== "built") throw new Error(`It wasn't built: ${JSON.stringify(judged)}`);
     const outcomes = Object.fromEntries(judged.checks.map((it) => [it.requirement.check, it.outcome]));
-    // Patina has no check for a safety factor, so the problem can't be solved, whatever the model said.
+    // A simulated check can't pass yet, so the problem can't be solved, whatever the model said.
     expect(outcomes).toMatchObject({
-      safety_factor: "not_checked",
+      safety_factor: "inconclusive",
       single_body: "pass",
     });
     expect(judged.passed).toBe(false);
-    expect(judged.passedChecked).toBe(Object.values(outcomes).every((it) => it === "pass" || it === "not_checked"));
+    const others = judged.checks.filter((it) => it.requirement.check !== "safety_factor");
+    expect(judged.passedChecked).toBe(others.every((it) => it.outcome === "pass"));
     expect(judged.confirmation !== undefined).toBe(judged.passedChecked);
     expect(shown).toMatch(/\| Solved +\| 0 of 1 /);
   },
@@ -100,9 +101,11 @@ test.if(process.platform === "darwin").each(solvable.map((it) => [it.id]))(
       (params) => runBuild(params, signal, () => {}),
     );
     const notPassed = checks.filter((it) => it.outcome !== "pass");
-    // Strength and movement are checked by hand, in notes.md, until Patina can.
+    // Strength and movement are worked out by hand, in notes.md, until a simulated check can pass.
     const byHand = ["safety_factor", "deflection"];
-    const unexpected = notPassed.filter((it) => it.outcome !== "not_checked" || !byHand.includes(it.requirement.check));
+    const unexpected = notPassed.filter(
+      (it) => it.outcome !== "inconclusive" || !byHand.includes(it.requirement.check),
+    );
     expect(unexpected.map((it) => `${it.requirement.check}: ${it.outcome}. ${it.explanation}`)).toEqual([]);
     expect(checks.length).toBeGreaterThan(notPassed.length);
   },
