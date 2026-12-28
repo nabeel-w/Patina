@@ -26,13 +26,18 @@ The built-in agent's design loop ([#33](https://github.com/nabeel-w/Patina/issue
 
 - `localModel()` talks to Ollama, at `http://localhost:11434/v1` unless told otherwise, or any server that speaks OpenAI's chat API. It needs no key. It sends no images, because most local models can't read them, and says how many were left out.
 
-Adapters for API keys (#35) and ChatGPT plans (#34) come later. They will use the same [AI SDK](https://ai-sdk.dev).
+- `cloudModel()` talks to Anthropic, OpenAI, Amazon Bedrock, OpenRouter or Vercel AI Gateway with the user's own key (#35). The key comes from the keychain through `secrets.ts`, and stays in the process. Errors never repeat the key, even when the provider does.
+- `prices.ts` holds the list prices that cost estimates use, each with the page and the date it was read. A model that isn't there has no estimate.
+
+All of them share `sdk.ts`, on the [AI SDK](https://ai-sdk.dev). The adapter for ChatGPT plans (#34) comes later.
 
 ## Dependencies
 
 - `ai` 7.1.21 and `@ai-sdk/openai-compatible` 3.0.112, the Vercel AI SDK, both Apache-2.0. They bring 22 more packages, all Apache-2.0, MIT or ISC, except `json-schema`, which is AFL-2.1 or BSD-3-Clause and used under BSD-3-Clause.
+- `@ai-sdk/anthropic` 4.0.129, `@ai-sdk/openai` 4.0.145, `@ai-sdk/amazon-bedrock` 5.0.173 and `@ai-sdk/gateway` 4.0.181, all Apache-2.0. Bedrock brings four `@smithy` packages, which are Apache-2.0, and `tslib`, which is 0BSD.
+- `aws4fetch` 1.0.20, MIT, to sign Bedrock's connection test.
 - `@modelcontextprotocol/client` 2.6.0, already in Patina.
 
 ## Testing
 
-`bun test packages/agent` runs the loop on a stand-in model and a stand-in core. It covers each way to stop, progress, an unknown tool, a proposal, a cancel, a model error, and resuming. `local.test.ts` runs the local adapter against a stand-in server that answers as Ollama does. `packages/core/src/agent.e2e.ts` runs the loop with the real core and worker, and a stand-in model, on macOS only.
+`bun test packages/agent` runs the loop on a stand-in model and a stand-in core. It covers each way to stop, progress, an unknown tool, a proposal, a cancel, a model error, and resuming. `local.test.ts` runs the local adapter against a stand-in server that answers as Ollama does. `providers.test.ts` runs each cloud provider's connection test and model against stand-ins that answer as the provider does, and `prices.test.ts` checks the estimates against sums worked by hand. No real key or provider is used. `packages/core/src/agent.e2e.ts` runs the loop with the real core and worker, and a stand-in model, on macOS only.

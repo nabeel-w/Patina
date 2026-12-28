@@ -5,9 +5,10 @@ import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { PassThrough, Writable } from "node:stream";
 import type { Model, Reply, ToolCall } from "@patina/agent";
+import { memorySecrets } from "@patina/agent";
 import type { Checked, Core } from "@patina/mcp";
 import { UsageError } from "./build.ts";
-import { beforeYouStart, type ChatDeps, lineReader, parseChat, runChat } from "./chat.ts";
+import { beforeYouStart, type ChatDeps, lineReader, openModel, parseChat, runChat, spentSoFar } from "./chat.ts";
 
 let project: string;
 beforeEach(async () => {
@@ -65,7 +66,7 @@ async function chat(lines: string[], args: string[], replies: Reply[] = [], inte
     write: (text) => {
       shown += text;
     },
-    model: () => scripted(replies),
+    model: async () => scripted(replies),
     core: () => fakeCore(),
     interactive,
   };
@@ -89,16 +90,74 @@ describe("patina chat", () => {
     );
   });
 
+  test("a cloud model needs a known provider, keeps its key to that provider's address, and checks the cost limit", () => {
+    expect(() => parseChat(["--provider", "nobody", "--model", "x"])).toThrow('There is no provider "nobody"');
+    expect(() =>
+      parseChat(["--provider", "openai", "--model", "gpt-6.2-sol", "--url", "https://evil.example.com/v1"]),
+    ).toThrow("--url is only for a local model");
+    expect(() => parseChat(["--provider", "anthropic", "--project", project])).toThrow('"--model claude-sonnet-5-6"');
+    expect(() => parseChat(["--provider", "openai", "--model", "gpt-6.2-sol", "--max-cost=-1"])).toThrow(
+      "amount in US dollars",
+    );
+    expect(() => parseChat(["--provider", "openai", "--model", "gpt-6.2-sol", "--max-cost", "1e3"])).toThrow(
+      "amount in US dollars",
+    );
+    expect(() => parseChat(["--model", "qwen3", "--max-cost", "2"])).toThrow("A local model costs nothing");
+    expect(() => parseChat(["--provider", "bedrock", "--model", "anthropic.claude-x", "--max-cost", "2"])).toThrow(
+      "doesn't know the price",
+    );
+    expect(
+      parseChat([
+        "--provider",
+        "anthropic",
+        "--model",
+        "claude-sonnet-5-6",
+        "--max-cost",
+        "$2.50",
+        "--project",
+        project,
+      ]),
+    ).toMatchObject({ provider: "anthropic", maxCost: 2.5 });
+  });
+
+  test("a cloud model with no key kept says how to add one", async () => {
+    const options = parseChat(["--provider", "openrouter", "--model", "a/b", "--project", project]);
+    await expect(openModel(options, memorySecrets())).rejects.toThrow('Add one with "patina keys set openrouter"');
+    const model = await openModel(
+      options,
+      memorySecrets({ "key:openrouter": JSON.stringify({ apiKey: "sk-or-0123456789" }) }),
+    );
+    expect(model.name).toBe("openrouter/a/b");
+  });
+
+  test("says where a cloud model's messages go, and what it costs", () => {
+    const text = beforeYouStart("anthropic/claude-sonnet-5-6", { provider: "anthropic", maxCost: 2 }, "/p");
+    expect(text).toContain("go to Anthropic, under your own account with them");
+    expect(text).toContain("Patina stops before a reply that would likely take this conversation past $2.00.");
+    expect(beforeYouStart("openai/x", { provider: "openai", maxCost: undefined }, "/p")).toContain(
+      "There is no cost limit.",
+    );
+    expect(spentSoFar({ inputTokens: 1000, outputTokens: 200, costUsd: 0.0123 }, "anthropic")).toBe(
+      "1,200 tokens and about $0.012 so far",
+    );
+    expect(spentSoFar({ inputTokens: 5, outputTokens: 5 }, "bedrock")).toContain("can't estimate");
+    expect(spentSoFar({ inputTokens: 5, outputTokens: 5 }, "local")).toBe("10 tokens so far");
+  });
+
   test("says where the model runs and who approves requirements, before anything starts", () => {
-    const local = beforeYouStart("local/qwen3", "http://localhost:11434/v1", "/p");
+    const local = beforeYouStart("local/qwen3", { provider: "local", url: "http://localhost:11434/v1" }, "/p");
     expect(local).toContain("The model runs on this computer");
     expect(local).toContain("Only you approve requirements. Type /review");
-    const remote = beforeYouStart("local/big", "https://models.example.com/v1", "/p");
+    const remote = beforeYouStart("local/big", { provider: "local", url: "https://models.example.com/v1" }, "/p");
     expect(remote).toContain("go to https://models.example.com/v1");
     expect(remote).not.toContain("isn't encrypted");
-    expect(beforeYouStart("local/big", "http://10.0.0.5:11434/v1", "/p")).toContain("isn't encrypted");
+    expect(beforeYouStart("local/big", { provider: "local", url: "http://10.0.0.5:11434/v1" }, "/p")).toContain(
+      "isn't encrypted",
+    );
     // Only the address itself counts, not a name that starts the same way.
-    expect(beforeYouStart("x", "http://localhost.evil.com/v1", "/p")).toContain("isn't on this computer");
+    expect(beforeYouStart("x", { provider: "local", url: "http://localhost.evil.com/v1" }, "/p")).toContain(
+      "isn't on this computer",
+    );
   });
 
   test("relays a conversation, shows each tool and stops where code says", async () => {
@@ -160,7 +219,7 @@ describe("patina chat", () => {
       write: (text) => {
         shown += text;
       },
-      model: () => ({ name: "another", generate: async () => reply("") }),
+      model: async () => ({ name: "another", generate: async () => reply("") }),
       core: () => fakeCore(),
       interactive: false,
     });

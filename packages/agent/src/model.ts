@@ -20,7 +20,12 @@ export type Message =
 /** A tool as the model sees it: the MCP tool's name, description and input schema. */
 export type ToolSpec = { name: string; description: string; inputSchema: Record<string, unknown> };
 
-export type Usage = { inputTokens: number; outputTokens: number };
+export type Usage = {
+  inputTokens: number;
+  outputTokens: number;
+  /** What it cost in US dollars, where Patina can tell. A local model's replies have none. */
+  costUsd?: number;
+};
 
 export type Request = {
   system: string;

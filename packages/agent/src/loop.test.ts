@@ -395,6 +395,43 @@ describe("the loop", () => {
     await agent.close();
   });
 
+  const priced = (text: string, calls: ToolCall[], costUsd: number | undefined): Reply => ({
+    text,
+    toolCalls: calls,
+    usage: { inputTokens: 100, outputTokens: 10, ...(costUsd === undefined ? {} : { costUsd }) },
+  });
+
+  test("stops before a reply that would likely go past the cost limit, and adds up what was spent", async () => {
+    const read = () => [call("read_docs", { query: "offset" })];
+    // $0.30 and then $0.40 spent. Another reply costing about $0.40 would pass $1.00, so the loop stops there.
+    const model = scripted([priced("1", read(), 0.3), priced("2", read(), 0.4), priced("3", read(), 0.5)]);
+    const { agent } = await start(model, fakeCore([]), { costUsd: 1 });
+    const stop = await agent.send("Go", live());
+    expect(stop).toMatchObject({ kind: "cost" });
+    expect(stop.kind !== "answered" && stop.message).toContain("limit of $1.00. It has cost about $0.700 so far.");
+    expect(model.requests).toHaveLength(2);
+    expect(agent.usage.costUsd).toBeCloseTo(0.7, 10);
+    await agent.close();
+  });
+
+  test("with a cost limit, a reply whose cost is unknown stops the loop rather than guessing", async () => {
+    const model = scripted([priced("1", [call("read_docs", { query: "offset" })], undefined)]);
+    const { agent } = await start(model, fakeCore([]), { costUsd: 5 });
+    const stop = await agent.send("Go", live());
+    expect(stop).toMatchObject({ kind: "cost" });
+    expect(stop.kind !== "answered" && stop.message).toContain("couldn't tell what the last reply cost");
+    expect(model.requests).toHaveLength(1);
+    await agent.close();
+  });
+
+  test("without a cost limit, unknown costs change nothing and no cost is recorded", async () => {
+    const model = scripted([priced("1", [call("read_docs", { query: "offset" })], undefined), reply("Done.")]);
+    const { agent } = await start(model, fakeCore([]));
+    expect(await agent.send("Go", live())).toEqual({ kind: "answered" });
+    expect(agent.usage.costUsd).toBeUndefined();
+    await agent.close();
+  });
+
   test("stops a model that only calls tools", async () => {
     const forever = () => reply("Reading.", [call("read_docs", { query: "offset" })]);
     const model = scripted(Array.from({ length: 10 }, () => forever));
