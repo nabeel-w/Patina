@@ -6,7 +6,7 @@
 import { z } from "zod";
 
 /** Both sides must use the same version. `initialize` checks it. */
-export const PROTOCOL_VERSION = 6;
+export const PROTOCOL_VERSION = 7;
 
 /** Checks have no method of their own. They run as part of a build, on the same part that it saves. */
 export const METHODS = {
@@ -87,6 +87,16 @@ export const Requirement = define(
     count: z.int32().optional().describe("The fewest there may be, for a check that counts."),
     min: z.array(z.number()).optional().describe(limit),
     max: z.array(z.number()).optional().describe(limit),
+    stripMm: z
+      .number()
+      .optional()
+      .describe(
+        "Flat strips up to this wide pass, if something holds them up. Only for overhang_angle, which needs it.",
+      ),
+    bridgeMm: z
+      .number()
+      .optional()
+      .describe("Strips held up on two opposite sides pass up to this wide. Only for overhang_angle, which needs it."),
     load: z.string().optional(),
     region: z.string().optional(),
   }),

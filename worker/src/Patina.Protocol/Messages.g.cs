@@ -9,7 +9,7 @@ namespace Patina.Protocol;
 
 public static class ProtocolVersion
 {
-    public const int Current = 6;
+    public const int Current = 7;
 }
 
 public static class Methods
@@ -110,6 +110,14 @@ public sealed record Requirement
     [JsonPropertyName("max")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<double>? Max { get; init; }
+
+    [JsonPropertyName("stripMm")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? StripMm { get; init; }
+
+    [JsonPropertyName("bridgeMm")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? BridgeMm { get; init; }
 
     [JsonPropertyName("load")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

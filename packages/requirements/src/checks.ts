@@ -13,6 +13,8 @@ export interface Bound {
   highest?: number;
   /** Why a limit outside the range can't be met, for the error message. */
   reason: string;
+  /** Why a limit that is too low says nothing at all, if every part would meet it. */
+  uselessBelow?: string;
 }
 
 export interface CheckDefinition {
@@ -35,7 +37,15 @@ export interface CheckDefinition {
    * be listed again for another size.
    */
   counted?: boolean;
+  /** Whether it lets short flat strips pass, up to `strip_mm` and `bridge_mm` wide. */
+  flatStrips?: boolean;
 }
+
+/**
+ * How wide a flat strip may be when the file doesn't say, in mm: held up at all, and held up on two opposite sides. Copied
+ * from worker/src/Patina.Checks/Printing/printing.yaml, which has their sources. A test compares them.
+ */
+export const FLAT_STRIP_DEFAULTS = { stripMm: 0.5, bridgeMm: 2 };
 
 const positive: Bound = { lowest: 0, lowestAllowed: false, reason: "it must be greater than zero" };
 
@@ -97,9 +107,16 @@ export const checks: Record<string, CheckDefinition> = {
     dimension: "angle",
     shape: "number",
     limits: ["min"],
-    bound: { lowest: 0, lowestAllowed: true, highest: 90, reason: "an angle to the build plate is from 0 to 90 deg" },
+    bound: {
+      lowest: 0,
+      lowestAllowed: false,
+      highest: 90,
+      reason: "an angle to the build plate is at most 90 deg, an upright wall",
+      uselessBelow: "even a level ceiling is at 0 deg, so every part would meet it. Use an angle over 0",
+    },
     load: "none",
     region: false,
+    flatStrips: true,
   },
   trapped_powder: {
     description: "No empty space is sealed inside the part",

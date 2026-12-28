@@ -87,7 +87,13 @@ onMac(
     expect(passed.output).toContain("The only requirement passed.");
     expect(passed.code).toBe(0);
 
-    await approve(folder, `${mass}  - { check: size, max: [60, 40, 50], unit: mm }\n  - { check: trapped_powder }\n`);
+    // Patina has no check for a safety factor yet.
+    const shelf =
+      "loads:\n  - { name: shelf, region: face, force: [0, 0, -30], unit: N }\nsupports:\n  - { region: holes, fixed: all }\n";
+    await approve(
+      folder,
+      `${mass}  - { check: size, max: [60, 40, 50], unit: mm }\n  - { check: safety_factor, min: 2, load: shelf }\n${shelf}`,
+    );
     const mixed = await patina("check", "--voxel", "1");
     expect(mixed.output).toContain("1 of 3 requirements passed: 1 failed, 1 not checked.");
     expect(mixed.code).toBe(1);
