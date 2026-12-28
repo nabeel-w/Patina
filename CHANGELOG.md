@@ -102,7 +102,7 @@ Use only the headings you need, in this order:
 
 ### Changed
 
-- Stress is simulated about ten times as fast or more, and most of all with small voxels, with the same answers. It needs about twice the memory, and works as before if that isn't there (#206).
+- Stress is simulated 9 to 20 times as fast at 0.25 mm voxels, and 3 to 9 times at 0.5 mm, with the same answers. It needs about twice the memory, and works as before if that isn't there (#206).
 
 ### Fixed
 

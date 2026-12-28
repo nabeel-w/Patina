@@ -256,26 +256,26 @@ How it compares with the formulas:
 
 ### Speed and memory
 
-Measured for [#49](https://github.com/nabeel-w/Patina/issues/49), on three parts: an L-shaped bracket, the benchmark's camera arm without its fillets, and a lattice. These are the solver's own times for one load. Building the part, and solving it again with voxels twice the size, come on top.
+Measured for [#49](https://github.com/nabeel-w/Patina/issues/49) and [#206](https://github.com/nabeel-w/Patina/issues/206), on three parts: an L-shaped bracket, the benchmark's camera arm without its fillets, and a lattice. These are the solver's own times for one load. Building the part, and solving it again with voxels twice the size, come on top.
 
 | Stress | Voxels | Elements | Steps | macOS, 3 threads | Windows, 4 threads | Linux, 4 threads | Windows PC, 16 threads |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Bracket, 60 × 30 × 60 mm | 0.5 mm | 164,160 | 1,184 | 9.6 s | 6.9 s | 6.4 s | 2.8 s |
-| | 0.25 mm | 1,313,280 | 2,363 | 148 s | 117 s | 115 s | 50 s |
-| Camera arm, 70 × 30 × 30 mm | 0.5 mm | 130,336 | 1,190 | 11 s | 5.8 s | 5.5 s | 2.4 s |
-| | 0.25 mm | 1,041,888 | 2,399 | 124 s | 86 s | 89 s | 37 s |
-| Lattice, 30 mm cube | 0.5 mm | 144,648 | 1,327 | 26 s | 6.6 s | 6.9 s | 2.7 s |
-| | 0.25 mm | 1,019,808 | 2,757 | 144 s | 119 s | 109 s | 48 s |
+| Bracket, 60 × 30 × 60 mm | 0.5 mm | 164,160 | 15 | 1.4 s | 1.3 s | 1.2 s | 0.4 s |
+| | 0.25 mm | 1,313,280 | 16 | 9.1 s | 7.0 s | 6.7 s | 2.5 s |
+| Camera arm, 70 × 30 × 30 mm | 0.5 mm | 130,336 | 18 | 1.2 s | 0.9 s | 0.9 s | 0.4 s |
+| | 0.25 mm | 1,041,888 | 20 | 7.0 s | 6.5 s | 6.3 s | 2.2 s |
+| Lattice, 30 mm cube | 0.5 mm | 144,648 | 29 | 3.3 s | 1.9 s | 1.8 s | 0.7 s |
+| | 0.25 mm | 1,019,808 | 32 | 15 s | 12 s | 12 s | 4.0 s |
 
-The first three are GitHub's computers, which are slower than most people's and shared with others, so their times vary. The last has an AMD Ryzen 7 5700X. At 1 mm voxels, every part took at most 1.7 s.
+The first three are GitHub's computers, which are slower than most people's and shared with others, so their times vary. The last has an AMD Ryzen 7 5700X. At 1 mm voxels, every part took at most 0.7 s.
 
-- **Halving the voxels takes 11 to 18 times as long.** There are eight times as many elements, and twice as many steps. The lattice on macOS is the exception, because its run at 0.5 mm was unusually slow.
-- **0.25 mm is too slow, or nearly so, for the usual time limit** of 120 s on the smaller computers, and leaves little room on the faster one. A part with several loads needs that time for each.
-- **Memory is not the problem.** At 0.25 mm the parts needed 143 to 200 MB for stress. In every run it was at most 20 MB more than the estimate.
-- **More threads soon stop helping.** With 3 or 4 threads the bracket at 0.5 mm was 2.1 to 2.4 times as fast as with one, and with 16 threads 4.2 to 4.5 times.
-- **Heat is 9 to 16 times as fast.** At 0.25 mm it took 6 to 11 s on GitHub's computers and 3 to 4 s on the PC, with 82 to 121 MB.
+- **Halving the voxels takes 4 to 8 times as long.** There are eight times as many elements, but hardly more steps.
+- **Before multigrid, the parts at 0.25 mm took 9 to 20 times as long,** up to 148 s for one load, and 1,184 to 2,757 steps in all of these rows. The usual time limit for a whole check is 120 s.
+- **Stress needs more memory than it did.** At 0.25 mm it was 270 to 370 MB, about twice as much as before multigrid. In every run it was at most 13 MB more than the estimate.
+- **More threads soon stop helping.** With 3 or 4 threads the bracket at 0.5 mm was 1.5 to 1.9 times as fast as with one, and with 16 threads 2.9 times.
+- **Heat takes about as long as stress,** although it doesn't use multigrid. At 0.25 mm it took 7 to 13 s on GitHub's computers and 3 to 4 s on the PC, with 82 to 121 MB.
 
-**Decided: no GPU for now** ([decision 34](decisions.md)). A GPU makes each step faster, but takes as many. Multigrid ([#206](https://github.com/nabeel-w/Patina/issues/206)) should need far fewer, and comes first. We haven't tried it yet.
+**Decided: no GPU for now** ([decision 34](decisions.md)). A GPU makes each step faster, but takes as many.
 
 `worker/tools/Patina.SolverSpeed` measures this again, and the **Solver speed** workflow runs it on all three systems when someone starts it. Of up to three runs it shows the middle one.
 
