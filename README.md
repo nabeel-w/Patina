@@ -77,6 +77,17 @@ Patina closes that loop. You state what the part must do, the agent writes a Pic
 | Refining designs from simulation results | Planned, [M2](docs/roadmap.md#m2-simulation) |
 | Desktop app | Planned, [M3](docs/roadmap.md#m3-desktop-app) |
 
+## Install
+
+[Installing](docs/installing.md) covers macOS, Windows and Linux. There is nothing to download yet, so until the first release, [build from source](#try-it).
+
+> [!NOTE]
+> **Check each download with [minisign](https://jedisct1.github.io/minisign/) before you open it.** Every release file has a `.minisig` beside it, signed with this key, which is also in [minisign.pub](minisign.pub):
+>
+> ```sh
+> minisign -V -P RWRZHoTHdwqcSR1K5RGcfGt2vtaRuPGt0HLBjYxrhSdRSKJP6QCWMe57 -m <the file you downloaded>
+> ```
+
 ## Try it
 
 You need [Bun](https://bun.sh) 1.4.4 or later, Node 22 or later, and a C compiler. [Contributing](CONTRIBUTING.md#setting-up) says which one for each system.

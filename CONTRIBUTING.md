@@ -61,35 +61,6 @@ The [release workflow](.github/workflows/release.yml) then makes the installers,
 
 To rehearse without publishing, run the workflow by hand from the Actions tab. It signs with a key that it makes and throws away.
 
-### The signing key
-
-The maintainer has the secret key. GitHub has a copy, which only the last job of a release can read. `minisign.pub` is its public half. Only the maintainer should ever see the secret one or its password: never paste them into an issue, a chat or a coding agent.
-
-To make another one, for example because this one was lost or stolen, you need [minisign](https://jedisct1.github.io/minisign/) 2.0 or later, and the [GitHub CLI](https://cli.github.com).
-
-1. Make the key, outside the repository. Choose a password when it asks. `-E` is needed, because minisign 0.12 and earlier can't read the newer kind of key, and most people and our CI still have those.
-
-   ```sh
-   mkdir -p ~/.minisign && minisign -G -E -p ~/.minisign/patina-cad.pub -s ~/.minisign/patina-cad.key
-   ```
-
-2. Make a place for it on GitHub that only version tags can use:
-
-   ```sh
-   gh api -X PUT repos/nabeel-w/Patina/environments/release -F 'deployment_branch_policy[protected_branches]=false' -F 'deployment_branch_policy[custom_branch_policies]=true'
-   gh api -X POST repos/nabeel-w/Patina/environments/release/deployment-branch-policies -f name='v*' -f type=tag
-   ```
-
-3. Store the key and its password there. The second command asks for the password.
-
-   ```sh
-   gh secret set MINISIGN_SECRET_KEY --env release --repo nabeel-w/Patina < ~/.minisign/patina-cad.key
-   gh secret set MINISIGN_PASSWORD --env release --repo nabeel-w/Patina
-   ```
-
-4. Copy `~/.minisign/patina-cad.pub` to `minisign.pub` at the top of the repository, and merge it through a pull request.
-5. Keep a copy of the key and its password somewhere safe that isn't this computer. If they are lost, people can't check later releases with the key they already have.
-
 ## Ground rules
 
 1. A check may never report a pass it cannot support. If the result is uncertain, it reports **inconclusive**.
