@@ -847,7 +847,7 @@ describe("the landing screen", () => {
       const frame = await shows(TAGLINE);
       expect(frame).toContain(logoRow);
       expect(frame).toContain("Model  local/test");
-      expect(frame).toContain("/review  shows what waits for your approval");
+      expect(frame).toContain("/review  shows what waits for you");
       // The core's notes follow, unchanged.
       expect(frame).toContain("Only you approve requirements.");
     },
@@ -1010,7 +1010,7 @@ describe("the review", () => {
     count = 1,
     choices: ReviewStep["look"] extends () => Promise<infer T> ? T : never = {
       text: () => `Reason:\n${long}\nWhat changes:\n  ▼ looser    mass`,
-      choices: ["approve", "reject", "skip"],
+      choices: ["reject", "skip"],
     },
   ) {
     const decided: string[] = [];
@@ -1021,7 +1021,7 @@ describe("the review", () => {
         look: async () => choices,
         decide: async (choice) => {
           decided.push(choice);
-          return { message: `Did ${choice}.`, failed: false, approved: choice === "approve" };
+          return { message: `Did ${choice}.`, failed: false, approved: false };
         },
       }),
     );
@@ -1037,17 +1037,18 @@ describe("the review", () => {
     expect(frame).not.toContain("line 0 ");
     for (let page = 0; page < 5; page++) keys.pressKey("\u001b[5~");
     await shows("line 0 ");
-    for (const answer of ["", "a", "yes", "approve it"]) {
+    // Approving is done only in the desktop window (decision 36), so it isn't an answer here.
+    for (const answer of ["", "s", "yes", "skip it", "approve", "Approve"]) {
       await say(answer);
       await shows("Nothing was decided yet.");
     }
     expect(decided).toEqual([]);
-    await say("Approve");
+    await say("Skip");
     await shows("Proposal 2 of 2");
     await say("reject");
-    const end = await shows("Check the part again.");
-    expect(end).toContain("Proposal 1 of 2: Did approve.");
-    expect(decided).toEqual(["approve", "reject"]);
+    const end = await shows("Proposal 2 of 2: Did reject.");
+    expect(end).toContain("Proposal 1 of 2: Did skip.");
+    expect(decided).toEqual(["skip", "reject"]);
     keys.pressEnter();
     await shows("Ready");
     await say("Hello");
@@ -1129,13 +1130,12 @@ describe("the review", () => {
     const { shows, say, keys } = await app(undefined, { review });
     keys.pressKey("r", { ctrl: true });
     await shows("Proposal 1 of 2");
-    await say("approve");
+    await say("skip");
     await shows("Proposal 2 of 2");
     keys.pressCtrlC();
     const frame = await shows("Review stopped");
-    for (const text of ["Proposal 1 of 2: Did approve.", "Check the part again.", "is still waiting."])
-      expect(frame).toContain(text);
-    expect(decided).toEqual(["approve"]);
+    for (const text of ["Proposal 1 of 2: Did skip.", "is still waiting."]) expect(frame).toContain(text);
+    expect(decided).toEqual(["skip"]);
     keys.pressCtrlC();
     await shows("Ready");
     expect(screen.renderer.isDestroyed).toBe(false);
@@ -1147,7 +1147,7 @@ describe("the review", () => {
         steps: [
           {
             title: "Proposal 1 of 1",
-            look: async () => ({ text: () => "Text", choices: ["approve", "skip"] }),
+            look: async () => ({ text: () => "Text", choices: ["reject", "skip"] }),
             decide: async () => {
               throw new Error("EPERM: the file is locked");
             },
@@ -1158,7 +1158,7 @@ describe("the review", () => {
     });
     keys.pressKey("r", { ctrl: true });
     await shows("Text");
-    await say("approve");
+    await say("reject");
     await shows("EPERM: the file is locked");
     // Longer than the clock that draws the status line.
     await Bun.sleep(1200);

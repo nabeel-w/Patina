@@ -4,7 +4,7 @@
 import { z } from "zod";
 
 /** Raise it whenever a message changes. The first message carries it, and a mismatch is refused. */
-export const APP_PROTOCOL_VERSION = 2;
+export const APP_PROTOCOL_VERSION = 3;
 
 /** Which colour a label gets. The label itself always says the same in words, with an icon. */
 export const Mark = z.enum(["pass", "fail", "doubt", "none"]);
@@ -49,7 +49,10 @@ export const ProjectView = z.object({
 });
 export type ProjectView = z.infer<typeof ProjectView>;
 
-/** What the person may decide in the app. Never approval: that stays in "patina review", in a terminal (decision 33). */
+/**
+ * What the person may decide through the core. Never approval (decision 36): anything with a shell can start
+ * "patina serve" and write to it, so the window writes an approval itself, from a plan that the shell asks for.
+ */
 export const Choice = z.enum(["reject", "skip"]);
 export type Choice = z.infer<typeof Choice>;
 
@@ -62,7 +65,12 @@ export const ReviewList = z.union([
 ]);
 export type ReviewList = z.infer<typeof ReviewList>;
 
-export const ReviewLook = z.object({ text: z.string(), choices: z.array(Choice) });
+export const ReviewLook = z.object({
+  text: z.string(),
+  choices: z.array(Choice),
+  /** What the window's own Approve needs: which change, and the hash of the text shown. Nothing here approves it. */
+  approve: z.object({ target: z.string().max(100), textHash: z.string().regex(/^[0-9a-f]{64}$/) }).optional(),
+});
 export type ReviewLook = z.infer<typeof ReviewLook>;
 
 export const Decided = z.object({ message: z.string(), failed: z.boolean(), approved: z.boolean() });

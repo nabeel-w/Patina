@@ -33,7 +33,7 @@ async function patina(...args: string[]) {
 // Other systems have no sandbox yet, so nothing may run there.
 const onMac = test.if(process.platform === "darwin");
 
-/** Writes requirements.yaml and approves it, as the user would with "patina review". */
+/** Writes requirements.yaml and approves it, as the user would in the desktop app. */
 async function approve(project: string, text: string) {
   await Bun.write(join(project, "requirements.yaml"), text);
   const result = await new RequirementsStore(project).approveAsIs({

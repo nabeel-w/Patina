@@ -143,7 +143,7 @@ function start(command: string[], cols: number) {
   };
 }
 
-test("fills the screen, streams a reply, lets only the person approve, and gives the terminal back", async () => {
+test("fills the screen, streams a reply, lets the person reject but not approve, and gives the terminal back", async () => {
   replies.push(
     [
       { content: "Proposing " },
@@ -179,15 +179,17 @@ test("fills the screen, streams a reply, lets only the person approve, and gives
   await app.sees("review");
   app.type("\r");
   await app.shows("Proposal 1 of 1");
-  await app.shows("Type approve");
-  app.type("a\r");
+  await app.shows("Type reject or skip");
+  // Approving is done only in the desktop window (decision 36).
+  await app.shows("desktop app");
+  app.type("approve\r");
   await app.shows("Nothing was decided yet.");
   expect(await Bun.file(join(project, "requirements.yaml")).exists()).toBe(false);
-  app.type("approve\r");
-  await app.shows("checked again.");
-  expect(await readFile(join(project, "requirements.yaml"), "utf8")).toBe(REQUIREMENTS);
+  app.type("reject\r");
+  await app.shows("Rejected.");
   app.type("\r");
-  await app.shows("You approved these");
+  await app.shows("Ready");
+  expect(await Bun.file(join(project, "requirements.yaml")).exists()).toBe(false);
 
   app.type("/exit");
   await app.sees("exit");
@@ -276,7 +278,7 @@ test("in a narrow window, a review still marks every row of what the agent wrote
   for (const row of agents) expect(row).toStartWith("   | ");
 }, 30_000);
 
-test("patina watch shows what another agent proposes over MCP, and the person approves it there", async () => {
+test("patina watch shows what another agent proposes over MCP, and the person can reject it there", async () => {
   const app = start(["watch", "--project", project], 110);
   await app.shows("There are no requirements yet");
 
@@ -299,14 +301,15 @@ test("patina watch shows what another agent proposes over MCP, and the person ap
 
     app.type("\u0012"); // Ctrl+R
     await app.shows("Proposal 1 of 1");
-    await app.shows("Type approve");
+    await app.shows("Type reject or skip");
     app.type("approve\r");
-    await app.shows("checked again.");
+    await app.shows("Nothing was decided yet.");
+    app.type("reject\r");
+    await app.shows("Rejected.");
     app.type("\r");
-    await app.shows("You approved these");
-    expect(await readFile(join(project, "requirements.yaml"), "utf8")).toBe(REQUIREMENTS);
+    expect(await Bun.file(join(project, "requirements.yaml")).exists()).toBe(false);
     const [record] = await new RequirementsStore(project).history();
-    expect(record).toMatchObject({ decision: "approved", decidedBy: "the user, in Patina's terminal app" });
+    expect(record).toMatchObject({ decision: "rejected", decidedBy: "the user, in Patina's terminal app" });
   } finally {
     await client.close();
   }

@@ -13,6 +13,7 @@ import { VersionsPanel } from "@/components/versions-panel.tsx";
 import { type LoadedPart, type LockedRange, type Place, Viewer } from "@/components/viewer.tsx";
 import { type CoreState, Session } from "@/lib/session.ts";
 import {
+  approveChange,
   coreStatus,
   inWindow,
   makeExample,
@@ -120,16 +121,15 @@ function TryExample({ made }: { made: () => void }) {
 }
 
 /** Shown once, after the example opens: how to see a checked part, and an AI to connect, which can wait. */
-function FirstSteps({ project, settings, skip }: { project: string; settings: () => void; skip: () => void }) {
+function FirstSteps({ settings, skip }: { settings: () => void; skip: () => void }) {
   return (
     <section
       aria-label="First steps"
       className="flex flex-wrap items-center justify-between gap-3 border-b border-seam bg-iron px-4 py-2 text-sm"
     >
       <p>
-        To see a checked part, approve the example&apos;s requirements by running{" "}
-        <code className="font-mono">patina review --project &quot;{project}&quot;</code> in a terminal, then build and
-        check it under Parameters. To design your own part, connect an AI model in the settings, or do it later.
+        To see a checked part, approve the example&apos;s requirements in the review on the right, then build and check
+        it under Parameters. To design your own part, connect an AI model in the settings, or do it later.
       </p>
       <span className="flex gap-2">
         <Button variant="secondary" onClick={settings}>
@@ -293,6 +293,7 @@ export function Workbench() {
         list: () => session.request("review.list", {}),
         look: (id) => session.request("review.look", { id, columns: 100 }),
         decide: (id, choice) => session.request("review.decide", { id, choice }),
+        approve: approveChange,
       },
     [session],
   );
@@ -343,7 +344,6 @@ export function Workbench() {
       </header>
       {firstRun && !showSettings ? (
         <FirstSteps
-          project={state.project}
           settings={() => {
             setFirstRun(false);
             setShowSettings(true);

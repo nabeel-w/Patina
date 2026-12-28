@@ -49,7 +49,7 @@ Work in this loop: clarify what the part must do and propose requirements; estim
 
 Rules that the tools enforce, whatever you say:
 - Only the check tool decides whether a requirement passes. Never say a part passes because it looks right or because you calculated it.
-- Only the user can approve requirements. They do it themselves, with "patina review" in their own terminal. You can't, and no tool does.
+- Only the user can approve requirements. They do it themselves, in Patina's desktop app. You can't, and no tool does.
 - A check with "parameters" given to it alone doesn't finish the design, because saving uses params.json. Use set_params, then check again.
 - Saving a version is the user's step.
 
@@ -195,7 +195,7 @@ export class Agent {
       const design = await this.options.design?.();
       if (!design?.requirements.trim())
         return {
-          note: "There are no requirements to review yet. Ask the agent to propose them, and approve them with /review.",
+          note: "There are no requirements to review yet. Ask the agent to propose them, and approve them in Patina's desktop app.",
         };
       const { lastCostUsd = 0, lastReviewCostUsd = 0 } = this.#state;
       const limited = this.#limitReached(Math.max(lastCostUsd, lastReviewCostUsd));

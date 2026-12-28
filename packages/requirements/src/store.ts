@@ -19,6 +19,16 @@ import {
 import type { ParseOptions } from "./parse.ts";
 
 export const approvedFile = "requirements.yaml";
+/** The id that a change made outside Patina is recorded with, in place of a proposal's. */
+export const CHANGED_OUTSIDE = "changed-outside-patina";
+
+/**
+ * An approval worked out but not written. `text` is what requirements.yaml becomes, and `proposalId` the proposal to
+ * remove, when it is a proposal.
+ */
+export type ApprovalPlanResult =
+  | { ok: true; record: ApprovalRecord; text: string; currentHash: string; proposalId?: string }
+  | { ok: false; problem: string; fix: string };
 export const historyFile = "requirements-history.jsonl";
 export const proposalsFolder = join(".patina", "proposals");
 
@@ -113,6 +123,17 @@ export class RequirementsStore {
    * `approve`. `shownTextHash` is the hash of the text the user was shown, so a file that changed since is refused.
    */
   async approveAsIs(by: { approvedBy: string; shownTextHash: string; now?: Date }): Promise<ApproveResult> {
+    const plan = await this.planApproveAsIs(by);
+    if (!plan.ok) return plan;
+    await this.record(plan.record);
+    return { ok: true, text: plan.text, record: plan.record };
+  }
+
+  /**
+   * What approving requirements.yaml as it is would write, without writing it, so that the desktop window can write it
+   * itself (decision 36). `currentHash` is the file's hash now, which the writer checks again just before.
+   */
+  async planApproveAsIs(by: { approvedBy: string; shownTextHash: string; now?: Date }): Promise<ApprovalPlanResult> {
     const link = await this.linkProblem();
     if (link) return link;
     const state = await this.approvalState();
@@ -131,7 +152,7 @@ export class RequirementsStore {
     const at = (by.now ?? new Date()).toISOString();
     const record: ApprovalRecord = {
       decision: "approved",
-      proposalId: "changed-outside-patina",
+      proposalId: CHANGED_OUTSIDE,
       proposedBy: "a change outside Patina",
       reason: "",
       proposedAt: at,
@@ -141,8 +162,7 @@ export class RequirementsStore {
       afterHash: state.hash,
       changes: [],
     };
-    await this.record(record);
-    return { ok: true, text: state.text, record };
+    return { ok: true, record, text: state.text, currentHash: state.hash };
   }
 
   /** Saves a proposal for the user to decide on. The approved file is never written. */
@@ -220,6 +240,35 @@ export class RequirementsStore {
    * can call should lead here. `shownTextHash` is the proposal's `textHash` as the user saw it.
    */
   async approve(id: string, by: { approvedBy: string; shownTextHash: string; now?: Date }): Promise<ApproveResult> {
+    const plan = await this.planApprove(id, by);
+    if (!plan.ok) return plan;
+    const path = join(this.folder, approvedFile);
+    const temporary = `${path}.${id}.tmp`;
+    try {
+      // A file or link already at that name is removed, and the new one must be new, so nothing planted there is used.
+      await rm(temporary, { force: true });
+      await writeFile(temporary, plan.text, { flag: "wx" });
+      // Recorded first, so that the requirements never change without a record. If they then can't change, it is undone.
+      const undo = await this.record(plan.record);
+      await rename(temporary, path).catch(async (error) => {
+        await undo();
+        throw error;
+      });
+    } finally {
+      await rm(temporary, { force: true });
+    }
+    await rm(this.proposalPath(id));
+    return { ok: true, text: plan.text, record: plan.record };
+  }
+
+  /**
+   * What approving a proposal would write, without writing it, for the desktop window (decision 36): the new
+   * requirements.yaml, the record, and the proposal to remove.
+   */
+  async planApprove(
+    id: string,
+    by: { approvedBy: string; shownTextHash: string; now?: Date },
+  ): Promise<ApprovalPlanResult> {
     const link = await this.linkProblem(id);
     if (link) return link;
     const found = await this.load(id);
@@ -234,23 +283,10 @@ export class RequirementsStore {
         problem: "requirements.yaml was changed outside Patina after it was last approved.",
         fix: "Approve or undo that change first, then decide on this proposal.",
       };
-    const result = approveProposal({ approvedText: await this.readApproved(), proposal, ...by, options: this.options });
+    const approvedText = await this.readApproved();
+    const result = approveProposal({ approvedText, proposal, ...by, options: this.options });
     if (!result.ok) return result;
-    const path = join(this.folder, approvedFile);
-    const temporary = `${path}.${proposal.id}.tmp`;
-    try {
-      await writeFile(temporary, result.text);
-      // Recorded first, so that the requirements never change without a record. If they then can't change, it is undone.
-      const undo = await this.record(result.record);
-      await rename(temporary, path).catch(async (error) => {
-        await undo();
-        throw error;
-      });
-    } finally {
-      await rm(temporary, { force: true });
-    }
-    await rm(this.proposalPath(id));
-    return result;
+    return { ok: true, record: result.record, text: result.text, currentHash: hashText(approvedText), proposalId: id };
   }
 
   /** Turns a proposal down, records it and removes it from the waiting list. */
