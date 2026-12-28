@@ -52,6 +52,21 @@ public sealed class RegionTests
         static void Near(double area, double edges, double found) => Assert.InRange(found, area - (1.5 * 0.25 * edges), area * 1.005);
     }
 
+    // The plate is 5 mm thick, and 7 mm of solid is left between the hole and the nearest side.
+    [Fact]
+    public async Task A_wall_can_be_checked_in_one_region()
+    {
+        await using var worker = await WorkerProcess.Start();
+        Requirement Wall(double min, string? region) => new() { Check = "min_wall", Min = [min], Region = region };
+        worker.Requirements = new() { List = [Wall(6, "load-face"), Wall(4, "load-face"), Wall(6, "bolt_hole"), Wall(6, null)] };
+
+        var checks = (await worker.Build(Plate(Marks), 0.25)).Checks;
+
+        Assert.Equal([Outcome.Fail, Outcome.Pass, Outcome.Pass, Outcome.Fail], checks.Select(it => it.Outcome));
+        Assert.InRange(checks[0].Values[0], 4.8, 5.1);
+        Assert.Contains("the region \"load-face\" (", checks[1].Explanation);
+    }
+
     [Fact]
     public async Task The_same_name_twice_is_one_region()
     {

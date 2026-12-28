@@ -168,7 +168,7 @@ public class RequirementTests
     public async Task What_can_not_be_checked_yet_is_listed_and_never_passes()
     {
         var checks = await Check(Boxes("0, 0, 0, 20, 20, 20"),
-            Need("safety_factor", min: [1], load: "shelf load"), Need("deflection", max: [1], load: "shelf load"), Need("min_wall", min: [2], region: "holes"),
+            Need("safety_factor", min: [1], load: "shelf load"), Need("deflection", max: [1], load: "shelf load"), Need("trapped_powder", region: "holes"),
             Need("no_such_check"), Need("single_body"));
 
         Assert.Equal(
@@ -396,8 +396,9 @@ public class RequirementTests
         public PartSize Measure() => throw new NotSupportedException();
         public IReadOnlyList<PartPiece> FindPieces() =>
             pieces ? throw new PartException("Part of the surface is inside out.") : [new(1000, Vector3.Zero, new(10))];
-        public IReadOnlyList<ThinPlace> FindThinWalls(double limitMm, CancellationToken cancel = default) => throw new PartException("The part is too large to search.");
-        public IReadOnlyList<ThinPlace> FindNarrowGaps(double limitMm, CancellationToken cancel = default) => [];
+        public IReadOnlyList<ThinPlace> FindThinWalls(double limitMm, CancellationToken cancel = default, MarkedSurface? region = null) => throw new PartException("The part is too large to search.");
+        public IReadOnlyList<ThinPlace> FindNarrowGaps(double limitMm, CancellationToken cancel = default, MarkedSurface? region = null) => [];
+        public MarkedSurface FindMarked(string vdbPath, string name) => throw new NotSupportedException();
         public IReadOnlyList<RoundHole> FindRoundHoles(double fromMm, double toMm) => [];
         public IReadOnlyList<Geometry.Overhang> FindOverhangs(double limitDegrees, Vector3 up, double bridgeMm = 0) => throw new PartException("The part is too large to search.");
         public IReadOnlyList<PartPiece> FindSealedVoids() => throw new PartException("The part is too large to search.");

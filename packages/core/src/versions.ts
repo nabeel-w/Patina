@@ -96,8 +96,8 @@ export type SavedVersion = {
   hasVoxels: boolean;
 };
 
-/** What came out differently, which should be nothing, and whether missing or damaged voxels were replaced. */
-export type Rebuilt = { differences: string[]; voxelsReplaced: boolean };
+/** What came out differently, which should be nothing, and which missing or damaged files were replaced. */
+export type Rebuilt = { differences: string[]; replaced: ("voxels" | "surface")[] };
 
 export type UnreadableVersion = { number: number; problem: string };
 
@@ -143,6 +143,18 @@ async function sha256OfFile(path: string, skip: [number, number] = [0, 0]): Prom
 /** An OpenVDB file has a new random identifier each time it is written, in the 36 characters after its 21-byte header. */
 const hashOfVoxels = (path: string) => sha256OfFile(path, [21, 57]);
 
+const holdsVoxels = async (path: string, { voxelsSha256 }: Results) =>
+  existsSync(path) && (await hashOfVoxels(path)) === voxelsSha256;
+const holdsSurface = async (path: string, { surfaceSha256 }: Results) =>
+  existsSync(path) && (await sha256OfFile(path)) === surfaceSha256;
+
+/** Git doesn't keep these files, so a project that was cloned has none. */
+const notWhole = (number: number, what: "voxels" | "surface", isThere: boolean) =>
+  failed(
+    `Version ${number}'s ${what} ${what === "voxels" ? "are" : "is"} ${isThere ? "damaged" : "missing"}. Run ` +
+      `"patina rebuild ${number}" to make ${what === "voxels" ? "them" : "it"} again, then try once more.`,
+  );
+
 /** The fields are always in the order of the schema, so the same results give the same hash. */
 const hashResults = ({ resultsHash: _, ...rest }: Results) => sha256(JSON.stringify(rest));
 
@@ -168,6 +180,19 @@ async function replaceFile(path: string, data: string | Buffer): Promise<void> {
   try {
     await writeFile(fresh, data);
     await move(fresh, path);
+  } finally {
+    await remove(fresh);
+  }
+}
+
+/** Copies a finished file to where the user wants it, under another name first, so that nothing ever sees half of it. */
+export async function putInPlace(from: string, to: string): Promise<void> {
+  const fresh = `${to}.${randomUUID()}.tmp`;
+  try {
+    await copyFile(from, fresh);
+    await move(fresh, to);
+  } catch (error) {
+    throw failed(`${to} can't be written. ${messageOf(error)}`);
   } finally {
     await remove(fresh);
   }
@@ -395,9 +420,10 @@ export class ProjectVersions {
         await writeFile(join(saving, "params.json"), json(parameters));
         if (requirements) await writeFile(join(saving, "requirements.yaml"), requirements);
         await copyFile(result.vdbPath, join(saving, "part.vdb"));
-        // For showing the version in the desktop app (#52, #57). They aren't committed to Git, and "patina rebuild"
-        // doesn't make them again, so a copy of the project may come without them. The app then says so.
+        // For exports and for the desktop app (#52, #67). Like the voxels, it isn't committed to Git.
         await copyFile(result.stlPath, join(saving, "part.stl"));
+        // For showing the version in the desktop app (#57). They aren't committed to Git, and "patina rebuild" doesn't
+        // make them again, so a copy of the project may come without them. The app then says so.
         const stress = (result.stressFields ?? []).map((it, index) => ({
           load: it.load,
           file: `stress-${index + 1}.bin`,
@@ -615,7 +641,7 @@ export class ProjectVersions {
 
   /**
    * Builds a version again and compares it with what was saved. A version cloned from Git has no voxels, so a
-   * rebuild that gives the same part also puts back voxels that are missing or damaged.
+   * rebuild that gives the same part also puts back voxels, or a surface, that are missing or damaged.
    */
   async rebuild(number: number, build: RunBuild): Promise<Rebuilt> {
     await this.#refuseLinks();
@@ -642,20 +668,41 @@ export class ProjectVersions {
         ])
           if (now !== before) differences.push(`${name} is ${now}. The version was saved with ${before}.`);
       }
-      if (!samePart) return { differences, voxelsReplaced: false };
-      const voxels = join(version.folder, "part.vdb");
-      if (existsSync(voxels) && (await hashOfVoxels(voxels)) === saved.voxelsSha256)
-        return { differences, voxelsReplaced: false };
-      // Copied under another name first, so that an interrupted copy is never mistaken for the real file.
-      const copy = join(this.#versions, `.saving-${randomUUID()}`);
-      try {
-        await copyFile(result.vdbPath, copy);
-        await move(copy, voxels);
-      } finally {
-        await remove(copy);
-      }
-      return { differences, voxelsReplaced: true };
+      const replaced: Rebuilt["replaced"] = [];
+      if (!samePart) return { differences, replaced };
+      const putBack = async (what: "voxels" | "surface", from: string, file: string) => {
+        const [target, copy] = [join(version.folder, file), join(this.#versions, `.saving-${randomUUID()}`)];
+        const isWhole = what === "voxels" ? holdsVoxels(target, saved) : holdsSurface(target, saved);
+        if (await isWhole) return;
+        // Copied under another name first, so that an interrupted copy is never mistaken for the real file.
+        try {
+          await copyFile(from, copy);
+          await move(copy, target);
+        } finally {
+          await remove(copy);
+        }
+        replaced.push(what);
+      };
+      await putBack("voxels", result.vdbPath, "part.vdb");
+      await putBack("surface", result.stlPath, "part.stl");
+      return { differences, replaced };
     });
+  }
+
+  /** The surface that was checked, as an STL file. Refuses one that is missing or isn't the same any more. */
+  async surfaceOf({ number, folder, results }: SavedVersion): Promise<Buffer> {
+    const data = await readIfPresent(join(folder, "part.stl"));
+    if (!data || sha256(data) !== results.surfaceSha256) throw notWhole(number, "surface", data !== undefined);
+    return data;
+  }
+
+  /** Copies the voxels that were checked. Refuses ones that are missing or aren't the same any more. */
+  async copyVoxels({ number, folder, results }: SavedVersion, target: string): Promise<void> {
+    const voxels = join(folder, "part.vdb");
+    if (!existsSync(voxels)) throw notWhole(number, "voxels", false);
+    await copyFile(voxels, target);
+    // The copy is compared, because that is what gets used.
+    if (!(await holdsVoxels(target, results))) throw notWhole(number, "voxels", true);
   }
 
   /** Everything in the project that Patina writes to, or whose text it may show. */

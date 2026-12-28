@@ -14,7 +14,13 @@ public static class Builder
     public static async Task<BuildResult> Build(ISandbox sandbox, bool screen, BuildParams request, Action<Stage> progress, CancellationToken cancel)
     {
         sandbox.EnsureAvailable();
-        var limits = request.Limits;
+        return await Within(request.Limits, "The build", deadline => BuildWithin(sandbox, screen, request, progress, deadline), cancel,
+            "Look for a loop that never ends, use a larger voxel size, or raise the project's time limit.");
+    }
+
+    /// <summary>Stops the work when its time is up. Whoever does the work has to keep to the memory limit.</summary>
+    internal static async Task<T> Within<T>(Limits limits, string what, Func<CancellationToken, Task<T>> work, CancellationToken cancel, string advice = "Raise the project's time limit and try again.")
+    {
         if (!(limits.TimeSeconds is > 0 and <= LongestSeconds))
             throw new BuildException(FailureKind.InvalidParameter, "The time limit must be more than 0 s and at most 7 days.");
         if (!(limits.MemoryMb is >= 256 and <= 1024 * 1024))
@@ -24,13 +30,12 @@ public static class Builder
         deadline.CancelAfter(TimeSpan.FromSeconds(limits.TimeSeconds));
         try
         {
-            return await BuildWithin(sandbox, screen, request, progress, deadline.Token);
+            return await work(deadline.Token);
         }
         catch (OperationCanceledException error) when (!cancel.IsCancellationRequested)
         {
             throw new BuildException(FailureKind.TimedOut,
-                $"The build was stopped because it took longer than {limits.TimeSeconds} s. Look for a loop that never ends, " +
-                "use a larger voxel size, or raise the project's time limit.")
+                $"{what} was stopped because it took longer than {limits.TimeSeconds} s. {advice}")
             {
                 Log = (error as StoppedException)?.Log,
             };
@@ -215,7 +220,7 @@ public static class Builder
         })];
     }
 
-    private static void Delete(string folder)
+    internal static void Delete(string folder)
     {
         try
         {

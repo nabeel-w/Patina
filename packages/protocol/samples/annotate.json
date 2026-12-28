@@ -1,0 +1,21 @@
+{
+  "envelope": "Request",
+  "body": "AnnotateParams",
+  "message": {
+    "jsonrpc": "2.0",
+    "id": 5,
+    "method": "annotate",
+    "params": {
+      "vdbPath": "/tmp/patina-export/saved.vdb",
+      "outputFolder": "/tmp/patina-export",
+      "voxelSizeMm": 0.25,
+      "notes": {
+        "patina_version": "3"
+      },
+      "limits": {
+        "timeSeconds": 120,
+        "memoryMb": 4096
+      }
+    }
+  }
+}

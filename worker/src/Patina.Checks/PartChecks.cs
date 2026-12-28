@@ -21,7 +21,18 @@ public sealed record Piece(double VolumeMm3, Vector3 MinMm, Vector3 MaxMm);
 /// <param name="IsParallel">False for a blade, whose faces are 15° to 30° apart.</param>
 public sealed record ThinPlace(
     double TypicalMm, double NarrowMm, double WideMm, Vector3 PositionMm, Vector3 MinMm, Vector3 MaxMm,
-    double AreaMm2, bool IsParallel);
+    double AreaMm2, bool IsParallel)
+{
+    /// <summary>For a check of one region: the whole place, which may go on outside it. The rest is then about the part in the region.</summary>
+    public ThinPlace? Whole { get; init; }
+
+    /// <summary>For a check of one region: how much of the area is more than a voxel from the region's edge.</summary>
+    public double ClearAreaMm2 { get; init; }
+}
+
+/// <summary>The region that a check looks at, as Patina measured it. The model marks it, so its area is part of the result.</summary>
+/// <param name="ClearAreaMm2">As much of it as is more than about a voxel from its edge.</param>
+public sealed record CheckedRegion(string Name, double AreaMm2, double ClearAreaMm2);
 
 /// <summary>An underside flatter than an angle to the build plate.</summary>
 /// <param name="AngleDegrees">To the build plate. A tenth of the area is flatter.</param>
@@ -167,21 +178,27 @@ public static class PartChecks
     }
 
     /// <param name="find">Finds every wall thinner than a limit in mm. It is called with this limit, and a little less.</param>
-    public static CheckResult MinWall(Func<double, IReadOnlyList<ThinPlace>> find, double voxelSizeMm, double minMm) =>
-        MinWidth("min_wall", "wall", "thin", find, voxelSizeMm, minMm);
+    /// <param name="region">If only one region counts. <paramref name="find"/> then leaves out everything else.</param>
+    public static CheckResult MinWall(Func<double, IReadOnlyList<ThinPlace>> find, double voxelSizeMm, double minMm, CheckedRegion? region = null) =>
+        MinWidth("min_wall", "wall", "thin", find, voxelSizeMm, minMm, region);
 
     /// <param name="find">Finds every gap, slot or hole narrower than a limit in mm, as for a wall.</param>
-    public static CheckResult MinGap(Func<double, IReadOnlyList<ThinPlace>> find, double voxelSizeMm, double minMm) =>
-        MinWidth("min_gap", "gap", "narrow", find, voxelSizeMm, minMm);
+    /// <param name="region">As for a wall.</param>
+    public static CheckResult MinGap(Func<double, IReadOnlyList<ThinPlace>> find, double voxelSizeMm, double minMm, CheckedRegion? region = null) =>
+        MinWidth("min_gap", "gap", "narrow", find, voxelSizeMm, minMm, region);
 
     private static CheckResult MinWidth(
-        string check, string what, string narrow, Func<double, IReadOnlyList<ThinPlace>> find, double voxelSizeMm, double minMm)
+        string check, string what, string narrow, Func<double, IReadOnlyList<ThinPlace>> find, double voxelSizeMm, double minMm, CheckedRegion? region)
     {
         Limit(minMm, nameof(minMm));
         Limit(voxelSizeMm, nameof(voxelSizeMm));
         var method = $"Distance straight through each {what} to the opposite face, where the two are within 15° of parallel, or 30° for a blade, in " +
             $"the exported part, built with {Number(voxelSizeMm)} mm voxels. A {what} too {narrow} for the voxels is not in the " +
             "part, so it can't be found.";
+        // Every answer says where it looked, and how large that is, because the model could mark less to avoid a thin place.
+        var where = region is null ? "" : $" {(what == "wall" ? "behind" : "in front of")} the region \"{region.Name}\" ({Rounded(region.AreaMm2)} mm²)";
+        if (region is not null)
+            method += $" Only{where}. The region's edge is known to about a voxel, so a {what} that reaches in by less than that could be missed.";
         CheckResult Result(Outcome outcome, IReadOnlyList<ThinPlace> about, string explanation) => new(
             check, outcome, about.Count > 0 ? [about.Min(place => place.TypicalMm)] : [], "mm", explanation, method)
         {
@@ -191,20 +208,28 @@ public static class PartChecks
 
         var places = find(minMm);
         if (!places.All(IsMeasurable))
-            return new(check, Outcome.Inconclusive, [], "mm", $"A {what} could not be measured. Build the part again.", method);
+            return new(check, Outcome.Inconclusive, [], "mm", $"A {what}{where} could not be measured. Build the part again.", method);
 
         var limit = $"the limit of {Number(minMm)} mm";
         var too = places.Count > 0 ? ClearlyUnder(find, minMm - WidthErrorVoxels * voxelSizeMm, voxelSizeMm) : [];
+        var sure = too.Where(IsClearOfEdge).ToList();
+        if (sure.Count > 0)
+        {
+            return Result(Outcome.Fail, sure,
+                $"{Count(sure.Count, what)} narrower than {limit}{where}: {List(sure)}. Make {(sure.Count == 1 ? "it" : "them")} wider.");
+        }
         if (too.Count > 0)
         {
-            return Result(Outcome.Fail, too,
-                $"{Count(too.Count, what)} narrower than {limit}: {List(too)}. Make {(too.Count == 1 ? "it" : "them")} wider.");
+            return Result(Outcome.Inconclusive, too,
+                $"{Count(too.Count, what)} narrower than {limit}, but too close to the edge of the region to be sure that it counts{where}: {List(too)}. Use " +
+                $"smaller voxels, or make {(too.Count == 1 ? "it" : "them")} wider.") with
+            { FinerVoxelSizeMm = voxelSizeMm / 2 };
         }
         var close = places.Where(place => IsWall(place, minMm)).ToList();
         if (close.Count > 0)
         {
             return Result(Outcome.Inconclusive, close,
-                $"{Count(close.Count, what)} too close to {limit} to be sure: {List(close)}. Use smaller voxels, or make " +
+                $"{Count(close.Count, what)} too close to {limit} to be sure{where}: {List(close)}. Use smaller voxels, or make " +
                 $"{(close.Count == 1 ? "it" : "them")} wider.") with
             { FinerVoxelSizeMm = voxelSizeMm / 2 };
         }
@@ -215,18 +240,26 @@ public static class PartChecks
         {
             var missed = tooLarge ? $" The voxels are also too large to be sure that no {what} was missed. Use {Number(needed)} mm voxels or smaller." : "";
             return Result(Outcome.Inconclusive, places,
-                $"{Count(places.Count, "sharp edge")} narrower than {limit}, which may be where a lattice was cut: {List(places)}. " +
+                $"{Count(places.Count, "sharp edge")} narrower than {limit}{where}, which may be where a lattice was cut: {List(places)}. " +
                 "Add a rim, blunt the edge, or ask the user whether a smaller limit is acceptable." + missed) with
             { FinerVoxelSizeMm = tooLarge ? needed : null };
         }
         if (tooLarge)
         {
             return Result(Outcome.Inconclusive, [],
-                $"No {what} narrower than {limit} was found, but the voxels are too large to be sure. Use " +
+                $"No {what} narrower than {limit} was found{where}, but the voxels are too large to be sure. Use " +
                 $"{Number(needed)} mm voxels or smaller.") with
             { FinerVoxelSizeMm = needed };
         }
-        return Result(Outcome.Pass, [], $"No {what} narrower than {limit} was found.");
+        // All of it is then so close to its edge that a thin place there could have been missed.
+        if (region is not null && region.ClearAreaMm2 < voxelSizeMm * voxelSizeMm)
+        {
+            return Result(Outcome.Inconclusive, [],
+                $"No {what} narrower than {limit} was found{where}, but the region is too small or narrow for these voxels to be sure. Use " +
+                "smaller voxels, or mark more of the surface.") with
+            { FinerVoxelSizeMm = voxelSizeMm / 2 };
+        }
+        return Result(Outcome.Pass, [], $"No {what} narrower than {limit} was found{where}.");
     }
 
     /// <summary>
@@ -243,7 +276,7 @@ public static class PartChecks
         {
             // Most of what a lower limit finds is part of a wall that is already listed. Only add it if it is much thinner.
             walls.AddRange(find(at).Where(place => IsMeasurable(place) && IsWall(place, at)).Where(place => !walls.Any(wall =>
-                place.TypicalMm >= LeastEvenness * wall.TypicalMm && IsWithin(place.PositionMm, wall, voxelSizeMm))).ToList());
+                (IsClearOfEdge(wall) || !IsClearOfEdge(place)) && place.TypicalMm >= LeastEvenness * wall.TypicalMm && IsWithin(place.PositionMm, wall, voxelSizeMm))).ToList());
             if (at <= smallest)
                 return walls;
         }
@@ -267,9 +300,15 @@ public static class PartChecks
         double.IsFinite(place.NarrowMm + place.TypicalMm + place.WideMm + place.AreaMm2) && place.NarrowMm > 0;
 
     // Otherwise it is an edge, or too small to tell: less than a square as wide as the place is thick.
-    private static bool IsWall(ThinPlace place, double limitMm) =>
-        place.IsParallel && place.AreaMm2 >= place.TypicalMm * place.TypicalMm &&
+    // Judged on the whole place, because a region can cut a piece from an edge that looks like a wall.
+    private static bool IsWall(ThinPlace place, double limitMm) => place.Whole is { } whole
+        ? place.IsParallel && IsWall(whole, limitMm)
+        : place.IsParallel && place.AreaMm2 >= place.TypicalMm * place.TypicalMm &&
         (place.NarrowMm >= LeastEvenness * place.WideMm || place.WideMm < LeastReach * limitMm);
+
+    // At least half a square as wide as the place is thick, because a region may be on one side of it only.
+    private static bool IsClearOfEdge(ThinPlace place) =>
+        place.Whole is null || place.ClearAreaMm2 >= place.TypicalMm * place.TypicalMm / 2;
 
     private static string Count(int count, string what) => count == 1 ? $"1 {what} is" : $"{count} {what}s are";
 
