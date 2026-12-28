@@ -53,6 +53,8 @@ test("chooses a size that settles the most without going too far at once", () =>
   expect(next(0.466, 0.25)).toBe(0.25); // 0.466 mm would use up a rebuild for almost nothing.
   expect(next(0.25, 0.033)).toBe(0.25); // 0.033 mm may never fit, and must not keep the other from an answer.
   expect(next(0.2, 0.033)).toBe(0.2);
+  expect(next(0.333, 0.2)).toBe(0.2); // A 1 mm wall and an overhang. After 0.333 mm, no rebuild would reach 0.1 mm.
+  expect(next(0.25, 0.166)).toBe(0.25);
 });
 
 test("a finer part that can't be measured doesn't replace one that could", async () => {
@@ -67,17 +69,20 @@ test("a finer part that can't be measured doesn't replace one that could", async
 });
 
 test("tries nearer sizes first, and stops when the checks are sure", async () => {
-  const { size, sizes, said } = await run((voxels) => [
+  const needs = (smaller: number) => (voxels: number) => [
     voxels > 0.25 ? found("inconclusive", 0.25) : found("pass"),
-    voxels > 0.2 ? found("inconclusive", 0.2) : found("pass"),
+    voxels > smaller ? found("inconclusive", smaller) : found("pass"),
     found("inconclusive"),
-  ]);
-  expect(sizes).toEqual([0.5, 0.25, 0.2]);
-  expect(size).toBe(0.2);
+  ];
+  const { size, sizes, said } = await run(needs(0.15));
+  expect(sizes).toEqual([0.5, 0.25, 0.15]);
+  expect(size).toBe(0.15);
   expect(said).toEqual([
     "Building again with 0.25 mm voxels, because 0.5 mm is too large to be sure of 2 results.",
-    "Building again with 0.2 mm voxels, because 0.25 mm is too large to be sure of 1 result.",
+    "Building again with 0.15 mm voxels, because 0.25 mm is too large to be sure of 1 result.",
   ]);
+  // 0.2 mm is near enough to settle both at once.
+  expect((await run(needs(0.2))).sizes).toEqual([0.5, 0.2]);
 });
 
 test("a failure found with smaller voxels stands", async () => {
