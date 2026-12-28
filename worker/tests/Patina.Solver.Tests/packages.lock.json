@@ -129,6 +129,17 @@
           "xunit.v3.runner.common": "[4.0.4]"
         }
       },
+      "YamlDotNet": {
+        "type": "Transitive",
+        "resolved": "18.1.2",
+        "contentHash": "tICOyA2dfHxfaz1zYUQuos988sMUk/EMjmZ+BR97Y0I6vdjwSdAsIiZM5ev8abxYc+8Sbej1mYCYT2J3sjJ98w=="
+      },
+      "patina.checks": {
+        "type": "Project",
+        "dependencies": {
+          "YamlDotNet": "[18.1.2, )"
+        }
+      },
       "patina.solver": {
         "type": "Project"
       }
