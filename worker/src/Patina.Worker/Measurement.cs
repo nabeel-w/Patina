@@ -17,16 +17,19 @@ internal static class Measurement
     // that the model could never write to.
     private const string ReplyFile = "reply.json";
 
-    private sealed record Job(string VdbPath, string? RegionsPath, string StlPath, float VoxelSizeMm, MaxSize MaxSize, Requirements? Requirements);
+    // Of the time that is left. A simulation that takes longer is inconclusive, and the other results are kept.
+    private const double SimulationShare = 0.8;
+
+    private sealed record Job(string VdbPath, string? RegionsPath, string StlPath, float VoxelSizeMm, MaxSize MaxSize, Requirements? Requirements, double SimulationSeconds, double MemoryMb);
 
     private sealed record Reply(
         double VolumeMm3, Bounds? Bounds, IReadOnlyList<Region> Regions, IReadOnlyList<RequirementResult> Checks, string? Error, string? RegionError = null);
 
     public static async Task<(double VolumeMm3, Bounds Bounds, IReadOnlyList<Region> Regions, IReadOnlyList<RequirementResult> Checks)> Run(
         ChildProcess programs, string vdbPath, string? regionsPath, string stlPath, float voxelSizeMm, MaxSize maxSize, Requirements? requirements,
-        double memoryMb, CancellationToken cancel)
+        double secondsLeft, double memoryMb, CancellationToken cancel)
     {
-        var job = JsonSerializer.Serialize(new Job(vdbPath, regionsPath, stlPath, voxelSizeMm, maxSize, requirements), Wire.Options);
+        var job = JsonSerializer.Serialize(new Job(vdbPath, regionsPath, stlPath, voxelSizeMm, maxSize, requirements, secondsLeft * SimulationShare, memoryMb), Wire.Options);
         var folder = Path.GetDirectoryName(stlPath)!;
         var result = await programs.Run("patina-worker", [Command], job, folder, regionsPath is null ? [vdbPath] : [vdbPath, regionsPath], cancel);
         if (result.OutOfMemory || result.ExitCode == RunnerExitCodes.OutOfMemory)
@@ -62,9 +65,10 @@ internal static class Measurement
             // hide the real reason.
             var fits = SizeLimit.Fits(job.MaxSize, bounds, job.VoxelSizeMm);
             var regions = fits && job.RegionsPath is not null ? part.FindRegions(job.RegionsPath) : [];
+            var simulation = new Simulation(part, job.RegionsPath, new SimulationLimits(TimeSpan.FromSeconds(job.SimulationSeconds), job.MemoryMb));
             // Checks can take much longer than this, and a load on nothing would leave their results without meaning.
             var regionError = fits ? RegionProblems.Find(regions, job.Requirements?.Regions ?? []) : null;
-            var checks = fits && regionError is null ? RequirementChecks.Run(part, size, job.Requirements) : [];
+            var checks = fits && regionError is null ? RequirementChecks.Run(part, size, job.Requirements, simulation) : [];
             part.SaveStl(job.StlPath);
             reply = new Reply(size.VolumeMm3, bounds, [.. regions.Select(Region)], checks, null, regionError);
         }

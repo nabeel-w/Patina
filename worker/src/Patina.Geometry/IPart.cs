@@ -59,18 +59,21 @@ public interface IPrintablePart : IPart
 public interface ISolidPart : IPart
 {
     /// <summary>
-    /// The part as cubes the size of a voxel, in the smallest box around it. A cube is solid if its middle is inside the
-    /// part, so a flat face that lies on the voxel grid stays exactly where it is.
+    /// The part as cubes the size of a voxel, in the smallest box around it, with how much of each is solid. A flat face that
+    /// lies on the voxel grid stays exactly where it is.
     /// </summary>
     SolidCubes FindSolid();
+
+    /// <summary>The whole surface of the part, as many small patches: the middle of each, and its area times the direction it faces.</summary>
+    IReadOnlyList<(Vector3 MiddleMm, Vector3 AreaMm2)> FindSurface();
 
     /// <summary>The part's surface in each region of a file that the model saved, as many small patches.</summary>
     IReadOnlyList<RegionSurface> FindRegionSurfaces(string vdbPath);
 }
 
 /// <param name="OriginMm">The lowest corner of the first cube.</param>
-/// <param name="Solid">For each cube along x, then y, then z.</param>
-public sealed record SolidCubes(int CountX, int CountY, int CountZ, Vector3 OriginMm, bool[] Solid);
+/// <param name="Fill">For each cube along x, then y, then z: from 0 for empty to 255 for solid all through.</param>
+public sealed record SolidCubes(int CountX, int CountY, int CountZ, Vector3 OriginMm, byte[] Fill);
 
 /// <param name="RimMm">The length of the region's edges on the surface. 0 if it goes all the way around.</param>
 public sealed record RegionSurface(string Name, IReadOnlyList<(Vector3 MiddleMm, Vector3 AreaMm2)> Patches, double RimMm);

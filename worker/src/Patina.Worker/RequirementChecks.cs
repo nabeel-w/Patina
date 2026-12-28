@@ -3,6 +3,7 @@ using Patina.Checks;
 using Patina.Checks.Materials;
 using Patina.Geometry;
 using Patina.Protocol;
+using Patina.Solver;
 using Outcome = Patina.Protocol.Outcome;
 
 namespace Patina.Worker;
@@ -14,7 +15,7 @@ namespace Patina.Worker;
 internal static class RequirementChecks
 {
     /// <summary>How many numbers each limit of a check has. Zero means that the check doesn't use that limit.</summary>
-    private sealed record Limits(int Min, int Max, bool Either = false, bool Counted = false, bool FlatStrips = false);
+    private sealed record Limits(int Min, int Max, bool Either = false, bool Counted = false, bool FlatStrips = false, bool Load = false, bool Region = false);
 
     private static readonly Dictionary<string, Limits> Built = new()
     {
@@ -26,6 +27,10 @@ internal static class RequirementChecks
         ["through_holes"] = new(1, 1, Counted: true),
         ["overhang_angle"] = new(1, 0, FlatStrips: true),
         ["trapped_powder"] = new(0, 0),
+        ["safety_factor"] = new(1, 0, Load: true),
+        ["max_stress"] = new(0, 1, Load: true, Region: true),
+        ["deflection"] = new(0, 1, Load: true, Region: true),
+        ["stiffness"] = new(1, 0, Load: true),
     };
 
     /// <summary>
@@ -49,7 +54,7 @@ internal static class RequirementChecks
     {
         bool Matches(IReadOnlyList<double>? given, int count) =>
             given is null ? count == 0 || limits.Either : given.Count == count && given.All(value => float.IsFinite((float)value) && (float)value > 0); // Sizes are compared in single precision.
-        return it.Load is null && Matches(it.Min, limits.Min) && Matches(it.Max, limits.Max)
+        return it.Load is not null == limits.Load && Matches(it.Min, limits.Min) && Matches(it.Max, limits.Max)
             && !(limits.Either && it.Min is null && it.Max is null)
             && (limits.Counted ? it.Count >= 1 && (float)it.Min![0] < (float)it.Max![0] : it.Count is null)
             && (limits.FlatStrips ? it.Min![0] <= 90 && IsWidth(it.StripMm) && IsWidth(it.BridgeMm) && it.BridgeMm >= it.StripMm : it.StripMm is null && it.BridgeMm is null);
@@ -60,7 +65,8 @@ internal static class RequirementChecks
     private static bool IsWidth(double? mm) => mm >= 0 && float.IsFinite((float)mm.Value);
 
     /// <summary>One result for each requirement, in the same order.</summary>
-    public static IReadOnlyList<RequirementResult> Run(IPrintablePart part, PartSize size, Requirements? requirements)
+    /// <param name="simulation">For the checks that need one. It does nothing until one asks for a load.</param>
+    public static IReadOnlyList<RequirementResult> Run(IPrintablePart part, PartSize size, Requirements? requirements, Simulation? simulation = null)
     {
         if (requirements is not { List.Count: > 0 })
             return [];
@@ -78,9 +84,9 @@ internal static class RequirementChecks
 
         return [.. requirements.List.Select(it =>
         {
-            if (!Built.ContainsKey(it.Check))
+            if (!Built.TryGetValue(it.Check, out var limits) || (limits.Load && simulation is null))
                 return Unanswered(it, Outcome.NotChecked, $"Patina can't check {it.Check} yet.");
-            if (it.Region is not null)
+            if (it.Region is not null && !limits.Region)
                 return Unanswered(it, Outcome.NotChecked, $"Patina can't check {it.Check} in one region yet. Leave out the region to check the whole part.");
             if (damaged is not null)
                 return Unanswered(it, Outcome.Inconclusive, damaged);
@@ -88,7 +94,9 @@ internal static class RequirementChecks
                 return Unanswered(it, Outcome.Inconclusive, "requirements.yaml names no material, so the density isn't known. Add one, such as \"material: alsi10mg-lpbf-as-built\".");
             try
             {
-                return Answer(it, Check(it, part, size, pieces, requirements.Material));
+                return Answer(it, limits.Load
+                    ? Simulated(it, part, simulation!, requirements)
+                    : Check(it, part, size, pieces, requirements.Material));
             }
             catch (PartException error)
             {
@@ -148,6 +156,39 @@ internal static class RequirementChecks
             "trapped_powder" => PartChecks.TrappedPowder([.. part.FindSealedVoids().Select(Piece)], voxel),
             _ => throw new InvalidOperationException($"{it.Check} is listed as built, but nothing runs it."),
         };
+    }
+
+    private static CheckResult Simulated(Requirement it, IPrintablePart part, Simulation simulation, Requirements requirements)
+    {
+        if (requirements.Material is null || MaterialList.Starter.Find(requirements.Material) is not { } material)
+            return SimulationChecks.NoAnswer(it.Check, "requirements.yaml names no material that Patina knows, so its stiffness isn't known. Add one, such as \"material: ti-6al-4v-lpbf-as-built\".");
+        if (material.YoungsModulusMPa is not { } modulus)
+            return SimulationChecks.NoAnswer(it.Check, $"{material.Name} has no Young's modulus with a source. Add one to a material file.");
+        if (material.PoissonsRatio is not { } ratio)
+            return SimulationChecks.NoAnswer(it.Check, $"{material.Name} has no Poisson's ratio with a source, and Patina doesn't guess one. Ask the user whether another material would do.");
+        try
+        {
+            var solved = simulation.Solve(requirements, it.Load!, new ElasticMaterial(modulus, ratio.Value));
+            var on = new SimulatedLoad(
+                it.Load!, Rounded(part.VoxelSizeMm), $"{solved.Solution.Solver} {solved.Solution.Version}", limit => Places(part.FindThinWalls(limit)));
+            if (it.Check is "safety_factor" or "max_stress")
+            {
+                var peak = solved.Reader.Peak(it.Region is null ? simulation.Surface : simulation.Region(it.Region).Patches);
+                var found = peak is { } at ? new PeakStress(at.VonMisesMPa, at.AtMm, at.UnreadShare) : new PeakStress(0, default, 1);
+                return it.Check == "safety_factor"
+                    ? SimulationChecks.SafetyFactor(on, found, material, it.Min![0])
+                    : SimulationChecks.MaxStress(on, found, it.Max![0]);
+            }
+            var region = it.Check == "stiffness" ? requirements.Loads!.First(load => load.Name == it.Load).Region : it.Region;
+            var moved = region is null ? solved.Reader.Movement() : solved.Reader.Movement(simulation.Region(region));
+            return it.Check == "deflection"
+                ? SimulationChecks.Deflection(on, moved.Mm, moved.AtMm, it.Max![0])
+                : SimulationChecks.Stiffness(on, solved.ForceN, solved.PushesN, moved.Mm, it.Min![0]);
+        }
+        catch (SolverException error)
+        {
+            return SimulationChecks.NoAnswer(it.Check, error.Message);
+        }
     }
 
     private static Piece Piece(PartPiece it) => new(it.VolumeMm3, it.MinMm, it.MaxMm);

@@ -17,6 +17,11 @@ internal static class Parts
         return part;
     }
 
+    /// <summary>A shape with voxels filled as far as it reaches into them. It is given by its distance in mm, negative inside.</summary>
+    public static VoxelGrid Shape(int x, int y, int z, double sizeMm, Func<double, double, double> distance) => new(x, y, z, sizeMm,
+        [.. Places(x, y, z).Select(it => (byte)Math.Round(
+            Math.Clamp(0.5 - (distance((it.X + 0.5) * sizeMm, (it.Y + 0.5) * sizeMm) / sizeMm), 0, 1) * VoxelGrid.Full))]);
+
     /// <summary>Every place in a box, from (0, 0, 0) up to but not including the numbers given.</summary>
     public static IEnumerable<(int X, int Y, int Z)> Places(int x, int y, int z) =>
         from k in Enumerable.Range(0, z)

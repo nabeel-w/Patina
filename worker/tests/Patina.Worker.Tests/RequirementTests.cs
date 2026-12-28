@@ -138,8 +138,9 @@ public class RequirementTests
             Need("no_such_check"), Need("single_body"));
 
         Assert.Equal(
-            [Outcome.NotChecked, Outcome.NotChecked, Outcome.NotChecked, Outcome.NotChecked, Outcome.Pass], checks.Select(it => it.Outcome));
-        Assert.Contains("can't check safety_factor yet", checks[0].Explanation);
+            [Outcome.Inconclusive, Outcome.Inconclusive, Outcome.NotChecked, Outcome.NotChecked, Outcome.Pass], checks.Select(it => it.Outcome));
+        Assert.Contains("has no Poisson's ratio with a source", checks[0].Explanation);
+        Assert.Contains("can't check no_such_check yet", checks[3].Explanation);
         Assert.Contains("in one region", checks[2].Explanation);
         Assert.Equal("holes", checks[2].Requirement.Region);
         Assert.All(checks.Take(4), it => Assert.Empty(it.Values));
