@@ -44,9 +44,9 @@ function person(messages: string[], answer?: (permission: Permission, turn: Abor
   return { conversation, events, asked, turns, text };
 }
 
-const run = (conversation: Conversation, flags: string[] = [], signal?: AbortSignal) =>
+const run = (conversation: Conversation, flags: string[] = [], signal?: AbortSignal, askFirstMode?: string) =>
   talk({
-    agent: { ...agent, args: [TEST_AGENT, ...flags] },
+    agent: { ...agent, args: [TEST_AGENT, ...flags], ...(askFirstMode ? { askFirstMode } : {}) },
     project,
     tools,
     conversation,
@@ -77,6 +77,10 @@ describe("finding agents", () => {
       ["codex", "codex-acp", ""],
     ]);
     for (const it of AGENTS) expect(it.signIn).toStartWith("run ");
+    // Its usual mode lets it change files in the project without asking (#188).
+    expect(AGENTS.filter((it) => it.askFirstMode).map((it) => [it.id, it.askFirstMode])).toEqual([
+      ["codex", "read-only"],
+    ]);
   });
 
   test("names the agents it knows when given one it doesn't", () => {
@@ -95,6 +99,43 @@ describe("talking to an agent", () => {
       capabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
       servers: [{ name: "patina", command: "/bin/patina-tools", args: ["mcp", "--project", "/somewhere"], env: [] }],
     });
+  });
+
+  test("sets the mode in which an agent asks first, before the first message", async () => {
+    for (const modes of ["agent,read-only", "read-only,agent"]) {
+      const it = person(["servers"]);
+      expect(await run(it.conversation, ["--modes", modes], undefined, "read-only")).toEqual({ ok: true });
+      expect(JSON.parse(it.text())).toMatchObject({ mode: "read-only" });
+    }
+    // An agent that already asks keeps the mode its user chose.
+    const other = person(["servers"]);
+    await run(other.conversation, ["--modes", "agent,read-only"]);
+    expect(JSON.parse(other.text())).toMatchObject({ mode: "agent" });
+  });
+
+  test("sends nothing to an agent that can't be set to ask first", async () => {
+    for (const [flags, message] of [
+      [[], 'has no "read-only" mode'],
+      [["--modes", "agent,full"], 'has no "read-only" mode'],
+      [["--modes", "agent,read-only", "--stuck"], "The mode is locked."],
+    ] as const) {
+      const it = person(["hello"]);
+      const result = await run(it.conversation, [...flags], undefined, "read-only");
+      expect(result).toMatchObject({ ok: false, message: expect.stringContaining(message) });
+      expect(it.events).toEqual([]);
+    }
+  });
+
+  test("names the tool when a question gives it apart from the title, as Codex does", async () => {
+    const it = person(["ask tool", "ask"], () => "yes");
+    await run(it.conversation);
+    expect(it.asked[0]).toMatchObject({
+      title: "patina: write_model",
+      tool: { server: "patina", name: "write_model" },
+      input: expect.stringContaining("Part.cs"),
+    });
+    // A shell command is never taken for a tool.
+    expect(it.asked[1]).not.toHaveProperty("tool");
   });
 
   test("relays each message and its reply, and skips empty ones", async () => {

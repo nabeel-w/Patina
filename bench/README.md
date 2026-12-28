@@ -60,10 +60,10 @@ So the solve rate for a Claude plan, which the [roadmap](../docs/roadmap.md) ask
 
 - **Costs are estimates.** The limit covers the whole run. A try that never says what it cost, as when Claude Code doesn't answer a request to stop, counts as all that it was allowed to spend. The last reply can go slightly past the limit.
 - **Codex** uses your plan or your credit, and Patina can't limit that. It doesn't tell Patina its model or its tokens, so name the model with `--note`. Run it on your own computer: OpenAI says not to use a ChatGPT login in CI for public or open-source repositories.
-- **Codex's own tools,** such as its shell, are outside Patina's sandbox. Patina refuses every request for them, but a step that Codex doesn't ask about still runs, under your Codex settings. Set it to read-only first. The report counts those steps. An agent that can read files could also find the notes and the known design for a problem, if this repository is on the same computer.
+- **Codex's own tools,** such as its shell, are outside Patina's sandbox. Patina refuses every request for them, but a step that Codex doesn't ask about still runs. Patina sets Codex to its read-only mode, in which it can read files but asks before it changes one, unless your Codex settings already allow that command. The report counts the steps it takes with its own tools. An agent that can read files could also find the notes and the known design for a problem, if this repository is on the same computer.
 - **Claude Code** runs with `--bare`, which never reads a login, with an empty settings folder and without its own tools. It gets the same instructions as `patina connect claude` gives.
 
-Tried by hand on Windows with Claude Code 2.1.358 and a pretend API on the same computer: it used only Patina's tools, stopped at its budget, said what it had cost when it was stopped half way, and refused to start without a key. Codex hasn't been run by the benchmark yet. We don't know whether it waits long enough for a check that takes minutes.
+Tried by hand on Windows with Claude Code 2.1.358 and a pretend API on the same computer: it used only Patina's tools, stopped at its budget, said what it had cost when it was stopped half way, and refused to start without a key. On macOS, real Codex 0.180.0 with a pretend model wrote a part through the benchmark, which was then judged. Codex hasn't been run by the benchmark with a real model yet. We don't know whether it waits long enough for a check that takes minutes.
 
 ## Measuring the reviewer
 
