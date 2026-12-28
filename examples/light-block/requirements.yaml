@@ -1,0 +1,10 @@
+# A light spacer block. Each limit is made up for the example, so that you can see how a check works.
+material: alsi10mg-lpbf-as-built
+requirements:
+  - { check: mass, max: 70, unit: g, source: "Made up for the example. A solid block is about 97 g" }
+  - { check: size, max: [40, 40, 25], unit: mm, source: "Made up for the example" }
+  - { check: single_body, source: "One printed part" }
+  - { check: min_wall, min: 1, unit: mm, source: "Protolabs' design guide for metal: walls of at least 1 mm" }
+  - { check: trapped_powder, source: "Loose powder has to come out" }
+not_covered:
+  - Whether powder really leaves the channels, which are narrow

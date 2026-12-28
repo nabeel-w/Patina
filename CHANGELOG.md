@@ -29,6 +29,7 @@ Use only the headings you need, in this order:
 
 ### Added
 
+- A [user guide](docs/guide.md) takes you from installing Patina to a checked bracket, and explains each check and what it can't tell you in plain words. Two new example projects, a light block and a test strip, sit beside the bracket (#69).
 - `patina chat --guided` lets a small local model put building blocks together instead of writing C#, and `--thinking` asks it to think less or more. Both work with `patina bench` too, and [the first results](bench/README.md#result-in-the-guided-mode) are published (#68).
 - `requirements.yaml` can hold the places that carry loads and supports where they are, with a `regions` list of least areas and boxes. If a model shrinks or moves one, the results that depend on it are inconclusive, so an agent can't pass by changing the problem. Without the list, results count with a warning (#89).
 - Patina keeps the best design so far, and an agent can go back to it with the new `restore_best` tool. What was there before is kept too (#89).
