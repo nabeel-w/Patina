@@ -106,6 +106,7 @@ Use only the headings you need, in this order:
 
 ### Fixed
 
+- `patina check` no longer leaves a good teardrop hole inconclusive when it chooses the voxel size itself. For an overhang it now tries 0.5, 0.2 and 0.1 mm instead of 0.5, 0.25 and 0.125 mm. The last build has about twice as many voxels, so a large part reaches its time or memory limit sooner (#166).
 - `patina agent` no longer leaves the agent running when Patina is ended from outside or its terminal window is closed, and a second Ctrl-C no longer hangs when the agent refuses to stop (#189).
 - `patina agent codex` no longer lets Codex change files in the project without asking. Patina sets Codex to its read-only mode first, so it now also asks before it uses Patina's tools that change something (#188).
 - `patina bench` with Codex in its read-only mode no longer refuses Patina's own tools (#188).
