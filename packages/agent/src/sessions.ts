@@ -59,9 +59,11 @@ export class SessionStore {
     return row.id;
   }
 
-  /** The newest session, if there is one. */
+  /** The newest session with something in it, if there is one. Opening a chat and leaving it again saves an empty one. */
   latest(): number | undefined {
-    return (this.#db.query("SELECT id FROM sessions ORDER BY id DESC LIMIT 1").get() as { id: number } | null)?.id;
+    return (
+      (this.#db.query("SELECT MAX(session_id) AS id FROM messages").get() as { id: number | null }).id ?? undefined
+    );
   }
 
   list(): SessionInfo[] {

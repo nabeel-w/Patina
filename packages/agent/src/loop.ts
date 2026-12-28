@@ -21,6 +21,8 @@ export type Limits = {
 export const DEFAULT_LIMITS: Limits = { attempts: 10, tokens: 500_000, steps: 40, withoutImprovement: 3 };
 
 export type AgentEvent =
+  /** Part of a reply, as it arrives. The whole reply follows as "text", unless the model fails or is stopped. */
+  | { type: "words"; text: string }
   | { type: "text"; text: string }
   | { type: "tool"; name: string; input: Record<string, unknown> }
   | { type: "progress"; name: string; message: string }
@@ -157,6 +159,9 @@ export class Agent {
         messages: [...this.#messages],
         tools: this.#tools.specs,
         signal,
+        onText: (words) => {
+          if (!signal.aborted) emit({ type: "words", text: words });
+        },
       });
       this.#state = { ...this.#state, usage: sum(this.#state.usage, reply.usage) };
       emit({ type: "usage", total: this.#state.usage });

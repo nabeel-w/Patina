@@ -83,6 +83,11 @@ describe("patina chat", () => {
     expect(parseChat(["--model", "qwen3", "--resume", "--project", project])).toMatchObject({ resume: "latest" });
     expect(parseChat(["--model", "qwen3", "--resume", "4", "--project", project])).toMatchObject({ resume: 4 });
     expect(parseChat(["--sessions", "--project", project])).toMatchObject({ sessions: true, model: undefined });
+    expect(parseChat(["--model", "qwen3", "--plain", "--colours", "16", "--project", project])).toMatchObject({
+      plain: true,
+      colours: "16",
+    });
+    expect(() => parseChat(["--model", "qwen3", "--colours", "blue"])).toThrow("full, 16 or none");
     expect(() => parseChat(["--sessions", "--model", "qwen3"])).toThrow("takes no --model or --resume");
     expect(() => parseChat(["--model", "qwen3", "--url", "http://me:key@models.example.com/v1"])).toThrow(
       "can't hold a user name or password",
@@ -97,6 +102,9 @@ describe("patina chat", () => {
     expect(remote).toContain("go to https://models.example.com/v1");
     expect(remote).not.toContain("isn't encrypted");
     expect(beforeYouStart("local/big", "http://10.0.0.5:11434/v1", "/p")).toContain("isn't encrypted");
+    // The app marks the speakers in another way, and has no Ctrl-D.
+    const inApp = beforeYouStart("local/qwen3", "http://localhost:11434/v1", "/p", true);
+    expect(inApp).not.toMatch(/agent>|\[Patina\]|Ctrl-D/);
     // Only the address itself counts, not a name that starts the same way.
     expect(beforeYouStart("x", "http://localhost.evil.com/v1", "/p")).toContain("isn't on this computer");
   });
