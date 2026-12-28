@@ -435,7 +435,7 @@ describe("the loop", () => {
     const { agent } = await start(model, fakeCore([]), { costUsd: 5 });
     const stop = await agent.send("Go", live());
     expect(stop).toMatchObject({ kind: "cost" });
-    expect(stop.kind !== "answered" && stop.message).toContain("couldn't tell what a reply in this conversation cost");
+    expect(stop.kind !== "answered" && stop.message).toContain("Carry on without --max-cost");
     expect(model.requests).toHaveLength(1);
     await agent.close();
   });

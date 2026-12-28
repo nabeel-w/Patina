@@ -149,6 +149,18 @@ function escapeLength(text: string): number {
   return Math.min(2, text.length);
 }
 
+/** Whether the escape sequence at the start of the text has all arrived, as a terminal may send it in two reads. */
+function escapeComplete(text: string): boolean {
+  if (text.length < 2) return false;
+  if (text[1] === "O") return text.length >= 3;
+  if (text[1] !== "[") return true;
+  for (let index = 2; index < text.length; index++) {
+    const code = text.charCodeAt(index);
+    if (code >= 0x40 && code <= 0x7e) return true;
+  }
+  return false;
+}
+
 /** Ctrl-C at a question. Nothing is kept. */
 export class Cancelled extends Error {
   constructor() {
@@ -199,6 +211,8 @@ export function terminalAsk(
         while (buffered) {
           const character = buffered[0] ?? "";
           if (raw && character === "\u001b") {
+            // The rest of the sequence may still be on its way.
+            if (!escapeComplete(buffered) && !ended) break;
             // An escape sequence, such as an arrow key, is a key press, not part of the answer.
             buffered = buffered.slice(escapeLength(buffered));
             continue;
@@ -209,8 +223,11 @@ export function terminalAsk(
             if (hidden) output.write("\n");
             return typed;
           }
-          if (raw && character === "\u0003") throw new Cancelled();
-          if (raw && character === "\u0004") return undefined;
+          if (raw && (character === "\u0003" || character === "\u0004")) {
+            output.write("\n");
+            if (character === "\u0003") throw new Cancelled();
+            return undefined;
+          }
           if (raw && (character === "\u007f" || character === "\b")) typed = typed.slice(0, -1);
           else if (!raw || character >= " ") typed += character;
         }

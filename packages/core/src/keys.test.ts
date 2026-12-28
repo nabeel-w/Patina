@@ -129,6 +129,12 @@ describe("patina keys", () => {
     expect(raw).toBe(false);
     expect(await ask("secret: ", true)).toBe("secret");
     expect(shown).not.toContain("AKIA");
+    // An arrow key that arrives in two reads is still dropped whole.
+    const split = ask("split: ", true);
+    stream.write("x\u001b");
+    await Bun.sleep(5);
+    stream.write("[Ay\r");
+    expect(await split).toBe("xy");
     const third = ask("again: ", true);
     stream.write("ab\u0003");
     await expect(third).rejects.toBeInstanceOf(Cancelled);

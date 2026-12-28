@@ -175,7 +175,7 @@ export class Agent {
       if (this.#state.costUnknown)
         return {
           kind: "cost",
-          message: `Patina couldn't tell what a reply in this conversation cost, so it stopped to keep to your limit of ${dollars(max)}.`,
+          message: `Patina couldn't tell what a reply in this conversation cost, so it can't keep to your limit of ${dollars(max)}. Carry on without --max-cost, or start a new conversation with it.`,
         };
       // The next reply costs at least about as much as the last, because the conversation only grows.
       const spent = this.#state.usage.costUsd ?? 0;
