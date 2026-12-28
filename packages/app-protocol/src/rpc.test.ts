@@ -107,6 +107,12 @@ describe("the core's side", () => {
     });
   });
 
+  test("an answer too long for the app to read is an error instead", async () => {
+    const use = handlers({ "version.detail": async () => ({ title: "v1", text: "x".repeat(MAX_LINE) }) });
+    const [, reply] = await answers([hello, request(1, "version.detail", { number: 1 })], use);
+    expect(reply.error).toEqual({ code: ERRORS.failed, message: "The answer to version.detail is too long to send." });
+  });
+
   test("never sends an answer that doesn't match its definition", async () => {
     const use = handlers({ "project.view": async () => ({ waiting: -1 }) as unknown as ProjectView });
     const [, reply] = await answers([hello, request(1, "project.view")], use);
@@ -197,6 +203,28 @@ describe("the app's side", () => {
     client.stopped("The core stopped. Patina is starting it again.");
     for (const it of both) await expect(it).rejects.toThrow("starting it again");
     expect(client.waiting).toBe(0);
+  });
+
+  test("a request that isn't answered in time fails, and a late answer is ignored", async () => {
+    const sent: string[] = [];
+    const client = new CoreClient((line) => void sent.push(line), 20);
+    await expect(client.request("project.view", {})).rejects.toThrow("didn't answer project.view within 0.02 s");
+    expect(client.waiting).toBe(0);
+    client.receive(JSON.stringify({ jsonrpc: "2.0", id: JSON.parse(sent[0] as string).id, result: VIEW }));
+    expect(client.waiting).toBe(0);
+  });
+
+  test("two clients never use the same id, so one can't take the other's answer", async () => {
+    const ids: number[] = [];
+    const first = new CoreClient((line) => void ids.push(JSON.parse(line).id));
+    const second = new CoreClient((line) => void ids.push(JSON.parse(line).id));
+    const asked = [first.request("project.view", {}), second.request("project.view", {})];
+    second.receive(JSON.stringify({ jsonrpc: "2.0", id: ids[0], result: VIEW }));
+    expect(second.waiting).toBe(1);
+    expect(new Set(ids).size).toBe(2);
+    first.stopped("done");
+    second.stopped("done");
+    for (const it of asked) await expect(it).rejects.toThrow("done");
   });
 
   test("a request whose sending fails later fails with the reason", async () => {

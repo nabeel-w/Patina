@@ -25,7 +25,11 @@ export function Panel({
         </h2>
         {actions}
       </header>
-      <div className="min-h-0 flex-1 overflow-auto p-3">{children}</div>
+      {/* Reachable with the keyboard, so that a long panel can be scrolled without a mouse. */}
+      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region has to take focus to scroll by keyboard. */}
+      <div tabIndex={0} className="min-h-0 flex-1 overflow-auto p-3">
+        {children}
+      </div>
     </section>
   );
 }

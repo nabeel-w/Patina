@@ -2,7 +2,7 @@
 
 import type { ProjectView, RequirementsFile, Row } from "@patina/app-protocol";
 import { Button, cn, MARK_STYLE, Panel, ResultBadge } from "@patina/ui";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { keysOf } from "@/lib/keys.ts";
 
 /** What the core said, the way the terminal app shows it. Every word comes from the core. */
@@ -52,10 +52,12 @@ export function RequirementsEditor({
   file,
   propose,
   done,
+  ready = true,
 }: {
   file: RequirementsFile;
   propose: Propose;
   done: (message: string) => void;
+  ready?: boolean;
 }) {
   const [text, setText] = useState(file.text);
   const [reason, setReason] = useState("");
@@ -88,8 +90,16 @@ export function RequirementsEditor({
       <label className="text-xs text-ash" htmlFor="requirements-text">
         requirements.yaml
       </label>
+      {file.exists && !file.approved ? (
+        <p className="text-sm text-amber">
+          ? This is the file as it is now, which you haven't approved. Your change is compared with the last approved
+          one in the review.
+        </p>
+      ) : null}
       <textarea
         id="requirements-text"
+        // biome-ignore lint/a11y/noAutofocus: the person just asked to edit, so the keyboard goes where they will type.
+        autoFocus
         className="min-h-64 rounded-md border border-seam bg-slag p-2 font-mono text-sm text-bone"
         spellCheck={false}
         value={text}
@@ -100,7 +110,7 @@ export function RequirementsEditor({
       </label>
       <input
         id="requirements-reason"
-        className="rounded-md border border-seam bg-slag px-2 py-1 text-sm text-bone"
+        className="rounded-md border border-seam bg-slag px-2 py-1 text-sm text-bone placeholder:text-ash"
         value={reason}
         onChange={(event) => setReason(event.target.value)}
       />
@@ -110,7 +120,7 @@ export function RequirementsEditor({
         </p>
       ) : null}
       <div className="flex gap-2">
-        <Button variant="primary" type="submit" disabled={sending || text === file.text}>
+        <Button variant="primary" type="submit" disabled={sending || !ready || text === file.text}>
           Propose this change
         </Button>
         <Button variant="ghost" onClick={() => done("")}>
@@ -125,13 +135,16 @@ export function RequirementsPanel({
   view,
   readFile,
   propose,
+  ready = true,
 }: {
   view: ProjectView;
   readFile: () => Promise<RequirementsFile>;
   propose: Propose;
+  ready?: boolean;
 }) {
   const [editing, setEditing] = useState<RequirementsFile>();
   const [message, setMessage] = useState("");
+  const editButton = useRef<HTMLButtonElement>(null);
   const edit = async () => {
     setMessage("");
     try {
@@ -145,7 +158,7 @@ export function RequirementsPanel({
       title="Requirements"
       actions={
         editing ? null : (
-          <Button variant="ghost" onClick={() => void edit()}>
+          <Button ref={editButton} variant="ghost" disabled={!ready} onClick={() => void edit()}>
             Edit limits
           </Button>
         )
@@ -160,9 +173,12 @@ export function RequirementsPanel({
         <RequirementsEditor
           file={editing}
           propose={propose}
+          ready={ready}
           done={(text) => {
             setEditing(undefined);
             setMessage(text);
+            // Back to where the person started, now that the editor has gone.
+            requestAnimationFrame(() => editButton.current?.focus());
           }}
         />
       ) : (

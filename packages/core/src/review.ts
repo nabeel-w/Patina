@@ -195,9 +195,12 @@ function unreadableStep(store: RequirementsStore, { id, problem, isLink }: Unrea
 
 const CHECK_AGAIN = "Earlier results may no longer apply.";
 
-/** The same review for the terminal app, where the person types each answer, or the desktop app. */
-export async function reviewInApp(project: string, app: "terminal" | "desktop" = "terminal") {
-  const found = await reviewSteps(project, `the user, in Patina's ${app} app`);
+/**
+ * The same review for the terminal app, where the person types each answer. `by` is who a decision is recorded as
+ * coming from, which the desktop app names more carefully, because anything with a shell can reach its core.
+ */
+export async function reviewInApp(project: string, by = "the user, in Patina's terminal app") {
+  const found = await reviewSteps(project, by);
   if ("problem" in found) return { problem: printable(found.problem) };
   return { steps: found.steps, afterApproval: `${CHECK_AGAIN} The part has to be checked again.` };
 }

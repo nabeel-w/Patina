@@ -5,7 +5,7 @@ import { basename, join } from "node:path";
 import { APP_PROTOCOL_VERSION, ERRORS } from "@patina/app-protocol";
 import { hashText, RequirementsStore } from "@patina/requirements";
 import { UsageError } from "./build.ts";
-import { linesOf, parseServe, runServe } from "./serve.ts";
+import { IN_THE_APP, keepStdoutForMessages, linesOf, parseServe, runServe, TOO_LONG } from "./serve.ts";
 
 const FILE = `material: pla-fdm
 requirements:
@@ -92,7 +92,7 @@ test("an edit from the panel waits as a proposal, and the requirements stay as t
   expect(await readFile(join(folder, "requirements.yaml"), "utf8")).toBe(FILE);
   const [name] = await readdir(join(folder, ".patina", "proposals"));
   const proposal = JSON.parse(await readFile(join(folder, ".patina", "proposals", name as string), "utf8"));
-  expect(proposal.proposedBy).toBe("Patina's desktop app");
+  expect(proposal.proposedBy).toBe(IN_THE_APP);
   expect(proposal.reason).toBe("Edited in the requirements panel.");
 });
 
@@ -197,8 +197,7 @@ test("standard output carries only messages while it runs", async () => {
   }
 });
 
-test("a line too long to be a message is dropped", async () => {
-  const chunks = ["x".repeat(3 * 1024 * 1024), "x".repeat(3 * 1024 * 1024), "\nok\n"];
+async function linesFrom(...chunks: string[]) {
   const input = new ReadableStream<Uint8Array>({
     start(controller) {
       for (const chunk of chunks) controller.enqueue(new TextEncoder().encode(chunk));
@@ -207,11 +206,62 @@ test("a line too long to be a message is dropped", async () => {
   });
   const lines = [];
   for await (const line of linesOf(input)) lines.push(line.length > 100 ? "long" : line);
-  expect(lines).not.toContain("long");
-  expect(lines.at(-1)).toBe("ok");
+  return lines;
+}
+
+test("a line too long to be a message is dropped, all of it", async () => {
+  const junk = "x".repeat(3 * 1024 * 1024);
+  expect(await linesFrom(junk, junk, "\nok\n")).toEqual([TOO_LONG, "ok"]);
+  // Its end must not pass for a message of its own.
+  const tail = request(1, "project.view");
+  expect(await linesFrom(junk, junk, tail, "ok\n")).toEqual([TOO_LONG, "ok"]);
+  expect(await linesFrom(junk, junk, "no line break at the end")).toEqual([TOO_LONG]);
 });
 
-test("its options are checked", () => {
+test("an edit that names a material Patina doesn't have is refused", async () => {
+  const { answers } = await serve(
+    HELLO,
+    request(1, "requirements.propose", { text: FILE.replace("pla-fdm", "unobtainium"), reason: "" }),
+  );
+  expect(answers[1].result.ok).toBe(false);
+  expect(answers[1].result.problem).toContain("unobtainium");
+});
+
+test("a rejection is recorded as coming from the desktop app, not from the user", async () => {
+  await approve(FILE);
+  await new RequirementsStore(folder).propose(FILE.replace("30", "25"), { proposedBy: "agent", reason: "Lighter." });
+  await serve(HELLO, request(1, "review.list"), request(2, "review.decide", { id: 0, choice: "reject" }));
+  const history = await readFile(join(folder, "requirements-history.jsonl"), "utf8");
+  const last = JSON.parse(history.trim().split("\n").at(-1) as string);
+  expect(last.decision).toBe("rejected");
+  expect(last.decidedBy).toBe(IN_THE_APP);
+});
+
+test("nothing printed by other means reaches standard output while it serves", () => {
+  const written: string[] = [];
+  const { write } = process.stderr;
+  const { error } = console;
+  process.stderr.write = ((chunk: string) => written.push(String(chunk)) > 0) as typeof process.stderr.write;
+  console.error = (...args: unknown[]) => void written.push(args.map((it) => JSON.stringify(it)).join(" "));
+  const keep = keepStdoutForMessages();
+  try {
+    console.log("log");
+    console.info("info");
+    console.debug("debug");
+    console.table({ a: 1 });
+    console.dir({ b: 2 });
+    process.stdout.write("raw\n");
+  } finally {
+    keep.undo();
+    process.stderr.write = write;
+    console.error = error;
+  }
+  const text = written.join("");
+  for (const word of ["log", "info", "debug", '"a":1', '"b":2', "raw"]) expect(text).toContain(word);
+});
+
+test("its options are checked, and the folder must exist", () => {
   expect(parseServe(["--project", folder])).toEqual({ project: folder });
   expect(() => parseServe(["--port", "80"])).toThrow(UsageError);
+  expect(() => parseServe(["--project", join(folder, "nope")])).toThrow("There is no folder");
 });

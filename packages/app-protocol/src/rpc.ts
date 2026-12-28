@@ -78,7 +78,10 @@ export function server(handlers: Handlers) {
     try {
       const handle = handlers[method] as (params: unknown) => Promise<unknown>;
       const result = REQUESTS[method].result.parse(await handle(params.data));
-      return line({ jsonrpc: "2.0", id, result });
+      const reply = line({ jsonrpc: "2.0", id, result });
+      // The app drops a line this long, so its request would never be answered.
+      if (reply.length > MAX_LINE) return errorLine(id, ERRORS.failed, `The answer to ${method} is too long to send.`);
+      return reply;
     } catch (error) {
       if (error instanceof RequestFailed) return errorLine(id, error.code, error.message);
       return errorLine(id, ERRORS.internal, error instanceof Error ? error.message : String(error));
@@ -86,18 +89,31 @@ export function server(handlers: Handlers) {
   };
 }
 
-type Pending = { resolve: (value: unknown) => void; reject: (error: Error) => void; method: Method };
+type Pending = {
+  resolve: (value: unknown) => void;
+  reject: (error: Error) => void;
+  method: Method;
+  timer?: ReturnType<typeof setTimeout>;
+};
+
+/** Ids are unique across clients, so that an answer from an earlier core can't settle a request to a later one. */
+let nextId = 1;
+
+/** How long a request waits for its answer. Every request here is quick: none builds or checks a part. */
+export const ANSWER_MS = 60_000;
 
 /**
  * The app's side. `send` writes one line to the core: if it throws or rejects, the request fails with its message. Feed
  * every line the core writes to `receive`.
  */
 export class CoreClient {
-  #next = 1;
   readonly #pending = new Map<number, Pending>();
   readonly #listeners = new Map<Notification, Set<(params: unknown) => void>>();
 
-  constructor(private readonly send: (line: string) => void | Promise<void>) {}
+  constructor(
+    private readonly send: (line: string) => void | Promise<void>,
+    private readonly answerMs = ANSWER_MS,
+  ) {}
 
   /** Says hello and checks the core's version. Every other request waits for it. */
   async hello(): Promise<Result<"hello">> {
@@ -111,11 +127,16 @@ export class CoreClient {
   }
 
   request<M extends Method>(method: M, params: Params<M>): Promise<Result<M>> {
-    const id = this.#next++;
+    const id = nextId++;
     return new Promise<Result<M>>((resolve, reject) => {
-      this.#pending.set(id, { resolve: resolve as (value: unknown) => void, reject, method });
+      const timer = setTimeout(() => {
+        if (this.#pending.delete(id))
+          reject(new RequestFailed(`Patina's core didn't answer ${method} within ${this.answerMs / 1000} s.`));
+      }, this.answerMs);
+      this.#pending.set(id, { resolve: resolve as (value: unknown) => void, reject, method, timer });
       const unsent = (error: unknown) => {
         if (!this.#pending.delete(id)) return;
+        clearTimeout(timer);
         reject(error instanceof Error ? error : new RequestFailed(String(error)));
       };
       try {
@@ -156,6 +177,7 @@ export class CoreClient {
     const pending = this.#pending.get(answer.data.id);
     if (!pending) return;
     this.#pending.delete(answer.data.id);
+    clearTimeout(pending.timer);
     if ("error" in answer.data) {
       pending.reject(new RequestFailed(answer.data.error.message, answer.data.error.code));
       return;
@@ -169,6 +191,7 @@ export class CoreClient {
   stopped(reason: string) {
     for (const [id, pending] of this.#pending) {
       this.#pending.delete(id);
+      clearTimeout(pending.timer);
       pending.reject(new RequestFailed(reason));
     }
   }

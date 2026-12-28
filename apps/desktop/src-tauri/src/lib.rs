@@ -4,7 +4,7 @@
 mod core;
 
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::thread;
 
 use serde::Serialize;
@@ -12,19 +12,34 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::core::{Event, Launch, Supervisor};
 
-/// What the window is told about the core, as the "core" event.
-#[derive(Clone, Serialize)]
+/// What the window is told about the core, as the "core" event. `generation` counts the projects opened, so that the
+/// window can drop what an earlier core says after another was opened.
+#[derive(Clone, Serialize, PartialEq, Debug)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 enum CoreEvent {
-    Started { project: String, restarts: u32 },
-    Line { line: String },
-    Stopped { reason: String, again: bool },
+    Started {
+        generation: u64,
+        project: String,
+        restarts: u32,
+    },
+    Line {
+        generation: u64,
+        line: String,
+    },
+    Stopped {
+        generation: u64,
+        project: String,
+        reason: String,
+        again: bool,
+    },
 }
 
 #[derive(Default)]
 struct Open {
-    project: Option<String>,
+    generation: u64,
     core: Option<Supervisor>,
+    /// The last start or stop, for a window that opened after it and so missed the event.
+    last: Arc<Mutex<Option<CoreEvent>>>,
 }
 
 struct App(Mutex<Open>);
@@ -46,14 +61,47 @@ fn core_program() -> Result<PathBuf, String> {
     }))
 }
 
+/// `~` and `~/…` mean the home folder, as in a terminal.
+fn expand_home(path: &str, home: Option<PathBuf>) -> Result<PathBuf, String> {
+    let rest = match path.strip_prefix('~') {
+        None => return Ok(PathBuf::from(path)),
+        Some("") => "",
+        Some(rest) if rest.starts_with('/') || rest.starts_with('\\') => &rest[1..],
+        // "~name" means another person's home folder, which Patina doesn't look up.
+        Some(_) => return Ok(PathBuf::from(path)),
+    };
+    let home = home.ok_or("Patina can't find your home folder. Type the whole path.")?;
+    Ok(if rest.is_empty() {
+        home
+    } else {
+        home.join(rest)
+    })
+}
+
+fn home_folder() -> Option<PathBuf> {
+    std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from)
+}
+
+/// Windows writes a canonical path as `\\?\C:\…`. The ordinary form is the one the person knows, and the core takes.
+fn ordinary(path: PathBuf) -> PathBuf {
+    let text = path.to_string_lossy().into_owned();
+    match text.strip_prefix(r"\\?\") {
+        Some(rest) if rest.as_bytes().get(1) == Some(&b':') => PathBuf::from(rest),
+        Some(rest) if rest.starts_with(r"UNC\") => PathBuf::from(format!(r"\\{}", &rest[4..])),
+        _ => path,
+    }
+}
+
 /// A project is a folder. It is checked here, and the core checks everything else.
-fn project_folder(path: &str) -> Result<String, String> {
-    let path = Path::new(path.trim());
-    if path.as_os_str().is_empty() {
+fn project_folder(path: &str, home: Option<PathBuf>) -> Result<String, String> {
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
         return Err("Choose a project folder.".into());
     }
-    let folder = path
+    let path = expand_home(trimmed, home)?;
+    let folder = Path::new(&path)
         .canonicalize()
+        .map(ordinary)
         .map_err(|error| format!("{} can't be opened. {error}", path.display()))?;
     if !folder.is_dir() {
         return Err(format!(
@@ -67,6 +115,33 @@ fn project_folder(path: &str) -> Result<String, String> {
         .ok_or_else(|| format!("{} has a name Patina can't use.", folder.display()))
 }
 
+/// Turns the supervisor's events into the window's, remembering the last start or stop.
+fn tell_window(
+    event: Event,
+    generation: u64,
+    project: &str,
+    last: &Mutex<Option<CoreEvent>>,
+) -> CoreEvent {
+    let event = match event {
+        Event::Started { restarts } => CoreEvent::Started {
+            generation,
+            project: project.into(),
+            restarts,
+        },
+        Event::Line(line) => return CoreEvent::Line { generation, line },
+        Event::Stopped { reason, again } => CoreEvent::Stopped {
+            generation,
+            project: project.into(),
+            reason,
+            again,
+        },
+    };
+    if let Ok(mut last) = last.lock() {
+        *last = Some(event.clone());
+    }
+    event
+}
+
 /// Starts the core for `project`, stopping the one before. Its events go to the window.
 fn open_core(app: &AppHandle, state: &App, project: String) -> Result<(), String> {
     let program = core_program()?;
@@ -78,20 +153,18 @@ fn open_core(app: &AppHandle, state: &App, project: String) -> Result<(), String
     if let Some(old) = open.core.take() {
         old.stop();
     }
+    open.generation += 1;
+    let generation = open.generation;
+    let last = Arc::new(Mutex::new(None));
+    open.last = last.clone();
     open.core = Some(Supervisor::start(Launch::serve(program, &project), sender));
-    open.project = Some(project.clone());
     let app = app.clone();
     thread::spawn(move || {
         for event in events {
-            let event = match event {
-                Event::Started { restarts } => CoreEvent::Started {
-                    project: project.clone(),
-                    restarts,
-                },
-                Event::Line(line) => CoreEvent::Line { line },
-                Event::Stopped { reason, again } => CoreEvent::Stopped { reason, again },
-            };
-            if app.emit("core", event).is_err() {
+            if app
+                .emit("core", tell_window(event, generation, &project, &last))
+                .is_err()
+            {
                 return;
             }
         }
@@ -99,34 +172,41 @@ fn open_core(app: &AppHandle, state: &App, project: String) -> Result<(), String
     Ok(())
 }
 
-/// The project open now, if any.
+/// The last start or stop of the core, for a window that opened after it. None before a project is opened.
 #[tauri::command]
-fn project(state: State<'_, App>) -> Option<String> {
-    state.0.lock().ok().and_then(|open| open.project.clone())
+fn core_status(state: State<'_, App>) -> Option<CoreEvent> {
+    let open = state.0.lock().ok()?;
+    open.last.lock().ok()?.clone()
 }
 
 /// Opens a project folder, as `patina watch --project` would.
-#[tauri::command]
+#[tauri::command(async)]
 fn open_project(app: AppHandle, state: State<'_, App>, path: String) -> Result<String, String> {
-    let folder = project_folder(&path)?;
+    let folder = project_folder(&path, home_folder())?;
     open_core(&app, &state, folder.clone())?;
     Ok(folder)
 }
 
 /// Starts the core again by hand, after it stopped too often.
-#[tauri::command]
+#[tauri::command(async)]
 fn restart_core(app: AppHandle, state: State<'_, App>) -> Result<(), String> {
-    let project = project(state.clone()).ok_or("Open a project first.")?;
+    let project = match core_status(state.clone()) {
+        Some(CoreEvent::Started { project, .. } | CoreEvent::Stopped { project, .. }) => project,
+        _ => return Err("Open a project first.".into()),
+    };
     open_core(&app, &state, project)
 }
 
-/// One message for the core.
-#[tauri::command]
-fn core_send(state: State<'_, App>, line: String) -> Result<(), String> {
+/// One message for the core. It only queues the line, so a core that has stopped reading can't hold up the window.
+#[tauri::command(async)]
+fn core_send(state: State<'_, App>, generation: u64, line: String) -> Result<(), String> {
     let open = state
         .0
         .lock()
         .map_err(|_| "Patina is in a bad state. Close it and open it again.")?;
+    if generation != open.generation {
+        return Err("That project was closed.".into());
+    }
     open.core
         .as_ref()
         .ok_or("Open a project first.")?
@@ -147,14 +227,16 @@ pub fn run() {
         .manage(App(Mutex::default()))
         .setup(|app| {
             let args: Vec<String> = std::env::args().skip(1).collect();
-            if let Some(folder) = folder_from(&args).and_then(|it| project_folder(&it).ok()) {
+            if let Some(folder) =
+                folder_from(&args).and_then(|it| project_folder(&it, home_folder()).ok())
+            {
                 let handle = app.handle().clone();
                 open_core(&handle, &handle.state::<App>(), folder)?;
             }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            project,
+            core_status,
             open_project,
             restart_core,
             core_send
@@ -170,24 +252,110 @@ mod tests {
     #[test]
     fn a_project_is_an_existing_folder() {
         let here = std::env::temp_dir();
+        let expected = ordinary(here.canonicalize().unwrap());
         assert_eq!(
-            project_folder(here.to_str().unwrap()).unwrap(),
-            here.canonicalize().unwrap().to_str().unwrap()
+            project_folder(here.to_str().unwrap(), None).unwrap(),
+            expected.to_str().unwrap()
         );
-        assert!(project_folder("  ").unwrap_err().contains("Choose"));
+        assert!(project_folder("  ", None).unwrap_err().contains("Choose"));
         assert!(
-            project_folder("/no/such/folder")
+            project_folder("/no/such/folder", None)
                 .unwrap_err()
                 .contains("can't be opened")
         );
         let file = here.join(format!("patina-desktop-{}", std::process::id()));
         std::fs::write(&file, "").unwrap();
         assert!(
-            project_folder(file.to_str().unwrap())
+            project_folder(file.to_str().unwrap(), None)
                 .unwrap_err()
                 .contains("isn't a folder")
         );
         std::fs::remove_file(file).unwrap();
+    }
+
+    #[test]
+    fn a_tilde_is_the_home_folder() {
+        let home = std::env::temp_dir();
+        let expected = ordinary(home.canonicalize().unwrap());
+        assert_eq!(
+            project_folder("~", Some(home.clone())).unwrap(),
+            expected.to_str().unwrap()
+        );
+        assert_eq!(
+            expand_home("~/parts", Some(home.clone())).unwrap(),
+            home.join("parts")
+        );
+        assert_eq!(
+            expand_home("~other/parts", Some(home.clone())).unwrap(),
+            PathBuf::from("~other/parts")
+        );
+        assert_eq!(
+            expand_home("parts/~", Some(home)).unwrap(),
+            PathBuf::from("parts/~")
+        );
+        assert!(
+            expand_home("~/parts", None)
+                .unwrap_err()
+                .contains("home folder")
+        );
+    }
+
+    #[test]
+    fn windows_paths_lose_their_long_prefix() {
+        assert_eq!(
+            ordinary(PathBuf::from(r"\\?\C:\parts\bracket")),
+            PathBuf::from(r"C:\parts\bracket")
+        );
+        assert_eq!(
+            ordinary(PathBuf::from(r"\\?\UNC\server\share\part")),
+            PathBuf::from(r"\\server\share\part")
+        );
+        assert_eq!(
+            ordinary(PathBuf::from("/parts/bracket")),
+            PathBuf::from("/parts/bracket")
+        );
+    }
+
+    #[test]
+    fn the_window_hears_each_event_with_its_generation_and_the_last_is_kept() {
+        let last = Mutex::new(None);
+        let started = tell_window(Event::Started { restarts: 1 }, 3, "/p", &last);
+        assert_eq!(
+            started,
+            CoreEvent::Started {
+                generation: 3,
+                project: "/p".into(),
+                restarts: 1
+            }
+        );
+        let line = tell_window(Event::Line("x".into()), 3, "/p", &last);
+        assert_eq!(
+            line,
+            CoreEvent::Line {
+                generation: 3,
+                line: "x".into()
+            }
+        );
+        assert_eq!(*last.lock().unwrap(), Some(started));
+        let stopped = tell_window(
+            Event::Stopped {
+                reason: "r".into(),
+                again: false,
+            },
+            3,
+            "/p",
+            &last,
+        );
+        assert_eq!(*last.lock().unwrap(), Some(stopped));
+        let json = serde_json::to_value(CoreEvent::Line {
+            generation: 3,
+            line: "x".into(),
+        })
+        .unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({ "kind": "line", "generation": 3, "line": "x" })
+        );
     }
 
     #[test]

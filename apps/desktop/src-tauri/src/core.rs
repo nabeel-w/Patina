@@ -7,9 +7,10 @@
 //!
 //! This module knows nothing of Tauri, so that its tests can run a stand-in for the core.
 
-use std::io::{BufRead, BufReader, Write};
+use std::collections::VecDeque;
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::PathBuf;
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -18,10 +19,13 @@ use std::time::{Duration, Instant};
 /// The longest line passed on, the same as the core's own limit. A longer one is dropped.
 pub const MAX_LINE: usize = 4 * 1024 * 1024;
 
+/// How many of the core's last lines on standard error a stop reports.
+const ERROR_LINES: usize = 5;
+
 /// What the supervisor tells the window.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
-    /// The core started, or started again. `restarts` counts the times since the app opened the project.
+    /// The core started, or started again. `restarts` counts the times since the project was opened.
     Started { restarts: u32 },
     /// One line the core wrote.
     Line(String),
@@ -53,28 +57,35 @@ impl Launch {
     }
 }
 
+/// The running core. Lines for it go through `input` to a thread of their own, so that a core that stops reading
+/// can't hold up the window, and `child` can always be killed.
 struct Running {
     child: Child,
-    stdin: ChildStdin,
+    input: Sender<String>,
+}
+
+#[derive(Default)]
+struct Shared {
+    running: Option<Running>,
+    /// Set by `stop`. Checked under the same lock as `running`, so a core can't start after it.
+    stopping: bool,
 }
 
 /// One project's core. Dropping it stops the core.
 pub struct Supervisor {
-    running: Arc<Mutex<Option<Running>>>,
-    stopping: Arc<Mutex<bool>>,
+    shared: Arc<Mutex<Shared>>,
 }
 
 impl Supervisor {
     /// Starts the core, and a thread that watches it. Every event goes to `events`.
     pub fn start(launch: Launch, events: Sender<Event>) -> Self {
-        let running = Arc::new(Mutex::new(None));
-        let stopping = Arc::new(Mutex::new(false));
-        let (watch_running, watch_stopping) = (running.clone(), stopping.clone());
-        thread::spawn(move || watch(launch, events, watch_running, watch_stopping));
-        Self { running, stopping }
+        let shared = Arc::new(Mutex::new(Shared::default()));
+        let watched = shared.clone();
+        thread::spawn(move || watch(launch, events, watched));
+        Self { shared }
     }
 
-    /// Writes one line to the core. It fails if the core isn't running, or the line holds a line break or is too long.
+    /// Queues one line for the core. It fails if the core isn't running, or the line holds a line break or is too long.
     pub fn send(&self, line: &str) -> Result<(), String> {
         if line.contains('\n') || line.contains('\r') {
             return Err("A message must be one line.".into());
@@ -82,32 +93,21 @@ impl Supervisor {
         if line.len() > MAX_LINE {
             return Err("The message is too long.".into());
         }
-        let mut running = self
-            .running
+        let shared = self
+            .shared
             .lock()
             .map_err(|_| "The core can't be reached.".to_string())?;
-        let Some(core) = running.as_mut() else {
+        let Some(core) = shared.running.as_ref() else {
             return Err("The core isn't running. Patina is starting it again.".into());
         };
-        core.stdin
-            .write_all(format!("{line}\n").as_bytes())
-            .and_then(|()| core.stdin.flush())
-            .map_err(|error| format!("The core didn't take the message. {error}"))
+        core.input
+            .send(line.to_string())
+            .map_err(|_| "The core isn't running. Patina is starting it again.".to_string())
     }
 
     /// Stops the core and doesn't start it again.
     pub fn stop(&self) {
-        if let Ok(mut stopping) = self.stopping.lock() {
-            *stopping = true;
-        }
-        if let Ok(mut running) = self.running.lock()
-            && let Some(mut core) = running.take()
-        {
-            // Closing its input asks it to end. Killing it makes sure.
-            drop(core.stdin);
-            let _ = core.child.kill();
-            let _ = core.child.wait();
-        }
+        stop_running(&self.shared);
     }
 }
 
@@ -117,50 +117,83 @@ impl Drop for Supervisor {
     }
 }
 
-fn stopping(flag: &Mutex<bool>) -> bool {
-    flag.lock().map(|it| *it).unwrap_or(true)
+/// Stops the core, and stops it being started again.
+fn stop_running(shared: &Mutex<Shared>) {
+    let running = shared.lock().ok().and_then(|mut state| {
+        state.stopping = true;
+        state.running.take()
+    });
+    if let Some(core) = running {
+        end(core);
+    }
 }
 
-/// Starts the core, passes on its lines until it stops, then starts it again unless that has happened too often.
-fn watch(
-    launch: Launch,
-    events: Sender<Event>,
-    running: Arc<Mutex<Option<Running>>>,
-    stop: Arc<Mutex<bool>>,
-) {
+/// Closes the core's input, which asks it to end, and kills it to make sure.
+fn end(core: Running) {
+    let Running { mut child, input } = core;
+    drop(input);
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// Starts the core, passes on its lines until it stops, then starts it again unless that has happened too often or
+/// nobody listens any more.
+fn watch(launch: Launch, events: Sender<Event>, shared: Arc<Mutex<Shared>>) {
     let mut restarts = 0;
     let mut recent: Vec<Instant> = Vec::new();
     let mut wait = launch.first_wait;
     loop {
-        if stopping(&stop) {
-            return;
-        }
         let reason = match spawn(&launch) {
             Err(error) => format!("Patina's core couldn't start. {error}"),
-            Ok((child, stdin, stdout)) => {
-                if let Ok(mut slot) = running.lock() {
-                    *slot = Some(Running { child, stdin });
+            Ok((child, input, stdout, (errors, reader))) => {
+                {
+                    let Ok(mut state) = shared.lock() else { return };
+                    if state.stopping {
+                        drop(state);
+                        end(Running { child, input });
+                        return;
+                    }
+                    state.running = Some(Running { child, input });
                 }
-                let _ = events.send(Event::Started { restarts });
-                pass_on(stdout, &events);
+                if events.send(Event::Started { restarts }).is_err() || !pass_on(stdout, &events) {
+                    stop_running(&shared);
+                    return;
+                }
                 // Its output ended, so it stopped or is stopping. Wait for it, to learn how.
-                let status =
-                    running
-                        .lock()
-                        .ok()
-                        .and_then(|mut slot| slot.take())
-                        .map(|mut core| {
-                            drop(core.stdin);
-                            core.child.wait()
-                        });
+                let status = shared
+                    .lock()
+                    .ok()
+                    .and_then(|mut state| state.running.take())
+                    .map(|core| {
+                        let Running { mut child, input } = core;
+                        drop(input);
+                        child.wait()
+                    });
+                // Its last words on standard error, unless something it started still holds that open.
+                for _ in 0..20 {
+                    if reader.is_finished() {
+                        break;
+                    }
+                    thread::sleep(Duration::from_millis(10));
+                }
+                let said = errors
+                    .lock()
+                    .map(|it| Vec::from(it.clone()).join(" "))
+                    .unwrap_or_default();
+                let said = if said.is_empty() {
+                    String::new()
+                } else {
+                    format!(" It said: {said}")
+                };
                 match status {
-                    Some(Ok(status)) => format!("Patina's core stopped ({status})."),
-                    Some(Err(error)) => format!("Patina's core stopped. {error}"),
-                    None => "Patina's core stopped.".into(),
+                    Some(Ok(status)) => format!("Patina's core stopped ({status}).{said}"),
+                    Some(Err(error)) => format!("Patina's core stopped. {error}{said}"),
+                    // `stop` took it, so this was asked for.
+                    None => return,
                 }
             }
         };
-        if stopping(&stop) {
+        if shared.lock().map(|state| state.stopping).unwrap_or(true) {
             return;
         }
         let now = Instant::now();
@@ -175,8 +208,7 @@ fn watch(
                 "{reason} It stopped too often, so Patina won't start it again. Open the project again to retry."
             )
         };
-        let _ = events.send(Event::Stopped { reason, again });
-        if !again {
+        if events.send(Event::Stopped { reason, again }).is_err() || !again {
             return;
         }
         recent.push(now);
@@ -186,36 +218,85 @@ fn watch(
     }
 }
 
-fn spawn(launch: &Launch) -> std::io::Result<(Child, ChildStdin, std::process::ChildStdout)> {
-    let mut child = Command::new(&launch.program)
+/// What the core last said on standard error, and the thread that reads it.
+type Errors = (Arc<Mutex<VecDeque<String>>>, thread::JoinHandle<()>);
+type Spawned = (Child, Sender<String>, std::process::ChildStdout, Errors);
+
+fn spawn(launch: &Launch) -> std::io::Result<Spawned> {
+    let mut command = Command::new(&launch.program);
+    command
         .args(&launch.args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        // Its messages for people, which aren't part of the protocol, go where the app's own do.
-        .stderr(Stdio::inherit())
-        .spawn()?;
-    let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
+        .stderr(Stdio::piped());
+    // The window's program has no console on Windows, so a console program it starts would open one of its own.
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    let mut child = command.spawn()?;
+    let (Some(mut stdin), Some(stdout), Some(stderr)) =
+        (child.stdin.take(), child.stdout.take(), child.stderr.take())
+    else {
         let _ = child.kill();
+        let _ = child.wait();
         return Err(std::io::Error::other(
             "its input and output couldn't be opened",
         ));
     };
-    Ok((child, stdin, stdout))
+    let (input, lines) = channel::<String>();
+    thread::spawn(move || {
+        for line in lines {
+            if stdin
+                .write_all(format!("{line}\n").as_bytes())
+                .and_then(|()| stdin.flush())
+                .is_err()
+            {
+                return;
+            }
+        }
+    });
+    let errors = Arc::new(Mutex::new(VecDeque::new()));
+    let kept = errors.clone();
+    let reader = thread::spawn(move || keep_errors(stderr, &kept));
+    Ok((child, input, stdout, (errors, reader)))
 }
 
-/// Passes on each line, dropping one that is too long or isn't text. Returns when the output ends.
-fn pass_on(stdout: impl std::io::Read, events: &Sender<Event>) {
+/// Passes on what the core says for people, as the app's own output, and keeps its last few lines for a stop.
+fn keep_errors(stderr: impl Read, kept: &Mutex<VecDeque<String>>) {
+    let mut reader = BufReader::new(stderr);
+    let mut buffer = Vec::new();
+    while let Ok(Some(_)) = read_line(&mut reader, &mut buffer) {
+        let text = String::from_utf8_lossy(&buffer).trim_end().to_string();
+        buffer.clear();
+        if text.is_empty() {
+            continue;
+        }
+        eprintln!("{text}");
+        if let Ok(mut lines) = kept.lock() {
+            if lines.len() == ERROR_LINES {
+                lines.pop_front();
+            }
+            lines.push_back(text.chars().take(500).collect());
+        }
+    }
+}
+
+/// Passes on each line, dropping one that is too long or isn't text. False if nobody listens any more.
+fn pass_on(stdout: impl Read, events: &Sender<Event>) -> bool {
     let mut reader = BufReader::new(stdout);
     let mut buffer = Vec::new();
     loop {
         buffer.clear();
         match read_line(&mut reader, &mut buffer) {
-            Ok(None) | Err(_) => return,
+            Ok(None) | Err(_) => return true,
             Ok(Some(true)) => {
                 if let Ok(text) = std::str::from_utf8(&buffer) {
                     let text = text.trim_end_matches(['\r', '\n']);
                     if !text.is_empty() && events.send(Event::Line(text.to_string())).is_err() {
-                        return;
+                        return false;
                     }
                 }
             }
@@ -252,7 +333,7 @@ fn read_line(reader: &mut impl BufRead, buffer: &mut Vec<u8>) -> std::io::Result
     }
 }
 
-/// Collects events for a test, or for the window's thread.
+/// A channel for the supervisor's events.
 pub fn events() -> (Sender<Event>, Receiver<Event>) {
     channel()
 }
@@ -315,6 +396,23 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn a_stop_says_what_the_core_said_last() {
+        let (sender, events) = events();
+        let mut launch = script("echo 'There is no folder at /nope.' >&2; exit 2");
+        launch.max_restarts = 0;
+        let _core = Supervisor::start(launch, sender);
+        assert_eq!(next(&events), Event::Started { restarts: 0 });
+        let Event::Stopped { reason, .. } = next(&events) else {
+            panic!("expected a stop")
+        };
+        assert!(
+            reason.contains("It said: There is no folder at /nope."),
+            "{reason}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn stopping_it_doesnt_start_it_again() {
         let (sender, events) = events();
         let core = Supervisor::start(script("cat"), sender);
@@ -322,6 +420,49 @@ mod tests {
         core.stop();
         assert!(events.recv_timeout(Duration::from_millis(300)).is_err());
         assert!(core.send("x").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_stop_before_it_starts_leaves_no_core() {
+        let (sender, events) = events();
+        let core = Supervisor::start(script("sleep 30"), sender);
+        core.stop();
+        thread::sleep(Duration::from_millis(300));
+        assert!(core.send("x").is_err());
+        // It may have started just before the stop, but then it was killed, and nothing started after it.
+        while let Ok(event) = events.try_recv() {
+            assert_eq!(event, Event::Started { restarts: 0 });
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn nothing_starts_again_once_nobody_listens() {
+        let (sender, events) = events();
+        let mut launch = script("sleep 0.1; exit 1");
+        launch.max_restarts = 100;
+        let core = Supervisor::start(launch, sender);
+        assert_eq!(next(&events), Event::Started { restarts: 0 });
+        drop(events);
+        thread::sleep(Duration::from_millis(600));
+        assert!(core.send("x").is_err());
+        assert!(core.shared.lock().unwrap().running.is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_core_that_stops_reading_doesnt_hold_up_sending() {
+        let (sender, events) = events();
+        let core = Supervisor::start(script("sleep 30"), sender);
+        assert_eq!(next(&events), Event::Started { restarts: 0 });
+        let line = "x".repeat(1024 * 1024);
+        let started = Instant::now();
+        for _ in 0..8 {
+            core.send(&line).unwrap();
+        }
+        assert!(started.elapsed() < Duration::from_secs(5));
+        core.stop();
     }
 
     #[test]
@@ -353,7 +494,7 @@ mod tests {
         let long = "x".repeat(MAX_LINE + 10);
         let input = format!("first\n{long}\nlast");
         let (sender, events) = events();
-        pass_on(input.as_bytes(), &sender);
+        assert!(pass_on(input.as_bytes(), &sender));
         assert_eq!(next(&events), Event::Line("first".into()));
         assert_eq!(next(&events), Event::Line("last".into()));
         assert!(events.try_recv().is_err());
@@ -362,7 +503,17 @@ mod tests {
     #[test]
     fn drops_a_line_that_isnt_text() {
         let (sender, events) = events();
-        pass_on(&b"\xff\xfe\nok\n"[..], &sender);
+        assert!(pass_on(&b"\xff\xfe\nok\n"[..], &sender));
         assert_eq!(next(&events), Event::Line("ok".into()));
+    }
+
+    #[test]
+    fn keeps_the_last_few_error_lines() {
+        let kept = Mutex::new(VecDeque::new());
+        keep_errors(&b"1\n2\n\n3\n4\n5\n6\n7"[..], &kept);
+        assert_eq!(
+            Vec::from(kept.lock().unwrap().clone()),
+            ["3", "4", "5", "6", "7"]
+        );
     }
 }

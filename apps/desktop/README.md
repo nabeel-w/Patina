@@ -6,12 +6,13 @@ Patina's desktop app ([#6](https://github.com/nabeel-w/Patina/issues/6)): a Taur
 
 ## How it works
 
-- **The core runs beside the window.** The app starts `patina-core serve --project <folder>`, a copy of the core compiled with Bun, and talks to it over standard input and output, one JSON-RPC message per line. The messages are defined once, in [`packages/app-protocol`](../../packages/app-protocol/src/messages.ts), and each side checks what the other sends. Nothing opens a network port: the pages come from the app itself, not from a server.
+- **The core runs beside the window.** The app starts `patina-core serve --project <folder>`, a copy of the core compiled with Bun, and talks to it over standard input and output, one JSON-RPC message per line. The messages are defined once, in [`packages/app-protocol`](../../packages/app-protocol/src/messages.ts), and each side checks what the other sends. The built app opens no network port: the pages come from the app itself, not from a server. Only `tauri dev`, for development, serves the pages from `127.0.0.1`.
 - **A crash loses nothing.** A project's work is in its folder, and the core writes it before it answers. If the core stops, the window says so, and the app starts it again, up to five times a minute. The window then says hello again and reads the project afresh.
 - **The window only shows what the core says.** Every word in the panels is the core's, the same as in the terminal app. A result always has an icon, a word and a colour.
 - **Editing limits makes a proposal.** "Edit limits" opens `requirements.yaml`, and sending it makes a proposal that waits in the review, like an agent's. The review shows each change, and can reject or skip it.
 - **Approving is done in a terminal,** with `patina review` ([decision 33](../../docs/decisions.md)). Anything with a shell, such as Claude Code, could start `patina serve` itself, so the core never approves over these messages.
-- **The page can do almost nothing.** It may listen for the core's events and call four commands in [src-tauri/src/lib.rs](src-tauri/src/lib.rs): open a project, say which is open, start the core again and send it a message. A strict content security policy blocks everything else.
+- **The page can do almost nothing.** It may listen for the core's events and call four commands in [src-tauri/src/lib.rs](src-tauri/src/lib.rs): open a project, say how the core is, start it again and send it a message. A strict content security policy blocks everything else. The pages' own inline scripts run only because Tauri adds their hashes to that policy, so `dangerousDisableAssetCspModification` must stay off.
+- **A core that misbehaves can't freeze the window.** Messages for it are queued on a thread of their own, every request gives up after a minute, and an answer from a core opened earlier is ignored.
 
 ## Running it
 

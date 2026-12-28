@@ -1,6 +1,6 @@
 // The window's side of the core (#50). It knows nothing of React or Tauri: `Bridge` is how lines reach the core, so that
 // tests can stand in for the sidecar. After every start of the core, including one after a crash, it says hello again
-// and asks to watch the project, so the window shows what is on disk and nothing is lost.
+// and reads the project afresh, so the window shows what is on disk and nothing is lost.
 import {
   CoreClient,
   type Method,
@@ -10,51 +10,66 @@ import {
   type Result,
 } from "@patina/app-protocol";
 
-/** What the native shell tells the window, as its "core" event. */
+/**
+ * What the native shell tells the window, as its "core" event. `generation` counts the projects opened: anything from
+ * an earlier one is dropped.
+ */
 export type CoreEvent =
-  | { kind: "started"; project: string; restarts: number }
-  | { kind: "line"; line: string }
-  | { kind: "stopped"; reason: string; again: boolean };
+  | { kind: "started"; generation: number; project: string; restarts: number }
+  | { kind: "line"; generation: number; line: string }
+  | { kind: "stopped"; generation: number; project: string; reason: string; again: boolean };
 
 export type Bridge = {
-  send(line: string): Promise<void>;
-  /** Calls `listener` with each event. Returns a function that stops it. */
+  send(generation: number, line: string): Promise<void>;
+  /** Calls `listener` with each event. Resolves with a function that stops it. */
   listen(listener: (event: CoreEvent) => void): Promise<() => void>;
 };
 
+/** `view` is kept through a restart, so the panels, and what the person was typing in them, stay. */
 export type CoreState =
   | { status: "closed" }
-  | { status: "starting"; project: string }
+  | { status: "starting"; project: string; view?: ProjectView }
   | { status: "ready"; project: string; name: string; view?: ProjectView; restarts: number }
-  | { status: "restarting"; project: string; reason: string }
+  | { status: "restarting"; project: string; reason: string; view?: ProjectView }
   | { status: "stopped"; project?: string; reason: string };
+
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 export class Session {
   #state: CoreState = { status: "closed" };
   #client: CoreClient | undefined;
+  #generation = -1;
   readonly #listeners = new Set<(state: CoreState) => void>();
-  #unlisten: (() => void) | undefined;
-  /** Counts each start, so that an answer to an older core is ignored. */
-  #start = 0;
+  #listening: Promise<() => void> | undefined;
+  #disconnected = false;
 
-  constructor(private readonly bridge: Bridge) {}
+  constructor(
+    private readonly bridge: Bridge,
+    private readonly answerMs?: number,
+  ) {}
 
   get state() {
     return this.#state;
   }
 
-  subscribe(listener: (state: CoreState) => void) {
+  subscribe = (listener: (state: CoreState) => void) => {
     this.#listeners.add(listener);
-    return () => this.#listeners.delete(listener);
-  }
+    return () => void this.#listeners.delete(listener);
+  };
 
+  /** Starts listening. If it was disconnected before the listener was ready, the listener is removed at once. */
   async connect() {
-    this.#unlisten ??= await this.bridge.listen((event) => this.#receive(event));
+    this.#disconnected = false;
+    this.#listening ??= this.bridge.listen((event) => this.#receive(event));
+    const listening = this.#listening;
+    const unlisten = await listening;
+    if (this.#disconnected || this.#listening !== listening) unlisten();
   }
 
   disconnect() {
-    this.#unlisten?.();
-    this.#unlisten = undefined;
+    this.#disconnected = true;
+    void this.#listening?.then((unlisten) => unlisten());
+    this.#listening = undefined;
     this.#client?.stopped("The window closed.");
     this.#client = undefined;
   }
@@ -66,57 +81,68 @@ export class Session {
     return this.#client.request(method, params);
   }
 
+  /**
+   * For a window that opened after its core, and so missed its last start or stop: the shell keeps that event, and
+   * the window takes it as if it had just arrived.
+   */
+  resume(last: CoreEvent | null) {
+    if (last && last.kind !== "line" && this.#state.status === "closed") this.#receive(last);
+  }
+
   #set(state: CoreState) {
     this.#state = state;
     for (const listener of this.#listeners) listener(state);
   }
 
+  #view() {
+    return "view" in this.#state ? this.#state.view : undefined;
+  }
+
   #receive(event: CoreEvent) {
+    // A later project replaces everything before it.
+    if (event.generation < this.#generation) return;
     if (event.kind === "line") {
-      this.#client?.receive(event.line);
+      if (event.generation === this.#generation) this.#client?.receive(event.line);
       return;
     }
     if (event.kind === "stopped") {
+      const sameProject = event.generation === this.#generation;
+      this.#generation = event.generation;
       this.#client?.stopped(event.reason);
       this.#client = undefined;
-      const project = "project" in this.#state ? this.#state.project : undefined;
+      const view = sameProject ? this.#view() : undefined;
       this.#set(
-        event.again && project
-          ? { status: "restarting", project, reason: event.reason }
-          : { status: "stopped", project, reason: event.reason },
+        event.again
+          ? { status: "restarting", project: event.project, reason: event.reason, view }
+          : { status: "stopped", project: event.project, reason: event.reason },
       );
       return;
     }
-    void this.#started(event.project, event.restarts);
+    void this.#started(event);
   }
 
-  /**
-   * For a window that opened after its core: the core may already be running, and its start was missed. It is asked
-   * as if it had just started.
-   */
-  resume(project: string) {
-    if (this.#state.status === "closed") return this.#started(project, 0, true);
-  }
-
-  async #started(project: string, restarts: number, resumed = false) {
-    const start = ++this.#start;
+  async #started({ generation, project, restarts }: Extract<CoreEvent, { kind: "started" }>) {
+    const sameProject = generation === this.#generation;
+    this.#generation = generation;
     this.#client?.stopped("Patina's core started again.");
-    const client = new CoreClient((line) => this.bridge.send(line));
+    const client = new CoreClient((line) => this.bridge.send(generation, line), this.answerMs);
     this.#client = client;
-    this.#set({ status: "starting", project });
+    const current = () => this.#client === client;
+    this.#set({ status: "starting", project, view: sameProject ? this.#view() : undefined });
     try {
       const hello = await client.hello();
-      if (start !== this.#start) return;
+      if (!current()) return;
       client.on("project.changed", (view) => {
-        if (start === this.#start && this.#state.status === "ready") this.#set({ ...this.#state, view });
+        if (current() && this.#state.status === "ready") this.#set({ ...this.#state, view });
       });
-      this.#set({ status: "ready", project: hello.project, name: hello.name, restarts });
+      this.#set({ status: "ready", project: hello.project, name: hello.name, restarts, view: this.#view() });
+      const view = await client.request("project.view", {});
+      if (current() && this.#state.status === "ready") this.#set({ ...this.#state, view });
       await client.request("project.watch", {});
     } catch (error) {
-      if (start !== this.#start) return;
-      // Not running yet, as when the window opened before the core: its start says hello again.
-      if (resumed && /isn't running/.test(String(error instanceof Error ? error.message : error))) return;
-      this.#set({ status: "stopped", project, reason: error instanceof Error ? error.message : String(error) });
+      // A stop or a later start has already said what happened.
+      if (!current()) return;
+      this.#set({ status: "stopped", project, reason: messageOf(error) });
     }
   }
 }

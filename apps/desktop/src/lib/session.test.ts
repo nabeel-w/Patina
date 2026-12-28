@@ -5,90 +5,124 @@ import { keysOf } from "./keys.ts";
 import { type Bridge, type CoreEvent, type CoreState, Session } from "./session.ts";
 
 const VIEW: ProjectView = { waiting: 2, notes: [], requirements: [], versions: [] };
+const LATER: ProjectView = { ...VIEW, waiting: 0 };
+
+type Request = { id: number; method: string; params: unknown };
 
 /** A stand-in for the native shell and the core behind it. `answer` decides what the core says to each request. */
-function fakeShell(answer: (request: { id: number; method: string; params: unknown }) => unknown) {
+function fakeShell(answer: (request: Request, generation: number) => unknown) {
   let listener: ((event: CoreEvent) => void) | undefined;
-  const sent: { method: string }[] = [];
+  const sent: (Request & { generation: number })[] = [];
   let running = false;
+  let latest = 0;
+  let listens = 0;
   const bridge: Bridge = {
-    async send(line) {
+    async send(generation, line) {
       if (!running) throw new Error("The core isn't running. Patina is starting it again.");
       const request = JSON.parse(line);
-      sent.push(request);
-      const result = answer(request);
+      sent.push({ ...request, generation });
+      const result = answer(request, generation);
       if (result !== undefined)
         queueMicrotask(() =>
-          listener?.({ kind: "line", line: JSON.stringify({ jsonrpc: "2.0", id: request.id, result }) }),
+          listener?.({ kind: "line", generation, line: JSON.stringify({ jsonrpc: "2.0", id: request.id, result }) }),
         );
     },
     async listen(it) {
+      listens++;
       listener = it;
       return () => {
-        listener = undefined;
+        if (listener === it) listener = undefined;
       };
     },
   };
   const emit = (event: CoreEvent) => {
-    if (event.kind === "started") running = true;
-    if (event.kind === "stopped") running = false;
+    if (event.kind === "started") [running, latest] = [true, event.generation];
+    if (event.kind === "stopped" && event.generation === latest) running = false;
     listener?.(event);
   };
-  const setRunning = (it: boolean) => {
-    running = it;
+  return {
+    bridge,
+    emit,
+    sent,
+    listens: () => listens,
+    setRunning(it: boolean) {
+      running = it;
+    },
   };
-  return { bridge, emit, sent, setRunning };
 }
 
-const core = (request: { method: string }) =>
+const core = (request: Request, generation = 1) =>
   ({
-    hello: { version: APP_PROTOCOL_VERSION, project: "/parts/bracket", name: "bracket" },
+    hello: { version: APP_PROTOCOL_VERSION, project: `/parts/${generation}`, name: `part ${generation}` },
     "project.watch": {},
     "project.view": VIEW,
   })[request.method];
 
 const settle = async () => {
-  for (let i = 0; i < 10; i++) await Bun.sleep(0);
+  for (let i = 0; i < 20; i++) await Bun.sleep(0);
 };
 
-async function started() {
+const started = (generation = 1, restarts = 0): CoreEvent => ({
+  kind: "started",
+  generation,
+  project: `/parts/${generation}`,
+  restarts,
+});
+
+async function ready() {
   const shell = fakeShell(core);
   const session = new Session(shell.bridge);
   const states: CoreState[] = [];
-  session.subscribe((it) => states.push(it));
+  session.subscribe((it) => void states.push(it));
   await session.connect();
-  shell.emit({ kind: "started", project: "/parts/bracket", restarts: 0 });
+  shell.emit(started());
   await settle();
   return { shell, session, states };
 }
 
-test("says hello and watches the project once the core starts", async () => {
-  const { shell, session, states } = await started();
-  expect(states.map((it) => it.status)).toEqual(["starting", "ready"]);
-  expect(session.state).toMatchObject({ status: "ready", name: "bracket", restarts: 0 });
-  expect(shell.sent.map((it) => it.method)).toEqual(["hello", "project.watch"]);
-  shell.emit({ kind: "line", line: JSON.stringify({ jsonrpc: "2.0", method: "project.changed", params: VIEW }) });
-  expect(session.state).toMatchObject({ status: "ready", view: VIEW });
-  expect(await session.request("project.view", {})).toEqual(VIEW);
+test("says hello, reads the project and watches it once the core starts", async () => {
+  const { shell, session, states } = await ready();
+  expect(states.map((it) => it.status)).toEqual(["starting", "ready", "ready"]);
+  expect(session.state).toMatchObject({ status: "ready", name: "part 1", restarts: 0, view: VIEW });
+  expect(shell.sent.map((it) => it.method)).toEqual(["hello", "project.view", "project.watch"]);
+  expect(shell.sent.every((it) => it.generation === 1)).toBe(true);
+  shell.emit({
+    kind: "line",
+    generation: 1,
+    line: JSON.stringify({ jsonrpc: "2.0", method: "project.changed", params: LATER }),
+  });
+  expect(session.state).toMatchObject({ status: "ready", view: LATER });
 });
 
-test("after a crash it says the core is starting again, then says hello again", async () => {
-  const { shell, session } = await started();
+test("after a crash it keeps what it showed, says the core is starting again, then says hello again", async () => {
+  const { shell, session } = await ready();
   const asked = session.request("version.detail", { number: 1 });
-  shell.emit({ kind: "stopped", reason: "Patina's core stopped. Patina is starting it again.", again: true });
-  await expect(asked).rejects.toThrow("starting it again");
-  expect(session.state).toMatchObject({ status: "restarting", project: "/parts/bracket" });
+  shell.emit({ kind: "stopped", generation: 1, project: "/parts/1", reason: "Starting it again.", again: true });
+  await expect(asked).rejects.toThrow("Starting it again.");
+  expect(session.state).toMatchObject({ status: "restarting", project: "/parts/1", view: VIEW });
   await expect(session.request("project.view", {})).rejects.toThrow("isn't ready");
-  shell.emit({ kind: "started", project: "/parts/bracket", restarts: 1 });
+  shell.emit(started(1, 1));
+  expect(session.state).toMatchObject({ status: "starting", view: VIEW });
   await settle();
-  expect(session.state).toMatchObject({ status: "ready", restarts: 1 });
+  expect(session.state).toMatchObject({ status: "ready", restarts: 1, view: VIEW });
   expect(shell.sent.filter((it) => it.method === "hello")).toHaveLength(2);
 });
 
+test("a crash while saying hello leaves it starting again, not stopped", async () => {
+  const shell = fakeShell(() => undefined); // The core never answers.
+  const session = new Session(shell.bridge);
+  await session.connect();
+  shell.emit(started());
+  await settle();
+  shell.emit({ kind: "stopped", generation: 1, project: "/parts/1", reason: "Starting it again.", again: true });
+  await settle();
+  expect(session.state).toMatchObject({ status: "restarting", reason: "Starting it again." });
+});
+
 test("a core that stopped for good says why", async () => {
-  const { shell, session } = await started();
-  shell.emit({ kind: "stopped", reason: "It stopped too often.", again: false });
-  expect(session.state).toEqual({ status: "stopped", project: "/parts/bracket", reason: "It stopped too often." });
+  const { shell, session } = await ready();
+  shell.emit({ kind: "stopped", generation: 1, project: "/parts/1", reason: "It stopped too often.", again: false });
+  expect(session.state).toEqual({ status: "stopped", project: "/parts/1", reason: "It stopped too often." });
 });
 
 test("a core of another version is shown as stopped, with what to do", async () => {
@@ -97,54 +131,89 @@ test("a core of another version is shown as stopped, with what to do", async () 
   );
   const session = new Session(shell.bridge);
   await session.connect();
-  shell.emit({ kind: "started", project: "/p", restarts: 0 });
+  shell.emit(started());
   await settle();
   expect(session.state.status).toBe("stopped");
   expect("reason" in session.state && session.state.reason).toContain("Install them together");
 });
 
-test("a window that opened after its core picks it up, and waits if it isn't running yet", async () => {
-  const shell = fakeShell(core);
+test("a core that never answers is shown as stopped once the wait is over", async () => {
+  const shell = fakeShell(() => undefined);
+  const session = new Session(shell.bridge, 20);
+  await session.connect();
+  shell.emit(started());
+  await Bun.sleep(60);
+  expect(session.state).toMatchObject({ status: "stopped", reason: expect.stringContaining("didn't answer hello") });
+});
+
+test("what an earlier project's core says is ignored after another is opened", async () => {
+  // The first core's hello answer comes late, after the second project was opened.
+  let late: (() => void) | undefined;
+  const shell = fakeShell((request, generation) => {
+    if (generation === 1 && request.method === "hello") {
+      late = () =>
+        shell.emit({
+          kind: "line",
+          generation: 1,
+          line: JSON.stringify({ jsonrpc: "2.0", id: request.id, result: core(request, 1) }),
+        });
+      return undefined;
+    }
+    return core(request, generation);
+  });
   const session = new Session(shell.bridge);
   await session.connect();
-  await session.resume("/parts/bracket");
-  expect(session.state).toEqual({ status: "starting", project: "/parts/bracket" });
-  shell.emit({ kind: "started", project: "/parts/bracket", restarts: 0 });
+  shell.emit(started(1));
   await settle();
-  expect(session.state.status).toBe("ready");
+  shell.emit(started(2));
+  late?.();
+  shell.emit({ kind: "stopped", generation: 1, project: "/parts/1", reason: "old", again: true });
+  await settle();
+  expect(session.state).toMatchObject({ status: "ready", project: "/parts/2", name: "part 2" });
+  expect(shell.sent.filter((it) => it.generation === 2).map((it) => it.method)).toEqual([
+    "hello",
+    "project.view",
+    "project.watch",
+  ]);
+});
 
+test("a window that opened after its core takes the core's last start or stop", async () => {
   const running = fakeShell(core);
   running.setRunning(true);
   const late = new Session(running.bridge);
   await late.connect();
-  await late.resume("/parts/bracket");
+  late.resume(started());
   await settle();
   expect(late.state.status).toBe("ready");
+
+  const gone = new Session(fakeShell(core).bridge);
+  await gone.connect();
+  gone.resume({ kind: "stopped", generation: 1, project: "/parts/1", reason: "It stopped too often.", again: false });
+  expect(gone.state).toMatchObject({ status: "stopped", reason: "It stopped too often." });
+
+  const none = new Session(fakeShell(core).bridge);
+  none.resume(null);
+  expect(none.state.status).toBe("closed");
 });
 
-test("an answer meant for the core before a restart is ignored", async () => {
-  let slow: (() => void) | undefined;
-  const shell = fakeShell((request) => {
-    if (request.method !== "hello") return {};
-    if (!slow) {
-      slow = () => {};
-      return undefined; // The first hello never comes back.
-    }
-    return { version: APP_PROTOCOL_VERSION, project: "/second", name: "second" };
-  });
-  const session = new Session(shell.bridge);
-  await session.connect();
-  shell.emit({ kind: "started", project: "/first", restarts: 0 });
-  shell.emit({ kind: "started", project: "/second", restarts: 1 });
-  await settle();
-  expect(session.state).toMatchObject({ status: "ready", name: "second" });
-});
-
-test("disconnecting stops listening", async () => {
-  const { shell, session } = await started();
+test("disconnecting stops listening, even before the listener was ready", async () => {
+  const { shell, session } = await ready();
   session.disconnect();
-  shell.emit({ kind: "stopped", reason: "gone", again: false });
+  await settle();
+  shell.emit({ kind: "stopped", generation: 1, project: "/parts/1", reason: "gone", again: false });
   expect(session.state.status).toBe("ready");
+
+  // As React's strict mode does: connect, disconnect at once, connect again.
+  const strict = fakeShell(core);
+  const twice = new Session(strict.bridge);
+  const first = twice.connect();
+  twice.disconnect();
+  await first;
+  await twice.connect();
+  expect(strict.listens()).toBe(2);
+  strict.emit(started());
+  await settle();
+  expect(strict.sent.filter((it) => it.method === "hello")).toHaveLength(1);
 });
 
 test("a label keeps its word, and its symbol becomes the icon", () => {

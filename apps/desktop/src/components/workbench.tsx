@@ -1,14 +1,15 @@
 "use client";
 
 import { Button } from "@patina/ui";
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { RequirementsPanel } from "@/components/requirements-panel.tsx";
 import { type ReviewApi, ReviewPanel } from "@/components/review-panel.tsx";
 import { VersionsPanel } from "@/components/versions-panel.tsx";
 import { type CoreState, Session } from "@/lib/session.ts";
-import { currentProject, inWindow, openProject, restartCore, tauriBridge } from "@/lib/tauri.ts";
+import { coreStatus, inWindow, openProject, restartCore, tauriBridge } from "@/lib/tauri.ts";
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const CLOSED: CoreState = { status: "closed" };
 
 function OpenProject({ problem: shown }: { problem?: string }) {
   const [path, setPath] = useState("");
@@ -30,10 +31,11 @@ function OpenProject({ problem: shown }: { problem?: string }) {
       </label>
       <input
         id="project-path"
-        className="rounded-md border border-seam bg-slag px-2 py-1 font-mono text-sm text-bone"
+        className="rounded-md border border-seam bg-slag px-2 py-1 font-mono text-sm text-bone placeholder:text-ash"
         value={path}
         onChange={(event) => setPath(event.target.value)}
         placeholder="~/parts/bracket"
+        spellCheck={false}
       />
       {problem ? (
         <p role="alert" className="text-sm text-crimson">
@@ -67,18 +69,23 @@ function CoreStatus({ state }: { state: CoreState }) {
 
 export function Workbench() {
   const session = useMemo(() => (inWindow() ? new Session(tauriBridge) : undefined), []);
+  const subscribe = useCallback(
+    (listener: () => void) => (session ? session.subscribe(listener) : () => undefined),
+    [session],
+  );
   const state = useSyncExternalStore(
-    (listener) => (session ? session.subscribe(listener) : () => false),
-    () => session?.state ?? ({ status: "closed" } as const),
-    () => ({ status: "closed" }) as const,
+    subscribe,
+    () => session?.state ?? CLOSED,
+    () => CLOSED,
   );
 
   useEffect(() => {
     if (!session) return;
     let gone = false;
     void session.connect().then(async () => {
-      const project = await currentProject().catch(() => null);
-      if (!gone && project) await session.resume(project);
+      // The core may have started, or stopped, before the window listened.
+      const last = await coreStatus().catch(() => null);
+      if (!gone) session.resume(last);
     });
     return () => {
       gone = true;
@@ -119,7 +126,9 @@ export function Workbench() {
       </main>
     );
 
-  const view = state.status === "ready" ? state.view : undefined;
+  // The panels stay while the core starts again, so nothing the person typed is lost. They can't send until it's back.
+  const view = state.view;
+  const ready = state.status === "ready";
   return (
     <div className="flex h-full flex-col">
       <header className="flex items-center justify-between border-b border-seam bg-iron px-4 py-2">
@@ -135,13 +144,14 @@ export function Workbench() {
         <main className="grid min-h-0 flex-1 grid-cols-1 gap-3 p-3 lg:grid-cols-[2fr_3fr]">
           <div className="flex min-h-0 flex-col gap-3">
             <RequirementsPanel
+              ready={ready}
               view={view}
               readFile={() => session.request("requirements.read", {})}
               propose={(text, reason) => session.request("requirements.propose", { text, reason })}
             />
           </div>
           <div className="flex min-h-0 flex-col gap-3">
-            <ReviewPanel waiting={view.waiting} api={review} />
+            <ReviewPanel ready={ready} waiting={view.waiting} api={review} />
             <VersionsPanel versions={view.versions} open={(number) => session.request("version.detail", { number })} />
           </div>
         </main>

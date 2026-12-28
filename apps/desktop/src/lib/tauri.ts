@@ -7,11 +7,12 @@ import type { Bridge, CoreEvent } from "./session.ts";
 export const inWindow = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
 export const tauriBridge: Bridge = {
-  send: (line) => invoke("core_send", { line }),
+  send: (generation, line) => invoke("core_send", { generation, line }),
   listen: async (listener) => listen<CoreEvent>("core", (event) => listener(event.payload)),
 };
 
 /** Opens a project folder. Resolves with the folder as the app found it, or fails with a message for the person. */
 export const openProject = (path: string) => invoke<string>("open_project", { path });
 export const restartCore = () => invoke<void>("restart_core");
-export const currentProject = () => invoke<string | null>("project");
+/** The core's last start or stop, for a window that opened after it. */
+export const coreStatus = () => invoke<CoreEvent | null>("core_status");
