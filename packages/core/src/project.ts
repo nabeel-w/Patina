@@ -17,6 +17,8 @@ const Settings = z.object({
       memory_mb: z.number().min(256).max(1_048_576).optional(),
     })
     .nullish(),
+  /** The voxel size that checks and saves start from, when no other is asked for. Finer ones follow if needed. */
+  voxel_mm: z.number().min(0.05).max(5).nullish(),
 });
 
 /** The nearest patina.yaml in the model's folder or any folder above it. */
@@ -30,8 +32,24 @@ function findSettings(modelPath: string): string | undefined {
 
 /** The project's build limits, or the defaults when it doesn't set them. */
 export function readLimits(modelPath: string): Limits {
+  const { time_seconds, memory_mb } = readSettings(modelPath)?.limits ?? {};
+  return {
+    timeSeconds: time_seconds ?? DEFAULT_LIMITS.timeSeconds,
+    memoryMb: memory_mb ?? DEFAULT_LIMITS.memoryMb,
+  };
+}
+
+/** The voxel size that a project's checks and saves start from, from its patina.yaml, or 0.5 mm. */
+export function readStartVoxel(project: string): number {
+  return readSettings(join(project, "patina.yaml"))?.voxel_mm ?? START_VOXEL_MM;
+}
+
+/** Where checks and saves start without a patina.yaml that says otherwise. */
+export const START_VOXEL_MM = 0.5;
+
+function readSettings(modelPath: string): z.infer<typeof Settings> | undefined {
   const path = findSettings(modelPath);
-  if (!path) return { ...DEFAULT_LIMITS };
+  if (!path) return undefined;
   let content: unknown;
   try {
     content = Bun.YAML.parse(readFileSync(path, "utf8"));
@@ -44,12 +62,8 @@ export function readLimits(modelPath: string): Limits {
   if (!settings.success) {
     const problems = settings.error.issues.map((issue) => `${issue.path.join(".") || "The file"}: ${issue.message}`);
     throw new PatinaError({
-      message: `${path} has a mistake. Correct it, or remove "limits" to use the defaults.\n${problems.join("\n")}`,
+      message: `${path} has a mistake. Correct it, or remove what is wrong to use the defaults.\n${problems.join("\n")}`,
     });
   }
-  const { time_seconds, memory_mb } = settings.data.limits ?? {};
-  return {
-    timeSeconds: time_seconds ?? DEFAULT_LIMITS.timeSeconds,
-    memoryMb: memory_mb ?? DEFAULT_LIMITS.memoryMb,
-  };
+  return settings.data;
 }

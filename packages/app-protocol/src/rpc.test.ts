@@ -21,6 +21,10 @@ const handlers = (changes: Partial<Handlers> = {}): Handlers => ({
   "work.start": async () => ({ id: 1 }),
   "work.stop": async () => ({}),
   "version.compare": async () => ({ problem: "" }),
+  "settings.read": async () => {
+    throw new Error("not used");
+  },
+  "settings.defaults": async () => ({ ok: true as const }),
   ...changes,
 });
 

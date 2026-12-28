@@ -2,10 +2,11 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { memorySecrets } from "@patina/agent";
 import { APP_PROTOCOL_VERSION, ERRORS } from "@patina/app-protocol";
 import { hashText, RequirementsStore } from "@patina/requirements";
 import { UsageError } from "./build.ts";
-import { IN_THE_APP, keepStdoutForMessages, linesOf, parseServe, runServe, TOO_LONG } from "./serve.ts";
+import { handlersFor, IN_THE_APP, keepStdoutForMessages, linesOf, parseServe, runServe, TOO_LONG } from "./serve.ts";
 
 const FILE = `material: pla-fdm
 requirements:
@@ -339,4 +340,30 @@ test("shows no sliders before the first build, and stopping work that isn't runn
   const { answers } = await serve(HELLO, request(1, "parameters.read"), request(2, "work.stop"));
   expect(answers[1].result.problem).toContain("Build the part once");
   expect(answers[2].result).toEqual({});
+});
+
+test("the settings say what is ready, and keep defaults only for a material Patina knows", async () => {
+  const secrets = memorySecrets({ "key:openai": '{"apiKey":"sk-secret"}' });
+  const deps = () => ({
+    secrets,
+    which: () => null,
+    fetch: async () => {
+      throw new Error("not running");
+    },
+    materials: ["pla-fdm"],
+  });
+  const { handlers, stop } = handlersFor(folder, () => {}, undefined, deps);
+  try {
+    const view = await handlers["settings.read"]({});
+    expect(view.keys.find((it) => it.provider === "openai")?.kept).toBe(true);
+    expect(JSON.stringify(view)).not.toContain("sk-secret");
+    expect(await handlers["settings.defaults"]({ defaults: { material: "x" } })).toEqual({
+      ok: false,
+      problem: expect.stringContaining("no material"),
+    });
+    expect(await handlers["settings.defaults"]({ defaults: { material: "pla-fdm" } })).toEqual({ ok: true });
+    expect((await handlers["settings.read"]({})).defaults).toEqual({ material: "pla-fdm" });
+  } finally {
+    stop();
+  }
 });
