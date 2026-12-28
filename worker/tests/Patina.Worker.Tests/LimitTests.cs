@@ -104,20 +104,21 @@ public class LimitTests
     {
         await using var worker = await WorkerProcess.Start();
 
-        // A 40 mm cube at 0.01 mm is 64,000 million voxels. 4096 MiB allows 477 million at 9 bytes each.
+        // A 40 mm cube at 0.01 mm is 64,000 million voxels. 4096 MiB allows 8,590 million at half a byte each.
         // At 40 bytes it holds 107.4 million, and the cube root of 64,000 / 107.4 is 8.4, which suggests 0.0842 mm.
         var response = await worker.Ask(Methods.Build, worker.Request(Models.WithBuild("while (true) { }"), 0.01));
 
         Assert.Equal(FailureKind.TooLarge, response.Error!.Data!.Kind);
         Assert.Contains("64,000 million", response.Error.Message);
-        Assert.Contains("477 million", response.Error.Message);
+        Assert.Contains("8,590 million", response.Error.Message);
         Assert.Contains("0.085 mm or more", response.Error.Message);
     }
 
     [Theory]
     [InlineData(100, 0.2)] // A solid of this size needs about 1.5 GB, so it must not be refused.
     [InlineData(100, 0.15)]
-    [InlineData(194, 0.25)] // The largest that we built with 4096 MiB. It needed 4085.
+    [InlineData(194, 0.25)] // The largest solid cube that we built with 4096 MiB. It needed 4085.
+    [InlineData(200, 0.125)] // A sphere of this size needed 2493 MiB.
     public void Sizes_that_could_fit_are_allowed(double side, double voxelSizeMm)
     {
         SizeLimit.CheckVoxelCount(new MaxSize(side, side, side), voxelSizeMm, 4096);
@@ -135,6 +136,14 @@ public class LimitTests
         Assert.Contains($"voxel size is {(decimal)voxelSizeMm} mm", error.Message);
         var suggested = System.Text.RegularExpressions.Regex.Match(error.Message, @"voxel size of ([\d.]+) mm or more").Groups[1].Value;
         SizeLimit.CheckVoxelCount(size, double.Parse(suggested, System.Globalization.CultureInfo.InvariantCulture), 4096);
+    }
+
+    [Theory]
+    [InlineData(200, 0.25, 0.43)] // At 40 bytes each, 4096 MiB holds 107.4 million voxels, and 200 / 107.4e6^(1/3) is 0.4208.
+    [InlineData(40, 0.25, 0.32)] // That would be finer than the size that just failed, so a quarter more is suggested instead.
+    public void A_build_that_ran_out_of_memory_is_told_a_larger_voxel_size(double side, double failedMm, double suggestedMm)
+    {
+        Assert.Equal(FormattableString.Invariant($"{suggestedMm}"), SizeLimit.LargerVoxelSize(new MaxSize(side, side, side), failedMm, 4096));
     }
 
     [Fact]
