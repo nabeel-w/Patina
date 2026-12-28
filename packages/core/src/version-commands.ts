@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { explain, interruptible, parseNumber, parseParameters, printable, runBuild, UsageError } from "./build.ts";
 import { allPassed, describeResults, summarise } from "./requirements.ts";
-import { type Comparison, compareVersions, ProjectVersions, type SavedVersion } from "./versions.ts";
+import { approvalOf, type Comparison, compareVersions, ProjectVersions, type SavedVersion } from "./versions.ts";
 import { PatinaError } from "./worker.ts";
 
 export const VERSION_USAGE = `       patina check [--voxel <mm>] [--param <Name=value>]
@@ -35,6 +35,8 @@ export function describeVersion({ number, results, parameters }: SavedVersion): 
     when,
     `${results.volumeMm3.toFixed(1)} mm³`,
     `${results.voxelSizeMm} mm voxels`,
+    // Never by colour alone, and only when Patina decided it.
+    results.verdict?.passed ? "✓ passed" : "",
   ];
   return oneLineEach([...parts, values.join(" "), results.note]);
 }
@@ -125,7 +127,7 @@ export function parseVersionCommand(command: Command, args: string[]) {
 }
 
 /** Returns the exit code: 0 when it worked, 1 when it didn't, including a rebuild that came out differently
- * and a check where any requirement didn't pass. */
+ * and a check where any requirement didn't pass or the requirements weren't approved. */
 export async function runVersionCommand(command: Command, args: string[]): Promise<number> {
   const options = parseVersionCommand(command, args);
   const project = new ProjectVersions(options.project);
@@ -136,12 +138,21 @@ export async function runVersionCommand(command: Command, args: string[]): Promi
     switch (command) {
       case "check": {
         modelPath = (await project.currentModel()).path;
-        const { checks, voxelSizeMm } = await interruptible((signal) =>
+        const { checks, voxelSizeMm, requirementsSha256 } = await interruptible((signal) =>
           project.check({ ...options, signal, refine }, (params) => runBuild(params, signal)),
         );
         console.log(printable(describeResults(checks)));
         console.log(`\n${summarise(checks)} This is about the part built with ${voxelSizeMm} mm voxels, and no other.`);
-        return allPassed(checks) ? 0 : 1;
+        // A pass against requirements nobody approved here is doubtful, so it isn't reported as a success.
+        // Of the very text that was checked, so a file swapped during the build can't count as approved.
+        const state = await approvalOf(options.project);
+        const unapproved = state.state !== "approved" || state.hash !== requirementsSha256;
+        if (unapproved)
+          console.log(
+            "\nrequirements.yaml has changed since it was last approved in Patina, or was never approved, so no " +
+              'version can pass with it. Run "patina review" to see it and approve it.',
+          );
+        return allPassed(checks) && !unapproved ? 0 : 1;
       }
       case "save": {
         modelPath = (await project.currentModel()).path;
@@ -152,6 +163,10 @@ export async function runVersionCommand(command: Command, args: string[]): Promi
         console.log(describeVersion(saved).trim());
         console.log(`Checks  ${summarise(saved.results.checks)}`);
         if (saved.results.checks.length) console.log(printable(describeResults(saved.results.checks)));
+        if (saved.results.verdict)
+          console.log(
+            `\n${saved.results.verdict.passed ? "✓ Version passed." : "Not passed."} ${printable(saved.results.verdict.reason)}`,
+          );
         return 0;
       }
       case "versions": {

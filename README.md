@@ -46,7 +46,7 @@ Patina closes that loop. You state what the part must do, the agent writes a Pic
 | --- | --- |
 | Project structure, automated checks and release workflow | **Built** |
 | `patina build`: turn a C# model into a measured STL, from a [source checkout](#try-it) | **Built** on macOS, with time and memory limits, a sandbox, and clear errors for calls a model can't use. Linux ([#61](https://github.com/nabeel-w/Patina/issues/61)) and Windows ([#62](https://github.com/nabeel-w/Patina/issues/62)) refuse to build until they have one |
-| Saving versions, and listing, comparing, restoring and rebuilding them | **Built**, as [commands](docs/architecture.md#versions). Saving and rebuilding run the model, so they work only on macOS for now |
+| Saving versions, and listing, comparing, restoring and rebuilding them | **Built**, as [commands](docs/architecture.md#versions). A saved version says [whether it passed](docs/verification.md#passing-a-version), which needs 0.25 mm voxels. Saving and rebuilding run the model, so they work only on macOS for now |
 | Running PicoGK without a window, on macOS, Windows and Linux | **Built**, as a test only |
 | Preview images from any angle, with section cuts and failed areas marked | **Built**. Agents can ask for them over MCP with `render` |
 | Searchable PicoGK reference for agents, with compiled examples | **Built**. `patina build` uses it to suggest real names under compile errors |

@@ -5,6 +5,7 @@ import { link, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Parameter, RequirementResult, Requirements } from "@patina/protocol";
+import { hashText, RequirementsStore } from "@patina/requirements";
 import { compareVersions, ProjectVersions, type RunBuild } from "./versions.ts";
 import { PatinaError } from "./worker.ts";
 
@@ -161,6 +162,26 @@ test("a save with smaller voxels keeps the part that was checked, and rebuilds a
   const again: number[] = [];
   await project.rebuild(number, unsureAbove(again));
   expect(again).toEqual([0.25]);
+});
+
+test("a version passes by the voxel size it ended with, not the one it started with", async () => {
+  await write("requirements.yaml", massLimit(1));
+  const approval = { approvedBy: "user", shownTextHash: hashText(massLimit(1)) } as const;
+  expect((await new RequirementsStore(folder).approveAsIs(approval)).ok).toBe(true);
+  const settledAt =
+    (size: number): RunBuild =>
+    async (params) => {
+      const { voxelSizeMm } = params;
+      const built = await build(params);
+      const unsure = voxelSizeMm > size ? { outcome: "inconclusive" as const, finerVoxelSizeMm: size } : {};
+      const checks = built.result.checks.map((it) => ({ ...it, voxelSizeMm, ...unsure }));
+      return { ...built, result: { ...built.result, checks } };
+    };
+  const verdict = async (size: number) =>
+    (await project.save({ voxelSizeMm: 0.5, refine: () => {} }, settledAt(size))).results.verdict?.passed;
+
+  expect(await verdict(0.25)).toBe(true);
+  expect(await verdict(0.4)).toBe(false);
 });
 
 test("a check uses exactly the voxel size it is given, unless it may use smaller ones", async () => {

@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type CallToolResult, Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
+import { hashText, RequirementsStore } from "@patina/requirements";
 
 const root = join(import.meta.dir, "../../..");
 let folder: string;
@@ -101,10 +102,10 @@ test.if(process.platform === "darwin")(
     expect(text(built)).toContain("Built Bracket.cs");
     const drawn = await call("render");
     expect(drawn.content.filter((it) => it.type === "image")).toHaveLength(1);
-    await writeFile(
-      join(folder, "requirements.yaml"),
-      "requirements:\n  - { check: size, max: [70, 50, 70], unit: mm }\n",
-    );
+    // As the user would approve it with "patina review".
+    const requirements = "requirements:\n  - { check: size, max: [70, 50, 70], unit: mm }\n";
+    await writeFile(join(folder, "requirements.yaml"), requirements);
+    await new RequirementsStore(folder).approveAsIs({ approvedBy: "user", shownTextHash: hashText(requirements) });
     const checked = await call("check");
     expect(text(checked)).toContain("This is about the part built with 0.5 mm voxels");
     expect(text(checked)).toMatch(/✓ Pass\s+size/);

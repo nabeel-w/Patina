@@ -896,13 +896,25 @@ describe("check", () => {
 
   test("never claims more than the worker said", async () => {
     core.checkResult = async () => ({ ...CHECKED, outcomes: ["pass"], summary: "The only requirement passed." });
-    expect((await call("check")).text).toContain("this saves nothing");
+    // At the default 0.5 mm, a pass can't pass a version.
+    const coarse = (await call("check")).text;
+    expect(coarse).toContain("This can't pass a version: only a check at 0.25 mm voxels or finer can.");
+    expect(coarse).not.toContain("patina save");
+    core.checkResult = async () => ({
+      ...CHECKED,
+      voxelSizeMm: 0.25,
+      outcomes: ["pass"],
+      summary: "The only requirement passed.",
+    });
+    const fine = (await call("check", { voxelSizeMm: 0.25 })).text;
+    expect(fine).toContain('save this version with "patina save --voxel 0.25"');
+    expect(fine).not.toContain("can't pass a version");
     core.checkResult = async () => ({ ...CHECKED, outcomes: ["inconclusive"], summary: "1 inconclusive." });
     expect((await call("check")).text).toContain("check again with smaller voxels");
     core.checkResult = async () => ({ ...CHECKED, outcomes: ["pass", "not_checked"], summary: "1 not checked." });
     const partly = await call("check");
     expect(partly.text).toContain("Patina can't check yet");
-    expect(partly.text).not.toContain("this saves nothing");
+    expect(partly.text).not.toContain("saves nothing");
     core.checkResult = async () => ({ ...CHECKED, outcomes: ["fail", "not_checked"] });
     const mixed = await call("check");
     expect(mixed.text).toContain("fix what failed");
@@ -910,7 +922,7 @@ describe("check", () => {
     core.checkResult = async () => ({ ...CHECKED, outcomes: [] });
     const empty = await call("check");
     expect(empty.text).toContain("there was nothing to check");
-    expect(empty.text).not.toContain("this saves nothing");
+    expect(empty.text).not.toContain("saves nothing");
   });
 
   test("tells the agent to propose requirements, not edit them, when there are none to check", async () => {

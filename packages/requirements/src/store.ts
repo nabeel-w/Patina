@@ -9,6 +9,7 @@ import {
   type ApprovalRecord,
   type ApproveResult,
   approveProposal,
+  hashText,
   type Proposal,
   type ProposeResult,
   proposeChange,
@@ -28,6 +29,34 @@ export interface UnreadableProposal {
   id: string;
   problem: string;
   isLink: boolean;
+}
+
+/**
+ * Whether requirements.yaml is the file that the user last approved in Patina. It is when its hash is the result of
+ * the latest approval in the history. A file that was never approved, or was changed by anything else since, isn't.
+ */
+export type ApprovalState =
+  | { state: "approved"; hash: string }
+  /** No file, or a blank one, and nothing was ever approved. */
+  | { state: "none" }
+  | { state: "unapproved"; hash: string; text: string; lastApprovedHash: string | undefined };
+
+/** The coarsest voxel size, in mm, at which a check can pass a version. Coarser sizes are for quick looks only (#31). */
+export const FINE_VOXEL_MM = 0.25;
+
+const SHA256 = /^[0-9a-f]{64}$/;
+
+/** Enough of a record to be used: a decision and the hashes it names. */
+function isRecord(value: unknown): value is ApprovalRecord {
+  if (typeof value !== "object" || value === null) return false;
+  const it = value as Partial<ApprovalRecord>;
+  return (
+    (it.decision === "approved" || it.decision === "rejected") &&
+    typeof it.afterHash === "string" &&
+    SHA256.test(it.afterHash) &&
+    typeof it.beforeHash === "string" &&
+    Array.isArray(it.changes)
+  );
 }
 
 export class RequirementsStore {
@@ -66,6 +95,54 @@ export class RequirementsStore {
       }
     }
     return undefined;
+  }
+
+  /** Whether requirements.yaml is what the user last approved. Throws if the history can't be read. */
+  async approvalState(): Promise<ApprovalState> {
+    const text = await this.readApproved();
+    const hash = hashText(text);
+    // Only an approval counts. A rejection records the file as it was, which may not have been approved itself.
+    const lastApprovedHash = (await this.history()).findLast((it) => it.decision === "approved")?.afterHash;
+    if (hash === lastApprovedHash) return { state: "approved", hash };
+    if (text.trim() === "" && lastApprovedHash === undefined) return { state: "none" };
+    return { state: "unapproved", hash, text, lastApprovedHash };
+  }
+
+  /**
+   * Approves requirements.yaml as it is now, after it was changed outside Patina. This is the user's step, like
+   * `approve`. `shownTextHash` is the hash of the text the user was shown, so a file that changed since is refused.
+   */
+  async approveAsIs(by: { approvedBy: string; shownTextHash: string; now?: Date }): Promise<ApproveResult> {
+    const link = await this.linkProblem();
+    if (link) return link;
+    const state = await this.approvalState();
+    if (state.state !== "unapproved")
+      return {
+        ok: false,
+        problem: "requirements.yaml hasn't changed since it was approved.",
+        fix: "There is nothing to approve.",
+      };
+    if (state.hash !== by.shownTextHash)
+      return {
+        ok: false,
+        problem: "requirements.yaml changed after it was shown, so it wasn't approved.",
+        fix: "Run the review again to see it as it is now.",
+      };
+    const at = (by.now ?? new Date()).toISOString();
+    const record: ApprovalRecord = {
+      decision: "approved",
+      proposalId: "changed-outside-patina",
+      proposedBy: "a change outside Patina",
+      reason: "",
+      proposedAt: at,
+      decidedBy: by.approvedBy,
+      decidedAt: at,
+      beforeHash: state.lastApprovedHash ?? hashText(""),
+      afterHash: state.hash,
+      changes: [],
+    };
+    await this.record(record);
+    return { ok: true, text: state.text, record };
   }
 
   /** Saves a proposal for the user to decide on. The approved file is never written. */
@@ -149,6 +226,14 @@ export class RequirementsStore {
     if (!found) return missing(id);
     if (!found.ok) return found;
     const proposal = found.proposal;
+    // Otherwise approving a small proposal would also approve a change that nobody was shown.
+    const state = await this.approvalState();
+    if (state.state === "unapproved")
+      return {
+        ok: false,
+        problem: "requirements.yaml was changed outside Patina after it was last approved.",
+        fix: "Approve or undo that change first, then decide on this proposal.",
+      };
     const result = approveProposal({ approvedText: await this.readApproved(), proposal, ...by, options: this.options });
     if (!result.ok) return result;
     const path = join(this.folder, approvedFile);
@@ -196,10 +281,18 @@ export class RequirementsStore {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
       throw error;
     }
-    return text
-      .split("\n")
-      .filter((line) => line.trim() !== "")
-      .map((line) => JSON.parse(line) as ApprovalRecord);
+    return text.split("\n").flatMap((line, index) => {
+      if (line.trim() === "") return [];
+      let record: unknown;
+      try {
+        record = JSON.parse(line);
+      } catch {
+        record = undefined;
+      }
+      if (!isRecord(record))
+        throw new Error(`${historyFile} is damaged at line ${index + 1}. Restore it from Git or a backup.`);
+      return [record];
+    });
   }
 
   /** Returns a way to take the record back. */

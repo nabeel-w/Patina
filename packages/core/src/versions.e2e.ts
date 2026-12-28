@@ -3,6 +3,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { cp, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { hashText, RequirementsStore } from "@patina/requirements";
 
 const root = join(import.meta.dir, "../../..");
 let temporary: string;
@@ -31,6 +32,16 @@ async function patina(...args: string[]) {
 
 // Other systems have no sandbox yet, so nothing may run there.
 const onMac = test.if(process.platform === "darwin");
+
+/** Writes requirements.yaml and approves it, as the user would with "patina review". */
+async function approve(project: string, text: string) {
+  await Bun.write(join(project, "requirements.yaml"), text);
+  const result = await new RequirementsStore(project).approveAsIs({
+    approvedBy: "user",
+    shownTextHash: hashText(text),
+  });
+  if (!result.ok) throw new Error(result.problem);
+}
 
 test.skipIf(process.platform === "darwin")("saves nothing without a sandbox", async () => {
   const { errors, code } = await patina("save", "--voxel", "1");
@@ -70,27 +81,26 @@ onMac(
   "checks the part against requirements.yaml, and saves each result",
   async () => {
     const mass = "material: alsi10mg-lpbf-as-built\nrequirements:\n  - { check: mass, max: 120, unit: g }\n";
-    await Bun.write(join(folder, "requirements.yaml"), mass);
+    await approve(folder, mass);
     const passed = await patina("check", "--voxel", "1");
     expect(passed.output).toContain("✓ Pass          mass: at most 120 g");
     expect(passed.output).toContain("The only requirement passed.");
     expect(passed.code).toBe(0);
 
-    await Bun.write(
-      join(folder, "requirements.yaml"),
-      `${mass}  - { check: size, max: [60, 40, 50], unit: mm }\n  - { check: trapped_powder }\n`,
-    );
+    await approve(folder, `${mass}  - { check: size, max: [60, 40, 50], unit: mm }\n  - { check: trapped_powder }\n`);
     const mixed = await patina("check", "--voxel", "1");
     expect(mixed.output).toContain("1 of 3 requirements passed: 1 failed, 1 not checked.");
     expect(mixed.code).toBe(1);
 
     const saved = await patina("save", "--voxel", "1");
     expect(saved.output).toContain("1 of 3 requirements passed");
+    expect(saved.output).toContain("Not passed. It didn't pass.");
     expect(saved.code).toBe(0);
     const { checks } = await Bun.file(join(folder, "versions/0003/results.json")).json();
     expect(checks.map((it: { outcome: string }) => it.outcome)).toEqual(["pass", "fail", "not_checked"]);
     expect(checks[0]).toMatchObject({ unit: "kg", voxelSizeMm: 1, method: expect.stringContaining("AlSi10Mg") });
     await rm(join(folder, "requirements.yaml"));
+    await rm(join(folder, "requirements-history.jsonl"));
   },
   90_000,
 );
@@ -118,7 +128,7 @@ onMac(
   async () => {
     const project = join(temporary, "block");
     await Bun.write(join(project, "model/Block.cs"), BLOCK);
-    await Bun.write(join(project, "requirements.yaml"), "requirements:\n  - { check: min_wall, min: 1.2, unit: mm }\n");
+    await approve(project, "requirements:\n  - { check: min_wall, min: 1.2, unit: mm }\n");
 
     const exact = await patina("check", "--project", project, "--voxel", "0.5");
     expect(exact.output).toContain("0 of 1 requirements passed: 1 inconclusive.");

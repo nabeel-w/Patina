@@ -21,7 +21,7 @@ Simulated checks run at two voxel sizes. If the results differ by more than 10%,
 - **A requirement that Patina can't check yet is listed as "Not checked".** So is one limited to a region. It never counts as a pass.
 - **`patina check` succeeds only if every requirement passed.** Otherwise its exit code is 1.
 - **If the surface is inside out, nothing passes,** not even mass, because the volume can't be trusted either.
-- **`patina save` keeps each result** in the version's `results.json`, with its values, method and voxel size. It doesn't record that the version as a whole passed. That will need the check at the fine voxel size described in the [agent document](agent.md#the-loop).
+- **`patina save` keeps each result** in the version's `results.json`, with its values, method and voxel size, and [whether the version passed](#passing-a-version).
 - **The time and memory limits cover the checks too.** If the build runs out of either, there are no results.
 
 #### When the voxels are too large
@@ -34,6 +34,21 @@ Simulated checks run at two voxel sizes. If the results differ by more than 10%,
 - **`--voxel` is exact.** If you choose a size, Patina uses only that one. An agent's `voxelSizeMm` is only where it starts, and the result says which size it ended with.
 
 This settles what the voxels hide, not what is truly at the limit. A 1.5 mm wall with a limit of 1.5 mm can stay inconclusive at any size, and costs two rebuilds each time. Make it slightly thicker.
+
+### Passing a version
+
+**Built**, as part of `patina save`. Code decides this when the version is saved, and keeps the verdict, with its reason, in `results.json`. A version passes only when all of these are true:
+
+- There is at least one requirement.
+- `requirements.yaml` is the file you last approved with `patina review`.
+- Every requirement passed. An inconclusive or not checked result is not a pass.
+- The check ran at 0.25 mm voxels or finer, the fine voxel size in [decision 23](decisions.md). Coarser sizes are for quick looks.
+
+`patina versions` marks a version that passed with "✓ passed". Versions saved before this have no verdict, and count as not passed.
+
+Reading a version refuses one whose verdict says it passed when its own results don't. Like the hashes, this finds accidents, not forgery: anything that can edit the files and knows the rules can also write results that pass. A test pins that limit.
+
+`patina check` says so, and exits with 1, when `requirements.yaml` isn't the file you last approved. The `check` tool over MCP refuses to check against it at all.
 
 ## Level 1: geometry and printability
 

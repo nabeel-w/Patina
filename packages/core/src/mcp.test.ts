@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import type { BuildParams, EstimateParams, RenderParams, Stage } from "@patina/protocol";
+import { hashText, RequirementsStore } from "@patina/requirements";
 import type { runBuild } from "./build.ts";
 import { UsageError } from "./build.ts";
 import { type FormulaWorker, LAST_BUILD, LAST_BUILD_INFO, parseMcp, projectCore } from "./mcp.ts";
@@ -55,6 +56,13 @@ const failing =
 
 const request = { voxelSizeMm: 0.5, parameters: { Plate: 5 } };
 const live = () => new AbortController().signal;
+
+/** A requirements file that the user approved in Patina. */
+async function approved(text: string) {
+  await writeFile(join(folder, "requirements.yaml"), text);
+  const result = await new RequirementsStore(folder).approveAsIs({ approvedBy: "user", shownTextHash: hashText(text) });
+  if (!result.ok) throw new Error(result.problem);
+}
 
 describe("patina mcp options", () => {
   test("uses this folder unless told otherwise", () => {
@@ -245,7 +253,7 @@ describe("checks for the MCP tools", () => {
   const mass = "requirements:\n  - { check: mass, max: 120, unit: g }\n";
 
   test("check builds with the approved requirements and writes out the worker's outcomes", async () => {
-    await writeFile(join(folder, "requirements.yaml"), `material: pla-fdm\n${mass}`);
+    await approved(`material: pla-fdm\n${mass}`);
     const seen: BuildParams[] = [];
     const stages: Stage[] = [];
     const checking: typeof runBuild = async (params, signal, onStage) => {
@@ -278,7 +286,7 @@ describe("checks for the MCP tools", () => {
   });
 
   test("check says when it used smaller voxels, and keeps the part it ended with", async () => {
-    await writeFile(join(folder, "requirements.yaml"), `material: pla-fdm\n${mass}`);
+    await approved(`material: pla-fdm\n${mass}`);
     const checking: typeof runBuild = async (params, signal, onStage) => {
       const built = await fakeBuild()(params, signal, onStage);
       const [requirement = { check: "mass" }] = params.requirements?.list ?? [];
@@ -308,7 +316,7 @@ describe("checks for the MCP tools", () => {
       kind: "requirements",
       codes: [],
     });
-    await writeFile(join(folder, "requirements.yaml"), "# nothing yet\n");
+    await approved("# nothing yet\n");
     expect(await projectCore(folder, fakeBuild(seen)).check(request, () => {}, live())).toMatchObject({
       kind: "requirements",
     });
@@ -316,7 +324,7 @@ describe("checks for the MCP tools", () => {
   });
 
   test("check names the mistake in the approved file, without telling the agent to correct it", async () => {
-    await writeFile(join(folder, "requirements.yaml"), "requirements:\n  - { check: mass, max: 120 }\n");
+    await approved("requirements:\n  - { check: mass, max: 120 }\n");
     const result = await projectCore(folder, fakeBuild()).check(request, () => {}, live());
     expect(result).toMatchObject({ ok: false, kind: "requirements" });
     if (result.ok) throw new Error("It should have failed.");
@@ -338,7 +346,7 @@ describe("checks for the MCP tools", () => {
   });
 
   test("check reports a cancel instead of results", async () => {
-    await writeFile(join(folder, "requirements.yaml"), mass);
+    await approved(mass);
     const controller = new AbortController();
     const cancelling: typeof runBuild = async (params, signal, onStage) => {
       const built = await fakeBuild()(params, signal, onStage);
@@ -359,7 +367,7 @@ describe("checks for the MCP tools", () => {
   });
 
   test("check passes on a compile error with its hints", async () => {
-    await writeFile(join(folder, "requirements.yaml"), mass);
+    await approved(mass);
     const error = new PatinaError({
       message: "The model didn't compile.",
       data: {
