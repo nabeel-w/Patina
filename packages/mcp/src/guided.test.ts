@@ -157,6 +157,14 @@ test("a bracket with a narrow wall plate has its screws above and below the arm"
 test("a bracket that can't work is refused with sizes that would", () => {
   expect(() => bracketPieces({ ...GUIDED_EXAMPLE, armWidth: 50 })).toThrow("Make armWidth at most 34");
   expect(() => bracketPieces({ ...GUIDED_EXAMPLE, reach: 5 })).toThrow("The arm needs room");
+  // A wall plate too low for screws, with an arm that is narrow enough. From a real model's try.
+  const low = { ...GUIDED_EXAMPLE, reach: 100, width: 25, height: 6, armThickness: 4, armWidth: 11, screwDiameter: 4 };
+  for (const screws of [2, 4] as const) {
+    const refused = () => bracketPieces({ ...low, screws });
+    expect(refused).toThrow("Make height at least 20, or screwDiameter smaller.");
+    expect(refused).not.toThrow(/armWidth|armTop/);
+  }
+  expect(bracketPieces({ ...low, height: 20 }).pieces.filter((it) => it.block === "hole")).toHaveLength(4);
   expect(() => bracketPieces({ ...GUIDED_EXAMPLE, armWidth: 60 })).toThrow("can't be more than width");
   // 41 mm out from the wall plate, and only 36 mm of it under the arm.
   expect(bracketPieces({ ...GUIDED_EXAMPLE, height: 40 }).notes.join()).toContain("only 41.28° to the ground");

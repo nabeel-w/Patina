@@ -1517,6 +1517,8 @@ test("the guided mode offers blocks instead of C#, and the same rules", async ()
     };
   };
   const { tools } = await guided.listTools();
+  // llama.cpp's server refuses a schema with "items: false", and every request that carries it.
+  expect(JSON.stringify(tools)).not.toMatch(/"items":false|"prefixItems"/);
   expect(tools.map((it) => it.name).sort()).toEqual([
     "check",
     "propose_requirements",

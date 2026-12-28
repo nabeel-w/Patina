@@ -29,6 +29,7 @@ Use only the headings you need, in this order:
 
 ### Added
 
+- `patina chat --guided` lets a small local model put building blocks together instead of writing C#, and `--thinking` asks it to think less or more. Both work with `patina bench` too, and [the first results](bench/README.md#result-in-the-guided-mode) are published (#68).
 - `requirements.yaml` can hold the places that carry loads and supports where they are, with a `regions` list of least areas and boxes. If a model shrinks or moves one, the results that depend on it are inconclusive, so an agent can't pass by changing the problem. Without the list, results count with a warning (#89).
 - Patina keeps the best design so far, and an agent can go back to it with the new `restore_best` tool. What was there before is kept too (#89).
 - `patina bench --without-simulation` keeps the simulated results from the agent, to measure what they are worth (#89).
@@ -118,6 +119,7 @@ Use only the headings you need, in this order:
 
 ### Changed
 
+- Patina's own agent stops when the same error comes back four times in a row, instead of using up its limit (#68).
 - Requirements are approved only in the desktop app's review, for now. `patina review`, `/review` in `patina chat` and Ctrl+R in the terminal app show each change and can reject or skip it. An agent can no longer approve by running `patina review` in a terminal it imitates, but a program running as you can still edit the files itself (#205).
 - Stress is simulated 9 to 20 times as fast at 0.25 mm voxels, and 3 to 9 times at 0.5 mm, with the same answers. It needs about twice the memory, and works as before if that isn't there (#206).
 

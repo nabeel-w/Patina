@@ -119,6 +119,24 @@ test("an error says which server and model, and how to get the model", async () 
   ).rejects.toThrow('Patina couldn\'t reach the model "qwen3" at http://127.0.0.1:9/v1');
 });
 
+test("a server that answers with an error isn't called unreachable", async () => {
+  const refusing = Bun.serve({
+    port: 0,
+    fetch: () => Response.json({ error: { message: "false schema is not supported" } }, { status: 400 }),
+  });
+  try {
+    const refused = localModel({ model: "qwen3", baseURL: `${refusing.url.origin}/v1` }).generate({
+      system: "s",
+      messages: [{ role: "user", text: "Hi" }],
+      tools,
+      signal: live(),
+    });
+    await expect(refused).rejects.toThrow(/refused the request .* status 400\. It said: false schema is not supported/);
+  } finally {
+    refusing.stop(true);
+  }
+});
+
 test("a tool error is sent as an error", () => {
   const [converted] = toModelMessages([
     { role: "tool", callId: "c", name: "check", text: "Not approved.", isError: true, images: [] },

@@ -12,7 +12,11 @@ const MOST_PIECES = 100;
 
 const number = z.number().min(-10_000).max(10_000);
 const size = z.number().positive().max(10_000);
-const point = z.tuple([number, number, number]);
+/** Not z.tuple, whose JSON schema has "items: false". llama.cpp's server refuses every request with that. */
+const point = z
+  .array(number)
+  .length(3)
+  .transform((it) => it as [number, number, number]);
 type Point = z.infer<typeof point>;
 const DIRECTIONS = {
   "+x": [1, 0, 0],
@@ -470,14 +474,26 @@ export function bracketPieces(it: Bracket): { pieces: Piece[]; notes: string[] }
     if (it.screws === 4) spots.push([right, low], [left, high]);
   } else if (it.screws === 2 && width >= hole + 3 && free >= 3 * hole && height - top >= 3 * hole)
     spots.push([middle, 1.5 * hole], [middle, height - 1.75 * hole]);
-  else
+  else {
+    // Only sizes that would work, because a small model takes them as they are.
+    const widest = width - 2 * (hole + 3);
+    const change: string[] = [];
+    if (height < 5 * hole) change.push(`height at least ${tidy(5 * hole)}, or screwDiameter smaller`);
+    if (armWidth > widest)
+      change.push(
+        widest >= 2
+          ? `armWidth at most ${tidy(widest)}, so that they fit beside the arm`
+          : `width at least ${tidy(armWidth + 2 * (hole + 3))}, so that they fit beside the arm`,
+      );
+    const highest = height - 3 * hole;
     refuse(
-      `There is no room for ${it.screws} screws. Make armWidth at most ${tidy(width - 2 * (hole + 3))}, so that they fit beside the arm.${
-        it.screws === 2
-          ? ` Or make room above and below it: armTop at most ${tidy(height - 3 * hole)}, and a shorter reach.`
+      `There is no room for ${it.screws} screws. Make ${change.join(", and ")}.${
+        it.screws === 2 && width >= hole + 3 && highest > arm + 3 * hole
+          ? ` Or make room above and below it: armTop at most ${tidy(highest)}, and a shorter reach.`
           : ""
       }`,
     );
+  }
   spots.forEach(([y, z], index) => {
     pieces.push({
       block: "hole",
