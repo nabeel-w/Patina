@@ -16,11 +16,11 @@ public sealed class MemoryTests
     public void Memory_is_estimated_before_starting(bool inPieces, double most)
     {
         var part = Part(60, 50, 40, 1, (x, y, z) => x < 20 || ((inPieces ? x : z) + y) % 5 != 0);
-        var estimate = new VoxelStressSolver().Estimate(part);
+        var problem = new StressProblem(part, Steel, [.. Nodes(part).Where(it => it.X == 0).Select(Fixed)], [new(new Node(20, 25, 20), 0, 0, -10)]);
+        var estimate = new VoxelStressSolver().Estimate(problem);
         Assert.Equal(Places(60, 50, 40).Count(it => part[it.X, it.Y, it.Z]), estimate.Elements);
         Assert.Equal(Nodes(part).Count(it => Around(part, it) > 0), estimate.Nodes);
 
-        var problem = new StressProblem(part, Steel, [.. Nodes(part).Where(it => it.X == 0).Select(Fixed)], []);
         var before = GC.GetTotalAllocatedBytes(true);
         new VoxelStressSolver().Solve(problem, new SolverOptions(Threads: 1), cancel: TestContext.Current.CancellationToken);
         var used = GC.GetTotalAllocatedBytes(true) - before;

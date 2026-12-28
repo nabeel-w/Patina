@@ -17,22 +17,22 @@ internal abstract class ConjugateGradients
     public const int Vectors = 4;
 
     private const int NodesInBlock = 4096;
-    private const int FewElements = 4096; // Starting threads takes longer than the work.
+    internal const int FewElements = 4096; // Starting threads takes longer than the work.
     private const int MostRestarts = 5;
 
     private readonly int _perNode;
     private readonly SolverOptions _options;
-    private readonly ParallelOptions _threads;
     private readonly int[][] _rows; // Four groups. No two rows in a group share a node.
     private readonly double[] _sums;
     private readonly double[] _direction;
     private readonly double[] _product;
+    private double[]? _guess; // What the residual would move, if multigrid guesses it.
     private double _applied; // The squares of the applied forces, added up.
 
     protected ConjugateGradients(VoxelGrid part, ElementMesh mesh, int perNode, SolverOptions options)
     {
         (Mesh, _perNode, _options) = (mesh, perNode, options);
-        _threads = new ParallelOptions
+        Threads = new ParallelOptions
         {
             MaxDegreeOfParallelism = mesh.Elements < FewElements ? 1 : options.Threads ?? Environment.ProcessorCount,
         };
@@ -58,6 +58,11 @@ internal abstract class ConjugateGradients
 
     /// <summary>Load less what the part pushes back with. Where the answer is given, that is minus what holds it there.</summary>
     protected double[] Residual { get; }
+
+    protected ParallelOptions Threads { get; }
+
+    /// <summary>Guesses what the residual would move. Without it, the residual is scaled by the diagonal, which takes more steps.</summary>
+    protected Multigrid? Multigrid { get; set; }
 
     /// <summary>What a user would call the load.</summary>
     protected abstract string LoadWord { get; }
@@ -85,7 +90,7 @@ internal abstract class ConjugateGradients
     {
         Array.Clear(product);
         foreach (var group in _rows)
-            Parallel.For(0, group.Length, _threads, i => MultiplyRow(group[i], numbers, product));
+            Parallel.For(0, group.Length, Threads, i => MultiplyRow(group[i], numbers, product));
     }
 
     public void Solve(IProgress<SolverProgress>? progress, CancellationToken cancel)
@@ -117,7 +122,8 @@ internal abstract class ConjugateGradients
     private void Descend(State state, double rounding, IProgress<SolverProgress>? progress, CancellationToken cancel)
     {
         Array.Clear(_direction);
-        var (turn, start) = (0.0, state.Unbalanced);
+        var (turn, start, reportEvery) = (0.0, state.Unbalanced, Multigrid is null ? 20 : 1);
+        state = Guess(state);
         while (true)
         {
             cancel.ThrowIfCancellationRequested();
@@ -135,11 +141,19 @@ internal abstract class ConjugateGradients
                 throw NotSolved("The numbers grew too large. ");
             Unbalanced = next.Unbalanced;
             var isDone = Unbalanced <= _options.Tolerance || next.Size <= rounding / 10;
-            if (progress is not null && (Iterations % 20 == 0 || isDone))
+            if (progress is not null && (Iterations % reportEvery == 0 || isDone))
                 progress.Report(new SolverProgress(
                     Iterations, Unbalanced, isDone ? 1 : Math.Clamp(Math.Log(Unbalanced / start) / Math.Log(_options.Tolerance / start), 0, 1)));
             if (isDone)
                 return;
+            var isGuessed = Multigrid is not null;
+            next = Guess(next);
+            if (isGuessed && Multigrid is null)
+            {
+                Array.Clear(_direction); // The steps so far don't fit with those to come.
+                (turn, state, reportEvery) = (0, next, 20);
+                continue;
+            }
             (turn, state) = (next.Energy / state.Energy, next);
         }
     }
@@ -148,11 +162,31 @@ internal abstract class ConjugateGradients
 
     /// <summary>How far it is.</summary>
     /// <param name="Size">Of the forces that aren't balanced, on what is free to move.</param>
-    /// <param name="Energy">Those forces times the same ones scaled by the diagonal.</param>
+    /// <param name="Energy">Those forces times the movements that they would roughly cause.</param>
     /// <param name="Load">Of the forces that are applied and those of the supports.</param>
     private readonly record struct State(double Size, double Energy, double Load)
     {
         public double Unbalanced => Size == 0 ? 0 : Size / Load;
+    }
+
+    /// <summary>Replaces the residual that is scaled by the diagonal with the guess of multigrid, as long as that works.</summary>
+    private State Guess(State state)
+    {
+        if (Multigrid is null || state.Size == 0)
+            return state;
+        _guess ??= new double[Residual.Length];
+        Multigrid.Guess(Residual, state.Size, _guess);
+        var energy = InBlocks((from, to) =>
+        {
+            var sum = 0.0;
+            for (var i = from * _perNode; i < to * _perNode; i++)
+                sum += Residual[i] * _guess[i];
+            return (sum, 0, 0);
+        }).Item1;
+        if (energy > 0 && double.IsFinite(energy) && Iterations < _options.MostGuesses)
+            return state with { Energy = energy };
+        (Multigrid, _guess) = (null, null);
+        return state;
     }
 
     private State FindResidual()
@@ -221,7 +255,7 @@ internal abstract class ConjugateGradients
             {
                 var i = node * _perNode + axis;
                 if ((Held[node] >> axis & 1) == 0)
-                    _direction[i] = Residual[i] * inverse + turn * _direction[i];
+                    _direction[i] = (_guess is null ? Residual[i] * inverse : _guess[i]) + turn * _direction[i];
             }
         }
         return default;
@@ -252,7 +286,7 @@ internal abstract class ConjugateGradients
     private (double, double, double) InBlocks(Func<int, int, (double, double, double)> work)
     {
         var blocks = _sums.Length / 3;
-        Parallel.For(0, blocks, _threads, block =>
+        Parallel.For(0, blocks, Threads, block =>
             (_sums[block * 3], _sums[block * 3 + 1], _sums[block * 3 + 2]) =
                 work(block * NodesInBlock, Math.Min(Mesh.Nodes, (block + 1) * NodesInBlock)));
         var (a, b, c) = (0.0, 0.0, 0.0);
@@ -261,7 +295,7 @@ internal abstract class ConjugateGradients
         return (a, b, c);
     }
 
-    private static int[][] RowGroups(VoxelGrid part, ElementMesh mesh)
+    internal static int[][] RowGroups(VoxelGrid part, ElementMesh mesh)
     {
         var groups = new List<int>[] { [], [], [], [] };
         for (var row = 0; row < mesh.RowStarts.Length - 1; row++)
