@@ -234,6 +234,9 @@ test("a mistake in the requirements is shown with its line, and the versions sta
   await writeFile(at("requirements.yaml"), "requirements:\n  - { check: mass, max: 30, unit: parsec }\n");
   const view = await readProject(folder);
   expect(notes(view)).toContain("The requirements have a mistake");
+  // The review lists this change too, so the panel has to say that it waits.
+  expect(view.waiting).toBe(1);
+  expect(notes(view)).toContain("requirements.yaml isn't approved.");
   expect(view.versions).toHaveLength(1);
 });
 
@@ -261,6 +264,31 @@ test("watching shows the project at once, then again only after a change", async
   await writeFile(at("params.json"), "{}");
   await Bun.sleep(100);
   expect(seen).toHaveLength(count);
+});
+
+test("a check file that can't be read for a moment is read again, although nothing changed", async () => {
+  await approve(FILE);
+  await check();
+  const { lastCheck } = ProjectVersions.prototype;
+  let failures = 2;
+  ProjectVersions.prototype.lastCheck = async function () {
+    if (failures-- > 0) throw Object.assign(new Error("EBUSY: resource busy"), { code: "EBUSY" });
+    return lastCheck.call(this);
+  };
+  const seen: ProjectView[] = [];
+  const stop = watchProject(folder, (view) => seen.push(view), 20);
+  try {
+    for (const end = Date.now() + 10_000; seen.length < 2 && Date.now() < end; ) await Bun.sleep(10);
+    await Bun.sleep(100);
+  } finally {
+    stop();
+    ProjectVersions.prototype.lastCheck = lastCheck;
+  }
+  // The same trouble twice is shown once.
+  expect(seen).toHaveLength(2);
+  expect(notes(seen[0] as ProjectView)).toContain("The latest check can't be read. EBUSY");
+  expect(passes(seen[0] as ProjectView)).toEqual([]);
+  expect(passes(seen[1] as ProjectView)).toHaveLength(2);
 });
 
 test("patina watch refuses a wrong command", () => {

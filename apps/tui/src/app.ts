@@ -104,7 +104,7 @@ class App {
   readonly #panels: Panels;
   readonly #stopWatching: () => void;
   #panelsHidden = false;
-  #review: { screen: ReviewScreen; close: () => void } | undefined;
+  #review: ReviewScreen | undefined;
   #agent: AppAgent | undefined;
   #tokens = 0;
   #working: { stop: AbortController; since: number; done: Promise<void> } | undefined;
@@ -193,7 +193,7 @@ class App {
     this.#middle.flexDirection = wide ? "row" : "column";
     this.#panels.view.visible = !this.#panelsHidden;
     this.#panels.place(this.options.chat ? (wide ? "beside" : "below") : "alone");
-    this.#review?.screen.resized();
+    this.#review?.resized();
   };
 
   async start() {
@@ -251,8 +251,8 @@ class App {
     if (this.#review) {
       // The review has every key. What isn't here is typed into its own box.
       if (name === "ctrl+c" || name === "escape") act(() => this.#review?.close());
-      else if (name === "pageup") act(() => this.#review?.screen.scroll(-1));
-      else if (name === "pagedown") act(() => this.#review?.screen.scroll(1));
+      else if (name === "pageup") act(() => this.#review?.scroll(-1));
+      else if (name === "pagedown") act(() => this.#review?.scroll(1));
       return;
     }
     if (name === "ctrl+c") return act(() => this.#interrupt());
@@ -398,28 +398,22 @@ class App {
   async #startReview() {
     if (!this.#isFree()) return;
     this.#busy = "Reviewing.";
-    let close = () => {};
-    const closed = new Promise<void>((resolve) => {
-      close = resolve;
-    });
-    this.renderer.once("destroy", close);
     const screen = new ReviewScreen(this.renderer, this.#theme);
+    const gone = () => screen.close(true);
+    this.renderer.once("destroy", gone);
     // From here on, the keys belong to the review.
-    this.#review = { screen, close };
+    this.#review = screen;
     this.#root.add(screen.box);
-    let problem: string | undefined;
     try {
-      await screen.run(await this.options.review(), closed);
-    } catch (error) {
-      problem = `The review stopped. ${message(error)}`;
+      await screen.run(() => this.options.review());
     } finally {
       this.#review = undefined;
       this.#busy = undefined;
-      this.renderer.off("destroy", close);
+      this.renderer.off("destroy", gone);
       if (!this.renderer.isDestroyed) {
         screen.box.destroyRecursively();
         this.#input.focus();
-        this.#drawStatus(problem);
+        this.#drawStatus();
       }
     }
   }

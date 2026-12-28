@@ -64,6 +64,9 @@ export class Panels {
   place(where: "beside" | "below" | "alone") {
     const { width, height } = this.renderer;
     this.view.flexGrow = where === "alone" ? 1 : 0;
+    // Alone, it has to give way to the status line, and scroll.
+    this.view.flexShrink = where === "alone" ? 1 : 0;
+    this.view.minHeight = 0;
     const beside = Math.min(64, Math.max(44, Math.floor(width * 0.38)));
     this.view.width = where === "beside" ? beside : "100%";
     this.view.height = where === "below" ? Math.max(4, Math.floor((height - 5) * 0.4)) : "auto";

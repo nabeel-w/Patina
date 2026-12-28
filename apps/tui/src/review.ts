@@ -20,7 +20,11 @@ export class ReviewScreen {
   readonly #hint: TextRenderable;
   readonly #input: TextareaRenderable;
   #write: (columns: number) => string = () => "";
-  #answer: ((text: string) => void) | undefined;
+  #answer: ((text: string | undefined) => void) | undefined;
+  /** The person asked to close it, while it was busy or waiting for an answer. */
+  #closing = false;
+  /** The window itself is gone, so nothing can be asked any more. */
+  #gone = false;
 
   constructor(
     private readonly renderer: CliRenderer,
@@ -65,24 +69,41 @@ export class ReviewScreen {
     for (const part of [this.#title, this.#body, this.#hint, box]) this.box.add(part);
   }
 
-  /** Goes through the changes until the person has answered or `closed` settles. */
-  async run(review: Review, closed: Promise<void>): Promise<void> {
+  /** Goes through the changes until the person has answered or closed it. What was decided is always shown at the end. */
+  async run(load: () => Promise<Review>): Promise<void> {
     this.#input.focus();
-    if ("problem" in review) return this.#last("The review couldn't start", review.problem, closed);
-    const { steps, afterApproval } = review;
-    if (!steps.length) return this.#last("Review", "Nothing is waiting for you.", closed);
     const outcomes: string[] = [];
-    let approved = false;
-    for (const step of steps) {
-      const choice = await this.#step(step, outcomes.at(-1), closed);
-      if (choice === undefined) return;
-      if (choice === "none") continue;
-      const decided = await step.decide(choice);
-      approved ||= decided.approved;
-      outcomes.push(`${step.title}: ${decided.message}`);
+    let [approved, afterApproval] = [false, ""];
+    const finish = (title: string, text = "") =>
+      this.#last(title, [...outcomes, ...(approved ? ["", afterApproval] : []), ...(text ? ["", text] : [])]);
+    try {
+      const review = await load();
+      if ("problem" in review) return await finish("The review couldn't start", review.problem);
+      if (!review.steps.length) return await finish("Review", "Nothing is waiting for you.");
+      afterApproval = review.afterApproval;
+      for (const step of review.steps) {
+        const choice = await this.#step(step, outcomes.at(-1));
+        if (choice === "none") continue;
+        if (choice === undefined) {
+          if (outcomes.length) await finish("Review stopped", "What you didn't decide on is still waiting.");
+          return;
+        }
+        const decided = await step.decide(choice);
+        approved ||= decided.approved;
+        outcomes.push(`${step.title}: ${decided.message}`);
+      }
+      await finish("Review finished");
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      await finish("The review stopped", `${reason}\nOpen the review again to see what is still waiting.`);
     }
-    if (approved) outcomes.push("", afterApproval);
-    await this.#last("Review finished", outcomes.join("\n"), closed);
+  }
+
+  /** `gone` when the window was closed. Otherwise the end of the review can still show what was decided. */
+  close(gone = false) {
+    this.#gone ||= gone;
+    this.#closing = true;
+    this.#answer?.(undefined);
   }
 
   scroll(pages: number) {
@@ -103,17 +124,13 @@ export class ReviewScreen {
   }
 
   /** The person's choice. "none" when there is nothing to choose, and undefined when they closed the screen. */
-  async #step(
-    step: ReviewStep,
-    before: string | undefined,
-    closed: Promise<void>,
-  ): Promise<Choice | "none" | undefined> {
+  async #step(step: ReviewStep, before: string | undefined): Promise<Choice | "none" | undefined> {
     const { text, choices } = await step.look();
     this.#show(step.title, text);
     const words = choices.length ? `Type ${choices.join(" or ")}, then Enter.` : "Press Enter to go on.";
     const hint = `${before ? `${before}\n` : ""}${words} PageUp shows what is above, and Escape closes the review.`;
     for (this.#hint.content = clean(hint); ; ) {
-      const answer = await this.#ask(closed);
+      const answer = await this.#ask();
       if (answer === undefined) return undefined;
       if (!choices.length) return "none";
       const choice = choices.find((it) => it === answer);
@@ -122,20 +139,22 @@ export class ReviewScreen {
     }
   }
 
-  async #last(title: string, text: string, closed: Promise<void>) {
-    this.#show(title, () => text);
+  async #last(title: string, lines: string[]) {
+    if (this.#gone) return;
+    this.#show(title, () => lines.join("\n").trim());
     this.#hint.content = "Press Enter to go back.";
-    await this.#ask(closed);
+    this.#closing = false;
+    await this.#ask();
   }
 
-  /** What the person types from now on. Anything typed before doesn't count. */
-  async #ask(closed: Promise<void>): Promise<string | undefined> {
+  /** What the person types from now on. Anything typed before doesn't count. Undefined when they close the screen. */
+  async #ask(): Promise<string | undefined> {
+    if (this.#gone || this.#closing) return undefined;
     this.#input.setText("");
-    const answer = new Promise<string>((resolve) => {
-      this.#answer = resolve;
-    });
     try {
-      return await Promise.race([answer, closed.then(() => undefined)]);
+      return await new Promise<string | undefined>((resolve) => {
+        this.#answer = resolve;
+      });
     } finally {
       this.#answer = undefined;
     }

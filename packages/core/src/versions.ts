@@ -399,8 +399,8 @@ export class ProjectVersions {
   }
 
   /**
-   * The latest check, and what changed since, in words. Undefined if there is none, or its file can't be read. Only for
-   * showing: the file sits in the project, so anything that can edit files there could change it.
+   * The latest check, and what changed since, in words. Undefined if there is none, or its file is damaged. Throws if a
+   * file can't be read just now, as when a virus scanner has it open, so that the caller can try again. Only for showing: the file sits in the project, so anything that can edit files there could change it.
    */
   async lastCheck(): Promise<(LastCheck & { changed: string[] }) | undefined> {
     try {
@@ -417,8 +417,9 @@ export class ProjectVersions {
       if (!saved || valuesDiffer(record.parameters, saved)) changed.push("the parameter values");
       if (!requirements || sha256(requirements) !== record.requirementsSha256) changed.push("the requirements");
       return { ...record, changed };
-    } catch {
-      return undefined;
+    } catch (error) {
+      if (error instanceof PatinaError) return undefined;
+      throw error;
     }
   }
 

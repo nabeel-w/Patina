@@ -511,6 +511,24 @@ describe("the panels", () => {
     await left;
   });
 
+  test.each([80, 120])("scroll in a small window of %d columns without a conversation", async (width) => {
+    const many = Array.from({ length: 30 }, (_, index) => ({
+      mark: "none" as const,
+      label: "– Not checked",
+      text: `req${index}`,
+    }));
+    const { shows, keys } = await app(undefined, {
+      watchOnly: true,
+      width,
+      height: 16,
+      view: { ...view, waiting: 1, requirements: many },
+    });
+    const frame = await shows("req1");
+    expect(frame.trimEnd().split("\n").at(-1)).toMatch(/^ Watching {2}│ {2}1 change waits for you: Ctrl\+R {2}│/);
+    for (let page = 0; page < 5; page++) keys.pressKey("\u001b[6~");
+    await shows("v1  2026-12-28");
+  });
+
   test("never split a number over two lines", async () => {
     for (const width of [100, 101, 103, 107, 110, 113, 117, 120, 126, 130]) {
       const { shows } = await app(undefined, { width, view });
@@ -649,6 +667,58 @@ describe("the review", () => {
     await shows("Text");
     expect(asked[0]).toBeLessThan(120);
     expect(asked.at(-1)).toBeLessThan(60);
+  });
+
+  test("closing it part way still shows what was decided", async () => {
+    const { decided, review } = changes(2);
+    const { shows, say, keys } = await app(undefined, { review });
+    keys.pressKey("r", { ctrl: true });
+    await shows("Proposal 1 of 2");
+    await say("approve");
+    await shows("Proposal 2 of 2");
+    keys.pressCtrlC();
+    const frame = await shows("Review stopped");
+    for (const text of ["Proposal 1 of 2: Did approve.", "Check the part again.", "is still waiting."])
+      expect(frame).toContain(text);
+    expect(decided).toEqual(["approve"]);
+    keys.pressCtrlC();
+    await shows("Ready");
+    expect(screen.renderer.isDestroyed).toBe(false);
+  });
+
+  test("a failure stays on the screen until the person has read it", async () => {
+    const { shows, say, keys } = await app(undefined, {
+      review: async () => ({
+        steps: [
+          {
+            title: "Proposal 1 of 1",
+            look: async () => ({ text: () => "Text", choices: ["approve", "skip"] }),
+            decide: async () => {
+              throw new Error("EPERM: the file is locked");
+            },
+          },
+        ],
+        afterApproval: "",
+      }),
+    });
+    keys.pressKey("r", { ctrl: true });
+    await shows("Text");
+    await say("approve");
+    await shows("EPERM: the file is locked");
+    // Longer than the clock that draws the status line.
+    await Bun.sleep(1200);
+    expect(screen.captureCharFrame()).toContain("EPERM: the file is locked");
+    keys.pressEnter();
+    await shows("Ready");
+  });
+
+  test("closing the window during a review ends the app", async () => {
+    const { review } = changes();
+    const { shows, keys, left } = await app(undefined, { review });
+    keys.pressKey("r", { ctrl: true });
+    await shows("Proposal 1 of 1");
+    screen.renderer.destroy();
+    await left;
   });
 
   test("says why it couldn't start", async () => {

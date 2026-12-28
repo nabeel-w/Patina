@@ -48,13 +48,19 @@ async function versionRows(folder: string): Promise<Row[]> {
 }
 
 /** The project as it is now. A part that can't be read is said so, and never hides the rest or counts as a pass. */
-export async function readProject(folder: string): Promise<ProjectView> {
+export const readProject = async (folder: string): Promise<ProjectView> => (await read(folder)).view;
+
+/** `trouble` when something couldn't be read. It may be only for a moment, as when a virus scanner has a file open. */
+async function read(folder: string): Promise<{ view: ProjectView; trouble: boolean }> {
+  let trouble = false;
   const notes: ProjectView["notes"] = [];
   const doubt = (text: string) => void notes.push({ mark: "doubt", text: oneLine(text) });
   const view: ProjectView = { waiting: 0, notes, requirements: [], versions: [] };
   try {
     view.versions = await versionRows(folder);
+    trouble = view.versions.some((it) => it.mark === "doubt");
   } catch (error) {
+    trouble = true;
     doubt(`? The versions can't be read. ${messageOf(error)}`);
   }
   try {
@@ -62,23 +68,29 @@ export async function readProject(folder: string): Promise<ProjectView> {
     const link = await store.linkProblem();
     if (link) {
       doubt(`? ${link.problem} ${link.fix}`);
-      return view;
+      return { view, trouble };
     }
     const { proposals, unreadable } = await store.waiting();
     view.waiting = proposals.length + unreadable.length;
-    const text = await store.readApproved();
-    const asked = requirementsFrom(text, join(folder, "requirements.yaml"));
+    // Before the file is read as requirements, because a mistake in it must not hide that nobody approved it.
     const { state } = await store.approvalState();
     if (state === "unapproved") {
       view.waiting++;
       doubt("? requirements.yaml isn't approved. No version can pass until you approve it.");
-    } else if (asked) notes.push({ mark: "none", text: "You approved these requirements." });
+    }
+    const text = await store.readApproved();
+    const asked = requirementsFrom(text, join(folder, "requirements.yaml"));
+    if (state === "approved" && asked) notes.push({ mark: "none", text: "You approved these requirements." });
     if (!asked) {
       notes.push({ mark: "none", text: "There are no requirements yet. An agent can propose them." });
-      return view;
+      return { view, trouble };
     }
 
-    const last = await new ProjectVersions(folder).lastCheck();
+    const last = await new ProjectVersions(folder).lastCheck().catch((error) => {
+      trouble = true;
+      doubt(`? The latest check can't be read. ${messageOf(error)}`);
+      return null;
+    });
     const usable = last && !last.changed.length && answersAll(asked, last.checks) ? last : undefined;
     if (usable) {
       const coarse = usable.voxelSizeMm > FINE_VOXEL_MM ? ` A version needs ${FINE_VOXEL_MM} mm or finer to pass.` : "";
@@ -88,7 +100,7 @@ export async function readProject(folder: string): Promise<ProjectView> {
       });
     } else if (last?.changed.length)
       doubt(`? Out of date. Changed since the latest check: ${last.changed.join(", ")}.`);
-    else notes.push({ mark: "none", text: "The part hasn't been checked yet." });
+    else if (last === undefined) notes.push({ mark: "none", text: "The part hasn't been checked yet." });
 
     view.requirements = usable
       ? usable.checks.map(resultRow)
@@ -103,9 +115,10 @@ export async function readProject(folder: string): Promise<ProjectView> {
     for (const need of uncovered ?? [])
       view.requirements.push({ mark: "none", label: "– No check", text: oneLine(`${need} (look at it yourself)`) });
   } catch (error) {
+    trouble = true;
     doubt(`? ${messageOf(error)}`);
   }
-  return view;
+  return { view, trouble };
 }
 
 /** Changes whenever a file that the view depends on does. Watching for events works differently on each system. */
@@ -132,14 +145,17 @@ export function watchProject(folder: string, show: (view: ProjectView) => void, 
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let last: string | undefined;
+  let shown: ProjectView | undefined;
   const look = async () => {
     try {
       // Taken first, so that a change while reading is noticed the next time.
       const now = await fingerprint(folder);
       if (now !== last) {
-        const view = await readProject(folder);
-        last = now;
-        if (!stopped) show(view);
+        const { view, trouble } = await read(folder);
+        // After trouble it looks again the next time, even if no file changes.
+        last = trouble ? undefined : now;
+        if (!stopped && !Bun.deepEquals(view, shown)) show(view);
+        shown = view;
       }
     } catch {
       // Such as a file that is being replaced. The next look tries again.
