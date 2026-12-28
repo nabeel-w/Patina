@@ -105,6 +105,10 @@ Use only the headings you need, in this order:
 - Every simulation runs at two voxel sizes. The result says so if they differ by more than 10%, or if the highest stress is beside a tight inside corner or at the edge of a support, where it can't be trusted (#46).
 - A Poisson's ratio for 316L stainless steel in the material list (#44).
 
+### Changed
+
+- Stress is simulated 9 to 20 times as fast at 0.25 mm voxels, and 3 to 9 times at 0.5 mm, with the same answers. It needs about twice the memory, and works as before if that isn't there (#206).
+
 ### Fixed
 
 - `patina check` no longer leaves a good teardrop hole inconclusive when it chooses the voxel size itself. For an overhang it now tries 0.5, 0.2 and 0.1 mm instead of 0.5, 0.25 and 0.125 mm. The last build has about twice as many voxels, so a large part reaches its time or memory limit sooner (#166).

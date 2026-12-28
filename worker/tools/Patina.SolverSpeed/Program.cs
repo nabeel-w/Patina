@@ -18,8 +18,8 @@ foreach (var part in Part.All)
     foreach (var size in new[] { 1, 0.5, 0.25 }.Where(it => it >= smallest))
     {
         var grid = part.Grid(size);
-        Print(part.Name, size, "Stress", Measure(grid, new VoxelStressSolver().Estimate(grid), part.Stress(grid), cores));
-        Print(part.Name, size, "Heat", Measure(grid, new VoxelHeatSolver().Estimate(grid), part.Heat(grid), cores));
+        Print(part.Name, size, "Stress", Measure(grid, part.Stress(grid), cores));
+        Print(part.Name, size, "Heat", Measure(grid, part.Heat(grid), cores));
     }
 
 Console.WriteLine("\n| Threads | Time for the bracket at 0.5 mm | Times as fast as one |\n| --- | --- | --- |");
@@ -27,7 +27,7 @@ var bracket = Part.All[0].Grid(0.5);
 var alone = 0.0;
 for (var threads = 1; threads <= cores; threads = threads < cores ? Math.Min(threads * 2, cores) : cores + 1)
 {
-    var seconds = Measure(bracket, new VoxelStressSolver().Estimate(bracket), Part.All[0].Stress(bracket), threads).Seconds;
+    var seconds = Measure(bracket, Part.All[0].Stress(bracket), threads).Seconds;
     alone = threads == 1 ? seconds : alone;
     Console.WriteLine($"| {threads} | {Time(seconds)} | {alone / seconds:0.0} |");
 }
@@ -39,8 +39,9 @@ static void Print(string part, double size, string solver, Result it) => Console
     $"{it.Seconds / it.Steps * 1000:0.0} ms | {it.Size.Bytes / 1e6:0} MB | {it.Bytes / 1e6:0} MB |");
 
 // The middle of three runs, or fewer if they are slow.
-Result Measure(VoxelGrid grid, SolverEstimate size, Func<SolverOptions, IProgress<SolverProgress>, CancellationToken, int> solve, int threads)
+Result Measure(VoxelGrid grid, (SolverEstimate Size, Func<SolverOptions, IProgress<SolverProgress>, CancellationToken, int> Solve) it, int threads)
 {
+    var (size, solve) = it;
     var runs = new List<Result>();
     do
     {
