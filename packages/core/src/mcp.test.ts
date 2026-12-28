@@ -283,7 +283,7 @@ describe("checks for the MCP tools", () => {
       const built = await fakeBuild()(params, signal, onStage);
       const [requirement = { check: "mass" }] = params.requirements?.list ?? [];
       const { voxelSizeMm } = params;
-      const about = { requirement, values: [], unit: "", explanation: "", method: "", voxelSizeMm };
+      const about = { requirement, values: [], unit: "", explanation: "", method: "measured", voxelSizeMm };
       const result =
         voxelSizeMm > 0.25
           ? { ...about, outcome: "inconclusive" as const, finerVoxelSizeMm: 0.25 }

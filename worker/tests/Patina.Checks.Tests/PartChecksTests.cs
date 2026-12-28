@@ -407,6 +407,11 @@ public class PartChecksTests
         Assert.Equal(0.2, Overhangs(0.25).FinerVoxelSizeMm!.Value, 1e-9);
         Assert.InRange(PartChecks.MinWall(Find(), 0.5, 0.002).FinerVoxelSizeMm!.Value, 0.0006, 0.0007);
 
+        // A thin wall beside the edge could be missed.
+        var edge = PartChecks.MinWall(Find(SharpEdge(0.6)), 0.5, 1.2);
+        Assert.Equal(0.4, edge.FinerVoxelSizeMm);
+        Assert.Contains("Use 0.4 mm voxels or smaller", edge.Explanation);
+
         // Smaller voxels don't change a sharp edge, a missing material or a damaged surface.
         Assert.Null(PartChecks.MinWall(Find(SharpEdge(0.6)), 0.25, 1.5).FinerVoxelSizeMm);
         Assert.Null(PartChecks.Mass(1000, 0.5, null, maxKg: 1).FinerVoxelSizeMm);

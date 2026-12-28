@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { BuildResult, FailureKind, Outcome, RequirementResult } from "@patina/protocol";
-import { buildUntilSure, MOST_REBUILDS, nextVoxelSize } from "./refine.ts";
-import { PatinaError, WorkerStopped } from "./worker.ts";
+import { buildUntilSure, MOST_REBUILDS, nextVoxelSize, Untrusted } from "./refine.ts";
+import { PatinaError } from "./worker.ts";
 
 const found = (outcome: Outcome, finerVoxelSizeMm?: number): RequirementResult => ({
   requirement: { check: "min_wall" },
@@ -9,7 +9,7 @@ const found = (outcome: Outcome, finerVoxelSizeMm?: number): RequirementResult =
   values: [],
   unit: "mm",
   explanation: "",
-  method: "",
+  method: "measured",
   voxelSizeMm: 0.5,
   ...(finerVoxelSizeMm === undefined ? {} : { finerVoxelSizeMm }),
 });
@@ -44,7 +44,29 @@ test.each([
   expect(await run(() => checks)).toMatchObject({ sizes: [0.5], said: [] });
 });
 
-test("tries the largest size asked for first, and stops when the checks are sure", async () => {
+test("chooses a size that settles the most without going too far at once", () => {
+  const next = (...sizes: number[]) =>
+    nextVoxelSize(
+      sizes.map((size) => found("inconclusive", size)),
+      0.5,
+    );
+  expect(next(0.466, 0.25)).toBe(0.25); // 0.466 mm would use up a rebuild for almost nothing.
+  expect(next(0.25, 0.033)).toBe(0.25); // 0.033 mm may never fit, and must not keep the other from an answer.
+  expect(next(0.2, 0.033)).toBe(0.2);
+});
+
+test("a finer part that can't be measured doesn't replace one that could", async () => {
+  const damaged = { ...found("inconclusive"), method: "", explanation: "The surface has holes." };
+  const { size, said } = await run((voxels) =>
+    voxels > 0.25 ? [found("inconclusive", 0.25), found("pass")] : [damaged, damaged],
+  );
+  expect(size).toBe(0.5);
+  expect(said.at(-1)).toContain(
+    "Nothing could be measured on that part. The surface has holes. These results are for 0.5 mm",
+  );
+});
+
+test("tries nearer sizes first, and stops when the checks are sure", async () => {
   const { size, sizes, said } = await run((voxels) => [
     voxels > 0.25 ? found("inconclusive", 0.25) : found("pass"),
     voxels > 0.2 ? found("inconclusive", 0.2) : found("pass"),
@@ -108,7 +130,7 @@ test.each([
   expect(said.at(-1)).toContain("These results are for 0.5 mm voxels");
 });
 
-test("keeps the last finished part when the worker dies, and passes on what it says about size", async () => {
+test("keeps the last finished part when the worker dies or the disk is full, and passes on what it says about size", async () => {
   const stops = async (error: PatinaError, signal?: AbortSignal) => {
     const said: string[] = [];
     const build = async (size: number) => {
@@ -124,7 +146,7 @@ test("keeps the last finished part when the worker dies, and passes on what it s
     expect(result.voxelSizeMm).toBe(0.5);
     return said.at(-1);
   };
-  const died = new WorkerStopped({ message: "The geometry worker stopped (exit code 137)." });
+  const died = new PatinaError({ message: "The geometry worker stopped (exit code 137)." });
   expect(await stops(died)).toContain("exit code 137");
   const message = "The part is larger than the [MaxSize].";
   expect(await stops(new PatinaError({ message, data: { kind: "too_large" } }))).toContain(message);
@@ -132,7 +154,7 @@ test("keeps the last finished part when the worker dies, and passes on what it s
   // Ctrl+C can end the worker too.
   await expect(stops(died, AbortSignal.abort())).rejects.toThrow("exit code 137");
   // Such as a requirement without a result, which means that none can be trusted.
-  await expect(stops(new PatinaError({ message: "A mistake in Patina." }))).rejects.toThrow("A mistake");
+  await expect(stops(new Untrusted({ message: "A mistake in Patina." }))).rejects.toThrow("A mistake");
 });
 
 test("cancelling, or a problem with Patina itself, is never hidden", async () => {

@@ -182,17 +182,21 @@ export function projectCore(
       let modelPath = "The model";
       try {
         modelPath = (await versions.currentModel()).path;
-        // The part is kept while its folder still exists, so that render shows what was checked. The hash is of the
-        // copy that was built, which check reads again.
         const notes: string[] = [];
-        const refine = (message: string) => notes.push(message);
-        const result = await versions.check({ voxelSizeMm, parameters, refine, signal }, async (params) => {
-          const code = await readFile(params.modelPath);
+        const result = await versions.check(
+          {
+            voxelSizeMm,
+            parameters,
+            signal,
+            refine: (message) => notes.push(message),
+            // So that render shows the part that was checked, which isn't always the last one built.
+            keep: async (part, code) => {
+              if (!signal.aborted) await keepLastBuild(project, part, code, "check");
+            },
+          },
           // Progress may only go up, so a second build can't report its stages from the start again.
-          const built = await build(params, signal, notes.length ? () => {} : onStage);
-          if (!signal.aborted) await keepLastBuild(project, built.result, code, "check");
-          return built;
-        });
+          (params) => build(params, signal, notes.length ? () => {} : onStage),
+        );
         if (signal.aborted) throw new PatinaError({ message: "The check was cancelled." });
         return {
           ok: true,

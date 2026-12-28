@@ -16,7 +16,7 @@ import {
 } from "@patina/protocol";
 import { z } from "zod";
 import { readLimits } from "./project.ts";
-import { buildUntilSure } from "./refine.ts";
+import { buildUntilSure, Untrusted } from "./refine.ts";
 import { answersAll, requirementsFrom } from "./requirements.ts";
 import { PatinaError } from "./worker.ts";
 
@@ -224,10 +224,17 @@ export class ProjectVersions {
 
   /**
    * Builds the current model and checks it against requirements.yaml. Keeps nothing, so there are no files to point to.
-   * With `refine`, the voxel size is only the first to try, and `refine` is told about every other.
+   * With `refine`, the voxel size is only the first to try, and `refine` is told about every other. `keep` can copy
+   * the files of the part that was checked, and gets the model it was built from.
    */
   async check(
-    options: { voxelSizeMm: number; parameters?: Parameters; refine?: Refine | undefined; signal?: AbortSignal },
+    options: {
+      voxelSizeMm: number;
+      parameters?: Parameters;
+      refine?: Refine | undefined;
+      signal?: AbortSignal;
+      keep?: (result: BuildResult, model: Buffer) => Promise<void>;
+    },
     build: RunBuild,
   ): Promise<Omit<BuildResult, "stlPath" | "vdbPath">> {
     await this.#refuseLinks();
@@ -245,7 +252,11 @@ export class ProjectVersions {
       chosen,
       options.voxelSizeMm,
       build,
-      async ({ result: { stlPath: _, vdbPath: __, ...rest } }) => rest,
+      async ({ result }) => {
+        await options.keep?.(result, model.text);
+        const { stlPath: _, vdbPath: __, ...rest } = result;
+        return rest;
+      },
       requirements.toCheck,
       { say: options.refine, signal: options.signal },
     );
@@ -517,9 +528,10 @@ export class ProjectVersions {
           requirements,
         });
         if (!answersAll(requirements, built.result.checks))
-          throw failed(
-            "Some requirements got no result, so none can be trusted. This is a mistake in Patina. Please report it.",
-          );
+          throw new Untrusted({
+            message:
+              "Some requirements got no result, so none can be trusted. This is a mistake in Patina. Please report it.",
+          });
         return built;
       };
       return await use(await buildUntilSure(once, { voxelSizeMm, timeSeconds: limits.timeSeconds, ...refine }));

@@ -1,7 +1,7 @@
 // Decides whether a part has to be built again with smaller voxels before its checks can give an answer. See "When the
 // voxels are too large" in docs/verification.md.
 import type { BuildResult, FailureKind, RequirementResult } from "@patina/protocol";
-import { PatinaError, WorkerStopped } from "./worker.ts";
+import { PatinaError } from "./worker.ts";
 
 /** Each one can take 8 times the voxels of the last. */
 export const MOST_REBUILDS = 2;
@@ -9,7 +9,10 @@ export const MOST_REBUILDS = 2;
 /** Less than this isn't enough to start a build. */
 const LEAST_SECONDS = 1;
 
-/** The finer build didn't work out, but the last one did. Anything else is a problem with Patina, not with this part. */
+/** Nothing the worker said can be believed, so an earlier build doesn't help either. */
+export class Untrusted extends PatinaError {}
+
+/** Worded for a finer build. For anything else, the error says what happened. */
 const STOPS: Partial<Record<FailureKind, string>> = {
   timed_out: "All the builds of a check share the project's time limit, and it ran out. Raise it in patina.yaml.",
   out_of_memory: "That needs more memory than the project's limit. Raise it in patina.yaml, or make the part simpler.",
@@ -20,25 +23,31 @@ const STOPS: Partial<Record<FailureKind, string>> = {
 
 /** Undefined if the error has to be shown instead of the last part. */
 function whyItStopped(error: unknown): string | undefined {
-  if (error instanceof WorkerStopped) return error.message;
-  if (!(error instanceof PatinaError) || !error.details) return undefined;
-  // Either the memory limit or the model's [MaxSize], and the worker says which and what to do.
-  return error.details.kind === "too_large" ? error.message : STOPS[error.details.kind];
+  if (!(error instanceof PatinaError) || error instanceof Untrusted) return undefined;
+  const kind = error.details?.kind;
+  if (kind === "cancelled" || kind === "sandbox_unavailable") return undefined;
+  return (kind && STOPS[kind]) ?? error.message;
 }
+
+/** Such as a damaged surface, which leaves every check without an answer. */
+const nothingMeasured = (checks: RequirementResult[]) => checks.every((it) => it.method === "");
 
 const count = (number: number) => (number === 1 ? "1 result" : `${number} results`);
 
 /**
- * Only what the checks asked for, and only if nothing failed, because then the design has to change first. The largest
- * comes first: it is much quicker, and a tiny limit that no build can settle must not keep the others from an answer.
+ * Only what the checks asked for, and only if nothing failed, because then the design has to change first. It goes no
+ * further than half the size if it can: a tiny limit that no build can settle must not keep the others from an answer.
+ * Of those it takes the smallest, so that a rebuild isn't spent on a size that is hardly any different.
  */
 export function nextVoxelSize(checks: RequirementResult[], voxelSizeMm: number): number | undefined {
   if (checks.some((it) => it.outcome === "fail")) return undefined;
   const sizes = checks
     .filter((it) => it.outcome === "inconclusive")
     .map((it) => it.finerVoxelSizeMm)
-    .filter((size) => size !== undefined && size > 0 && size < voxelSizeMm);
-  return sizes.length ? Math.max(...(sizes as number[])) : undefined;
+    .filter((size): size is number => size !== undefined && size > 0 && size < voxelSizeMm);
+  if (!sizes.length) return undefined;
+  const near = sizes.filter((size) => size >= (voxelSizeMm / 2) * (1 - 1e-6));
+  return near.length ? Math.min(...near) : Math.max(...sizes);
 }
 
 /**
@@ -83,7 +92,12 @@ export async function buildUntilSure<T extends { result: BuildResult }>(
     const unsure = checks.filter((it) => it.outcome === "inconclusive" && it.finerVoxelSizeMm !== undefined).length;
     say(`Building again with ${next} mm voxels, because ${size} mm is too large to be sure of ${count(unsure)}.`);
     try {
-      built = await build(next, left);
+      const finer = await build(next, left);
+      if (nothingMeasured(finer.result.checks)) {
+        stop(`Nothing could be measured on that part. ${finer.result.checks[0]?.explanation ?? ""}`);
+        return built;
+      }
+      built = finer;
       size = next;
     } catch (error) {
       const why = signal?.aborted ? undefined : whyItStopped(error);

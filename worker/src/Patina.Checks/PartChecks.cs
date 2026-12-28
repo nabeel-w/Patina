@@ -201,16 +201,19 @@ public static class PartChecks
                 $"{(close.Count == 1 ? "it" : "them")} wider.") with
             { FinerVoxelSizeMm = voxelSizeMm / 2 };
         }
+        // Rounded down, but not to 0 when the limit is tiny, nor from 0.4 to 0.399 because 1.2 / 3 is stored as slightly less.
+        var needed = Math.Floor(minMm / LeastVoxelsAcross * 1000 * (1 + VoxelSizeRounding)) / 1000 is > 0 and var rounded ? rounded : minMm / LeastVoxelsAcross;
+        var tooLarge = minMm < LeastVoxelsAcross * voxelSizeMm * (1 - VoxelSizeRounding);
         if (places.Count > 0)
         {
+            var missed = tooLarge ? $" The voxels are also too large to be sure that no {what} was missed. Use {Number(needed)} mm voxels or smaller." : "";
             return Result(Outcome.Inconclusive, places,
                 $"{Count(places.Count, "sharp edge")} narrower than {limit}, which may be where a lattice was cut: {List(places)}. " +
-                "Add a rim, blunt the edge, or ask the user whether a smaller limit is acceptable.");
+                "Add a rim, blunt the edge, or ask the user whether a smaller limit is acceptable." + missed) with
+            { FinerVoxelSizeMm = tooLarge ? needed : null };
         }
-        if (minMm < LeastVoxelsAcross * voxelSizeMm * (1 - VoxelSizeRounding))
+        if (tooLarge)
         {
-            // Rounded down, but not to 0 when the limit is tiny, nor from 0.4 to 0.399 because 1.2 / 3 is stored as slightly less.
-            var needed = Math.Floor(minMm / LeastVoxelsAcross * 1000 * (1 + VoxelSizeRounding)) / 1000 is > 0 and var rounded ? rounded : minMm / LeastVoxelsAcross;
             return Result(Outcome.Inconclusive, [],
                 $"No {what} narrower than {limit} was found, but the voxels are too large to be sure. Use " +
                 $"{Number(needed)} mm voxels or smaller.") with
