@@ -85,29 +85,3 @@ test.if(process.platform === "darwin")(
   },
   900_000,
 );
-
-const problems = join(root, "bench", "problems");
-const solvable = (await loadProblems(problems)).filter((it) => it.solvable);
-test.if(process.platform === "darwin").each(solvable.map((it) => [it.id]))(
-  "the known design for %s passes every check that Patina has",
-  async (id) => {
-    const project = join(folder, id);
-    await mkdir(join(project, "model"), { recursive: true });
-    await cp(join(problems, id, "design.cs"), join(project, "model", "Design.cs"));
-    await cp(join(problems, id, "requirements.yaml"), join(project, "requirements.yaml"));
-    const signal = AbortSignal.timeout(280_000);
-    const { checks } = await new ProjectVersions(project).check(
-      { voxelSizeMm: FINE_VOXEL_MM, signal, refine: () => {} },
-      (params) => runBuild(params, signal, () => {}),
-    );
-    const notPassed = checks.filter((it) => it.outcome !== "pass");
-    // Strength and movement are worked out by hand, in notes.md, until a simulated check can pass.
-    const byHand = ["safety_factor", "deflection"];
-    const unexpected = notPassed.filter(
-      (it) => it.outcome !== "inconclusive" || !byHand.includes(it.requirement.check),
-    );
-    expect(unexpected.map((it) => `${it.requirement.check}: ${it.outcome}. ${it.explanation}`)).toEqual([]);
-    expect(checks.length).toBeGreaterThan(notPassed.length);
-  },
-  300_000,
-);

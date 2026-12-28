@@ -11,15 +11,32 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Each row is a computer of its own, and all of them run at once. "parts" are the parts of "bun run test" in
+  # scripts/dev.ts, and scripts/ci.test.ts checks that every system runs them all.
+  # GitHub runs at most five macOS jobs at a time, so there are five.
   platform:
-    name: Build and test on ${{ matrix.target }}
+    name: ${{ matrix.target }}, ${{ matrix.name }}
     strategy:
-      fail-fast: false # Show the result for every platform, not only the first to fail.
+      fail-fast: false # Show every result, not only the first to fail.
       matrix:
         include:
-          - { os: macos-latest, target: macos-arm64 }
-          - { os: windows-latest, target: windows-x64 }
-          - { os: ubuntu-latest, target: linux-x64 }
+          - { os: macos-latest, target: macos-arm64, name: code and desktop app, parts: code desktop, check: true }
+          - { os: macos-latest, target: macos-arm64, name: builds, parts: builds }
+          - { os: macos-latest, target: macos-arm64, name: other C#, parts: csharp }
+          - { os: macos-latest, target: macos-arm64, name: whole app, parts: app designs, designs: 2/2, build: true }
+          - { os: macos-latest, target: macos-arm64, name: designs, parts: designs, designs: 1/2 }
+
+          - { os: windows-latest, target: windows-x64, name: code, parts: code, check: true }
+          - { os: windows-latest, target: windows-x64, name: desktop app, parts: desktop }
+          - { os: windows-latest, target: windows-x64, name: builds, parts: builds }
+          - { os: windows-latest, target: windows-x64, name: other C#, parts: csharp }
+          - { os: windows-latest, target: windows-x64, name: whole app, parts: app, build: true }
+
+          - { os: ubuntu-latest, target: linux-x64, name: code, parts: code, check: true }
+          - { os: ubuntu-latest, target: linux-x64, name: desktop app, parts: desktop }
+          - { os: ubuntu-latest, target: linux-x64, name: builds, parts: builds }
+          - { os: ubuntu-latest, target: linux-x64, name: other C#, parts: csharp }
+          - { os: ubuntu-latest, target: linux-x64, name: whole app, parts: app, build: true }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -29,18 +46,41 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: package.json
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # cache.yml fills both caches on main, where every branch can use them. Keep the paths and keys the same there.
+      - id: tools
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .tools
           key: tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('global.json', 'rust-toolchain.toml', '**/packages.lock.json', '**/Cargo.lock') }}
+      - name: Restore and keep what Cargo compiled for the desktop app
+        if: contains(matrix.parts, 'desktop')
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            apps/desktop/src-tauri/target
+            .tools/cargo/registry/index
+            .tools/cargo/registry/cache
+          key: desktop-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'apps/desktop/src-tauri/Cargo.lock') }}
       - name: Install WebKitGTK for the desktop app's window
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && contains(matrix.parts, 'desktop')
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev
       - run: bun run setup
-      - run: bun run check
-      - run: bun run test
-      - run: bun run build
+      # Only one job saves it, because they would all save the same.
+      - name: Keep the tools
+        if: matrix.check && steps.tools.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .tools
+          key: ${{ steps.tools.outputs.cache-primary-key }}
+      - if: matrix.check
+        run: bun run check
+      - if: matrix.build
+        run: bun run build
+      - run: bun run test ${{ matrix.parts }}
+        env:
+          PATINA_DESIGNS: ${{ matrix.designs || '1/1' }}
       - name: Report the PicoGK version and a measured volume
+        if: matrix.build
         shell: bash
         run: |
           bun scripts/tools.ts dotnet run --project worker/tools/Patina.PlatformReport -c Release --no-build | tee report.txt
@@ -55,9 +95,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Require every platform to pass
+      - name: Require every job to pass
         env:
           RESULT: ${{ needs.platform.result }}
         run: |
-          echo "Platforms: $RESULT"
+          echo "Jobs: $RESULT"
           [ "$RESULT" = "success" ]

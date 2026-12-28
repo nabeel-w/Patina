@@ -1,4 +1,4 @@
-// The benchmark with stand-ins for the agents and the builds. bench.e2e.ts uses the real worker.
+// The benchmark with stand-ins for the agents and the builds. bench.e2e.ts and designs.e2e.ts use the real worker.
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { existsSync, readdirSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
