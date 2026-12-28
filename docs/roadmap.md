@@ -26,7 +26,7 @@ Three epics:
 
 Epic: [#5](https://github.com/nabeel-w/Patina/issues/5)
 
-**Started.** Patina runs FEA on each design and uses the results to improve it. The full plan is in [simulation](simulation.md).
+**Built, but not all shown to work.** Whether simulation feedback solves more problems hasn't been measured yet ([#232](https://github.com/nabeel-w/Patina/issues/232)). Patina runs FEA on each design and uses the results to improve it. The full plan is in [simulation](simulation.md).
 
 1. **Solve.** Stress and heat on voxels, with loads and supports from named regions.
 2. **Prove.** Validation cases, the two-resolution test and inconclusive results. Nothing after this step starts until it passes.
@@ -39,7 +39,7 @@ Epic: [#5](https://github.com/nabeel-w/Patina/issues/5)
 
 Epic: [#6](https://github.com/nabeel-w/Patina/issues/6)
 
-Agent panel, 3D viewer, requirements, sliders, version history, and stress and temperature overlays.
+**Built, but not tested with people yet** ([#232](https://github.com/nabeel-w/Patina/issues/232)). Agent panel, 3D viewer, requirements, sliders, version history, and stress and temperature overlays.
 
 **Done when** someone who has never used PicoGK can design, adjust and export a bracket without help.
 
