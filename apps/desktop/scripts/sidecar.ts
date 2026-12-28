@@ -1,0 +1,36 @@
+// Compiles the core into one program for the desktop app to start (#50): bun run sidecar, in apps/desktop.
+// Tauri wants it in src-tauri/binaries, named for the platform it runs on, such as patina-core-aarch64-apple-darwin.
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
+
+const here = join(import.meta.dir, "..");
+const root = join(here, "..", "..");
+
+/** The platform as Rust names it, which is the name Tauri looks for. */
+export function rustTarget(platform = process.platform, arch = process.arch): string {
+  const cpu = { arm64: "aarch64", x64: "x86_64" }[arch as string];
+  const system = { darwin: "apple-darwin", linux: "unknown-linux-gnu", win32: "pc-windows-msvc" }[platform as string];
+  if (!cpu || !system) throw new Error(`Patina's desktop app isn't built for ${platform} on ${arch}.`);
+  return `${cpu}-${system}`;
+}
+
+if (import.meta.main) {
+  const target = rustTarget();
+  const folder = join(here, "src-tauri", "binaries");
+  await mkdir(folder, { recursive: true });
+  const outfile = join(folder, `patina-core-${target}${process.platform === "win32" ? ".exe" : ""}`);
+  const built = Bun.spawnSync(
+    [
+      "bun",
+      "build",
+      "--compile",
+      "--minify",
+      join(root, "packages", "core", "src", "serve-cli.ts"),
+      "--outfile",
+      outfile,
+    ],
+    { stdout: "inherit", stderr: "inherit" },
+  );
+  if (built.exitCode !== 0) process.exit(built.exitCode ?? 1);
+  console.log(`Built ${outfile}`);
+}

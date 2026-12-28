@@ -1,0 +1,18 @@
+// The only file that talks to Tauri. Everything else goes through `Bridge`, so that it can be tested without a window.
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import type { Bridge, CoreEvent } from "./session.ts";
+
+/** Whether the page is inside Patina's window, rather than a browser during development. */
+export const inWindow = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
+export const tauriBridge: Bridge = {
+  send: (generation, line) => invoke("core_send", { generation, line }),
+  listen: async (listener) => listen<CoreEvent>("core", (event) => listener(event.payload)),
+};
+
+/** Opens a project folder. Resolves with the folder as the app found it, or fails with a message for the person. */
+export const openProject = (path: string) => invoke<string>("open_project", { path });
+export const restartCore = () => invoke<void>("restart_core");
+/** The core's last start or stop, for a window that opened after it. */
+export const coreStatus = () => invoke<CoreEvent | null>("core_status");

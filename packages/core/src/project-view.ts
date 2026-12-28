@@ -15,6 +15,7 @@ import {
   LABELS,
   notCoveredBy,
   requirementsFrom,
+  sourcesOf,
   summarise,
 } from "./requirements.ts";
 import { describeComparison } from "./version-commands.ts";
@@ -31,14 +32,18 @@ const oneLine = (text: string) => printable(text).replace(/\s+/g, " ").trim();
 const when = (iso: string) => `${iso.slice(0, 16).replace("T", " ")} UTC`;
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-function resultRow(result: RequirementResult): Row {
-  const { requirement, outcome, explanation } = result;
+/** `source` is where the requirement's limit came from, as requirements.yaml says. */
+function resultRow(result: RequirementResult, source?: string): Row {
+  const { requirement, outcome, explanation, method, voxelSizeMm } = result;
   const parts = [describeValues(result), describeLimit(requirement)].filter(Boolean).join(", ");
   return {
     mark: MARKS[outcome],
     label: LABELS[outcome],
     text: oneLine([requirement.check, parts].filter(Boolean).join(": ")),
     ...(outcome !== "pass" && explanation ? { detail: oneLine(explanation) } : {}),
+    ...(method
+      ? { facts: { method: oneLine(method), voxelSizeMm, ...(source ? { source: oneLine(source) } : {}) } }
+      : {}),
   };
 }
 
@@ -106,6 +111,7 @@ async function read(folder: string): Promise<{ view: ProjectView; trouble: boole
       return null;
     });
     const usable = last && !last.changed.length && answersAll(asked, last.checks) ? last : undefined;
+    const sources = sourcesOf(text);
     if (usable) {
       const coarse = usable.voxelSizeMm > FINE_VOXEL_MM ? ` A version needs ${FINE_VOXEL_MM} mm or finer to pass.` : "";
       notes.push({
@@ -117,7 +123,7 @@ async function read(folder: string): Promise<{ view: ProjectView; trouble: boole
     else if (last === undefined) notes.push({ mark: "none", text: "The part hasn't been checked yet." });
 
     view.requirements = usable
-      ? usable.checks.map(resultRow)
+      ? usable.checks.map((it, index) => resultRow(it, sources[index]))
       : asked.list.map((it) => ({
           mark: "none",
           label: LABELS.not_checked,
