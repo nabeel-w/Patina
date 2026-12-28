@@ -14,7 +14,7 @@ Patina turns a C# model that uses PicoGK into a part, and checks it against the 
 5. **Check.** Use `check`, and read the number, the limit and the position for each requirement that did not pass.
 6. **Look.** Use `render` to see that the shape is what the user asked for. It draws the part from the latest build or check, and says which one. After any change, build or check again before you render.
 7. **Revise.** Change parameters with `set_params`, or the model with `write_model`, then build and check again.
-8. **Confirm.** Check once more with smaller voxels, such as 0.25 mm, before telling the user about the result.
+8. **Confirm.** Check once more at 0.25 mm voxels before telling the user about the result. Only a check at 0.25 mm or finer can pass a version, and Patina decides that when the user saves it.
 
 Stop and explain what is in the way when three attempts in a row bring no improvement. Offer choices, such as a thicker wall, another material or a different limit, and let the user decide.
 
@@ -50,4 +50,4 @@ requirements:
 - **A result belongs to one part.** After any change to the model, a parameter or the voxel size, check again.
 - **Never write to `requirements.yaml`, `requirements-history.jsonl`, `versions/` or `.patina/`,** not with your own file tools either. If a requirement can't be met, say so and propose a change.
 - **Never compile or run the model yourself,** for example with `dotnet` in a shell. Patina runs it in a sandbox. Your shell is outside it.
-- **Saving is the user's step.** When a design is worth keeping, suggest `patina save`.
+- **Saving is the user's step.** When a design is worth keeping, suggest `patina save --voxel 0.25`. Patina then decides whether the version passed.

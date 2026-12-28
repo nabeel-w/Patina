@@ -108,8 +108,16 @@ export async function review(project: string, ask: Ask | undefined, print: Print
     print(`${link.problem} ${link.fix}`);
     return 1;
   }
+  let state: Awaited<ReturnType<RequirementsStore["approvalState"]>>;
+  try {
+    state = await store.approvalState();
+  } catch (error) {
+    print(`${error instanceof Error ? error.message : error}`);
+    return 1;
+  }
   const { proposals, unreadable } = await store.waiting();
-  const total = proposals.length + unreadable.length;
+  const edited = state.state === "unapproved" ? 1 : 0;
+  const total = edited + proposals.length + unreadable.length;
   if (!total) {
     print(`No proposals are waiting in ${project}.`);
     return 0;
@@ -118,7 +126,12 @@ export async function review(project: string, ask: Ask | undefined, print: Print
   const outcome = { failed: false, approved: false };
   const finished = await (async () => {
     let shown = 0;
-    const heading = () => print(`${shown ? "\n" : ""}Proposal ${++shown} of ${total}`);
+    const heading = (what = "Proposal") => print(`${shown ? "\n" : ""}${what} ${++shown} of ${total}`);
+    if (state.state === "unapproved") {
+      heading("Change");
+      print(`${describeEdit(state, columns)}\n`);
+      if (ask && !(await settleEdit(store, ask, print, state.text, outcome))) return false;
+    }
     for (const proposal of proposals) {
       heading();
       print(`${describeProposal(proposal, columns)}\n`);
@@ -147,6 +160,45 @@ export async function review(project: string, ask: Ask | undefined, print: Print
   if (outcome.approved)
     print('\nEarlier results may no longer apply. Run "patina check" to check the part against the new requirements.');
   return finished && !outcome.failed ? 0 : 1;
+}
+
+/** A requirements file that changed outside Patina, as the user sees it. */
+export function describeEdit(state: { text: string; lastApprovedHash: string | undefined }, columns: number): string {
+  const what = state.lastApprovedHash
+    ? "requirements.yaml was changed outside Patina after it was last approved here."
+    : "requirements.yaml has never been approved in Patina.";
+  return [
+    what,
+    "Until you approve it, no check against it can pass a version, and agents can't check against it.",
+    "If you didn't make this change, undo it in requirements.yaml instead.",
+    state.text.trim() ? "The whole file is now:" : "The file is now empty, or missing.",
+    ...(state.text.trim() ? marked(tidy(state.text), "  | ", "  | ", columns) : []),
+  ].join("\n");
+}
+
+/** Asks about a change made outside Patina. There is nothing to reject: undoing it means editing the file back. */
+async function settleEdit(
+  store: RequirementsStore,
+  ask: Ask,
+  print: Print,
+  text: string,
+  outcome: { failed: boolean; approved: boolean },
+): Promise<boolean> {
+  const choice = await decide(ask, "Approve, skip? ", ["approve", "skip"], print);
+  if (choice === "stop") return false;
+  if (choice === "skip") {
+    print("Skipped. It still isn't approved.");
+    return true;
+  }
+  const result = await store.approveAsIs({ approvedBy: USER, shownTextHash: hashText(text) });
+  if (!result.ok) {
+    outcome.failed = true;
+    print(`Nothing was approved. ${oneLine(result.problem)} ${result.fix}`);
+    return true;
+  }
+  outcome.approved = true;
+  print("✓ Approved. requirements.yaml is now the approved file.");
+  return true;
 }
 
 /** Asks about one proposal and does it. `text` is what the user was shown, or undefined if it can't be approved. */
