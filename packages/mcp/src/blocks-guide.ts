@@ -8,12 +8,13 @@ Walls need at least 3 voxels, so 1.5 mm at 0.5 mm voxels. A size outside the val
 - new Plate(Vector3 min, Vector3 max) { CornerRadius = 0 }
   A box. CornerRadius rounds the four corners of its two largest faces, up to half the shorter side.
   Face(lib, direction): one flat face, where direction is an axis such as Vector3.UnitZ for the top.
-- new BoltHole(Vector3 start, Vector3 axis, float diameter, float length) { Teardrop = false, TeardropAngle = 50 }
+- new BoltHole(Vector3 start, Vector3 axis, float diameter, float length) { Teardrop = false, TeardropAngle = 50, Past = 0 }
   A round hole to subtract. It cuts a little past both ends. Give length the full thickness that it goes through.
   Teardrop gives a hole on its side a pointed top, which prints without supports. TeardropAngle is from 40 to 80.
+  Past makes it reach further past both ends. If a face isn't square to the hole, use half the diameter × tan(slant) or more.
   Wall(lib): the wall of the hole.
 - new Boss(Vector3 foot, Vector3 axis, float diameter, float height) { Hole = 0, Root = 1 }
-  A round post. Hole is the diameter of a hole down its middle, which ends at the foot.
+  A round post. Hole is the diameter of a hole down its middle, of at least 3 voxels, which ends at the foot.
   End(lib): its flat end. Side(lib): its round outside.
 - new Rib(Vector3 corner, Vector3 first, Vector3 second, float thickness) { Root = 1 }
   A triangle between two square faces. first and second go from the corner to its two ends, and corner is in the middle of
@@ -38,7 +39,7 @@ Root is how far a block reaches into the parts it stands on, so that they join. 
 
 Regions are named places on the part, which loads, supports and limits in requirements.yaml refer to:
 
-  public Regions Regions { get; } = new();
+  public Regions Regions { get; } = new();              // in the class, exactly like this, or the marks are lost
   ...
   Regions.Mark("bolt_holes", hole.Wall(lib));           // in Build. The same name again adds to it.
   Regions.Mark("load_face", plate.Face(lib, Vector3.UnitZ));

@@ -912,12 +912,14 @@ function nextAfterFailure(result: BuildFailed, saved: ParameterValues, overrides
     if (result.codes.includes("PATINA006"))
       return ['Next: use only what a model may use, which read_docs "template" lists. Then build again.'];
     if (result.codes.length && result.codes.every((code) => code.startsWith("PATINA")))
-      return ['Next: follow the rules for IDesign, [MaxSize] and [Param] in read_docs "template", then build again.'];
+      return [
+        'Next: follow the rules for IDesign, [MaxSize], [Param] and Regions in read_docs "template", then build again.',
+      ];
     return ["Next: fix these lines with write_model, using read_docs to find the real PicoGK names, then build again."];
   }
   if (result.kind === "missing_region")
     return [
-      "Next: mark each of these places in Build with Regions.Mark, as read_docs \"blocks\" shows, then build again. If the part can't have one, propose a change to the requirements. Don't mark some other place to get past this.",
+      "Next: correct the marks in Build as the message says, using the faces that building blocks give, as read_docs \"blocks\" shows, then build again. If the part can't have a region that requirements.yaml names, propose a change to the requirements. Don't mark some other place to get past this.",
     ];
   if (result.kind === "invalid_parameter") {
     const blamed = blamedSavedValues(result.message, saved, overrides);

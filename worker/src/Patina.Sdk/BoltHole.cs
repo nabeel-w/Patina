@@ -5,7 +5,7 @@ namespace Patina.Sdk;
 
 /// <summary>
 /// A round hole that goes right through, to subtract from a part with BoolSubtract. It reaches two voxels past both ends, so
-/// that no skin is left over them. The diameter needs at least 3 voxels, and 8 for the through_holes check.
+/// that no skin is left over them. That is enough for faces square to the hole. For others, set <see cref="Past"/>. The diameter needs at least 3 voxels, and 8 for the through_holes check.
 /// </summary>
 /// <param name="start">Centre of the hole where it enters the part, in mm.</param>
 /// <param name="axis">The direction it goes in. Any length.</param>
@@ -26,6 +26,12 @@ public sealed class BoltHole(Vector3 start, Vector3 axis, float diameter, float 
     /// use at least 50.
     /// </summary>
     public float TeardropAngle { get; init; } = 50;
+
+    /// <summary>
+    /// How much further the hole reaches past both ends, in mm. A face that isn't square to the hole needs at least half the
+    /// diameter times the tangent of its slant: half the diameter at 45°. A teardrop needs more, for its point.
+    /// </summary>
+    public float Past { get; init; }
 
     /// <summary>Builds the shape to subtract.</summary>
     public Voxels Build(Library lib)
@@ -49,7 +55,7 @@ public sealed class BoltHole(Vector3 start, Vector3 axis, float diameter, float 
     private float Ends(Vector3 p, Vector3 along)
     {
         var at = Vector3.Dot(p - start, along);
-        return MathF.Max(-at, at - length);
+        return MathF.Max(-Past - at, at - length - Past);
     }
 
     /// <summary>The distance to the wall of an endless hole.</summary>
@@ -71,7 +77,7 @@ public sealed class BoltHole(Vector3 start, Vector3 axis, float diameter, float 
     private static Vector3 Up(Vector3 along) => Vector3.Normalize(Vector3.UnitZ - (along * along.Z));
 
     private (Vector3 Min, Vector3 Max) Around(Vector3 along, float beyond) => Solid.Around(
-        beyond + (Teardrop ? Radius / MathF.Cos(TeardropAngle * MathF.PI / 180) : Radius), start, start + (along * length));
+        beyond + (Teardrop ? Radius / MathF.Cos(TeardropAngle * MathF.PI / 180) : Radius), start - (along * Past), start + (along * (length + Past)));
 
     private Vector3 EnsureValid(Library lib)
     {
@@ -79,6 +85,7 @@ public sealed class BoltHole(Vector3 start, Vector3 axis, float diameter, float 
         var along = Solid.Direction(axis, "A bolt hole");
         Solid.Need(Solid.IsFinite(start) && float.IsFinite(diameter) && float.IsFinite(length) && length > 0,
             "A bolt hole needs a start, and a diameter and length above 0 mm.");
+        Solid.Need(Past >= 0 && float.IsFinite(Past), "Past must be 0 mm or more.");
         var least = Solid.LeastVoxelsAcross * lib.fVoxelSize;
         Solid.Need(diameter >= least * 0.9999f, $"A bolt hole needs to be at least {least:0.##} mm wide with {lib.fVoxelSize:0.###} mm voxels, not {diameter:0.##} mm. Make it wider, or use smaller voxels.");
         Solid.Need(!Teardrop || TeardropAngle is >= 40 and <= 80, "The angle of a teardrop must be from 40° to 80°. For an overhang limit of 45°, use at least 50°.");

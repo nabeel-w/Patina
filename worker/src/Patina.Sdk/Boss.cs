@@ -11,7 +11,7 @@ namespace Patina.Sdk;
 public sealed class Boss(Vector3 foot, Vector3 axis, float diameter, float height)
 {
     /// <summary>
-    /// Diameter of the hole, in mm. 0 for none. It ends at the foot. For a hole through the part as well, subtract a
+    /// Diameter of the hole, in mm, of at least 3 voxels. 0 for none. It ends at the foot. For a hole through the part as well, subtract a
     /// <see cref="BoltHole"/> after joining the two.
     /// </summary>
     public float Hole { get; init; }
@@ -71,6 +71,8 @@ public sealed class Boss(Vector3 foot, Vector3 axis, float diameter, float heigh
         Solid.Need(Solid.IsFinite(foot) && float.IsFinite(diameter) && float.IsFinite(height) && height > 0 && Hole >= 0 && Root >= 0 && float.IsFinite(Root),
             "A boss needs a foot, a diameter and height above 0 mm, and a hole and root of 0 mm or more.");
         Solid.NeedThickness(lib, Hole > 0 ? (diameter - Hole) / 2 : diameter, Hole > 0 ? "The wall of a boss" : "A boss");
+        if (Hole > 0)
+            Solid.NeedThickness(lib, Hole, "The hole in a boss");
         Solid.NeedThickness(lib, height, "The height of a boss");
         return along;
     }

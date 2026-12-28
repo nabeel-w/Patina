@@ -9,7 +9,7 @@ namespace Patina.Sdk;
 /// </summary>
 /// <param name="min">Lowest corner of the box, in mm.</param>
 /// <param name="max">Highest corner of the box, in mm.</param>
-/// <param name="cell">Width of a cell along x and y, in mm. The real width can be up to a third smaller or half larger. Its height follows from the angle.</param>
+/// <param name="cell">Width of a cell along x and y, in mm. The real width can be up to half smaller or larger. Its height follows from the angle.</param>
 /// <param name="beam">Diameter of the beams, in mm. At least 3 voxels and at most 0.35 of a cell's real width.</param>
 public sealed class BeamLattice(Vector3 min, Vector3 max, float cell, float beam)
 {

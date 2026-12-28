@@ -119,6 +119,32 @@ public sealed class RegionTests
         Assert.Contains(message, error.Message);
     }
 
+    [Fact]
+    public async Task Regions_that_are_new_each_time_are_an_error()
+    {
+        await using var worker = await WorkerProcess.Start();
+
+        var error = await worker.FailToBuild(Plate(Marks).Replace("Regions { get; } = new();", "Regions => new();"));
+
+        Assert.Equal(FailureKind.ModelError, error.Data!.Kind);
+        Assert.Contains("what was marked is lost", error.Message);
+    }
+
+    /// <summary>The limits of each parameter, two at a time where they affect each other.</summary>
+    [Theory]
+    [InlineData(3, 3, 8, 1.5)]
+    [InlineData(10, 8, 8, 2.8)]
+    [InlineData(5, 4.5, 20, 1.5)]
+    [InlineData(5, 4.5, 20, 2.8)]
+    public async Task The_example_bracket_builds_at_every_limit_of_its_parameters(double plate, double hole, double cell, double wall)
+    {
+        await using var worker = await WorkerProcess.Start();
+
+        var result = await worker.Build(Models.Bracket, 0.5, ("Plate", plate), ("Hole", hole), ("Cell", cell), ("Wall", wall));
+
+        Assert.Equal(2, result.Regions.Count);
+    }
+
     /// <summary>A model that writes the file itself, past every rule in Regions.</summary>
     [Theory]
     [InlineData("System.IO.File.WriteAllText(\"regions.vdb\", \"not voxels\");", "can't be read")]

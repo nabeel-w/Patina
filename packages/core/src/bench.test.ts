@@ -229,6 +229,8 @@ describe("Patina's judgement", () => {
       kind: "not_built",
       message: "No.",
     });
+    // The problem's requirements name regions, and marking them is the agent's work.
+    expect((await judge("missing_region")(shelf, path, join(folder, "d"), signal())).kind).toBe("not_built");
     await expect(judge("sandbox_unavailable")(shelf, path, join(folder, "b"), signal())).rejects.toThrow("No.");
     const user = new AbortController();
     user.abort();

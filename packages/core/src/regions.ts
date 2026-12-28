@@ -10,6 +10,9 @@ const place = (region: Region) =>
     .map((at) => at.toFixed(1).replace(/^-0\.0$/, "0.0"))
     .join(", ")})`;
 
+const size = ({ bounds: { min, max } }: Region) =>
+  [max.x - min.x, max.y - min.y, max.z - min.z].map((length) => length.toFixed(1)).join(" × ");
+
 /** One line for each region, with its area and the middle of the box around it. */
 export const describeRegions = (regions: Region[]): string[] =>
   regions.map((it) => `${it.name}: ${area(it)} around ${place(it)}`);
@@ -32,5 +35,7 @@ export function describeRegionChange({ name, from, to }: RegionChange): string {
     parts.push(`${area(from)} → ${area(to)} (${percent >= 0 ? "+" : ""}${percent.toFixed(1)}%)`);
   }
   if (place(from) !== place(to)) parts.push(`moved from ${place(from)} to ${place(to)}`);
+  // Two holes that move apart keep their area and their middle.
+  if (size(from) !== size(to)) parts.push(`now spreads over ${size(to)} mm instead of ${size(from)} mm`);
   return `${name}: ${parts.join(", ") || `${area(to)}, same`}`;
 }

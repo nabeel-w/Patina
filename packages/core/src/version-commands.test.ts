@@ -87,6 +87,10 @@ test("shows how each region changed", () => {
     "Region        new: not marked → 3.0 mm²",
   ]);
   expect(show([], [])).toEqual([]);
+  const apart = { ...region("bolt_holes", 70), bounds: { min: { x: -5, y: 0, z: 5 }, max: { x: 15, y: 10, z: 5 } } };
+  expect(show([region("bolt_holes", 70)], [apart])).toEqual([
+    "Region        bolt_holes: now spreads over 20.0 × 10.0 × 0.0 mm instead of 10.0 × 10.0 × 0.0 mm",
+  ]);
   // Saved before Patina measured regions.
   expect(show(undefined, [region("rim", 5)])).toEqual([
     "Regions       not known, because one of these was saved before Patina measured them",

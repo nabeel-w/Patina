@@ -74,6 +74,10 @@ public class BuildTests
     [InlineData("[MaxSize(1, 1, 1)] class A : IDesign { [Param(\"X\", Min = 5)] public float X = 1; public Voxels Build(Library l) => null; }", "PATINA004", "outside")]
     [InlineData("[MaxSize(1, 1, 1)] class A : IDesign { [Param(\"X\")] float X = 1; public Voxels Build(Library l) => null; }", "PATINA004", "public")]
     [InlineData("class A : IDesign { public Voxels Build(Library l) => null; }", "PATINA005", "[MaxSize(60, 40, 60)]")]
+    [InlineData("[MaxSize(1, 1, 1)] class A : IDesign { public Regions Regions = new(); public Voxels Build(Library l) => null; }", "PATINA007", "public Regions Regions { get; } = new();")]
+    [InlineData("[MaxSize(1, 1, 1)] class A : IDesign { Regions Regions { get; } = new(); public Voxels Build(Library l) => null; }", "PATINA007", "can't see these regions")]
+    [InlineData("[MaxSize(1, 1, 1)] class A : IDesign { public Regions Places { get; } = new(); public Voxels Build(Library l) => null; }", "PATINA007", "can't see these regions")]
+    [InlineData("[MaxSize(1, 1, 1)] class A : IDesign { public Voxels Build(Library l) { var it = new Regions(); return null; } }", "PATINA007", "can't see these regions")]
     [InlineData("[MaxSize(10, 0, 10)] class A : IDesign { public Voxels Build(Library l) => null; }", "PATINA005", "largest box")]
     public void Models_that_break_the_rules_are_explained(string source, string code, string expected)
     {

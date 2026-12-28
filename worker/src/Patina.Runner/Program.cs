@@ -46,7 +46,10 @@ try
     if (part.fVoxelSize != library.fVoxelSize)
         throw new InvalidOperationException("Build must use the Library it is given, not create its own.");
     part.SaveToVdbFile(job.VdbPath);
-    design.Regions?.Save(library, job.RegionsPath);
+    var regions = design.Regions;
+    if (!ReferenceEquals(regions, design.Regions))
+        throw new InvalidOperationException("Regions gives a new object each time, so what was marked is lost. Write it as \"public Regions Regions { get; } = new();\".");
+    regions?.Save(library, job.RegionsPath);
     return 0;
 }
 catch (Exception error)

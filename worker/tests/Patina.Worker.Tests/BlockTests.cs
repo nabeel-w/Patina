@@ -81,6 +81,21 @@ public sealed class BlockTests : IDisposable
             new Known("wall", Math.PI * 4.5 * 5, 2 * Math.PI * 4.5, hole.Wall));
     }
 
+    // At 45° through a 5 mm plate, a hole is 5 √2 long, and so is its wall on average. It needs 3 mm more at each end.
+    [Fact]
+    public void A_slanted_bolt_hole_leaves_nothing_behind_if_it_reaches_past_the_faces()
+    {
+        var plate = new Plate(At, At + new Vector3(40, 20, 5));
+        var hole = new BoltHole(At + new Vector3(15, 10, 0), new(1, 0, 1), 6, 5 * MathF.Sqrt(2)) { Past = 3 };
+        using var part = Open(0.125f, lib => Cut(lib, plate, hole), new Known("wall", 0, 0, hole.Wall));
+
+        var expected = 4000 - (Math.PI * 9 * 5 * Math.Sqrt(2));
+        Assert.InRange(part.Measure().VolumeMm3, expected * 0.998, expected * 1.0005);
+        Assert.Single(part.FindPieces());
+        var wall = Math.PI * 6 * 5 * Math.Sqrt(2);
+        Assert.InRange(Assert.Single(part.FindRegions(Regions)).AreaMm2, wall * 0.97, wall * 1.03);
+    }
+
     // Two sides at 50° touch the circle 50° to each side of its top: 2 × 50° less circle, and a kite with sides of r and r tan 50°.
     [Theory]
     [MemberData(nameof(VoxelSizes))]
@@ -288,25 +303,27 @@ public sealed class BlockTests : IDisposable
     public static TheoryData<string, Func<Library, Voxels>, string> Refused => new()
     {
         { "corners swapped", lib => new Plate(new(10, 0, 0), new(0, 10, 5)).Build(lib), "lowest corner first" },
-        { "thin plate", lib => new Plate(Vector3.Zero, new(10, 10, 1.4f)).Build(lib), "at least 1.5 mm thick" },
+        { "thin plate", lib => new Plate(Vector3.Zero, new(10, 10, 1.4f)).Build(lib), "at least 1.5 mm across" },
         { "corner radius", lib => new Plate(Vector3.Zero, new(10, 20, 5)) { CornerRadius = 5.1f }.Build(lib), "from 0 to 5 mm" },
         { "no such face", lib => new Plate(Vector3.Zero, new(10, 20, 5)).Face(lib, new(1, 1, 0)), "along one axis" },
         { "no face", lib => new Plate(Vector3.Zero, new(10, 20, 5)).Face(lib, Vector3.Zero), "along one axis" },
         { "narrow hole", lib => new BoltHole(Vector3.Zero, Z, 1.4f, 5).Build(lib), "at least 1.5 mm wide" },
+        { "hole that stops short", lib => new BoltHole(Vector3.Zero, Z, 4, 5) { Past = -1 }.Build(lib), "Past must be 0 mm or more" },
         { "hole without length", lib => new BoltHole(Vector3.Zero, Z, 4, 0).Build(lib), "length above 0 mm" },
         { "hole without direction", lib => new BoltHole(Vector3.Zero, Vector3.Zero, 4, 5).Build(lib), "needs a direction" },
         { "upright teardrop", lib => new BoltHole(Vector3.Zero, Z, 4, 5) { Teardrop = true }.Build(lib), "away from upright" },
         { "flat teardrop", lib => new BoltHole(Vector3.Zero, X, 4, 5) { Teardrop = true, TeardropAngle = 39 }.Wall(lib), "from 40° to 80°" },
-        { "thin boss", lib => new Boss(Vector3.Zero, Z, 1.4f, 5).Build(lib), "at least 1.5 mm thick" },
+        { "thin boss", lib => new Boss(Vector3.Zero, Z, 1.4f, 5).Build(lib), "at least 1.5 mm across" },
         { "thin wall of a boss", lib => new Boss(Vector3.Zero, Z, 6, 5) { Hole = 3.2f }.Build(lib), "wall of a boss" },
+        { "tiny hole in a boss", lib => new Boss(Vector3.Zero, Z, 6, 5) { Hole = 0.4f }.Build(lib), "hole in a boss" },
         { "low boss", lib => new Boss(Vector3.Zero, Z, 6, 1.4f).End(lib), "height of a boss" },
-        { "thin rib", lib => new Rib(Vector3.Zero, new(10, 0, 0), new(0, 0, 10), 1.4f).Build(lib), "at least 1.5 mm thick" },
+        { "thin rib", lib => new Rib(Vector3.Zero, new(10, 0, 0), new(0, 0, 10), 1.4f).Build(lib), "at least 1.5 mm across" },
         { "slanted rib", lib => new Rib(Vector3.Zero, new(10, 0, 0), new(5, 0, 10), 3).Build(lib), "square to each other" },
         { "small fillet", lib => new Fillet(Vector3.Zero, new(0, 10, 0), X, Z, 1.4f).Build(lib), "radius of a fillet" },
         { "slanted fillet", lib => new Fillet(Vector3.Zero, new(0, 10, 0), X, new(0, 1, 1), 3).Build(lib), "square to each other" },
-        { "thin gyroid", lib => new GyroidInfill(10, 1.4f).Fill(Voxels.voxSphere(lib, Vector3.Zero, 5)), "at least 1.5 mm thick" },
+        { "thin gyroid", lib => new GyroidInfill(10, 1.4f).Fill(Voxels.voxSphere(lib, Vector3.Zero, 5)), "at least 1.5 mm across" },
         { "closed gyroid", lib => new GyroidInfill(10, 3.6f).Fill(Voxels.voxSphere(lib, Vector3.Zero, 5)), "at most 3.5 mm" },
-        { "thin beams", lib => new BeamLattice(Vector3.Zero, new(20), 10, 1.4f).Build(lib), "at least 1.5 mm thick" },
+        { "thin beams", lib => new BeamLattice(Vector3.Zero, new(20), 10, 1.4f).Build(lib), "at least 1.5 mm across" },
         { "thick beams", lib => new BeamLattice(Vector3.Zero, new(20), 10, 3.6f).Build(lib), "at most 3.5 mm" },
         { "low lattice", lib => new BeamLattice(Vector3.Zero, new(20, 20, 16), 10, 2).Build(lib), "16.85 mm high" },
         { "narrow lattice", lib => new BeamLattice(Vector3.Zero, new(20, 4, 30), 10, 2).Build(lib), "too small for one 10 mm cell" },

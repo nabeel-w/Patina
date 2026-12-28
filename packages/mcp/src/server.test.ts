@@ -894,7 +894,7 @@ describe("build", () => {
       codes: ["PATINA005"],
     });
     const { text } = await call("build");
-    expect(text).toContain("Next: follow the rules for IDesign, [MaxSize] and [Param]");
+    expect(text).toContain("Next: follow the rules for IDesign, [MaxSize], [Param] and Regions");
   });
 
   test("gives the usual advice for a bad value when params.json is empty", async () => {
@@ -1066,7 +1066,7 @@ describe("blocks and regions", () => {
     core.next = async () => ({ ok: false, message: "The model doesn't mark it.", kind: "missing_region", codes: [] });
     const { text, isError } = await call("build");
     expect(isError).toBe(true);
-    expect(text).toContain("mark each of these places in Build with Regions.Mark");
+    expect(text).toContain("correct the marks in Build as the message says");
     expect(text).toContain("Don't mark some other place");
   });
 });

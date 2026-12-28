@@ -73,7 +73,7 @@ internal static class Solid
     {
         var least = LeastVoxelsAcross * lib.fVoxelSize;
         // Sizes are often worked out, so 1.5 can arrive as 1.4999999.
-        Need(mm >= least * 0.9999f, $"{what} needs to be at least {least:0.##} mm thick with {lib.fVoxelSize:0.###} mm voxels, not {mm:0.##} mm. Make it thicker, or use smaller voxels.");
+        Need(mm >= least * 0.9999f, $"{what} needs to be at least {least:0.##} mm across with {lib.fVoxelSize:0.###} mm voxels, not {mm:0.##} mm. Make it larger, or use smaller voxels.");
     }
 
     public static bool IsFinite(Vector3 it) => float.IsFinite(it.X) && float.IsFinite(it.Y) && float.IsFinite(it.Z);

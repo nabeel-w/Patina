@@ -8,8 +8,10 @@ public sealed class Bracket : IDesign
 {
     [Param("Plate thickness", Unit = "mm", Min = 3, Max = 10)] public float Plate = 5f;
     [Param("Screw hole", Unit = "mm", Min = 3, Max = 8)] public float Hole = 4.5f;
-    [Param("Gyroid cell", Unit = "mm", Min = 5, Max = 20)] public float Cell = 10f;
-    [Param("Gyroid wall", Unit = "mm", Min = 1, Max = 4)] public float Wall = 1.6f;
+    [Param("Gyroid cell", Unit = "mm", Min = 8, Max = 20)] public float Cell = 10f;
+    [Param("Gyroid wall", Unit = "mm", Min = 1.5, Max = 2.8)] public float Wall = 1.6f;
+
+    // Every value above works with 0.5 mm voxels. A gyroid needs walls of 3 voxels, and of at most 0.35 of a cell.
 
     // The names that requirements.yaml uses for loads and supports.
     public Regions Regions { get; } = new();
