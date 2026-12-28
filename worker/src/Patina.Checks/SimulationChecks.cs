@@ -104,8 +104,8 @@ public sealed record StressField(float[] VonMisesMPa, bool[] Unsure, double High
 public sealed record PeakStress(TwoSizes MPa, double UnreadShare, Vector3? CornerMm = null, Vector3? SupportMm = null);
 
 /// <summary>
-/// The checks that need a simulation. Their results are always inconclusive for now, whatever the numbers say: nothing has
-/// shown yet how far off they can be. See issues #46 and #47.
+/// The checks that need a simulation. Their results are always inconclusive for now, whatever the numbers say: which of
+/// them may pass isn't decided yet. docs/simulation.md shows how far off they can be.
 /// </summary>
 public static class SimulationChecks
 {
@@ -132,7 +132,7 @@ public static class SimulationChecks
     public const double MostUnread = 0.01;
 
     private const string NotTrusted =
-        " Patina can't say yet whether that is enough, because it hasn't yet shown how far off its simulation can be. Don't rely on this number.";
+        " Patina can't say yet whether that is enough, because its simulation is still being tested. Don't rely on this number.";
 
     public static double WallsToFind(double voxelSizeMm) => (LeastVoxelsAcross - WallErrorVoxels) * voxelSizeMm;
 
@@ -222,7 +222,7 @@ public static class SimulationChecks
     private static string? Doubt(TwoSizes found) =>
         double.IsFinite(found.Fine + (found.Coarse ?? 0) + found.Difference) && Math.Min(found.Fine, found.Coarse ?? 0) >= 0 ? null : "The simulation gave no usable number. Build the part again.";
 
-    private const string NotYet = " Even then the result stays inconclusive for now, because Patina hasn't yet shown how far off its simulation can be. Don't rely on this number.";
+    private const string NotYet = " Even then the result stays inconclusive for now, because Patina's simulation is still being tested. Don't rely on this number.";
 
     // What to do is said for the corner first: with smaller voxels alone, its stress would only grow.
     private static string Why(SimulatedLoad on, PeakStress peak) =>
