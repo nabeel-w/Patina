@@ -32,7 +32,7 @@ bun run setup   # installs .NET, Rust and packages inside this folder
 bun run test
 ```
 
-Everything goes into `.tools`, so deleting the folder removes it all. Every pull request runs setup, checks, tests and a build on macOS ARM64, Windows x64 and Linux x64.
+Everything goes into `.tools`, so deleting the folder removes it all. Every pull request runs setup, checks, tests and a build on macOS ARM64, Windows x64 and Linux x64. The tests are split into parts that run at the same time on separate computers. To run one of them yourself, name it, as in `bun run test code`. [`scripts/dev.ts`](scripts/dev.ts) lists them.
 
 ## Making a change
 

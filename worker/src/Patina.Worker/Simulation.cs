@@ -40,6 +40,8 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
     private (VoxelGrid Fine, VoxelGrid Coarse, Vector3 OriginMm)? _solid;
     private SharpPlaces? _sharp;
     private IReadOnlyList<SurfaceRegion>? _regions;
+    private IReadOnlyList<RegionSurface>? _marked;
+    private readonly Dictionary<string, SurfacePatch[]> _whole = [];
     private IReadOnlyList<SurfacePatch>? _surface;
     private (string? Why, bool IsKnown) _tooFine;
     private readonly Dictionary<string, StressField> _fields = new(StringComparer.Ordinal);
@@ -76,9 +78,19 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
     public SurfaceRegion Region(string name) => Regions.FirstOrDefault(it => it.Name == name)
         ?? throw new SolverException($"The model doesn't mark the region {name}.");
 
-    private IReadOnlyList<SurfaceRegion> Regions => _regions ??= regionsPath is null
-        ? []
-        : [.. part.FindRegionSurfaces(regionsPath).Select(region => new SurfaceRegion(region.Name, Patches(region.Patches), region.RimMm))];
+    private IReadOnlyList<SurfaceRegion> Regions => _regions ??= [.. Marked.Select(it => new SurfaceRegion(it.Name, Patches(it.Patches)))];
+
+    private IReadOnlyList<RegionSurface> Marked => _marked ??= regionsPath is null ? [] : part.FindRegionSurfaces(regionsPath);
+
+    /// <summary>The regions, with the whole face for the one that a pressure pushes on. Finding that takes a while on a large part.</summary>
+    private IEnumerable<SurfaceRegion> WithWhole(string name) => Regions.Zip(Marked, (region, marked) =>
+    {
+        if (region.Name != name)
+            return region;
+        if (!_whole.TryGetValue(name, out var whole))
+            _whole[name] = whole = [.. region.Patches.Zip(part.FindWholeAreas(marked, new Triangles(Surface), Deadline), (it, area) => it with { AreaMm2 = area })];
+        return region with { Whole = whole };
+    });
 
     /// <summary>Where a stress could keep growing with smaller voxels, for any load.</summary>
     public SharpPlaces Sharp(Requirements requirements) => _sharp ??= new SharpPlaces(
@@ -175,7 +187,7 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
         if (on is null)
             (on, _, originMm) = _solid ??= FindSolid(Deadline);
         return LoadCase.Create(
-            on, originMm, material, Regions,
+            on, originMm, material, load.PressureMpa is null ? Regions : [.. WithWhole(load.Region)],
             [.. (requirements.Supports ?? []).Select(support => new RegionSupport(
                 support.Region, support.Fixed.Contains(Axis.X), support.Fixed.Contains(Axis.Y), support.Fixed.Contains(Axis.Z)))],
             new RegionLoad(load.Name, load.Region, force, load.PressureMpa));
@@ -193,4 +205,13 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
 
     private static SurfacePatch[] Patches(IReadOnlyList<(Vector3 MiddleMm, Vector3 AreaMm2)> found) =>
         [.. found.Select(it => new SurfacePatch(it.MiddleMm, it.AreaMm2))];
+
+    /// <summary>The surface again as the geometry code knows it, without a copy.</summary>
+    private sealed class Triangles(IReadOnlyList<SurfacePatch> patches) : IReadOnlyList<(Vector3 MiddleMm, Vector3 AreaMm2)>
+    {
+        public int Count => patches.Count;
+        public (Vector3 MiddleMm, Vector3 AreaMm2) this[int index] => (patches[index].MiddleMm, patches[index].AreaMm2);
+        public IEnumerator<(Vector3 MiddleMm, Vector3 AreaMm2)> GetEnumerator() => patches.Select(it => (it.MiddleMm, it.AreaMm2)).GetEnumerator();
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
 }

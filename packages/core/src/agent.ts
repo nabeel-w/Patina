@@ -1,6 +1,7 @@
 // "patina agent" (#36). Starts an agent the user has installed, over the Agent Client Protocol, with Patina's tools.
 // The agent handles its own login, and Patina passes every permission request to the user.
 import { statSync } from "node:fs";
+import { constants } from "node:os";
 import { resolve } from "node:path";
 import { createInterface, type Interface } from "node:readline/promises";
 import { parseArgs } from "node:util";
@@ -63,6 +64,9 @@ export function beforeYouStart(agent: FoundAgent, project: string): string {
     "- Patina runs the models the agent writes in a sandbox, with no network and no access to your files.",
     `- ${agent.name}'s own tools, such as its shell and file editing, are NOT in that sandbox. They follow`,
     `  ${agent.name}'s own permissions. When it asks Patina, you choose, so read what it wants to run first.`,
+    ...(agent.askFirstMode
+      ? [`- Patina sets ${agent.name} to its "${agent.askFirstMode}" mode, so that it asks before it changes a file.`]
+      : []),
     `- ${agent.name} handles your login and your plan's usage. Patina never sees either.`,
     "",
     "Describe the part you need. Ctrl-C stops the agent's current turn, and Ctrl-D or /exit ends the conversation.",
@@ -211,6 +215,9 @@ const STOPPED = {
   cancelled: "stopped",
 } as const;
 
+/** What ends Patina from outside. In a terminal, Ctrl-C doesn't come this way. */
+const SIGNALS = ["SIGTERM", "SIGHUP", "SIGINT"] as const;
+
 export type AgentDeps = {
   find: () => FoundAgent[];
   talk: typeof talk;
@@ -245,6 +252,16 @@ export async function runAgentCommand(args: string[], deps: AgentDeps = terminal
   deps.write(`${beforeYouStart(agent, project)}\n`);
   const lines = deps.open();
   const ending = new AbortController();
+  // Ended from outside, or its window was closed. The agent is another process, so without this it could carry on alone.
+  let endedBy: (typeof SIGNALS)[number] | undefined;
+  const endFrom = (signal: (typeof SIGNALS)[number]) => {
+    endedBy ??= signal;
+    ending.abort();
+  };
+  for (const signal of SIGNALS) process.on(signal, endFrom);
+  // A closed window can't be written to, and that mustn't stop the wait for the agent to exit.
+  const ignore = () => {};
+  process.stdout.on("error", ignore);
   let result: Talked;
   try {
     result = await deps.talk({
@@ -256,7 +273,11 @@ export async function runAgentCommand(args: string[], deps: AgentDeps = terminal
     });
   } finally {
     lines.close();
+    for (const signal of SIGNALS) process.off(signal, endFrom);
+    process.stdout.off("error", ignore);
   }
+  // As a shell reports a program that a signal ended.
+  if (endedBy) return 128 + constants.signals[endedBy];
   if (result.ok) return 0;
   console.error(printable(result.message));
   return 1;

@@ -52,7 +52,7 @@ The desktop interface has no API routes or server actions, because Tauri can't r
 ```sh
 bun run setup     # install .NET, Rust and packages into .tools
 bun run check     # formatting, lint, types, changelog and links
-bun run test      # every test
+bun run test      # every test. "bun run test code" runs one part: scripts/dev.ts lists them
 bun run build     # release builds
 bun run format    # fix formatting
 bun run package   # worker, .NET and sandbox launcher in dist/. Needs "bun run build" first

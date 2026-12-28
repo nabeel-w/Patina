@@ -41,9 +41,11 @@ public static class LoadCase
         }
 
         var region = RegionPlaces.Find(regions, load.Region);
+        if (load.PressureMPa is not null)
+            region = region.WithEdges;
         var placed = RegionPlaces.Place(part, originMm, region, $"load \"{load.Name}\"");
         var area = placed.Sum(it => it.Area);
-        var pressure = (load.PressureMPa ?? 0) * region.WithRim(part);
+        var pressure = load.PressureMPa ?? 0;
         // What small features lost is spread over the rest, so that the total stays what was asked for.
         var lost = pressure * (Total(region.Patches) - Total(placed.Select(it => it.Patch)));
         var forces = new Dictionary<Node, Vector3d>();

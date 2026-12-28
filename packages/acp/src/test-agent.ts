@@ -2,10 +2,12 @@
 /**
  * A stand-in for an ACP agent, for tests only. What it does depends on the message it gets:
  * "servers" sends back what Patina offered it, "ask" asks for permission, "ask late" says what the
- * step would do only just after asking, as OpenCode does, "ask silent" never says, "wait" runs until it is cancelled,
+ * step would do only just after asking, as OpenCode does, "ask silent" never says, "ask tool" asks as Codex does for an MCP tool, "wait" runs until it is cancelled,
  * "fail" fails that turn, "fail with details" says why apart from the message, "crash" exits, "tools" reports a tool call and a plan, and "patina" calls Patina's tools over MCP.
  * With "--design" it takes any message as a request, asks to run a shell command, and writes and checks a model.
- * Anything else is echoed. "--auth" makes it ask for a sign-in, and "--protocol N" sets its ACP version.
+ * Anything else is echoed. "--modes a,b" offers those session modes, starting in the first, and "--stuck" makes it refuse
+ * to change it. "--auth" makes it ask for a sign-in, and "--protocol N" sets its ACP version.
+ * "--stubborn" makes it ignore a polite stop and the end of its input, and "pid" says which process it is.
  */
 import { agent, methods, ndJsonStream, RequestError } from "@agentclientprotocol/sdk";
 import { Client } from "@modelcontextprotocol/client";
@@ -14,8 +16,14 @@ import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 const flags = process.argv.slice(2);
 const protocol = flags.includes("--protocol") ? Number(flags[flags.indexOf("--protocol") + 1]) : undefined;
 
+if (flags.includes("--stubborn")) {
+  process.on("SIGTERM", () => {}).on("SIGHUP", () => {});
+  setInterval(() => {}, 1000);
+}
+
 type Server = { name: string; command: string; args: string[] };
-let offered: { capabilities?: unknown; servers?: Server[] } = {};
+let offered: { capabilities?: unknown; servers?: Server[]; mode?: string } = {};
+const modes = flags.includes("--modes") ? (flags[flags.indexOf("--modes") + 1] ?? "").split(",") : [];
 const waiting = new Map<string, () => void>();
 
 const app = agent({ name: "test-agent" })
@@ -26,7 +34,16 @@ const app = agent({ name: "test-agent" })
   .onRequest(methods.agent.session.new, ({ params }) => {
     if (flags.includes("--auth")) throw RequestError.authRequired();
     offered = { ...offered, servers: params.mcpServers as Server[] };
-    return { sessionId: "session-1" };
+    const [currentModeId] = modes;
+    if (!currentModeId) return { sessionId: "session-1" };
+    offered.mode = currentModeId;
+    const availableModes = modes.map((id) => ({ id, name: id }));
+    return { sessionId: "session-1", modes: { currentModeId, availableModes } };
+  })
+  .onRequest(methods.agent.session.setMode, ({ params }) => {
+    if (flags.includes("--stuck")) throw new RequestError(-32603, "The mode is locked.");
+    offered.mode = params.modeId;
+    return {};
   })
   .onNotification(methods.agent.session.cancel, ({ params }) => waiting.get(params.sessionId)?.())
   .onRequest(methods.agent.session.prompt, async ({ params, client }) => {
@@ -95,6 +112,24 @@ const app = agent({ name: "test-agent" })
       await update({ sessionUpdate: "tool_call_update", status: "in_progress", rawInput });
       const { outcome } = await asking;
       await say(outcome.outcome === "selected" ? `chose ${outcome.optionId}` : "chose nothing");
+    } else if (text === "ask tool") {
+      await client.notify(methods.client.session.update, {
+        sessionId: params.sessionId,
+        update: {
+          sessionUpdate: "tool_call",
+          toolCallId: "call-3",
+          title: "patina: write_model",
+          kind: "execute",
+          status: "in_progress",
+          rawInput: { server: "patina", tool: "write_model", arguments: { file: "Part.cs" } },
+        },
+      });
+      const { outcome } = await client.request(methods.client.session.requestPermission, {
+        sessionId: params.sessionId,
+        toolCall: { toolCallId: "call-3", kind: "execute", status: "pending" },
+        options: [{ optionId: "yes", name: "Allow", kind: "allow_once" }],
+      });
+      await say(outcome.outcome === "selected" ? `chose ${outcome.optionId}` : "chose nothing");
     } else if (text === "fail") {
       throw new Error("The model is overloaded.");
     } else if (text === "fail with details") {
@@ -103,6 +138,8 @@ const app = agent({ name: "test-agent" })
       await say("waiting");
       await new Promise<void>((resolve) => waiting.set(params.sessionId, resolve));
       return { stopReason: "cancelled" };
+    } else if (text === "pid") {
+      await say(`pid ${process.pid}.`);
     } else if (text === "crash") {
       console.error("Something went badly wrong.");
       process.exit(3);

@@ -31,6 +31,8 @@ export type Permission = {
   kind?: ToolKind;
   /** What the step would run or change, as the agent describes it. Missing if it doesn't say. */
   input?: string;
+  /** The MCP tool it would call, when the agent names one apart from the title, as Codex does. Missing for a shell command. */
+  tool?: { server: string; name: string };
   options: { id: string; name: string; kind: PermissionOptionKind }[];
 };
 
@@ -49,7 +51,7 @@ export type Conversation = {
 };
 
 export type TalkOptions = {
-  agent: { name: string; path: string; args: string[]; signIn: string };
+  agent: { name: string; path: string; args: string[]; signIn: string; askFirstMode?: string };
   /** The project folder. The agent starts there, and Patina's tools work on it. */
   project: string;
   /** The command that starts Patina's tools, given to the agent as its MCP server. */
@@ -102,12 +104,24 @@ class Steps {
     return now();
   }
 
+  /** The MCP tool that the step calls, if the agent said so. */
+  tool(id: string): Permission["tool"] {
+    return mcpTool(this.#said.get(id)?.rawInput);
+  }
+
   clear() {
     this.#said.clear();
   }
 }
 
 type Step = Pick<RequestPermissionRequest["toolCall"], "rawInput" | "content">;
+
+/** The MCP tool in a step from Codex, whose question about it has no title. A shell command has "command" instead. */
+function mcpTool(rawInput: unknown): Permission["tool"] {
+  if (typeof rawInput !== "object" || rawInput === null || "command" in rawInput) return undefined;
+  const { server, tool } = rawInput as { server?: unknown; tool?: unknown };
+  return typeof server === "string" && typeof tool === "string" ? { server, name: tool } : undefined;
+}
 
 /** What a step would do, as text, from the agent's own description of it. */
 function describeInput(toolCall: Step): string | undefined {
@@ -166,9 +180,11 @@ export async function talk({ agent, project, tools, conversation, signal }: Talk
       const stopped = AbortSignal.any([asked, ...(turn.signal ? [turn.signal] : [])]);
       steps.note(params.toolCall);
       const input = await steps.details(params.toolCall.toolCallId, stopped);
+      const tool = steps.tool(params.toolCall.toolCallId);
       const permission: Permission = {
-        title: params.toolCall.title ?? "An unnamed step",
+        title: params.toolCall.title ?? (tool ? `${tool.server}: ${tool.name}` : "An unnamed step"),
         options,
+        ...(tool ? { tool } : {}),
         ...(kind ? { kind } : {}),
         ...(input ? { input } : {}),
       };
@@ -188,8 +204,12 @@ export async function talk({ agent, project, tools, conversation, signal }: Talk
       const event = describe(update);
       if (event) conversation.show(event);
     });
-  const end = () => running.kill();
-  signal?.addEventListener("abort", end, { once: true });
+  // Ending the conversation doesn't wait for the agent to agree. Below, it gets a moment to exit, and is then forced.
+  const { promise: ended, reject: end } = Promise.withResolvers<never>();
+  ended.catch(() => {});
+  const abort = () => end(new Ended());
+  signal?.addEventListener("abort", abort, { once: true });
+  if (signal?.aborted) abort();
   try {
     const work = app.connectWith(ndJsonStream(input, running.stdout), (agentSide) =>
       converse(agentSide, { agent, project, command, args, conversation, turn, steps }),
@@ -198,7 +218,7 @@ export async function talk({ agent, project, tools, conversation, signal }: Talk
     const exited = running.exited.then(() => {
       throw new AgentExited();
     });
-    return await Promise.race([work, exited]);
+    return await Promise.race([work, exited, ended]);
   } catch (error) {
     if (signal?.aborted) return { ok: true };
     // A closed connection usually means the agent is exiting, so give it a moment to say why.
@@ -212,15 +232,19 @@ export async function talk({ agent, project, tools, conversation, signal }: Talk
       };
     return { ok: false, message: `${agent.name} gave an error: ${message(error)}` };
   } finally {
-    signal?.removeEventListener("abort", end);
+    signal?.removeEventListener("abort", abort);
     running.kill();
     await Promise.race([running.exited, Bun.sleep(2000)]);
-    if (running.exitCode === null) running.kill("SIGKILL");
+    if (running.exitCode === null && running.signalCode === null) {
+      running.kill("SIGKILL");
+      await running.exited;
+    }
     await reading.catch(() => {});
   }
 }
 
 class AgentExited extends Error {}
+class Ended extends Error {}
 
 async function converse(
   agentSide: ClientContext,
@@ -252,6 +276,17 @@ async function converse(
     };
   const request = { cwd: project, mcpServers: [{ name: "patina", command, args, env: [] }] };
   return agentSide.buildSession(request).withSession(async (session) => {
+    const { askFirstMode: modeId } = agent;
+    const { modes } = session.newSessionResponse;
+    if (modeId && modes?.currentModeId !== modeId) {
+      if (!modes?.availableModes.some((it) => it.id === modeId))
+        return {
+          ok: false as const,
+          message: `This version of ${agent.name} has no "${modeId}" mode, so it could change your files without asking. Nothing was sent to it. Update it and try again.`,
+        };
+      // If the agent refuses, this throws, and the conversation doesn't start.
+      await agentSide.request(methods.agent.session.setMode, { sessionId: session.sessionId, modeId });
+    }
     for (let text = await conversation.next(); text !== undefined; text = await conversation.next()) {
       if (!text.trim()) continue;
       const turn = conversation.turn();

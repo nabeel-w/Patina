@@ -84,9 +84,12 @@ export const builtInAgent = (model: Model, core: typeof projectCore = projectCor
 });
 
 /** Allows one step, and only one of Patina's tools. A step that isn't clearly that is refused. */
-export function answerFor({ title, kind, options }: Permission): string | undefined {
+export function answerFor({ title, kind, tool, options }: Permission): string | undefined {
+  // A title can be a shell command's own words, so it counts only for a kind of step that isn't one. Codex calls every
+  // step "execute", but names the server and the tool apart from the title.
   const other = kind === "execute" || kind === "edit" || kind === "delete" || kind === "move";
-  if (other || !isPatinaTool(title)) return undefined;
+  const patinas = tool ? tool.server === "patina" && TOOLS.includes(tool.name) : !other && isPatinaTool(title);
+  if (!patinas) return undefined;
   return options.find((it) => it.kind === "allow_once")?.id;
 }
 
