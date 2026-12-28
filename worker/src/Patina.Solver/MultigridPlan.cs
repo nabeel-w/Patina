@@ -30,7 +30,7 @@ internal sealed class MultigridPlan
 
     public long Bytes { get; }
 
-    /// <summary>Null if the part is too small to need it.</summary>
+    /// <summary>Null if the part is too small to need it, or too large for the matrices of one level to fit in an array.</summary>
     /// <param name="nodes">How many the part has.</param>
     public static MultigridPlan? Make(StressProblem problem, int nodes, CancellationToken cancel)
     {
@@ -43,11 +43,23 @@ internal sealed class MultigridPlan
             cancel.ThrowIfCancellationRequested();
             var grid = levels.Count == 0 ? OfPart(problem) : Coarser(levels[^1].Grid, Same, Own);
             var size = ElementMesh.Measure(grid, 0);
+            var (mixed, own) = (Count(grid, Mixed), Count(grid, Own));
+            if (own * NumbersInMatrix > Array.MaxLength || mixed * 8 > Array.MaxLength)
+                return null;
             levels.Add((grid, size));
-            bytes += (long)grid.CountX * grid.CountY * grid.CountZ + size.Bytes + Multigrid.BytesOfLevel(grid, size);
+            bytes += (long)grid.CountX * grid.CountY * grid.CountZ + size.Bytes + Multigrid.BytesOfLevel(size, mixed, own);
         }
         while (levels[^1].Size.Nodes > MostNodesAtLast);
         return new MultigridPlan(levels, bytes + Multigrid.BytesOfLast(levels[^1].Size.Nodes));
+    }
+
+    private static long Count(VoxelGrid grid, byte kind)
+    {
+        var count = 0L;
+        for (var z = 0; z < grid.CountZ; z++)
+            for (var y = 0; y < grid.CountY; y++)
+                count += grid.Row(y, z).Count(kind);
+        return count;
     }
 
     private static VoxelGrid OfPart(StressProblem problem)

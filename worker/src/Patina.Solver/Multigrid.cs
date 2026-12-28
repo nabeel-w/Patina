@@ -42,19 +42,10 @@ internal sealed class Multigrid
     // What each keeps, for the estimate. See the fields.
     public static long BytesOfPart(int nodes) => nodes * (3L * (Level.Numbers * sizeof(float) + sizeof(bool)) + Level.BytesToNext);
 
-    public static long BytesOfLevel(VoxelGrid grid, SolverEstimate size)
-    {
-        var (mixed, own) = (0L, 0L);
-        for (var z = 0; z < grid.CountZ; z++)
-            for (var y = 0; y < grid.CountY; y++)
-            {
-                var row = grid.Row(y, z);
-                mixed += row.Count(MultigridPlan.Mixed);
-                own += row.Count(MultigridPlan.Own);
-            }
-        return size.Nodes * (3L * Level.Numbers * sizeof(float) + Level.BytesToNext) + size.Elements * 2L * sizeof(int) +
-            mixed * 8 + own * MultigridPlan.NumbersInMatrix * sizeof(double);
-    }
+    /// <param name="mixed">How many elements are of that kind, and of the kind own.</param>
+    public static long BytesOfLevel(SolverEstimate size, long mixed, long own) =>
+        size.Nodes * (3L * Level.Numbers * sizeof(float) + Level.BytesToNext) + size.Elements * 2L * sizeof(int) +
+        mixed * 8 + own * MultigridPlan.NumbersInMatrix * sizeof(double);
 
     public static long BytesOfLast(int nodes) => (nodes * 3L + 1) * nodes * 3 * sizeof(double);
 
@@ -199,7 +190,8 @@ internal sealed class Multigrid
             var next = new Level(grid, mesh, octants, threads);
             ForEach(mesh.RowStarts.Length - 1, row =>
             {
-                cancel.ThrowIfCancellationRequested();
+                if (cancel.IsCancellationRequested)
+                    return; // Thrown below. From in here it would come out as another kind of error.
                 Span<int> inside = stackalloc int[8];
                 Span<double> matrix = stackalloc double[Size * Size];
                 Span<double> sum = stackalloc double[Size * Size];
@@ -226,6 +218,7 @@ internal sealed class Multigrid
                             half[at++] = sum[i * Size + j];
                 }
             });
+            cancel.ThrowIfCancellationRequested();
             Link(next.Mesh, grid);
             return next;
         }

@@ -34,10 +34,9 @@ public sealed record SolverOptions(
     double Tolerance = 1e-8, int MostIterations = 50_000, long? MostBytes = null, int? Threads = null)
 {
     /// <summary>
-    /// After this many steps it stops using <see cref="Multigrid"/>, which normally needs a tenth of them, and goes on more
-    /// slowly but surely without it. 0 never uses it.
+    /// After this many steps it stops using <see cref="Multigrid"/>, which normally needs far fewer, and goes on without it. 0 never uses it.
     /// </summary>
-    internal int MostGuesses { get; init; } = 500;
+    internal int MostGuesses { get; init; } = 2_000;
 
     /// <summary>Whether a run of this size may start.</summary>
     internal void Check(SolverEstimate size)

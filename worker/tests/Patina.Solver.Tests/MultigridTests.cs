@@ -79,6 +79,41 @@ public sealed class MultigridTests
         Assert.Equal(1, steps);
     }
 
+    [Fact]
+    public void Cancelling_at_any_time_says_so_and_nothing_else()
+    {
+        var problem = Bracket(4);
+        for (var time = 0.0; ; time += 3)
+        {
+            using var cancel = new CancellationTokenSource(TimeSpan.FromMilliseconds(time));
+            try
+            {
+                new VoxelStressSolver().Solve(problem, null, new Report(_ => throw new TimeoutException()), cancel.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                continue;
+            }
+            catch (TimeoutException)
+            {
+                return; // The first step is done, so the time was long enough to set everything up.
+            }
+        }
+    }
+
+    [Fact]
+    public void A_part_that_only_fits_without_it_is_solved_without_it()
+    {
+        var problem = Bracket(1);
+        var bytes = Solve(problem, Without).Size.Bytes;
+        Assert.True(new VoxelStressSolver().Estimate(problem).Bytes > bytes * 1.5);
+
+        var solution = Solve(problem, new SolverOptions(MostBytes: bytes));
+        Assert.Equal(bytes, solution.Size.Bytes);
+        Assert.True(solution.Iterations > 100);
+        Assert.Throws<SolverException>(() => Solve(problem, new SolverOptions(MostBytes: bytes - 1)));
+    }
+
     private static StressProblem Create(string name)
     {
         switch (name)

@@ -26,7 +26,9 @@ public sealed class VoxelStressSolver : IStressSolver
         if (options.MostGuesses == 0 || MultigridPlan.Make(problem, size.Nodes, cancel) is not { } plan)
             return (size, null);
         // Conjugate gradients keep the guess as well.
-        return (size with { Bytes = size.Bytes + plan.Bytes + size.Nodes * 3L * sizeof(double) }, plan);
+        var whole = size with { Bytes = size.Bytes + plan.Bytes + size.Nodes * 3L * sizeof(double) };
+        // Slower is better than not at all.
+        return whole.Bytes > options.MostBytes ? (size, null) : (whole, plan);
     }
 
     public StressSolution Solve(
