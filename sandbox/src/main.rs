@@ -7,6 +7,8 @@
 
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(windows)]
+mod windows;
 
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -29,13 +31,14 @@ fn main() -> ExitCode {
         println!("patina-sandbox {}", env!("CARGO_PKG_VERSION"));
         return ExitCode::SUCCESS;
     }
-    // On success this never returns, because the program replaces this one.
-    let problem = match parse(arguments) {
-        Ok(request) => run(&request),
-        Err(message) => message,
-    };
-    eprintln!("Refusing to run without a sandbox. {problem}");
-    ExitCode::from(REFUSED)
+    match parse(arguments).and_then(|request| run(&request)) {
+        // All 32 bits of it, because Windows uses them to say how a program crashed.
+        Ok(code) => std::process::exit(code as i32),
+        Err(problem) => {
+            eprintln!("Refusing to run without a sandbox. {problem}");
+            ExitCode::from(REFUSED)
+        }
+    }
 }
 
 fn parse(arguments: Vec<OsString>) -> Result<Request, String> {
@@ -57,14 +60,21 @@ fn parse(arguments: Vec<OsString>) -> Result<Request, String> {
     Err("No program was given after \"--\".".into())
 }
 
+/// The exit code of the program, or why it was not started.
 #[cfg(target_os = "macos")]
-fn run(request: &Request) -> String {
-    macos::run(request)
+fn run(request: &Request) -> Result<u32, String> {
+    // On success this never returns, because the program replaces this one.
+    Err(macos::run(request))
 }
 
-#[cfg(not(target_os = "macos"))]
-fn run(_: &Request) -> String {
-    "There is no sandbox for this system yet. Linux is issue #61 and Windows is issue #62.".into()
+#[cfg(windows)]
+fn run(request: &Request) -> Result<u32, String> {
+    windows::run(request)
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+fn run(_: &Request) -> Result<u32, String> {
+    Err("There is no sandbox for this system yet. Linux is issue #61.".into())
 }
 
 #[cfg(test)]
@@ -98,9 +108,13 @@ mod tests {
         }
     }
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", windows)))]
     #[test]
     fn refuses_on_systems_without_a_sandbox() {
-        assert!(run(&parse_text("-- /bin/ls").unwrap()).contains("no sandbox"));
+        assert!(
+            run(&parse_text("-- /bin/ls").unwrap())
+                .unwrap_err()
+                .contains("no sandbox")
+        );
     }
 }

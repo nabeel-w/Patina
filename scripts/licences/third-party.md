@@ -26,4 +26,6 @@ Patina itself is licensed under Apache-2.0. See `LICENSE` in the folder above.
 
 The rows for Bun, the `patina` command, the desktop app and the fonts apply only to the installers. The folder that `bun run package` writes has none of these.
 
+**Changed files.** On Windows, Patina's copies of `picogk.26.dll` and `tbb12.dll` no longer point to the manifest inside them, so that they load in the sandbox. Their code is unchanged. `worker/Directory.Build.targets` in Patina's source does this.
+
 The PicoGK package doesn't list what its runtime includes. The rows for OpenVDB, oneTBB and GLFW come from looking inside the file, so there may be more.

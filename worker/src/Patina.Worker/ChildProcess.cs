@@ -60,7 +60,8 @@ internal sealed partial class ChildProcess(ISandbox sandbox, double memoryMb)
         SetEnvironment(start.Environment, folder, memoryLimit);
 
         using var process = Start(start);
-        using var stop = cancel.Register(() => Kill(process));
+        using var launched = OperatingSystem.IsWindows() && wrapper != file ? new LaunchedProgram(process) : null;
+        using var stop = cancel.Register(() => Kill(process, launched));
         var output = new CappedText(process.StandardOutput);
         var errors = new CappedText(process.StandardError);
         try
@@ -77,10 +78,10 @@ internal sealed partial class ChildProcess(ISandbox sandbox, double memoryMb)
         var ended = process.WaitForExitAsync(CancellationToken.None);
         while (await Task.WhenAny(ended, Task.Delay(MemoryCheck, CancellationToken.None)) != ended)
         {
-            if (outOfMemory || ProcessMemory.Used(process) <= memoryLimit)
+            if (outOfMemory || (launched?.Memory() ?? ProcessMemory.Used(process)) <= memoryLimit)
                 continue;
             outOfMemory = true;
-            Kill(process);
+            Kill(process, launched);
         }
         KillGroup(process.Id); // Anything it left running.
         await Task.WhenAny(Task.WhenAll(output.Finished, errors.Finished), Task.Delay(LastOutput, CancellationToken.None));
@@ -121,12 +122,14 @@ internal sealed partial class ChildProcess(ISandbox sandbox, double memoryMb)
         }
     }
 
-    private static void Kill(Process process)
+    private static void Kill(Process process, LaunchedProgram? launched)
     {
-        // The tree first. Once the parent has ended, nothing links it to its children any more.
         try
         {
-            process.Kill(entireProcessTree: true);
+            if (launched is not null)
+                launched.Kill();
+            else
+                process.Kill(entireProcessTree: true); // The tree first. Once the parent has ended, nothing links it to its children any more.
         }
         catch (InvalidOperationException)
         {

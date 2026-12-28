@@ -1,0 +1,44 @@
+<Project>
+  <!--
+    The Windows sandbox gives a model no access to the registry, because it holds the user's environment variables, and people
+    keep keys there. Windows then can't read the manifest of a library, and refuses to load it. PicoGK's two libraries have
+    the one that the compiler adds by default. It asks for no special rights, which means nothing for a library. So our copies
+    say that they have none. The files in the package itself are never changed.
+  -->
+  <UsingTask TaskName="ForgetManifest" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Files ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System" />
+      <Using Namespace="System.IO" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        foreach (var file in Files)
+        {
+            var path = file.GetMetadata("FullPath");
+            var bytes = File.ReadAllBytes(path);
+            // Where the resources are, in the header of a 64-bit program. See "Optional Header Data Directories" in
+            // https://learn.microsoft.com/windows/win32/debug/pe-format. These files have only the manifest, and tbb12.dll its version number.
+            var header = BitConverter.ToInt32(bytes, 0x3C) + 24;
+            if (BitConverter.ToUInt16(bytes, header) != 0x20B)
+                throw new InvalidDataException(path + " isn't a 64-bit Windows library.");
+            var resources = header + 112 + 2 * 8;
+            if (BitConverter.ToInt64(bytes, resources) == 0)
+                continue;
+            Array.Clear(bytes, resources, 8);
+            // The same time as before, so that the next build doesn't copy the file again.
+            var time = File.GetLastWriteTimeUtc(path);
+            File.WriteAllBytes(path, bytes);
+            File.SetLastWriteTimeUtc(path, time);
+        }
+      ]]></Code>
+    </Task>
+  </UsingTask>
+
+  <Target Name="ForgetManifestsOfPicoGK" AfterTargets="CopyFilesToOutputDirectory">
+    <ItemGroup>
+      <WithManifest Include="$(OutDir)runtimes/win-x64/native/picogk*.dll;$(OutDir)runtimes/win-x64/native/tbb*.dll" />
+    </ItemGroup>
+    <ForgetManifest Condition="'@(WithManifest)' != ''" Files="@(WithManifest)" />
+  </Target>
+</Project>
