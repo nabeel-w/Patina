@@ -37,6 +37,8 @@ public sealed class GyroidBlock(Vector3 min, Vector3 max, float cell, float wall
             throw new ArgumentException("A gyroid block needs a cell, wall, rim and drain above 0 mm, and a drain axis of 0, 1 or 2.");
         if (!(Math.Min(inside.X, Math.Min(inside.Y, inside.Z)) >= cell))
             throw new ArgumentException($"A gyroid block needs room for one {cell} mm cell inside its rim in every direction. Make it larger, or the cell smaller.");
+        if (Math.Min(wall, Rim) < LeastVoxelsAcross * lib.fVoxelSize)
+            throw new ArgumentException($"The walls and the rim of a gyroid block need to be at least {LeastVoxelsAcross * lib.fVoxelSize:0.##} mm thick with {lib.fVoxelSize:0.###} mm voxels. Make them thicker, or use smaller voxels.");
         var real = Math.Min(RealCell(inside.X, cell), Math.Min(RealCell(inside.Y, cell), RealCell(inside.Z, cell)));
         if (wall > MostWall * real)
             throw new ArgumentException($"Half cells have to fit this block exactly, which makes them {real:0.##} mm. That needs walls of at most {MostWall * real:0.##} mm, or its channels close.");
@@ -45,13 +47,12 @@ public sealed class GyroidBlock(Vector3 min, Vector3 max, float cell, float wall
     }
 
     private const float MostWall = 0.35f;
+    private const float LeastVoxelsAcross = 3;
 
     private static float RealCell(float length, float cell) => 2 * length / MathF.Round(2 * length / cell);
 
     private sealed class Shape : IImplicit
     {
-        private const float LeastHoleVoxels = 3;
-
         // Blocks whose channels were open lost 4% of their open space at most.
         private const double MostFilled = 0.1;
 
@@ -78,7 +79,7 @@ public sealed class GyroidBlock(Vector3 min, Vector3 max, float cell, float wall
             }
 
             var narrowest = 2 * _holes.Min(it => it.Radius);
-            if (narrowest < LeastHoleVoxels * voxel)
+            if (narrowest < LeastVoxelsAcross * voxel)
                 throw new ArgumentException($"A drain hole would be {Math.Max(narrowest, 0):0.##} mm wide, which is too narrow for {voxel:0.###} mm voxels. Use smaller voxels, thinner walls, a larger cell or a wider drain.");
 
             (_x, _y, _z) = (Index(min.X) - 1, Index(min.Y) - 1, Index(min.Z) - 1);

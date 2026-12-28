@@ -76,7 +76,7 @@ public static class PartChecks
     private const double NearLimitDegrees = 15;
     private const double WideVoxels = 0.5;
 
-    // In 310 trials, bridges read from 2.0 voxels shorter to 2.2 voxels longer than they are.
+    // In 393 trials, bridges read from 1.8 voxels shorter to 2.0 voxels longer than they are.
     private const double BridgeErrorVoxels = 2.25;
 
     // Voxels round off the peak of a teardrop hole, which leaves a strip up to this wide that the design doesn't have.
@@ -264,7 +264,10 @@ public static class PartChecks
     /// </param>
     /// <param name="minDegrees">0 is a level ceiling and 90 an upright wall.</param>
     /// <param name="allowedMm">Flat strips up to this wide pass, if something holds them up. 0 allows none.</param>
-    /// <param name="bridgeMm">Bridges up to this wide pass: strips held up on two opposite sides. 0 allows none.</param>
+    /// <param name="bridgeMm">
+    /// Bridges up to this wide pass: strips held up on two opposite sides. 0 allows none. So does an allowed width of 0, because a
+    /// narrow ledge beside a bridge can't be seen.
+    /// </param>
     public static CheckResult OverhangAngle(
         Func<double, double, IReadOnlyList<Overhang>> find, double voxelSizeMm, double minDegrees, double allowedMm, double bridgeMm)
     {
@@ -275,6 +278,8 @@ public static class PartChecks
             throw new ArgumentOutOfRangeException(nameof(allowedMm), allowedMm, "The allowed width must be 0 or more.");
         if (!double.IsFinite(bridgeMm) || bridgeMm < 0)
             throw new ArgumentOutOfRangeException(nameof(bridgeMm), bridgeMm, "The longest bridge must be 0 or more.");
+        if (allowedMm == 0)
+            bridgeMm = 0;
 
         var method = $"Angle between each underside and the build plate in the exported part, built with {Number(voxelSizeMm)} mm " +
             $"voxels, without supports. Flat strips up to {Number(allowedMm)} mm wide are allowed if something holds them up" +

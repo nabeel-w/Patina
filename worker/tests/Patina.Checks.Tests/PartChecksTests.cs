@@ -280,7 +280,7 @@ public class PartChecksTests
     [Theory]
     [InlineData(1.77, 0.1, 0, Outcome.Pass)]
     [InlineData(1.78, 0.1, 0, Outcome.Inconclusive)]
-    [InlineData(2.22, 0.1, 0, Outcome.Inconclusive)] // Bridges read up to 2.2 voxels too long or too short.
+    [InlineData(2.22, 0.1, 0, Outcome.Inconclusive)] // Bridges read up to 2 voxels too long or too short.
     [InlineData(2.23, 0.1, 0, Outcome.Fail)]
     [InlineData(1.5, 0.125, 0, Outcome.Inconclusive)] // The voxels are too large to see a ledge beside it.
     [InlineData(1.5, 0.1, 0.4, Outcome.Inconclusive)]
@@ -365,7 +365,8 @@ public class PartChecksTests
     [Fact]
     public void Allowing_no_strips_never_passes_one()
     {
-        CheckResult Strict(params Overhang[] found) => PartChecks.OverhangAngle((_, _) => found, 0.1, 45, 0, 0);
+        CheckResult Strict(params Overhang[] found) => PartChecks.OverhangAngle(
+            (_, bridgeMm) => bridgeMm == 0 ? found : throw new ArgumentOutOfRangeException(nameof(bridgeMm)), 0.1, 45, 0, 2);
 
         Assert.Equal(Outcome.Pass, Strict().Outcome);
         Assert.Contains("Strips under 0.25 mm wide could be missed", Strict().Explanation);

@@ -373,6 +373,9 @@ public sealed class GeometryTests : IDisposable
     [InlineData("ledge", 5, false)]
     [InlineData("split bridge", 1.9, false)]
     [InlineData("bridge with a ledge", 1.9, false)]
+    [InlineData("ledge with a chamfered end", 5, false)]
+    [InlineData("ledge with a rounded end", 5, false)]
+    [InlineData("shallow groove in the base", 1.9, true)]
     public void Only_what_is_held_up_on_two_opposite_sides_is_a_bridge(string shape, double bridgeMm, bool isBridge)
     {
         using var part = Reopen(0.1f, library => Shape(library, 5, turned =>
@@ -387,6 +390,11 @@ public sealed class GeometryTests : IDisposable
                 "strip between slopes" => Math.Max(
                     InBox(p, 5, 3, 3), -Math.Max(p.Z - 0.5f, ((Math.Abs(p.X) - 0.8f) * 0.766f) + ((p.Z - 0.5f) * 0.6428f))),
                 "ledge" => Math.Min(left, roof),
+                // 1.2 mm of level underside, then up to a free end.
+                "ledge with a chamfered end" => Math.Min(left, Math.Max(roof, ((p.X - 0.4f) * 0.7071f) - ((p.Z - 0.5f) * 0.7071f))),
+                "ledge with a rounded end" => Math.Min(left, Math.Max(
+                    roof, p.X > 0.4f && p.Z < 1.3f ? new Vector2(p.X - 0.4f, p.Z - 1.3f).Length() - 0.8f : -1)),
+                "shallow groove in the base" => Math.Max(InBox(p, 5, 3, 3), -InBox(p + new Vector3(0, 0, 1.5f), 1.6f, 9, 0.2f)),
                 "split bridge" => Math.Min(Math.Min(left, right), Math.Max(roof, Math.Max(0.2f - Math.Abs(p.X), p.Y - 1))),
                 _ => Math.Min(Math.Min(left, right), InBox(p - new Vector3(0, 0.5f, 1), 3.6f, 4, 1)),
             };

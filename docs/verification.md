@@ -152,7 +152,7 @@ To find what starts in mid-air, Patina looks for the lowest point of every under
 
 **Narrow strips are allowed.** Voxels leave a small flat strip at the peak of every teardrop hole, and metal printers can bridge a short distance. A strip up to 0.5 mm wide passes by default, if it is held up. The result always says how many there were and how wide the widest was. The width is set beside the limit. With 0, no strip that is found ever passes, and a pass says how narrow a strip could have been missed. A strip that starts in mid-air never passes, however narrow.
 
-**Short bridges are allowed.** A flat strip held up on two opposite sides passes up to 2 mm wide by default, which is the longest unsupported distance that Protolabs recommends for bridges and for lattices. Patina looks at each point of the strip and walks along the surface in opposite directions. The point is on a bridge only if both walks reach a wall or a steep enough slope that holds it up, close enough together. Everything else keeps the 0.5 mm limit, so a ledge joined to a bridge still fails. With 0, no bridges are allowed.
+**Short bridges are allowed.** A flat strip held up on two opposite sides passes up to 2 mm wide by default, which is the longest unsupported distance that Protolabs recommends for bridges and for lattices. Patina looks at each point of the strip and walks along the surface in opposite directions. The point is on a bridge only if both walks reach a wall or a steep enough slope that holds it up, close enough together. Everything else keeps the 0.5 mm limit, so a ledge joined to a bridge still fails. What holds it up must be ahead of the walk, because a chamfer on the free end of a ledge is held up by the ledge behind it. With 0 for either limit, no bridges are allowed.
 
 | Result | When |
 | --- | --- |
@@ -162,7 +162,7 @@ To find what starts in mid-air, Patina looks for the lowest point of every under
 
 The voxels are added because rounded edges make strips read too narrow. In 2,097 trials it was by up to 2.2 voxels, or 3.3 near the limit. Our first margin, half a voxel, passed strips up to 0.95 mm wide.
 
-We then tried it on random parts that were not used to choose these numbers, at 0.1, 0.125 and 0.2 mm voxels, with 0.5 mm allowed. The strips were tried at limits of 45° and 55°, the rest at 45°:
+The two tables below are without bridges. We tried it on random parts that were not used to choose these numbers, at 0.1, 0.125 and 0.2 mm voxels, with 0.5 mm allowed. The strips were tried at limits of 45° and 55°, the rest at 45°:
 
 | | Pass | Fail | Inconclusive |
 | --- | --- | --- | --- |
@@ -188,13 +188,15 @@ These are cases that an earlier version got wrong, or that we thought it might. 
 | 872 blocks with the base chamfered at 45° to 60° | 0.1 to 0.2 mm | 857 | 0 | 15 |
 | 133 wide cones of 43° to 44.9° | 0.05 to 0.1 mm | 0 | 3 | 130 |
 
-Bridges read from 2.0 voxels too short to 2.2 too long in 310 trials. We then tried the whole check on 743 other random parts at 0.06 to 0.1 mm voxels, with a 45° limit, two thirds of them turned to an odd angle:
+Bridges read from 1.8 voxels too short to 2.0 too long in 393 trials. We then tried the whole check on 750 other random parts at 0.06 to 0.1 mm voxels, with a 45° limit, two thirds of them turned to an odd angle:
 
 | | Pass | Fail | Inconclusive |
 | --- | --- | --- | --- |
-| 182 bridges, arches, blind holes, tapered bridges and strips between slopes, up to 2 mm wide | 146 | 0 | 36 |
-| 156 of the same that are wider than 2 mm | 0 | 125 | 31 |
-| 405 ledges, ledges beside a bridge, a slope or in a corner, split bridges, and bridges with a post that stops short | 0 | 396 | 9 |
+| 120 bridges, arches, blind holes, tapered bridges, strips between slopes and grooves in the base, up to 2 mm wide | 96 | 0 | 24 |
+| 116 of the same that are wider than 2 mm | 0 | 88 | 28 |
+| 514 ledges, some with a chamfered or rounded end, ledges beside a bridge, a slope or in a corner, split bridges, and bridges with a post that stops short | 0 | 508 | 6 |
+
+An earlier version passed 175 of 265 ledges with a chamfered or rounded end, until a review found it.
 
 The three barbs that passed were under 3 voxels long, and rounding had taken off most of their droop. The groove that passed was 0.04 mm deep. The check describes the exported part.
 

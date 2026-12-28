@@ -34,6 +34,7 @@ internal sealed class Overhangs(DistanceField field)
     private const float SteepestWalk = 4;
     private const float InsideVoxels = 2;
     private const int WalkDirections = 32;
+    private const float LeastTowards = 0.7f; // Within 45° of the walk.
 
     // The last search, because a check looks at the same surface with two limits.
     private (Mesh Surface, Vector3 Up, float Plate, Vector3[] Points, Triangle[] Triangles, float[] Angles,
@@ -376,12 +377,15 @@ internal sealed class Overhangs(DistanceField field)
             switch (Follow(ref at, beside, up, outwards))
             {
                 case Step.Wall:
-                    return IsHeldUp(before, up, plate, outwards) ? away : float.PositiveInfinity;
+                    return IsHeldUp(before, up, plate, outwards, beside) ? away : float.PositiveInfinity;
                 case Step.Air:
                     return float.PositiveInfinity;
             }
+            // The part stands on the plate here, beside a shallow groove.
+            if (Vector3.Dot(at, up) < plate + PlateVoxels * field.VoxelSizeMm)
+                return away;
             // Steeper than the limit, so the strip ends here, as it does in Find.
-            if (Vector3.Dot(field.Normal(at), up) > -1 / MathF.Sqrt(1 + (1 / (outwards * outwards))) && IsHeldUp(at, up, plate, outwards))
+            if (Vector3.Dot(field.Normal(at), up) > -1 / MathF.Sqrt(1 + (1 / (outwards * outwards))) && IsHeldUp(at, up, plate, outwards, beside))
                 return away;
         }
         return float.PositiveInfinity;
@@ -410,7 +414,10 @@ internal sealed class Overhangs(DistanceField field)
         return Step.Underside;
     }
 
-    private bool IsHeldUp(Vector3 at, Vector3 up, float plate, float outwards)
+    /// <param name="towards">
+    /// Only what is on this side counts. A chamfer on the free end of a ledge is held up by the ledge behind it. Any side if zero.
+    /// </param>
+    private bool IsHeldUp(Vector3 at, Vector3 up, float plate, float outwards, Vector3 towards = default)
     {
         var (side, across) = Level(up);
         var voxel = field.VoxelSizeMm;
@@ -418,6 +425,8 @@ internal sealed class Overhangs(DistanceField field)
         {
             var (sin, cos) = MathF.SinCos(2 * MathF.PI * i / Directions);
             var beside = side * cos + across * sin;
+            if (towards != Vector3.Zero && Vector3.Dot(beside, towards) < LeastTowards)
+                continue;
             if (IsJoined(beside) && (GoesDown(beside, 0) || GoesDown(beside, outwards)))
                 return true;
         }

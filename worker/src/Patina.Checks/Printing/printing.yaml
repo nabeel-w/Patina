@@ -8,6 +8,7 @@
 # overhang_angle:  smallest angle to the build plate that prints without supports. 90 is an upright wall.
 # overhang_width:  flat strips up to this wide print without supports, if something holds them up. 0 allows none.
 # bridge_width:    flat strips held up on two opposite sides print up to this wide. 0 allows none.
+#                  If overhang_width is 0, no bridges are allowed either.
 # min_wall:        thinner walls are likely to have defects.
 
 presets:
