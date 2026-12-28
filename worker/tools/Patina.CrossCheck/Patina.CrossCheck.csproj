@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- For developers only. It is never shipped, and neither are the programs it starts. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Patina.Geometry/Patina.Geometry.csproj" />
+    <ProjectReference Include="../../src/Patina.Protocol/Patina.Protocol.csproj" />
+    <ProjectReference Include="../../src/Patina.Sdk/Patina.Sdk.csproj" />
+    <ProjectReference Include="../../src/Patina.Solver/Patina.Solver.csproj" />
+    <ProjectReference Include="../../src/Patina.Worker/Patina.Worker.csproj" />
+  </ItemGroup>
+  <!-- The repository's own parts, compiled in. This tool can't run any other model, because it has no sandbox. -->
+  <ItemGroup>
+    <Compile Include="../../../examples/bracket/model/Bracket.cs" Link="Parts/Bracket.cs" />
+    <Compile Include="../../../bench/problems/01-shelf-bracket/design.cs" Link="Parts/ShelfBracket.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Update="mesh.py" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
