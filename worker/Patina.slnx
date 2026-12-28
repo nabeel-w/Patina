@@ -16,4 +16,5 @@
   <Project Path="tests/Patina.Worker.Tests/Patina.Worker.Tests.csproj" />
   <Project Path="tools/Patina.ApiReference/Patina.ApiReference.csproj" />
   <Project Path="tools/Patina.PlatformReport/Patina.PlatformReport.csproj" />
+  <Project Path="tools/Patina.SolverSpeed/Patina.SolverSpeed.csproj" />
 </Solution>
