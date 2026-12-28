@@ -36,7 +36,9 @@ The built-in agent's design loop ([#33](https://github.com/nabeel-w/Patina/issue
 - `cloudModel()` talks to Anthropic, OpenAI, Amazon Bedrock, OpenRouter or Vercel AI Gateway with the user's own key (#35). The key comes from the keychain through `secrets.ts`, and stays in the process. Errors never repeat the key, even when the provider does.
 - `prices.ts` holds the list prices that cost estimates use, each with the page and the date it was read. A model that isn't there has no estimate.
 
-All of them share `sdk.ts`, on the [AI SDK](https://ai-sdk.dev). The adapter for ChatGPT plans (#34) comes later.
+- `chatGptModel()` uses the user's ChatGPT plan (#34), after `signIn()` in `chatgpt.ts`, which follows OpenAI's flow for open-source apps. It reads the access token for each request, so a refresh is used at once.
+
+All of them share `sdk.ts`, on the [AI SDK](https://ai-sdk.dev).
 
 ## Dependencies
 
@@ -47,4 +49,4 @@ All of them share `sdk.ts`, on the [AI SDK](https://ai-sdk.dev). The adapter for
 
 ## Testing
 
-`bun test packages/agent` runs the loop on a stand-in model and a stand-in core. It covers each way to stop, progress, an unknown tool, a proposal, a cancel, a model error, and resuming. `reviewer.test.ts` covers the reviewer's answers, good and bad, and that a review changes nothing but the tokens. `local.test.ts` runs the local adapter against a stand-in server that answers as Ollama does. `providers.test.ts` runs each cloud provider's connection test and model against stand-ins that answer as the provider does, and `prices.test.ts` checks the estimates against sums worked by hand. No real key or provider is used. `packages/core/src/agent.e2e.ts` runs the loop with the real core and worker, and a stand-in model, on macOS only.
+`bun test packages/agent` runs the loop on a stand-in model and a stand-in core. It covers each way to stop, progress, an unknown tool, a proposal, a cancel, a model error, and resuming. `reviewer.test.ts` covers the reviewer's answers, good and bad, and that a review changes nothing but the tokens. `local.test.ts` runs the local adapter against a stand-in server that answers as Ollama does. `providers.test.ts` runs each cloud provider's connection test and model against stand-ins that answer as the provider does, and `prices.test.ts` checks the estimates against sums worked by hand. `chatgpt.test.ts` runs the ChatGPT sign-in, refresh, sign-out and a streamed request against a stand-in for OpenAI's service, with ID tokens signed by a key it makes. No real key or provider is used. `packages/core/src/agent.e2e.ts` runs the loop with the real core and worker, and a stand-in model, on macOS only.
