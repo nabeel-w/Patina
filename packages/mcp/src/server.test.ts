@@ -7,6 +7,7 @@ import { Client } from "@modelcontextprotocol/client";
 import { type CallToolResult, InMemoryTransport } from "@modelcontextprotocol/server";
 import { checks, hashText, RequirementsStore } from "@patina/requirements";
 import { BLOCKS_GUIDE } from "./blocks-guide.ts";
+import { GUIDED_EXAMPLE } from "./guided.ts";
 import {
   type BuildRequest,
   type Built,
@@ -1501,4 +1502,65 @@ describe("check", () => {
     finish();
     await first;
   });
+});
+
+test("the guided mode offers blocks instead of C#, and the same rules", async () => {
+  const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+  await createServer({ project, core, guided: true }).connect(serverSide);
+  const guided = new Client({ name: "test", version: "1" });
+  await guided.connect(clientSide);
+  const put = async (name: string, args: Record<string, unknown> = {}) => {
+    const result = (await guided.callTool({ name, arguments: args })) as CallToolResult;
+    return {
+      text: result.content.map((it) => (it.type === "text" ? it.text : "")).join("\n"),
+      isError: result.isError,
+    };
+  };
+  const { tools } = await guided.listTools();
+  // llama.cpp's server refuses a schema with "items: false", and every request that carries it.
+  expect(JSON.stringify(tools)).not.toMatch(/"items":false|"prefixItems"/);
+  expect(tools.map((it) => it.name).sort()).toEqual([
+    "check",
+    "propose_requirements",
+    "put_bracket",
+    "put_cut",
+    "put_gyroid",
+    "put_hole",
+    "put_lattice",
+    "put_plate",
+    "put_post",
+    "put_rib",
+    "read_project",
+    "remove_piece",
+    "requirements_format",
+    "restore_best",
+  ]);
+  // Nothing it reads may send it to a tool that isn't there.
+  const missing = /write_model|set_params|read_docs|render|compare|estimate/;
+  expect(guided.getInstructions()).not.toMatch(missing);
+  expect(JSON.stringify(tools)).not.toMatch(missing);
+  expect((await put("read_project")).text).not.toMatch(missing);
+  expect((await put("requirements_format")).text).not.toMatch(missing);
+  const plate = await put("put_plate", { name: "base", from: [0, 0, 0], to: [40, 20, 5] });
+  expect(plate.isError).toBeFalsy();
+  expect(plate.text).toContain("base: plate");
+  expect((await put("read_project")).text).toContain("Its size is about 40 × 20 × 5 mm.");
+  core.checkResult = async () => ({ ...CHECKED, notCovered: ["The holes are 24 mm apart"] });
+  const checked = await put("check");
+  expect(core.checks).toHaveLength(1);
+  expect(checked.text).not.toMatch(missing);
+  // Which size to change comes from the worker's numbers.
+  core.checkResult = async () => ({
+    ...CHECKED,
+    outcomes: ["fail"],
+    results: [{ requirement: { check: "mass", max: [0.04] }, outcome: "fail", values: [0.05], voxelSizeMm: 0.5 }],
+    openRegions: [{ name: "load", limits: "{ region: load }" }],
+    notCovered: undefined,
+  });
+  const failed = (await put("check")).text;
+  expect(failed).toContain("mass: about 25% less material");
+  // Neither is the model's task here.
+  expect(failed).not.toContain("propose");
+  expect((await put("put_bracket", GUIDED_EXAMPLE)).text).toContain("slope: rib");
+  await guided.close();
 });

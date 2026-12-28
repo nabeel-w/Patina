@@ -81,6 +81,14 @@ test("asks the server with the system prompt, the messages and the tools, and re
   expect(JSON.stringify(sent?.tools)).toContain('"name":"build"');
 });
 
+test("asks the model to think less only when told to", async () => {
+  const request = { system: "", messages: [{ role: "user" as const, text: "Hello" }], tools: [], signal: live() };
+  await model().generate(request);
+  await localModel({ model: "qwen3", baseURL: `${server.url.origin}/v1`, thinking: "none" }).generate(request);
+  expect(received.map((it) => "reasoning_effort" in it)).toEqual([false, true]);
+  expect(received[1]).toMatchObject({ reasoning_effort: "none" });
+});
+
 test("sends tool results back with the call they answer, and says that images weren't sent", async () => {
   const history: Message[] = [
     { role: "user", text: "Go" },
@@ -109,6 +117,24 @@ test("an error says which server and model, and how to get the model", async () 
   await expect(
     broken.generate({ system: "s", messages: [{ role: "user", text: "Hi" }], tools, signal: live() }),
   ).rejects.toThrow('Patina couldn\'t reach the model "qwen3" at http://127.0.0.1:9/v1');
+});
+
+test("a server that answers with an error isn't called unreachable", async () => {
+  const refusing = Bun.serve({
+    port: 0,
+    fetch: () => Response.json({ error: { message: "false schema is not supported" } }, { status: 400 }),
+  });
+  try {
+    const refused = localModel({ model: "qwen3", baseURL: `${refusing.url.origin}/v1` }).generate({
+      system: "s",
+      messages: [{ role: "user", text: "Hi" }],
+      tools,
+      signal: live(),
+    });
+    await expect(refused).rejects.toThrow(/refused the request .* status 400\. It said: false schema is not supported/);
+  } finally {
+    refusing.stop(true);
+  }
 });
 
 test("a tool error is sent as an error", () => {

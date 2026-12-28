@@ -108,6 +108,14 @@ describe("the command", () => {
     expect(parseBench(["--agent", "claude", "--model", "claude-sonnet-5-6", "--max-cost", "1"])).toMatchObject({
       connection: { kind: "key", options: { agent: "claude" } },
     });
+    expect(parseBench(["--model", "qwen3", "--guided", "--thinking", "none"])).toMatchObject({
+      connection: {
+        name: "Patina's agent with qwen3, guided, thinking: none",
+        options: { model: "qwen3", guided: "yes", thinking: "none" },
+      },
+    });
+    expect(() => parseBench(["--agent", "codex", "--guided"])).toThrow("--guided is for Patina's own agent");
+    expect(() => parseBench(["reviewer", "--model", "m", "--guided"])).toThrow("takes no --guided");
     expect(parseBench(["compare", "a", "b"])).toEqual({ kind: "compare", runs: ["a", "b"] });
     expect(parseBench(["report", "a"])).toEqual({ kind: "report", run: "a" });
     expect(parseBench(["--resume", "a", "--max-cost", "3"])).toEqual({ kind: "resume", run: "a", maxCostUsd: 3 });

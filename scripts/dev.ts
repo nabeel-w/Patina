@@ -70,6 +70,7 @@ export const testParts: Record<string, () => Promise<void>> = {
       "./packages/core/src/versions.e2e.ts",
       "./packages/core/src/mcp.e2e.ts",
       "./packages/core/src/agent.e2e.ts",
+      "./packages/core/src/guided.e2e.ts",
       "./packages/core/src/bench.e2e.ts",
     ]);
     await run(["bun", "run", "package"]);

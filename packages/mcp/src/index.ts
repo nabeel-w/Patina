@@ -1,3 +1,4 @@
+export { GUIDED_EXAMPLE } from "./guided.ts";
 export { MAX_MODEL_BYTES, readModel, readParameters, ToolError } from "./project.ts";
 export type {
   BuildFailed,
