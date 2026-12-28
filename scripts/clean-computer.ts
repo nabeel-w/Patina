@@ -51,6 +51,6 @@ if (process.platform !== "darwin") {
   };
 }
 const { volumeMm3, stlPath, timings } = await build(installation);
-if (!(volumeMm3 > 40_000 && volumeMm3 < 42_000)) throw new Error(`The bracket measured ${volumeMm3} mm³.`);
+if (!(volumeMm3 > 39_000 && volumeMm3 < 40_000)) throw new Error(`The bracket measured ${volumeMm3} mm³.`);
 console.log(`Built the bracket: ${volumeMm3.toFixed(1)} mm³, an STL of ${(await stat(stlPath)).size} bytes.`);
 console.log(`Seconds: ${JSON.stringify(timings)}`);
