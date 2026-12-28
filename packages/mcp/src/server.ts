@@ -1,7 +1,6 @@
 // Patina's tools over MCP (#30). The rules live here, not in a prompt, because an external agent writes its own
 // prompts: no tool can approve a requirement or mark a design as passed.
 import { randomUUID } from "node:crypto";
-import { join } from "node:path";
 import { type CallToolResult, McpServer, type ServerContext } from "@modelcontextprotocol/server";
 import { VERSION } from "@patina/protocol";
 import { examplesFor, format, reference, search } from "@patina/reference";
