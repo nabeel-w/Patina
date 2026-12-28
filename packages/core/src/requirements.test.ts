@@ -120,5 +120,7 @@ test("a file that doesn't say what no check covers gets a reminder, and an empty
   const list = "requirements:\n  - { check: single_body }\n";
   expect(describeNotCovered(notCoveredBy(list))).toContain("doesn't say what no check covers");
   expect(describeNotCovered(notCoveredBy(`${list}not_covered: []\n`))).toBe("");
+  // The worker never sees the list, so it can't affect a result.
+  expect(requirementsFrom(`${list}not_covered: [Two holes]\n`, "a")).toEqual(requirementsFrom(list, "a"));
   expect(describeNotCovered(notCoveredBy(`${list}not_covered: [Two holes]\n`))).toEndWith("\n  - Two holes");
 });

@@ -96,7 +96,7 @@ OpenAI's rules include the "Continue with ChatGPT" button label, a notice while 
 When someone uses Claude Code, Patina does not control the conversation. **So the rules live in the tools, not in the prompt:**
 
 - Tools refuse to change a requirement without the user's approval in Patina.
-- Only `check` at the fine voxel size can mark a version as passed.
+- Only a check at the fine voxel size, 0.25 mm, can mark a version as passed, when the user saves it. See [passing a version](verification.md#passing-a-version).
 - Every tool reply includes the failed numbers and a suggested next step, so any capable agent can follow the loop.
 - The built-in agent uses the same tools and gets no special powers.
 
@@ -114,7 +114,8 @@ It shows each waiting proposal: the reason, the whole file, and every change. Th
 
 - **It needs a person at a terminal.** Started from an agent's shell, it shows the proposals and decides nothing.
 - **You approve what you saw.** If a proposal changed after it was shown, or `requirements.yaml` changed after it was made, approving it is refused.
-- **This stops accidents, not every trick.** An agent that you let run any command could imitate a terminal, or edit `requirements.yaml` itself. Noticing that is part of [#31](https://github.com/nabeel-w/Patina/issues/31). `patina connect claude` tells Claude to do neither, and you should not allow it to.
+- **A change made outside Patina waits for you too.** If `requirements.yaml` isn't the file you last approved, because you or an agent edited it, `patina review` shows it first, and you approve it or undo it yourself. Until then the `check` tool refuses to check against it, no version can pass with it, and no proposal can be approved on top of it.
+- **This stops accidents, not every trick.** An agent that you let run any command could imitate a terminal, or edit `requirements-history.jsonl` to fake an approval. Patina can't tell that apart from your own approval. `patina connect claude` tells Claude to do neither, and you should not allow it to.
 
 ### Connecting your own Claude Code
 

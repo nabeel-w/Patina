@@ -14,9 +14,10 @@ import {
   RequirementResult,
   type Requirements,
 } from "@patina/protocol";
+import { RequirementsStore } from "@patina/requirements";
 import { z } from "zod";
 import { readLimits } from "./project.ts";
-import { answersAll, notCoveredBy, requirementsFrom } from "./requirements.ts";
+import { answersAll, notCoveredBy, requirementsFrom, verdictOf } from "./requirements.ts";
 import { PatinaError } from "./worker.ts";
 
 /** Runs one build. Passed in, so that this file doesn't depend on how a build is started or shown. */
@@ -29,7 +30,7 @@ const Sha256 = z.string().regex(/^[0-9a-f]{64}$/);
 /** Only a plain file name. A project may come from someone else, and restoring writes to this path. */
 const ModelFile = z.string().regex(/^[^/\\:]+\.cs$/i, "it must be a plain file name that ends in .cs");
 
-/** results.json. It has a result for each requirement, but never says that the version as a whole passed. */
+/** results.json. It has a result for each requirement, and says whether the version as a whole passed. */
 const Results = z.object({
   format: z.literal(1),
   createdAt: z.iso.datetime(),
@@ -50,6 +51,11 @@ const Results = z.object({
   voxelsSha256: Sha256,
   /** Empty if there were no requirements, or the version was saved before Patina ran checks. */
   checks: z.array(RequirementResult),
+  /**
+   * Whether the version passed as a whole, worked out by verdictOf when it was saved. Missing in versions saved before
+   * Patina decided this, which count as not passed.
+   */
+  verdict: z.object({ passed: z.boolean(), reason: z.string() }).optional(),
   /** Of everything above, so that an edited measurement is noticed. */
   resultsHash: Sha256,
 });
@@ -179,6 +185,15 @@ function parseJson<T>(schema: z.ZodType<T>, data: Buffer, path: string): T {
   throw failed(`${path} has a mistake at ${issue?.path.join(".") || "the top"}: ${issue?.message}`);
 }
 
+/** Whether requirements.yaml is what the user last approved in Patina, with a clear error if that can't be told. */
+export async function approvalOf(folder: string) {
+  try {
+    return await new RequirementsStore(folder).approvalState();
+  } catch (error) {
+    throw failed(`Patina can't tell whether the requirements were approved. ${messageOf(error)}`);
+  }
+}
+
 export class ProjectVersions {
   readonly #versions: string;
 
@@ -218,11 +233,16 @@ export class ProjectVersions {
     return text && { text, toCheck: requirementsFrom(text.toString("utf8"), path) };
   }
 
-  /** Builds the current model and checks it against requirements.yaml. Keeps nothing, so there are no files to point to. */
+  /**
+   * Builds the current model and checks it against requirements.yaml. Keeps nothing, so there are no files to point to.
+   * `requirementsSha256` is of the text that was checked, so a caller can tell whether that text was approved.
+   */
   async check(
     options: { voxelSizeMm: number; parameters?: Parameters },
     build: RunBuild,
-  ): Promise<Omit<BuildResult, "stlPath" | "vdbPath"> & { notCovered: string[] | undefined }> {
+  ): Promise<
+    Omit<BuildResult, "stlPath" | "vdbPath"> & { notCovered: string[] | undefined; requirementsSha256: string }
+  > {
     await this.#refuseLinks();
     const model = await this.currentModel();
     const chosen = { ...(await this.currentParameters()), ...options.parameters };
@@ -241,6 +261,7 @@ export class ProjectVersions {
       async ({ result: { stlPath: _, vdbPath: __, ...rest } }) => ({
         ...rest,
         notCovered: notCoveredBy(requirements.text.toString("utf8")),
+        requirementsSha256: sha256(requirements.text),
       }),
       requirements.toCheck,
     );
@@ -256,6 +277,9 @@ export class ProjectVersions {
     const chosen = { ...(await this.currentParameters()), ...options.parameters };
     const approved = await this.#requirements();
     const requirements = approved?.text;
+    // Approved in Patina, and exactly the text that will be checked and kept.
+    const state = await approvalOf(this.folder);
+    const isApproved = state.state === "approved" && requirements !== undefined && state.hash === sha256(requirements);
 
     if (!existsSync(this.#versions)) await this.#prepareForGit();
     const saving = join(this.#versions, `.saving-${randomUUID()}`);
@@ -282,6 +306,7 @@ export class ProjectVersions {
           surfaceSha256: await sha256OfFile(result.stlPath),
           voxelsSha256: await hashOfVoxels(result.vdbPath),
           checks: result.checks,
+          verdict: verdictOf(result.checks, options.voxelSizeMm, isApproved),
           resultsHash: sha256(""), // Replaced below.
         });
         // The model and its inputs are written from memory, so that nothing the model did can change what is kept.
@@ -338,7 +363,9 @@ export class ProjectVersions {
     const requirements = await readIfPresent(join(folder, "requirements.yaml"));
     if (
       hashInputs({ ...results, model, parameters, requirements }) !== results.inputHash ||
-      hashResults(results) !== results.resultsHash
+      hashResults(results) !== results.resultsHash ||
+      // A pass that the results themselves don't support was written by something other than Patina.
+      (results.verdict?.passed && !verdictOf(results.checks, results.voxelSizeMm, requirements !== undefined).passed)
     ) {
       throw failed(
         `Version ${number} was changed after it was saved, so its results can't be trusted. ` +

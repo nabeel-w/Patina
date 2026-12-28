@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { RequirementsStore } from "@patina/requirements";
+import { hashText, RequirementsStore } from "@patina/requirements";
 import { UsageError } from "./build.ts";
 import { parseReview, review } from "./review.ts";
 
@@ -20,6 +20,16 @@ beforeEach(async () => {
   printed = "";
 });
 afterEach(() => rm(folder, { recursive: true, force: true }));
+
+/** A requirements file that the user has already approved. */
+async function approvedAlready(text: string) {
+  await writeFile(at("requirements.yaml"), text);
+  const result = await store.approveAsIs({ approvedBy: "user", shownTextHash: hashText(text) });
+  if (!result.ok) throw new Error(result.problem);
+}
+
+/** The decisions after the starting file's approval. */
+const decisions = async () => (await store.history()).slice(1);
 
 async function propose(text: string, reason = "The user asked for it") {
   await Bun.sleep(2); // Proposals are shown oldest first, to the millisecond.
@@ -42,7 +52,7 @@ const answer = (...answers: string[]) =>
   );
 
 test("approving shows the file and its changes, then writes exactly that", async () => {
-  await writeFile(at("requirements.yaml"), file(50));
+  await approvedAlready(file(50));
   await propose(file(60));
 
   expect(await answer("a")).toBe(0);
@@ -51,19 +61,19 @@ test("approving shows the file and its changes, then writes exactly that", async
   expect(printed).toContain("▼ looser    mass: maximum changed from 50 g to 60 g");
   expect(printed).toContain("Approve, reject, skip? ");
   expect(readFileSync(at("requirements.yaml"), "utf8")).toBe(file(60));
-  expect(await store.history()).toMatchObject([{ decision: "approved", decidedBy: "the user, with patina review" }]);
+  expect(await decisions()).toMatchObject([{ decision: "approved", decidedBy: "the user, with patina review" }]);
   expect(waiting()).toBe(0);
 });
 
 test("rejecting and skipping leave the requirements alone", async () => {
-  await writeFile(at("requirements.yaml"), file(50));
+  await approvedAlready(file(50));
   await propose(file(60));
   await propose(file(70));
 
   expect(await answer("Reject", " s ")).toBe(0);
 
   expect(readFileSync(at("requirements.yaml"), "utf8")).toBe(file(50));
-  expect(await store.history()).toMatchObject([{ decision: "rejected" }]);
+  expect(await decisions()).toMatchObject([{ decision: "rejected" }]);
   expect(waiting()).toBe(1);
 });
 
@@ -210,4 +220,42 @@ test("says when nothing is waiting, and refuses a wrong command", async () => {
   expect(printed).toContain("No proposals are waiting");
   expect(() => parseReview(["1"])).toThrow(UsageError);
   expect(() => parseReview(["--project", "/no/such/folder"])).toThrow("There is no folder");
+});
+
+test("a change made outside Patina comes first, and approving it lets proposals be approved", async () => {
+  await approvedAlready(file(50));
+  await writeFile(at("requirements.yaml"), file(80));
+  await propose(file(90));
+
+  expect(await answer("a", "a")).toBe(0);
+
+  expect(printed).toStartWith(
+    "Change 1 of 2\nrequirements.yaml was changed outside Patina after it was last approved here.",
+  );
+  expect(printed).toContain("  |   - { check: mass, max: 80, unit: g }");
+  expect(printed).toContain("Approve, skip? ");
+  expect(printed).toContain("✓ Approved. requirements.yaml is now the approved file.");
+  expect(readFileSync(at("requirements.yaml"), "utf8")).toBe(file(90));
+  expect((await decisions()).map((it) => it.proposedBy)).toEqual(["a change outside Patina", "agent over MCP"]);
+});
+
+test("a change outside Patina that is skipped stops any proposal from being approved", async () => {
+  await writeFile(at("requirements.yaml"), file(80));
+  const proposal = await propose(file(90));
+  // Proposed on top of the file as it is, so only the unapproved change stands in the way.
+  expect(proposal.baseHash).toBe(hashText(file(80)));
+
+  expect(await answer("s", "a")).toBe(1);
+
+  expect(printed).toContain("requirements.yaml has never been approved in Patina.");
+  expect(printed).toContain("Nothing was changed. requirements.yaml was changed outside Patina");
+  expect(readFileSync(at("requirements.yaml"), "utf8")).toBe(file(80));
+  expect(await store.approvalState()).toMatchObject({ state: "unapproved" });
+});
+
+test("without a terminal, a change outside Patina is shown and not approved", async () => {
+  await writeFile(at("requirements.yaml"), file(80));
+  expect(await review(folder, undefined, (text) => (printed += `${text}\n`))).toBe(1);
+  expect(printed).toContain("requirements.yaml has never been approved in Patina.");
+  expect(await store.approvalState()).toMatchObject({ state: "unapproved" });
 });

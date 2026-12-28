@@ -67,6 +67,8 @@ Use only the headings you need, in this order:
 - `patina review` shows each change to the requirements that an agent proposed, and lets you approve or reject it. It works only for a person at a terminal, so an agent can't approve its own proposal by running it (#137).
 - `requirements.yaml` can list what the part needs that no check looks at, such as screw holes, under `not_covered`. `patina check`, `patina save` and the `check` tool repeat the list, and agents must fill it in when they propose requirements (#145).
 - Agents connected over MCP can ask `read_docs` how requirements are written, with an example, every check and its units (#144).
+- `patina save` says whether the version passed: every approved requirement passed, at 0.25 mm voxels or finer. `patina versions` marks the versions that did, and a pass that its own results don't support is refused (#31).
+- A change to `requirements.yaml` made outside Patina now waits for your approval in `patina review`. Until then the `check` tool refuses to check against it, `patina check` warns and exits with 1, and no version can pass with it (#31).
 
 ### Fixed
 

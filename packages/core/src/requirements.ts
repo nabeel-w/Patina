@@ -1,7 +1,7 @@
 // Turns requirements.yaml into what the worker checks, and its results into text. See docs/verification.md.
 import { materialIds } from "@patina/mcp";
 import type { Outcome, Requirement, RequirementResult, Requirements } from "@patina/protocol";
-import { checks, formatErrors, parseRequirements, workingUnits } from "@patina/requirements";
+import { checks, FINE_VOXEL_MM, formatErrors, parseRequirements, workingUnits } from "@patina/requirements";
 import { PatinaError } from "./worker.ts";
 
 /** What the worker has to check, in Patina's working units. Undefined if the file says nothing, not even a mistake. */
@@ -33,6 +33,33 @@ export function describeNotCovered(needs: string[] | undefined): string {
     return 'requirements.yaml doesn\'t say what no check covers, such as screw holes. Look at the part yourself, and list them under "not_covered".';
   if (!needs.length) return "";
   return ["No check covers these, so look at the part yourself:", ...needs.map((need) => `  - ${need}`)].join("\n");
+}
+
+/** Whether a version passed as a whole, and why. Only code decides this, from the results themselves (#31). */
+export type Verdict = { passed: boolean; reason: string };
+
+/**
+ * A version passes only when there are requirements, the user approved them in Patina, every one of them passed, and
+ * the check ran at the fine voxel size or finer. Anything less, an inconclusive result included, is not a pass.
+ */
+export function verdictOf(results: RequirementResult[], voxelSizeMm: number, approved: boolean): Verdict {
+  if (!results.length) return { passed: false, reason: "There are no requirements, so nothing can pass." };
+  if (!approved)
+    return {
+      passed: false,
+      reason:
+        "requirements.yaml wasn't approved in Patina, so the version can't pass. Approve it with \"patina review\".",
+    };
+  if (!allPassed(results)) return { passed: false, reason: `It didn't pass. ${summarise(results)}` };
+  // Each result's own voxel size counts too, so a result from a coarser build can't stand in for a fine one.
+  if (!(voxelSizeMm <= FINE_VOXEL_MM) || results.some((it) => !(it.voxelSizeMm <= FINE_VOXEL_MM)))
+    return {
+      passed: false,
+      reason:
+        `Every requirement passed at ${voxelSizeMm} mm voxels, but only a check at ${FINE_VOXEL_MM} mm or finer ` +
+        "can pass a version. Save it again with --voxel 0.25.",
+    };
+  return { passed: true, reason: `Every requirement passed at ${voxelSizeMm} mm voxels.` };
 }
 
 /** Whether there is exactly one result for each requirement, so that one that was skipped can't go unnoticed. */

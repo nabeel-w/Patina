@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type CallToolResult, McpServer, type ServerContext } from "@modelcontextprotocol/server";
 import { examplesFor, format, reference, search } from "@patina/reference";
-import { formatErrors, parseRequirements, RequirementsStore } from "@patina/requirements";
+import { FINE_VOXEL_MM, formatErrors, parseRequirements, RequirementsStore } from "@patina/requirements";
 import { z } from "zod";
 import manifest from "../package.json" with { type: "json" };
 import { type ParameterValues, readParameters, setParameters, ToolError, writeModel } from "./project.ts";
@@ -33,7 +33,13 @@ export type Built = {
  * `message` already says what went wrong, with any compile errors and their hints. `kind` is the worker's reason, such
  * as "compile" or "invalid_parameter", and `codes` the compile error codes, such as "CS1061" or "PATINA006".
  */
-export type BuildFailed = { ok: false; message: string; kind?: FailureKind | "requirements"; codes: string[] };
+export type BuildFailed = {
+  ok: false;
+  message: string;
+  /** "requirements": there are none, or they have a mistake. "unapproved": they changed outside Patina's review. */
+  kind?: FailureKind | "requirements" | "unapproved";
+  codes: string[];
+};
 
 /** Why the worker refused a build. The same names as FailureKind in packages/protocol. */
 export type FailureKind =
@@ -320,6 +326,14 @@ export function createServer({ project, core }: ServerOptions): McpServer {
           return reply([...lines, `Next: ${result.fix}`], true);
         }
         const { id, changes } = result.proposal;
+        // Approving this would otherwise also approve an edit that nobody was shown, so the store refuses until then.
+        const state = await requirements.approvalState().catch(() => undefined);
+        const blocked =
+          state?.state === "unapproved"
+            ? [
+                "requirements.yaml itself was changed outside Patina and isn't approved, so the user has to approve or undo that first.",
+              ]
+            : [];
         const described = changes.map((change) => {
           const direction = change.direction ? ` (${change.direction})` : "";
           return `- ${change.description}${direction}`;
@@ -327,6 +341,7 @@ export function createServer({ project, core }: ServerOptions): McpServer {
         return reply([
           `Proposal ${id} is waiting for the user's approval. requirements.yaml has not changed.`,
           ...(described.length ? ["Changes:", ...described] : ["It changes nothing the checks use."]),
+          ...blocked,
           `Next: tell the user what you proposed and why, and ask them to approve or reject it in their own terminal with: patina review --project "${project}". Until then, keep designing against the current requirements.`,
         ]);
       }),
@@ -644,9 +659,16 @@ function describeCheck(result: Checked): CallToolResult {
   // Worked out here from the worker's outcomes, so that nothing passes unless every requirement did.
   const passed = result.outcomes.length > 0 && result.outcomes.every((outcome) => outcome === "pass");
   const unchecked = has("not_checked") ? " Also tell the user which requirements Patina can't check yet." : "";
-  if (passed)
+  // Patina's own rule, decided by code when a version is saved: only a check this fine can pass one.
+  const fine = result.voxelSizeMm <= FINE_VOXEL_MM;
+  if (passed && !fine)
     lines.push(
-      'Next: this saves nothing. Ask the user to save this version with "patina save", ideally at a smaller voxel size to confirm.',
+      `This can't pass a version: only a check at ${FINE_VOXEL_MM} mm voxels or finer can.`,
+      `Next: check again with voxelSizeMm ${FINE_VOXEL_MM} to confirm. This saves nothing.`,
+    );
+  else if (passed)
+    lines.push(
+      `Next: this saves nothing. Ask the user to save this version with "patina save --voxel ${FINE_VOXEL_MM}". Patina decides then whether the version passed.`,
     );
   else if (has("fail"))
     lines.push(
@@ -664,6 +686,10 @@ function describeCheck(result: Checked): CallToolResult {
 
 /** The next step for a failed build, which depends on why it failed. */
 function nextAfterFailure(result: BuildFailed, saved: ParameterValues, overrides: ParameterValues): string[] {
+  if (result.kind === "unapproved")
+    return [
+      "Next: tell the user, and ask them to approve or undo that change with patina review, in their own terminal. Don't edit requirements.yaml yourself: only the user can change it.",
+    ];
   if (result.kind === "requirements")
     return [
       "Next: suggest requirements with propose_requirements and ask the user to approve them. Don't edit requirements.yaml yourself: only the user can change it.",

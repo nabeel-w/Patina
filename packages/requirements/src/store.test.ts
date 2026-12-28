@@ -15,7 +15,15 @@ beforeEach(async () => {
   folder = await mkdtemp(join(tmpdir(), "patina-requirements-"));
   await writeFile(join(folder, approvedFile), approved);
   store = new RequirementsStore(folder);
+  // The starting file counts as approved, as it would after a review.
+  const state = await store.approvalState();
+  if (state.state !== "unapproved") throw new Error("Expected the starting file to be unapproved.");
+  const first = await store.approveAsIs({ approvedBy: "user", shownTextHash: state.hash });
+  if (!first.ok) throw new Error(first.problem);
 });
+
+/** The decisions after the starting file's approval. */
+const decisions = async () => (await store.history()).slice(1);
 
 afterEach(async () => {
   await rm(folder, { recursive: true, force: true });
@@ -33,7 +41,7 @@ describe("the requirements store", () => {
     expect(await readFile(join(folder, approvedFile), "utf8")).toBe(approved);
     expect(await readdir(join(folder, proposalsFolder))).toEqual([`${proposal.id}.json`]);
     expect(await store.proposals()).toEqual([proposal]);
-    expect(await store.history()).toEqual([]);
+    expect(await decisions()).toEqual([]);
   });
 
   test("approval applies it, records it and removes it from the waiting list", async () => {
@@ -42,7 +50,7 @@ describe("the requirements store", () => {
     expect(result.ok).toBe(true);
     expect(await readFile(join(folder, approvedFile), "utf8")).toBe(proposed);
     expect(await store.proposals()).toEqual([]);
-    const history = await store.history();
+    const history = await decisions();
     expect(history).toHaveLength(1);
     expect(history[0]?.decision).toBe("approved");
     expect(history[0]?.changes[0]).toMatchObject({
@@ -57,7 +65,7 @@ describe("the requirements store", () => {
     expect((await store.reject(proposal.id, { rejectedBy: "user" })).ok).toBe(true);
     expect(await readFile(join(folder, approvedFile), "utf8")).toBe(approved);
     expect(await store.proposals()).toEqual([]);
-    expect((await store.history()).map((record) => record.decision)).toEqual(["rejected"]);
+    expect((await decisions()).map((record) => record.decision)).toEqual(["rejected"]);
   });
 
   test("history keeps every decision in order", async () => {
@@ -66,8 +74,8 @@ describe("the requirements store", () => {
     const second = await proposeOne(approved);
     await store.reject(second.id, { rejectedBy: "user" });
     const lines = (await readFile(join(folder, historyFile), "utf8")).trim().split("\n");
-    expect(lines).toHaveLength(2);
-    expect((await store.history()).map((record) => record.proposalId)).toEqual([first.id, second.id]);
+    expect(lines).toHaveLength(3);
+    expect((await decisions()).map((record) => record.proposalId)).toEqual([first.id, second.id]);
   });
 
   test("a second proposal based on the old file can't be approved after the first", async () => {
@@ -111,18 +119,33 @@ describe("the requirements store", () => {
     if (!result.ok) expect(result.problem).toContain('"text" is missing');
     expect(await store.proposals()).toEqual([]);
     expect((await store.reject(proposal.id, { rejectedBy: "user" })).ok).toBe(true);
-    expect((await store.history())[0]?.changes).toEqual([]);
+    expect((await decisions())[0]?.changes).toEqual([]);
   });
 
   test("the requirements don't change when the decision can't be recorded", async () => {
     const proposal = await proposeOne();
-    await mkdir(join(folder, historyFile)); // So that nothing can be added to it.
+    // So that nothing can be added to it. The history can't be read either, so approval stops before it writes.
+    await rm(join(folder, historyFile));
+    await mkdir(join(folder, historyFile));
 
     const approving = store.approve(proposal.id, { approvedBy: "user", shownTextHash: proposal.textHash });
 
     await expect(approving).rejects.toThrow();
     expect(await readFile(join(folder, approvedFile), "utf8")).toBe(approved);
     expect((await readdir(folder)).filter((name) => name.endsWith(".tmp"))).toEqual([]);
+    expect(await store.proposals()).toEqual([proposal]);
+  });
+
+  test("the requirements don't change when the history can be read but not added to", async () => {
+    const proposal = await proposeOne();
+    Object.assign(store, {
+      record: async () => {
+        throw new Error("The disk is full.");
+      },
+    });
+    const approving = store.approve(proposal.id, { approvedBy: "user", shownTextHash: proposal.textHash });
+    await expect(approving).rejects.toThrow("The disk is full.");
+    expect(await readFile(join(folder, approvedFile), "utf8")).toBe(approved);
     expect(await store.proposals()).toEqual([proposal]);
   });
 
@@ -143,6 +166,8 @@ describe("the requirements store", () => {
 
   test("a project with no requirements file yet", async () => {
     await rm(join(folder, approvedFile));
+    await rm(join(folder, historyFile));
+    expect(await store.approvalState()).toEqual({ state: "none" });
     expect(await store.readApproved()).toBe("");
     const proposal = await proposeOne();
     expect((await store.approve(proposal.id, { approvedBy: "user", shownTextHash: proposal.textHash })).ok).toBe(true);
@@ -189,6 +214,76 @@ describe("the requirements store", () => {
       expect(await readdir(join(outside, "p"))).toEqual(["x.json"]);
     } finally {
       await rm(outside, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("whether requirements.yaml is approved", () => {
+  test("it is after an approval, and stops being when anything else changes the file", async () => {
+    expect(await store.approvalState()).toMatchObject({ state: "approved" });
+    await writeFile(join(folder, approvedFile), proposed);
+    const state = await store.approvalState();
+    expect(state).toMatchObject({ state: "unapproved", text: proposed });
+    // Putting the approved text back makes it approved again, because it is the same file.
+    await writeFile(join(folder, approvedFile), approved);
+    expect(await store.approvalState()).toMatchObject({ state: "approved" });
+  });
+
+  test("a rejection doesn't approve a file that was changed by hand", async () => {
+    await writeFile(join(folder, approvedFile), proposed);
+    const proposal = await proposeOne(proposed2);
+    await store.reject(proposal.id, { rejectedBy: "user" });
+    expect(await store.approvalState()).toMatchObject({ state: "unapproved" });
+  });
+
+  test("a proposal can't be approved on top of a change nobody approved", async () => {
+    const proposal = await proposeOne(proposed2);
+    await writeFile(join(folder, approvedFile), proposed);
+    const fresh = await proposeOne(proposed2);
+    const result = await store.approve(fresh.id, { approvedBy: "user", shownTextHash: fresh.textHash });
+    expect(result).toMatchObject({ ok: false, problem: expect.stringContaining("changed outside Patina") });
+    expect(await readFile(join(folder, approvedFile), "utf8")).toBe(proposed);
+    expect(await store.proposals()).toHaveLength(2);
+    expect(proposal.id).not.toBe(fresh.id);
+  });
+
+  test("a change made outside Patina can be approved as it is, only as it was shown", async () => {
+    await writeFile(join(folder, approvedFile), proposed);
+    const state = await store.approvalState();
+    if (state.state !== "unapproved") throw new Error("Expected an unapproved file.");
+    await writeFile(join(folder, approvedFile), proposed2);
+    expect(await store.approveAsIs({ approvedBy: "user", shownTextHash: state.hash })).toMatchObject({
+      ok: false,
+      problem: expect.stringContaining("changed after it was shown"),
+    });
+    const now = await store.approvalState();
+    if (now.state !== "unapproved") throw new Error("Expected an unapproved file.");
+    const result = await store.approveAsIs({ approvedBy: "user", shownTextHash: now.hash });
+    expect(result).toMatchObject({ ok: true, record: { decision: "approved", proposedBy: "a change outside Patina" } });
+    expect(await store.approvalState()).toMatchObject({ state: "approved" });
+    expect(await store.approveAsIs({ approvedBy: "user", shownTextHash: now.hash })).toMatchObject({ ok: false });
+  });
+
+  test("a deleted file isn't approved, once something was", async () => {
+    await rm(join(folder, approvedFile));
+    expect(await store.approvalState()).toMatchObject({ state: "unapproved", text: "" });
+  });
+
+  test("a damaged history says where", async () => {
+    await writeFile(join(folder, historyFile), "{ not json\n", { flag: "a" });
+    await expect(store.approvalState()).rejects.toThrow(`${historyFile} is damaged at line 2`);
+  });
+
+  test("a history line that is valid JSON but not a record is damaged too", async () => {
+    for (const line of [
+      "null",
+      "[]",
+      '{"decision":"approved"}',
+      '{"decision":"approved","afterHash":"x","beforeHash":"","changes":[]}',
+    ]) {
+      await rm(join(folder, historyFile));
+      await writeFile(join(folder, historyFile), `${line}\n`);
+      await expect(store.approvalState()).rejects.toThrow(`${historyFile} is damaged at line 1`);
     }
   });
 });
