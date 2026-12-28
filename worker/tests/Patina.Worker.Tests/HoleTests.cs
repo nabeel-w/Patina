@@ -11,7 +11,7 @@ public sealed class HoleTests : IDisposable
 {
     private readonly string _folder = Directory.CreateTempSubdirectory("patina-test-").FullName;
 
-    public void Dispose() => Directory.Delete(_folder, recursive: true);
+    public void Dispose() => TemporaryFolder.Delete(_folder);
 
     // Not along any axis, and off the voxel grid.
     private static readonly Quaternion Tilt = Quaternion.CreateFromAxisAngle(Vector3.Normalize(new(1, 2, 0.5f)), 0.6f);

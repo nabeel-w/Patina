@@ -2,7 +2,9 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
+import type { Region } from "@patina/protocol";
 import { explain, interruptible, parseNumber, parseParameters, printable, runBuild, UsageError } from "./build.ts";
+import { describeRegionChange, describeRegions } from "./regions.ts";
 import { allPassed, describeNotCovered, describeResults, notCoveredBy, summarise } from "./requirements.ts";
 import { approvalOf, type Comparison, compareVersions, ProjectVersions, type SavedVersion } from "./versions.ts";
 import { PatinaError } from "./worker.ts";
@@ -62,12 +64,19 @@ export function describeComparison(it: Comparison): string {
       : ["Parameters    same"]),
     `Volume        ${change(it.volumeMm3.from, it.volumeMm3.to)}`,
     `Size          ${from === to ? from : `${from} → ${to}`}`,
+    ...(it.regions
+      ? it.regions.map((region) => `Region        ${oneLine(describeRegionChange(region))}`)
+      : ["Regions       not known, because one of these was saved before Patina measured them"]),
   ];
   if (it.notComparable.length) {
     lines.push("", "Don't read much into small differences. These settings were not the same:");
     lines.push(...it.notComparable.map((reason) => `  ${oneLine(reason)}`));
   }
   return lines.join("\n");
+}
+
+function showRegions(regions: Region[]) {
+  for (const region of describeRegions(regions)) console.log(printable(`Region  ${region}`));
 }
 
 function parse(args: string[]) {
@@ -138,10 +147,11 @@ export async function runVersionCommand(command: Command, args: string[]): Promi
     switch (command) {
       case "check": {
         modelPath = (await project.currentModel()).path;
-        const { checks, voxelSizeMm, notCovered, requirementsSha256 } = await interruptible((signal) =>
+        const { checks, regions, voxelSizeMm, notCovered, requirementsSha256 } = await interruptible((signal) =>
           project.check({ ...options, signal, refine }, (params) => runBuild(params, signal)),
         );
         console.log(printable(describeResults(checks)));
+        showRegions(regions);
         console.log(`\n${summarise(checks)} This is about the part built with ${voxelSizeMm} mm voxels, and no other.`);
         const reminder = describeNotCovered(notCovered);
         if (reminder) console.log(`\n${printable(reminder)}`);
@@ -164,6 +174,7 @@ export async function runVersionCommand(command: Command, args: string[]): Promi
         console.log(`Saved   version ${saved.number} in ${saved.folder}`);
         console.log(describeVersion(saved).trim());
         console.log(`Checks  ${summarise(saved.results.checks)}`);
+        showRegions(saved.results.regions ?? []);
         if (saved.results.checks.length) {
           console.log(printable(describeResults(saved.results.checks)));
           const reminder = describeNotCovered(notCoveredBy(saved.requirements?.toString("utf8") ?? ""));

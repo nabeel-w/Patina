@@ -9,7 +9,7 @@ Patina turns a C# model that uses PicoGK into a part, and checks it against the 
 
 1. **Clarify.** Ask about anything that changes the answer: loads and their direction, material, size, how it is mounted and how it is made. Turn the answers into requirements with `propose_requirements`, in the format below. Only the user can approve them, in their own terminal, with the `patina review` command that the reply gives. Tell them what you proposed and why, and give them that command. Don't run it for them: it doesn't work in your shell.
 2. **Estimate.** Use `estimate` for a first size, where a formula fits. An estimate is never a pass.
-3. **Write.** Call `read_docs` with "template" before the first model. Look up PicoGK names with `read_docs` instead of guessing. Then use `write_model`, with parameters for the sizes that are likely to change.
+3. **Write.** Call `read_docs` with "template" before the first model. Call it with "blocks" too, and use those building blocks for plates, holes, ribs and lattices before you write your own shapes. Look up PicoGK names with `read_docs` instead of guessing. Then use `write_model`, with parameters for the sizes that are likely to change. Mark every region that the requirements name with `Regions.Mark`, where the user means it to be, or the check stops.
 4. **Build.** Use `build` with 0.5 mm voxels while the shape is changing.
 5. **Check.** Use `check`, and read the number, the limit and the position for each requirement that did not pass.
 6. **Look.** Use `render` to see that the shape is what the user asked for. It draws the part from the latest build or check, and says which one. After any change, build or check again before you render. Go through each thing under `not_covered`, because no check would notice if it was gone.
@@ -46,6 +46,7 @@ not_covered:
 ```
 
 - `material` is an id from Patina's list. If one is wrong, the error suggests the closest.
+- `region` is a name that you choose for a place on the part, such as `bolt_holes`. The model has to mark it. Patina measures its area and shows it to the user. Never make a region smaller or move it to get a better result. If it has to change, say so.
 - `size` limits x, y and z in the model's own directions, so model the part the same way round.
 - Patina can check only `mass`, `size`, `single_body`, `min_wall`, `min_gap`, `through_holes`, `overhang_angle` and `trapped_powder` so far. It also accepts `safety_factor`, `max_stress`, `deflection` and `stiffness`, and reports them as "Not checked". Include the ones the user needs anyway, and say that Patina can't confirm them yet. They need a load and a support.
 - Give a `through_holes` line for every size of round hole the user needs, such as screw holes. `count` is the fewest there may be. Leave room round the size, such as 4.4 to 4.7 for 4.5 mm. It doesn't check where the holes are, and doesn't count blind holes, threads or slots, so list those under `not_covered`.

@@ -43,6 +43,24 @@
         "buildSeconds": 0.24,
         "measureSeconds": 0.1
       },
+      "regions": [
+        {
+          "name": "bolt_holes",
+          "areaMm2": 135.8,
+          "bounds": {
+            "min": {
+              "x": 7.75,
+              "y": 17.75,
+              "z": 0.5
+            },
+            "max": {
+              "x": 52.25,
+              "y": 22.25,
+              "z": 5.5
+            }
+          }
+        }
+      ],
       "checks": [
         {
           "requirement": {
