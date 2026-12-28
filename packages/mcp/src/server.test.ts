@@ -997,10 +997,10 @@ describe("check", () => {
   });
 
   test.each([
-    ["rebuilds", "or check again with voxelSizeMm 0.125, which is slower"],
+    ["rebuilds", "check once more with voxelSizeMm 0.125, which is slower"],
     ["time", "check once with voxelSizeMm 0.125, which then has the whole time limit to itself"],
     ["memory", "Don't check again with voxelSizeMm 0.125 before that"],
-    ["failed", "look at why the build with voxelSizeMm 0.125 went wrong"],
+    ["failed", "correct what went wrong with voxelSizeMm 0.125"],
   ] as const)(
     "an inconclusive result after Patina stopped because of %s gets advice that fits",
     async (why, advice) => {
@@ -1011,9 +1011,18 @@ describe("check", () => {
       expect(text).toContain(note);
       expect(text).toContain(advice);
       expect(text).not.toContain("Smaller voxels wouldn't settle it");
+      // Another result may be inconclusive for a reason of its own, such as a missing material.
+      expect(text).toContain("do what the explanation of each inconclusive result says");
       if (why === "time" || why === "memory") expect(text).toContain("ask the user whether to raise");
     },
   );
+
+  test.each(["rebuilds", "time"] as const)("offers a finer check only once after %s", async (why) => {
+    const stopped = { why, voxelSizeMm: 0.03 };
+    core.checkResult = async () => ({ ...CHECKED, outcomes: ["inconclusive"], stopped });
+    expect((await call("check", { voxelSizeMm: 0.25 })).text).toContain("with voxelSizeMm 0.03, which");
+    expect((await call("check", { voxelSizeMm: 0.125 })).text).not.toContain("with voxelSizeMm 0.03, which");
+  });
 
   test("doesn't suggest smaller voxels when they can't settle the result, as for a sharp edge", async () => {
     core.checkResult = async () => ({ ...CHECKED, outcomes: ["inconclusive", "not_checked"] });

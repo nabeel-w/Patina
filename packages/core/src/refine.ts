@@ -13,13 +13,10 @@ const LEAST_SECONDS = 1;
 /** Nothing the worker said can be believed, so an earlier build doesn't help either. */
 export class Untrusted extends PatinaError {}
 
-/** Worded for a finer build. For anything else, the error says what happened. */
+/** Worded for a finer build. For anything else, the worker says what happened. */
 const STOPS: Partial<Record<FailureKind, string>> = {
   timed_out: "All the builds of a check share the project's time limit, and it ran out. Raise it in patina.yaml.",
   out_of_memory: "That needs more memory than the project's limit. Raise it in patina.yaml, or make the part simpler.",
-  model_error: "The model stopped with an error at that size.",
-  crashed: "The model ended its process at that size.",
-  invalid_output: "The part can't be measured at that size.",
 };
 
 /** Undefined if the error has to be shown instead of the last part. */
@@ -88,11 +85,13 @@ export async function buildUntilSure<T extends { result: BuildResult }>(
     const { checks } = built.result;
     const next = nextVoxelSize(checks, size);
     if (next === undefined) return built;
-    const stop = (message: string, why: Stopped["why"]) =>
-      say(`Patina has no results for ${next} mm voxels. ${message} These results are for ${size} mm voxels.`, {
+    const stop = (message: string, why: Stopped["why"], log = "") => {
+      const printed = log.trim() ? `\nIn the build that failed, the model printed:\n${log.trimEnd()}` : "";
+      say(`Patina has no results for ${next} mm voxels, so these are for ${size} mm voxels. ${message}${printed}`, {
         why,
         voxelSizeMm: next,
       });
+    };
     if (rebuilds === MOST_REBUILDS) {
       stop(
         `It has already built the part ${rebuilds + 1} times. Choose that voxel size yourself to go further.`,
@@ -118,8 +117,8 @@ export async function buildUntilSure<T extends { result: BuildResult }>(
     } catch (error) {
       const why = signal?.aborted ? undefined : whyItStopped(error);
       if (!why) throw error;
-      const kind = error instanceof PatinaError ? error.details?.kind : undefined;
-      stop(why, (kind && REASONS[kind]) ?? "failed");
+      const { kind, log } = (error instanceof PatinaError && error.details) || {};
+      stop(why, (kind && REASONS[kind]) ?? "failed", log);
       return built;
     }
   }

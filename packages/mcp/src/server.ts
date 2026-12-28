@@ -437,7 +437,7 @@ export function createServer({ project, core }: ServerOptions): McpServer {
           const request = { voxelSizeMm: voxelSizeMm ?? DEFAULT_VOXEL_MM, parameters: parameters ?? {} };
           const result = await core.check(request, progress(context), context.mcpReq.signal);
           if (!result.ok) return describeBuild(result, saved, parameters ?? {});
-          return describeCheck(result);
+          return describeCheck(result, request.voxelSizeMm);
         } finally {
           building = false;
         }
@@ -656,34 +656,33 @@ function blamedSavedValues(message: string, saved: ParameterValues, overrides: P
   return Object.fromEntries(Object.entries(saved).filter(([name]) => !Object.hasOwn(overrides, name) && named(name)));
 }
 
-/** Patina has already tried the smaller voxels that could settle it, so this must not send the agent round again. */
-function nextWhenInconclusive(stopped: Stopped | undefined): string {
-  if (!stopped)
-    return (
-      "Next: do what the explanation of each inconclusive result says. Smaller voxels wouldn't settle it, so don't " +
-      "check again until something has changed."
-    );
-  const clear = "change the model so that the part is clearly on one side of the limit";
+/**
+ * Each explanation says what would settle its result. This adds what to do about smaller voxels, which Patina has
+ * already tried, and offers a finer check only once, so that the agent isn't sent round with ever smaller ones.
+ */
+function nextWhenInconclusive(stopped: Stopped | undefined, askedMm: number): string {
+  const start = "Next: do what the explanation of each inconclusive result says.";
+  if (!stopped) return `${start} Smaller voxels wouldn't settle it, so don't check again until something has changed.`;
   const size = `voxelSizeMm ${stopped.voxelSizeMm}`;
+  const close = "If something is close to its limit, change the model so that it clearly meets it.";
+  const ask = "ask the user whether to raise the limit in patina.yaml";
+  const canTryOnce = askedMm >= FINE_VOXEL_MM;
+  const exact = "Don't go on to smaller voxels: a part exactly at its limit can stay inconclusive at any size.";
   switch (stopped.why) {
     case "rebuilds":
-      return `Next: ${clear}, or check again with ${size}, which is slower.`;
+      return `${start} ${close} ${canTryOnce ? `Otherwise, check once more with ${size}, which is slower.` : exact}`;
     case "time":
-      return (
-        `Next: ${clear}. Or check once with ${size}, which then has the whole time limit to itself. If that runs out ` +
-        "too, ask the user whether to raise the limit in patina.yaml."
-      );
+      return canTryOnce
+        ? `${start} ${close} Otherwise, check once with ${size}, which then has the whole time limit to itself. If that runs out too, ${ask}.`
+        : `${start} ${close} Otherwise, ${ask}. ${size} doesn't fit in it.`;
     case "memory":
-      return (
-        `Next: ${clear}, or ask the user whether to raise the memory limit in patina.yaml. Don't check again with ` +
-        `${size} before that, because it would fail the same way.`
-      );
+      return `${start} ${close} Otherwise, ${ask}. Don't check again with ${size} before that, because it would fail the same way.`;
     case "failed":
-      return `Next: look at why the build with ${size} went wrong, as it says above, and correct that. Or ${clear}. Ask the user before you change a limit in patina.yaml.`;
+      return `${start} ${close} Otherwise, correct what went wrong with ${size}, as described above. Ask the user before you change a limit in patina.yaml.`;
   }
 }
 
-function describeCheck(result: Checked): CallToolResult {
+function describeCheck(result: Checked, askedMm: number): CallToolResult {
   const lines = [result.described, "", result.summary, ...result.notes];
   lines.push(`This is about the part built with ${result.voxelSizeMm} mm voxels, and no other.`);
   if (result.log.trim()) lines.push("The model printed:", result.log.trimEnd());
@@ -706,7 +705,7 @@ function describeCheck(result: Checked): CallToolResult {
     lines.push(
       `Next: change the model or parameters to fix what failed, using the numbers above, then check again.${unchecked}`,
     );
-  else if (has("inconclusive")) lines.push(`${nextWhenInconclusive(result.stopped)}${unchecked}`);
+  else if (has("inconclusive")) lines.push(`${nextWhenInconclusive(result.stopped, askedMm)}${unchecked}`);
   else if (has("not_checked"))
     lines.push("Next: tell the user which requirements Patina can't check yet. They need another way to confirm them.");
   else lines.push("Next: there was nothing to check. Ask the user what the part has to meet.");
