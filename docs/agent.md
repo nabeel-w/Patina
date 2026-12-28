@@ -213,7 +213,7 @@ Tried by hand on Windows 11 x64 in December 2026, on a copy of the example brack
 | Proposes requirements and sets a parameter | ✓ Works | ✓ Works |
 | Its own shell command, refused at the question | ✓ Didn't run | ✓ Didn't run |
 | Stopping a turn, during an answer and during a question | ✓ Works | ✓ Works |
-| Building | ✓ Refused, because Windows has no sandbox yet | ✓ Refused, for the same reason |
+| Building | ✓ Refused, because Windows had no sandbox then | ✓ Refused, for the same reason |
 
 The stops were sent by a script, not with Ctrl-C in a terminal.
 
@@ -278,7 +278,7 @@ bun run patina keys remove anthropic
 
 Tried on Windows 11 in December 2026 with `qwen3:4b`, a 2.5 GB model, on a graphics card with 8 GB. It proposed the right requirements on its first try. In a test with the example bracket, where it could change only the parameters, it brought the mass from 109 g to 87 g, under a limit of 95 g, in 5 minutes. Both limits that were tried stopped it. Its advice after a stop was partly wrong, such as thicker walls to save mass.
 
-Not tested yet: any real API key or cloud model, and building C# that a real model wrote, which needs the sandbox on macOS. Smaller models may not manage that at all, which is what the guided mode below is for.
+Not tested yet: any real API key or cloud model, and building C# that a real model wrote. Smaller models may not manage that at all, which is what the guided mode below is for.
 
 ### Local models
 

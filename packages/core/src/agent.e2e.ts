@@ -1,5 +1,5 @@
 // The built-in agent's loop with the real core and worker, and a stand-in model in place of a real one. Building
-// needs the sandbox, so this runs only on macOS. It needs "bun run build" first. See "test" in scripts/dev.ts.
+// needs the sandbox, so this is skipped where there is none. It needs "bun run build" first. See "test" in scripts/dev.ts.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { Agent, type Model, type Reply, SessionStore } from "@patina/agent";
 import { hashText, RequirementsStore } from "@patina/requirements";
 import { projectCore } from "./mcp.ts";
+import { hasSandbox } from "./sandbox.ts";
 
 const root = join(import.meta.dir, "../../..");
 let folder: string;
@@ -29,7 +30,7 @@ const reply = (text: string, name?: string, input: Record<string, unknown> = {})
   usage: { inputTokens: 1, outputTokens: 1 },
 });
 
-test.if(process.platform === "darwin")(
+test.if(hasSandbox())(
   "builds and checks the example bracket, and stops because the worker says it passed",
   async () => {
     const replies = [reply("A quick build.", "build"), reply("Confirming.", "check", { voxelSizeMm: 0.25 })];

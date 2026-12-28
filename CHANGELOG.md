@@ -29,6 +29,7 @@ Use only the headings you need, in this order:
 
 ### Added
 
+- Patina can build, check and save parts on Windows. Models run in a sandbox there with no network and no access to your documents, other disks or registry. They can still read the files of programs installed in `C:\Program Files`, as [the architecture document](docs/architecture.md#the-windows-sandbox) says (#62).
 - `requirements.yaml` can hold the places that carry loads and supports where they are, with a `regions` list of least areas and boxes. If a model shrinks or moves one, the results that depend on it are inconclusive, so an agent can't pass by changing the problem. Without the list, results count with a warning (#89).
 - Patina keeps the best design so far, and an agent can go back to it with the new `restore_best` tool. What was there before is kept too (#89).
 - `patina bench --without-simulation` keeps the simulated results from the agent, to measure what they are worth (#89).

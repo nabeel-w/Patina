@@ -8,7 +8,7 @@ namespace Patina.Worker;
 /// The program that patina-sandbox started on Windows. On the other systems the launcher becomes the program. Windows has no
 /// way to do that, so the launcher waits beside it, and the limits have to look at the program instead.
 /// </summary>
-internal sealed partial class LaunchedProgram(Process launcher) : IDisposable
+internal sealed partial class LaunchedProgram(Process launcher, string fileName) : IDisposable
 {
     // Long enough for the launcher to prepare the sandbox and to clean up after it.
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(5);
@@ -45,18 +45,22 @@ internal sealed partial class LaunchedProgram(Process launcher) : IDisposable
 
     public void Dispose() => _found?.Dispose();
 
-    // The sandbox doesn't let the program start others, so there is at most one.
-    private Process? Find()
+    // The sandbox doesn't let the program start others, so there is at most one. Windows also starts one of its own for the
+    // launcher, conhost.exe, so the name matters.
+    private unsafe Process? Find()
     {
         lock (_lock)
         {
             if (_found is not null)
                 return _found;
             using var list = CreateToolhelp32Snapshot(ProcessesOnly, 0);
-            var entry = new Entry { Size = (uint)Marshal.SizeOf<Entry>() };
-            for (var more = Process32FirstW(list, ref entry); more; more = Process32NextW(list, ref entry))
+            var entry = new Entry { Size = (uint)sizeof(Entry) }; // Marshal.SizeOf counts a character as one byte.
+            // Never ignored: without the program there would be no memory limit.
+            if (!Process32FirstW(list, ref entry))
+                throw new Win32Exception();
+            do
             {
-                if (entry.Parent != launcher.Id)
+                if (entry.Parent != launcher.Id || !fileName.Equals(new string(entry.File), StringComparison.OrdinalIgnoreCase))
                     continue;
                 try
                 {
@@ -70,7 +74,7 @@ internal sealed partial class LaunchedProgram(Process launcher) : IDisposable
                 {
                     // It has just ended.
                 }
-            }
+            } while (Process32NextW(list, ref entry));
             return null;
         }
     }
@@ -96,7 +100,7 @@ internal sealed partial class LaunchedProgram(Process launcher) : IDisposable
     [LibraryImport("kernel32")]
     private static partial Microsoft.Win32.SafeHandles.SafeFileHandle CreateToolhelp32Snapshot(uint what, uint process);
 
-    [LibraryImport("kernel32")]
+    [LibraryImport("kernel32", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool Process32FirstW(SafeHandle list, ref Entry entry);
 

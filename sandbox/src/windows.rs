@@ -1,7 +1,8 @@
 //! Starts the program in an AppContainer of its own, and waits for it.
 //!
 //! An AppContainer can open only what names it, or what is open to every one of them. This one leaves that group as well
-//! (a "less privileged" AppContainer), so of Windows itself it can open little more than its libraries.
+//! (a "less privileged" AppContainer). What is left is what Windows opens even to those: its own files, and the programs
+//! installed for everyone in "Program Files". The registry isn't, and mustn't be, because people keep keys there.
 
 use std::ffi::{OsStr, OsString, c_void};
 use std::hash::{BuildHasher, Hasher, RandomState};
@@ -460,8 +461,8 @@ fn start(request: &Request, this_run: PSID, program_files: PSID) -> Result<u32, 
     }
 }
 
-/// Ours, which the worker has already cleared. Windows only makes an AppContainer if LOCALAPPDATA is set, and then points it,
-/// TEMP and TMP to folders that don't exist here. So the last two are left out, and .NET uses the program's own folder.
+/// Ours, which the worker has already cleared. Windows only makes an AppContainer if LOCALAPPDATA is set. It then points that,
+/// TEMP and TMP to folders inside it, which don't exist. A program that wants a temporary file has to make them.
 fn environment(writable: &[PathBuf]) -> Vec<u16> {
     let folder = writable
         .first()

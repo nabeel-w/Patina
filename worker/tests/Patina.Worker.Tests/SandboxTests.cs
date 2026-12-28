@@ -166,6 +166,41 @@ public class SandboxTests
         Assert.False(Directory.Exists(Path.Combine(Home, "AppData", "Local", "Packages", lines[0])));
     }
 
+    /// <summary>The launcher cleans up after a model. So when a build is stopped, the launcher has to go on for a moment.</summary>
+    [Fact]
+    public async Task A_stopped_build_leaves_no_sandbox_behind()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Only Windows keeps a list of sandboxes.");
+        await using var worker = await WorkerProcess.Start(unscreened: true);
+        await worker.Build(Models.WithBuild("return Sphere(lib);")); // The first compile is slow.
+        worker.Limits = worker.Limits with { TimeSeconds = 5 };
+
+        var error = await worker.FailToBuild(Models.WithBuild("""
+            Console.WriteLine(System.IO.Path.GetFileName(System.IO.Path.GetDirectoryName(Environment.GetEnvironmentVariable("LOCALAPPDATA"))));
+            while (true) { }
+            """));
+
+        Assert.Equal(FailureKind.TimedOut, error.Data!.Kind);
+        var name = error.Data.Log!.Trim();
+        Assert.StartsWith("patina-", name);
+        Assert.DoesNotContain(name, Sandboxes());
+
+        static List<string?> Sandboxes()
+        {
+            if (!OperatingSystem.IsWindows())
+                return [];
+            using var list = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(
+                @"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppContainer\Mappings")!;
+            List<string?> names = [];
+            foreach (var each in list.GetSubKeyNames())
+            {
+                using var key = list.OpenSubKey(each);
+                names.Add(key?.GetValue("Moniker") as string);
+            }
+            return names;
+        }
+    }
+
     [Fact]
     public async Task A_model_can_not_pretend_to_be_the_launcher()
     {

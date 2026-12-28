@@ -17,6 +17,9 @@ public sealed class Server(TextReader input, TextWriter output, ISandbox sandbox
     /// <summary>Answers messages on standard input and output until the core closes them.</summary>
     public static async Task Serve(ISandbox sandbox, bool screen)
     {
+        // On Windows, Ctrl+C in a terminal goes to every program there. The command decides what it means, and tells this one.
+        if (OperatingSystem.IsWindows())
+            Console.CancelKeyPress += (_, key) => key.Cancel |= key.SpecialKey == ConsoleSpecialKey.ControlC;
         var utf8 = new UTF8Encoding(false);
         var input = new StreamReader(Console.OpenStandardInput(), utf8);
         var output = new StreamWriter(Console.OpenStandardOutput(), utf8) { NewLine = "\n" };

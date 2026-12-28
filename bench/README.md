@@ -2,7 +2,7 @@
 
 `patina bench` gives an AI model the design problems in [problems](problems/README.md), with nobody at the keyboard, and reports what Patina measured. It shows whether a change to the instructions, the tools or the model helps.
 
-**Status:** built, and tested with stand-ins for the models. One problem runs with the real geometry worker in CI, on macOS. **Nobody has run it with a real model yet, so there are no solve rates.** It needs macOS, because [building does](../docs/architecture.md). On Windows and Linux it says so and starts nothing.
+**Status:** built, and tested with stand-ins for the models. One problem runs with the real geometry worker in CI, on macOS and Windows. **Nobody has run it with a real model yet, so there are no solve rates.** It needs macOS or Windows, because [building does](../docs/architecture.md). On Linux it says so and starts nothing.
 
 ```sh
 bun run patina bench --model qwen3 --problem 01                 # a local model, one problem

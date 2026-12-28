@@ -60,7 +60,7 @@ internal sealed partial class ChildProcess(ISandbox sandbox, double memoryMb)
         SetEnvironment(start.Environment, folder, memoryLimit);
 
         using var process = Start(start);
-        using var launched = OperatingSystem.IsWindows() && wrapper != file ? new LaunchedProgram(process) : null;
+        using var launched = OperatingSystem.IsWindows() && wrapper != file ? new LaunchedProgram(process, Path.GetFileName(file)) : null;
         using var stop = cancel.Register(() => Kill(process, launched));
         var output = new CappedText(process.StandardOutput);
         var errors = new CappedText(process.StandardError);
@@ -76,12 +76,22 @@ internal sealed partial class ChildProcess(ISandbox sandbox, double memoryMb)
         }
         var outOfMemory = false;
         var ended = process.WaitForExitAsync(CancellationToken.None);
-        while (await Task.WhenAny(ended, Task.Delay(MemoryCheck, CancellationToken.None)) != ended)
+        try
         {
-            if (outOfMemory || (launched?.Memory() ?? ProcessMemory.Used(process)) <= memoryLimit)
-                continue;
-            outOfMemory = true;
-            Kill(process, launched);
+            while (await Task.WhenAny(ended, Task.Delay(MemoryCheck, CancellationToken.None)) != ended)
+            {
+                if (outOfMemory || (launched?.Memory() ?? ProcessMemory.Used(process)) <= memoryLimit)
+                    continue;
+                outOfMemory = true;
+                Kill(process, launched);
+            }
+        }
+        catch
+        {
+            // Nothing may run without a limit on its memory.
+            process.Kill(entireProcessTree: true);
+            KillGroup(process.Id);
+            throw;
         }
         KillGroup(process.Id); // Anything it left running.
         await Task.WhenAny(Task.WhenAll(output.Finished, errors.Finished), Task.Delay(LastOutput, CancellationToken.None));

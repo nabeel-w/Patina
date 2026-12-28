@@ -11,7 +11,7 @@ The files are called `patina-cad`, because other projects already use the name P
 | Windows x64 | `patina-cad-<version>-windows-x64.exe` | Windows 10 or later. If WebView2 is missing, the installer downloads it from Microsoft |
 | Linux x64 | `patina-cad-<version>-linux-x64.deb` | Debian 12, Ubuntu 22.04 or later. `apt` adds what is missing |
 
-**Only macOS can build and check parts so far.** On Windows and Linux the app opens and shows projects, but refuses to build a part, because Patina has no sandbox there yet ([#62](https://github.com/nabeel-w/Patina/issues/62), [#61](https://github.com/nabeel-w/Patina/issues/61)).
+**Linux can't build or check parts yet.** There the app opens and shows projects, but refuses to build a part, because Patina has no sandbox for Linux yet ([#61](https://github.com/nabeel-w/Patina/issues/61)).
 
 .NET, PicoGK and everything else are inside. Patina needs no account and sends nothing about you to anyone. If you connect an AI model from a cloud provider, it gets what you write and what its tools show it.
 
