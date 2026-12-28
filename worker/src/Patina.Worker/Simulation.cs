@@ -32,12 +32,16 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly Dictionary<string, SolvedLoad> _solved = [];
     private readonly Dictionary<string, SolverException> _failed = [];
+    private IReadOnlyList<ThinPlace>? _thin;
     private (VoxelGrid Grid, Vector3 OriginMm)? _solid;
     private IReadOnlyList<SurfaceRegion>? _regions;
     private IReadOnlyList<SurfacePatch>? _surface;
 
     /// <summary>The whole surface of the part.</summary>
     public IReadOnlyList<SurfacePatch> Surface => _surface ??= Patches(part.FindSurface());
+
+    /// <summary>Every load needs the same walls, so they are looked for once.</summary>
+    public IReadOnlyList<ThinPlace> ThinWalls(double limitMm, Func<double, IReadOnlyList<ThinPlace>> find) => _thin ??= find(limitMm);
 
     public SurfaceRegion Region(string name) => Regions.FirstOrDefault(it => it.Name == name)
         ?? throw new SolverException($"The model doesn't mark the region {name}.");

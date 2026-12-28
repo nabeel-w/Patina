@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using Patina.Geometry;
 using Patina.Protocol;
@@ -52,6 +53,7 @@ internal static class Measurement
     public static int Answer()
     {
         StartMarker.Print();
+        var clock = Stopwatch.StartNew();
         var job = JsonSerializer.Deserialize<Job>(Console.In.ReadLine() ?? "null", Wire.Options);
         if (job is null)
             return RunnerExitCodes.BadJob;
@@ -65,7 +67,7 @@ internal static class Measurement
             // hide the real reason.
             var fits = SizeLimit.Fits(job.MaxSize, bounds, job.VoxelSizeMm);
             var regions = fits && job.RegionsPath is not null ? part.FindRegions(job.RegionsPath) : [];
-            var simulation = new Simulation(part, job.RegionsPath, new SimulationLimits(TimeSpan.FromSeconds(job.SimulationSeconds), job.MemoryMb));
+            var simulation = new Simulation(part, job.RegionsPath, new SimulationLimits(TimeSpan.FromSeconds(job.SimulationSeconds) - clock.Elapsed, job.MemoryMb));
             // Checks can take much longer than this, and a load on nothing would leave their results without meaning.
             var regionError = fits ? RegionProblems.Find(regions, job.Requirements?.Regions ?? []) : null;
             var checks = fits && regionError is null ? RequirementChecks.Run(part, size, job.Requirements, simulation) : [];

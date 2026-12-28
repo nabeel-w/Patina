@@ -10,11 +10,7 @@ public sealed class SimulationChecksTests
 
     private static readonly PeakStress Peak = new(50, new Vector3(5, 20, 5.5f), 0);
 
-    private static SimulatedLoad On(params ThinPlace[] thin) => new("shelf load", 0.5, "Test solver 1", limit =>
-    {
-        Assert.Equal(2, limit); // Four voxels.
-        return thin;
-    });
+    private static SimulatedLoad On() => new("shelf load", 0.5, "Test solver 1");
 
     private static ThinPlace Wall(double mm, bool isParallel = true) =>
         new(mm, mm, mm, new Vector3(1, 2, 3), Vector3.Zero, Vector3.One, 100, isParallel);
@@ -83,15 +79,14 @@ public sealed class SimulationChecksTests
     }
 
     [Fact]
-    public void A_wall_under_four_voxels_leaves_no_number()
+    public void A_part_with_a_thin_wall_is_too_thin_to_simulate()
     {
-        var result = SimulationChecks.MaxStress(On(Wall(1.5), Wall(1)), Peak, 100);
-        Assert.Empty(result.Values);
-        Assert.Contains("a wall about 1 mm thick at (1, 2, 3) mm, which is less than 4 voxels", result.Explanation);
-        Assert.Contains("Use 0.25 mm voxels or smaller", result.Explanation);
-        Assert.Empty(SimulationChecks.Deflection(On(Wall(1)), 0.1, Vector3.Zero, 1).Values);
-        Assert.Empty(SimulationChecks.Deflection(On(Wall(double.NaN, isParallel: false)), 0.1, Vector3.Zero, 1).Values);
-        // A blade is the edge of something thicker.
-        Assert.Single(SimulationChecks.MaxStress(On(Wall(1, isParallel: false)), Peak, 100).Values);
+        Assert.Equal(4, SimulationChecks.LeastVoxelsAcross); // From docs/verification.md.
+        var thin = SimulationChecks.TooThin([Wall(1.5), Wall(1)]);
+        Assert.Contains("a wall about 1 mm thick at (1, 2, 3) mm, which is less than 4 voxels", thin);
+        Assert.Contains("It needs voxels of 0.25 mm or less", thin);
+        Assert.StartsWith("The part may have a wall of less than 4 voxels at (1, 2, 3) mm", SimulationChecks.TooThin([Wall(1), Wall(double.NaN, isParallel: false)]));
+        Assert.Null(SimulationChecks.TooThin([]));
+        Assert.Null(SimulationChecks.TooThin([Wall(1, isParallel: false)])); // A blade is the edge of something thicker.
     }
 }

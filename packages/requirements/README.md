@@ -54,7 +54,7 @@ This is what the file accepts. `through_holes` needs all three numbers: at least
 
 `overhang_angle` can also say how wide a flat strip may still be, always in mm: `strip_mm` if something holds it up, and `bridge_mm` if it is held up on two opposite sides. Left out, they are 0.5 and 2. A bridge is a flat strip too, so `bridge_mm` can't be less than `strip_mm`. `strip_mm: 0` allows neither. See [overhangs](../../docs/verification.md#overhangs).
 
-**Only `mass`, `size`, `single_body`, `min_wall`, `min_gap`, `through_holes`, `overhang_angle` and `trapped_powder` are built,** and only for the whole part, not one region. [`patina check`](../../docs/verification.md#checking-a-part) lists the others as "Not checked". See [verification](../../docs/verification.md) and [simulation](../../docs/simulation.md) for when each is planned.
+**Only `mass`, `size`, `single_body`, `min_wall`, `min_gap`, `through_holes`, `overhang_angle` and `trapped_powder` can pass so far,** and only for the whole part, not one region. The last four are [simulated](../../docs/simulation.md#what-gets-evaluated), and always inconclusive for now. See [verification](../../docs/verification.md) and [simulation](../../docs/simulation.md) for when each is planned.
 
 ### Units
 

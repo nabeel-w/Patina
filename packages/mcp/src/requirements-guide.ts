@@ -12,7 +12,14 @@ export const BUILT_CHECKS = [
   "through_holes",
   "overhang_angle",
   "trapped_powder",
+  "safety_factor",
+  "max_stress",
+  "deflection",
+  "stiffness",
 ];
+
+/** These are simulated. Their results are always inconclusive for now, and only they can be limited to a region. */
+const SIMULATED = ["safety_factor", "max_stress", "deflection", "stiffness"];
 
 /** Also in packages/core/src/claude-skill.md. Tests read both with the real parser. */
 export const REQUIREMENTS_EXAMPLE = `material: alsi10mg-lpbf-as-built
@@ -55,14 +62,13 @@ function describeCheck(name: string): string {
   } else takes.push("no limit");
   if (check.flatStrips) takes.push("strip_mm (optional)", "bridge_mm (optional)");
   if (check.load === "required") takes.push("load");
-  const built = BUILT_CHECKS.includes(name);
-  if (check.region && !built) takes.push("region (optional)");
-  const warning = check.region && built ? " Don't give a region: Patina can't check only a part of it yet." : "";
+  const simulated = SIMULATED.includes(name);
+  if (check.region && simulated) takes.push("region (optional)");
+  const warning = check.region && !simulated ? " Don't give a region: Patina can't check only a part of it yet." : "";
   return `- ${name}: ${check.description}. Takes ${takes.join(", ")}.${warning}`;
 }
 
 export function requirementsGuide(materials: string[]): string {
-  const planned = Object.keys(checks).filter((name) => !BUILT_CHECKS.includes(name));
   return [
     "How to write requirements.yaml. Give the whole file to propose_requirements. Only the user can approve it.",
     "",
@@ -70,10 +76,11 @@ export function requirementsGuide(materials: string[]): string {
     "",
     REQUIREMENTS_EXAMPLE,
     "Checks that Patina runs:",
-    ...BUILT_CHECKS.map(describeCheck),
+    ...BUILT_CHECKS.filter((name) => !SIMULATED.includes(name)).map(describeCheck),
     "",
-    'Accepted, but reported as "Not checked" for now. Include the ones that the user needs anyway:',
-    ...planned.map(describeCheck),
+    'Checks that Patina simulates. They give a number, but are always "Inconclusive" for now, because Patina hasn\'t yet',
+    "shown how far off its simulation can be. Include the ones that the user needs anyway:",
+    ...SIMULATED.map(describeCheck),
     "",
     `- material is one of: ${materials.join(", ")}.`,
     "- size is along the model's own x, y and z, so model the part the same way round.",

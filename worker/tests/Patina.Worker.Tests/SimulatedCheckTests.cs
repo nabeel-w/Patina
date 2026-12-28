@@ -63,10 +63,10 @@ public sealed class SimulatedCheckTests
         Assert.Equal(moved, checks[0].Values[0], moved * 0.05);
         Assert.Equal(moved, checks[1].Values[0], moved * 0.05);
         Assert.Equal(200 / moved, checks[2].Values[0], 200 / moved * 0.05);
-        // The pull gives 50 MPa. Near the held end it is higher, because the end can't get thinner there.
-        Assert.InRange(checks[3].Values[0], 50, 75);
-        // At the root the push gives 72 MPa, and a held end again makes it higher.
-        Assert.InRange(checks[5].Values[0], 72, 110);
+        // The pull gives 50 MPa, except close to the ends.
+        Assert.Equal(50, checks[3].Values[0], 50 * 0.05);
+        // Right at the held end the sides can't move, which lowers the von Mises stress. The highest is about 4 mm away from it.
+        Assert.Equal(6.0 * 200 * 56 / 1000, checks[5].Values[0], 67 * 0.05);
         Assert.Equal(1120 / checks[5].Values[0], checks[4].Values[0], 1e-9);
         Assert.Contains("Under the load \"push\"", checks[4].Explanation);
         Assert.Contains("on 0.5 mm voxels (Patina voxel solver 1)", checks[4].Method);
@@ -83,7 +83,7 @@ public sealed class SimulatedCheckTests
         var material = Assert.Single(await Check(Asked(need) with { Material = "petg-fdm" }, 1));
         Assert.Contains("has no Poisson's ratio with a source", material.Explanation);
 
-        var thin = Assert.Single(await Check(Asked(need), 1, ("Depth", 3)));
+        var thin = Assert.Single(await Check(Asked(need), 0.8, ("Depth", 3)));
         Assert.Contains("which is less than 4 voxels", thin.Explanation);
         Assert.Empty(thin.Values);
     }
@@ -121,7 +121,7 @@ public sealed class SimulatedCheckTests
         public IReadOnlyList<Geometry.PartPiece> FindPieces() => [new(1000, default, new(10))];
         public Geometry.PartSize Measure() => throw new NotSupportedException();
         public IReadOnlyList<(System.Numerics.Vector3 MiddleMm, System.Numerics.Vector3 AreaMm2)> FindSurface() => throw new NotSupportedException();
-        public IReadOnlyList<Geometry.ThinPlace> FindThinWalls(double limitMm) => throw new NotSupportedException();
+        public IReadOnlyList<Geometry.ThinPlace> FindThinWalls(double limitMm) => limitMm == 4 ? [] : throw new NotSupportedException();
         public IReadOnlyList<Geometry.ThinPlace> FindNarrowGaps(double limitMm) => throw new NotSupportedException();
         public IReadOnlyList<Geometry.RoundHole> FindRoundHoles(double fromMm, double toMm) => throw new NotSupportedException();
         public IReadOnlyList<Geometry.Overhang> FindOverhangs(double limitDegrees, System.Numerics.Vector3 up, double bridgeMm = 0) => throw new NotSupportedException();

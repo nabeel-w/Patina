@@ -8,8 +8,7 @@ namespace Patina.Checks;
 /// <param name="Load">Its name in requirements.yaml.</param>
 /// <param name="VoxelSizeMm">The size of the voxels it ran on.</param>
 /// <param name="Solver">The name and version of the solver, for the report.</param>
-/// <param name="FindThinWalls">Finds every wall thinner than a limit in mm.</param>
-public sealed record SimulatedLoad(string Load, double VoxelSizeMm, string Solver, Func<double, IReadOnlyList<ThinPlace>> FindThinWalls);
+public sealed record SimulatedLoad(string Load, double VoxelSizeMm, string Solver);
 
 /// <summary>The highest stress on the surface that a requirement asks about.</summary>
 /// <param name="UnreadShare">The share of that surface where there were too few voxels to read a stress.</param>
@@ -28,7 +27,7 @@ public static class SimulationChecks
     private const double MostUnread = 0.01;
 
     private const string NotTrusted =
-        " Patina can't say yet whether that is enough, because its simulation hasn't been compared with known answers. Don't rely on this number.";
+        " Patina can't say yet whether that is enough, because it hasn't yet shown how far off its simulation can be. Don't rely on this number.";
 
     public static CheckResult SafetyFactor(SimulatedLoad on, PeakStress peak, Material material, double min)
     {
@@ -61,7 +60,7 @@ public static class SimulationChecks
     {
         const string check = "deflection";
         var method = $"Largest movement, in any direction. {Method(on)}";
-        if (Doubt(on, movedMm) is { } doubt)
+        if (Doubt(movedMm) is { } doubt)
             return Inconclusive(check, "mm", doubt, method);
         return Inconclusive(check, "mm",
             $"Under the load \"{on.Load}\", the simulation gives a movement of {Number(movedMm)} mm at {At(positionMm)}. At most " +
@@ -75,7 +74,7 @@ public static class SimulationChecks
     {
         const string check = "stiffness";
         var method = $"Total force ÷ largest movement of the loaded region. {Method(on)}";
-        if (Doubt(on, movedMm) is { } doubt)
+        if (Doubt(movedMm) is { } doubt)
             return Inconclusive(check, "N/mm", doubt, method);
         if (!(forceN > pushesN / 2) || !(movedMm > 0))
             return Inconclusive(check, "N/mm",
@@ -92,22 +91,28 @@ public static class SimulationChecks
     private static string? Doubt(SimulatedLoad on, PeakStress peak)
     {
         if (peak.UnreadShare > MostUnread)
-            return $"The stress can't be read on {Number(peak.UnreadShare * 100)}% of the surface, because the part is too thin there for {Number(on.VoxelSizeMm)} mm voxels. Use smaller voxels.";
-        return Doubt(on, peak.VonMisesMPa);
+            return $"The stress can't be read on {Number(peak.UnreadShare * 100)}% of the surface, because the part is too thin there for {Number(on.VoxelSizeMm)} mm voxels. It needs smaller voxels, or a thicker part.";
+        return Doubt(peak.VonMisesMPa);
     }
 
-    private static string? Doubt(SimulatedLoad on, double value)
+    private static string? Doubt(double value) =>
+        double.IsFinite(value) && value >= 0 ? null : "The simulation gave no usable number. Build the part again.";
+
+    /// <summary>
+    /// Why a part is too thin to simulate, or null if it isn't. Ask this first: a simulation can take minutes.
+    /// </summary>
+    /// <param name="walls">Every wall thinner than <see cref="LeastVoxelsAcross"/> voxels.</param>
+    public static string? TooThin(IReadOnlyList<ThinPlace> walls)
     {
-        if (!double.IsFinite(value) || value < 0)
-            return "The simulation gave no usable number. Build the part again.";
-        var limit = LeastVoxelsAcross * on.VoxelSizeMm;
         // A sharp edge isn't a wall, but one that can't be measured might be.
-        var thin = on.FindThinWalls(limit).Where(it => it.IsParallel || !double.IsFinite(it.TypicalMm)).ToList();
+        var thin = walls.Where(it => it.IsParallel || !double.IsFinite(it.TypicalMm)).ToList();
         if (thin.Count == 0)
             return null;
+        if (thin.FirstOrDefault(it => !(it.TypicalMm > 0) || !double.IsFinite(it.TypicalMm)) is { } unknown)
+            return $"The part may have a wall of less than {Number(LeastVoxelsAcross)} voxels at {At(unknown.PositionMm)}, too thin for the simulation. It needs smaller voxels, or a thicker wall.";
         var worst = thin.MinBy(it => it.TypicalMm)!;
         return $"The part has a wall about {Number(worst.TypicalMm)} mm thick at {At(worst.PositionMm)}, which is less than {Number(LeastVoxelsAcross)} voxels. " +
-            $"The simulation can't be trusted there. Use {Number(Math.Max(worst.TypicalMm / LeastVoxelsAcross, on.VoxelSizeMm / 8))} mm voxels or smaller, or make it thicker.";
+            $"The simulation can't be trusted there. It needs voxels of {Number(worst.TypicalMm / LeastVoxelsAcross)} mm or less, or a thicker wall.";
     }
 
     private static string Method(SimulatedLoad on) =>

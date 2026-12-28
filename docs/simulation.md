@@ -1,6 +1,6 @@
 # Simulation-driven design
 
-> **Status: being built, for milestone [M2](roadmap.md#m2-simulation). The [material list](#material-properties), the [stress solver](#the-stress-solver), the [heat solver](#the-heat-solver) and [loads and supports](#boundary-conditions) are built, but no command uses a solver yet.** The rest of this page is a plan. For what works today, see the [README](../README.md#what-works-today).
+> **Status: being built, for milestone [M2](roadmap.md#m2-simulation). The [material list](#material-properties), the [stress solver](#the-stress-solver), the [heat solver](#the-heat-solver) and [loads and supports](#boundary-conditions) are built, and `patina check` [shows what the stress solver finds](#reading-stress-and-movement). It can't pass or fail anything with it yet.** The rest of this page is a plan. For what works today, see the [README](../README.md#what-works-today).
 
 Finite Element Analysis (FEA) divides a part into small elements and calculates how it responds to loads. This page plans how Patina will use FEA to improve a design, not only to approve or reject it.
 
@@ -62,6 +62,36 @@ The agent is best at changing the design's shape, such as adding a rib. Numerica
 
 Mass, wall thickness and printability come from [level 1 checks](verification.md#level-1-geometry-and-printability). Every refinement is judged on all requirements, so fixing stress by doubling the mass still fails.
 
+**The first four are built** ([#44](https://github.com/nabeel-w/Patina/issues/44)), and always **inconclusive** for now. `patina check` gives the number, the place and the load, but nothing has shown yet how far off they can be. That needs [two voxel sizes](https://github.com/nabeel-w/Patina/issues/46) and the [validation cases](https://github.com/nabeel-w/Patina/issues/47).
+
+There is no number at all if:
+
+- the material has no Young's modulus, Poisson's ratio or, for a safety factor, yield strength with a source
+- a wall is thinner than four voxels
+- a load pushes against itself, as a pressure all around does, and a stiffness is asked for
+- the solver stops with an error, needs too much memory, or takes more than 80% of the time that is left. The other checks keep their results
+
+### Reading stress and movement
+
+The stress inside a single voxel at a stepped surface isn't the stress in the part. On a bar pulled at an angle, where it should be the same everywhere, the highest was up to 26% too high, and at corners of the steps it kept growing with finer voxels, up to 48%. So Patina does two things:
+
+- **A voxel at the surface is as stiff as it is full.** Each is split into eight to see how much of it is inside the part. One that is less than 5% full is left out.
+- **Stress is read on the real surface,** at the middle of each of its triangles, from a straight-line fit through the voxels within 2.5 voxels of it. Fits like this are usual (Zienkiewicz and Zhu, *The superconvergent patch recovery*, 1992). Voxels less than half full are left out, and so are those across a gap.
+
+How the highest stress compares with the formulas:
+
+| Case | Voxels | Difference |
+| --- | --- | --- |
+| Plate with a hole | 8, 16, 32 and 64 across the hole | −23%, −9%, −2%, +1% |
+| Thick pipe under pressure | 10, 20 and 40 through the wall | −4%, +2%, +1% |
+| Bars pulled at an angle | 4 to 12 across | Within 2.3% |
+
+**With few voxels across a hole or a fillet, the stress reads too low,** which is the unsafe side. Comparing two voxel sizes has to catch that.
+
+- **Safety factor** and **maximum stress** use the highest von Mises stress on the surface, or on the named region.
+- **Deformation** is the largest movement of any voxel that is at least half full, or of the surface of the named region.
+- **Stiffness** is the total force divided by the largest movement of the loaded region.
+
 ## How it connects to PicoGK
 
 The worker reads PicoGK's voxels through the planned adapter, so the solver doesn't depend on PicoGK directly.
@@ -117,7 +147,7 @@ Solvers sit behind one small interface inside the geometry worker, so one can be
 
 ### The stress solver
 
-**Built**, as `Patina.Solver` ([#42](https://github.com/nabeel-w/Patina/issues/42)). No command uses it yet: the results come next, in [#44](https://github.com/nabeel-w/Patina/issues/44).
+**Built**, as `Patina.Solver` ([#42](https://github.com/nabeel-w/Patina/issues/42)). `patina check` and `patina save` use it for requirements that name a load.
 
 - **Each solid voxel is one eight-node brick.** A plain brick is too stiff when it bends, so ours can also bulge (Wilson, Taylor, Doherty and Ghaboussi, *Incompatible displacement models*, 1973). With two voxels through its depth, a cantilever is within 5% of beam theory.
 - **The matrix of the whole part is never stored.** All bricks are the same, so one is enough. It solves with conjugate gradients, on every processor core, and gives the same answer for any number of them.
@@ -133,7 +163,7 @@ Measured on Windows with 16 threads, on an L-shaped bracket of 60 × 30 × 60 mm
 | 0.5 mm | 164,160 | 23 MB | 3 s |
 | 0.25 mm | 1,313,280 | 179 MB | 54 s |
 
-These are single runs, and the memory is the estimate for the solver alone. [#49](https://github.com/nabeel-w/Patina/issues/49) measures all three systems.
+These are single runs, and the memory is the estimate for the solver alone. [#49](https://github.com/nabeel-w/Patina/issues/49) measures all three systems. Slender parts held at small holes take longer: the benchmark's camera arm, 60 mm long, didn't finish at 0.25 mm voxels within the usual time limit.
 
 ### The heat solver
 
@@ -165,7 +195,7 @@ On the bracket above, on Windows with 16 threads, it took 0.1 s at 1 mm, 0.5 s a
 | Thermal conductivity | W/(m·K) | Temperature |
 | Thermal expansion | 1/K | Stress from temperature (M5) |
 
-The starter list is **built**, in [materials.yaml](../worker/src/Patina.Checks/Materials/materials.yaml), but nothing uses it yet. Users add their own materials in a separate file with the same format:
+The starter list is **built**, in [materials.yaml](../worker/src/Patina.Checks/Materials/materials.yaml). Users will add their own materials in a separate file with the same format:
 
 ```yaml
 materials:
@@ -183,7 +213,7 @@ materials:
 - **Printed parts are weaker in some directions.** M2 treats materials as the same in all directions and uses the weakest published value. Direction-dependent materials would come later.
 - **Units are converted in one place.** The solver works in mm, N and MPa, which makes its matching unit of mass the tonne. A density entered in kg/m³ must be multiplied by 10⁻¹². Mistakes here are easy to make and hard to notice, so this gets its own tests.
 
-The starter list was added in [#26](https://github.com/nabeel-w/Patina/issues/26). It has no Poisson's ratio for AlSi10Mg, 316L, heat-treated Ti-6Al-4V, PLA or PETG, because we found no source we could trust and check. Until those are filled, simulating these materials is inconclusive unless the user supplies a value.
+The starter list was added in [#26](https://github.com/nabeel-w/Patina/issues/26). It has no Poisson's ratio for AlSi10Mg, heat-treated Ti-6Al-4V, PLA or PETG, because we found no source we could trust and check. Until those are filled, simulating these materials is inconclusive.
 
 ## Boundary conditions
 
@@ -191,8 +221,8 @@ Loads and supports attach to [**named regions**](architecture.md#named-regions) 
 
 **Built** ([#43](https://github.com/nabeel-w/Patina/issues/43)): fixed supports, forces and pressure. How they are placed:
 
-- **The part becomes cubes the size of a voxel.** A cube is solid if its middle is inside the part, so a flat face on the voxel grid stays exactly where it is. Loose specks that rounding leaves are dropped, if together they are at most 0.1% of the part.
-- **The load comes from the real surface.** Voxels turn a slope into stairs, which have more area. So each small patch of the real surface passes its share to the nearest solid voxel, and the total is the same at any voxel size.
+- **The part becomes cubes the size of a voxel.** Each is [as stiff as it is full](#reading-stress-and-movement), so a flat face on the voxel grid stays exactly where it is. Loose specks that rounding leaves are dropped, if together they are at most 0.1% of the part.
+- **The load comes from the real surface.** Voxels turn a slope into stairs, which have more area. So each small patch of the real surface passes its share to the nearest voxel that is at least half full, and the total is the same at any voxel size.
 - **A support holds the outer faces of the voxels** that stand for its region, in the directions you give.
 - **Each load acts alone,** together with every support. A design has to pass all of them.
 - **A pressure uses the region's area on the real surface.** Marks [stay a voxel away from the edges of a face](architecture.md#named-regions), so a strip of 1.4 voxels is added along them. On a test plate at 0.25 to 1 mm voxels, the force on a large face was at most 0.3% low and 1.6% high, and in a hole 6 mm wide and 5 mm deep at most 4% low and 17% high. A mark you make yourself that does reach the edges gets too much. A force doesn't depend on any of this.
@@ -226,7 +256,7 @@ If one fails, the run stops with an error that says what to change.
 | --- | --- | --- |
 | Pass, fail | Trusted result | Counts |
 | Inconclusive | Ran, but the answer can't be trusted | Never counts as a pass |
-| Error | Didn't finish: out of memory, didn't converge, bad setup | Not a judgement on the design |
+| Error | Didn't finish: out of memory, didn't converge, bad setup | Not a judgement on the design. `patina check` shows it as inconclusive, with the reason |
 | Out of date | Model, parameters or requirements changed since | Must be rerun |
 
 ### What is stored

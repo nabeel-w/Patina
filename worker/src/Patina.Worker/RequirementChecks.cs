@@ -82,7 +82,13 @@ internal static class RequirementChecks
             damaged = $"{error.Message} Nothing measured on this part can be trusted. Change the model or its parameters and build again.";
         }
 
-        return [.. requirements.List.Select(it =>
+        // Simulations go last. They stop when most of the time is used, so the other checks still get theirs.
+        var results = new RequirementResult[requirements.List.Count];
+        foreach (var (index, it) in requirements.List.Index().OrderBy(it => it.Item.Load is not null))
+            results[index] = Result(it);
+        return results;
+
+        RequirementResult Result(Requirement it)
         {
             if (!Built.TryGetValue(it.Check, out var limits) || (limits.Load && simulation is null))
                 return Unanswered(it, Outcome.NotChecked, $"Patina can't check {it.Check} yet.");
@@ -102,7 +108,7 @@ internal static class RequirementChecks
             {
                 return Unanswered(it, Outcome.Inconclusive, error.Message);
             }
-        })];
+        }
 
         RequirementResult Answer(Requirement it, CheckResult found) => new()
         {
@@ -166,11 +172,13 @@ internal static class RequirementChecks
             return SimulationChecks.NoAnswer(it.Check, $"{material.Name} has no Young's modulus with a source. Add one to a material file.");
         if (material.PoissonsRatio is not { } ratio)
             return SimulationChecks.NoAnswer(it.Check, $"{material.Name} has no Poisson's ratio with a source, and Patina doesn't guess one. Ask the user whether another material would do.");
+        var walls = simulation.ThinWalls(SimulationChecks.LeastVoxelsAcross * part.VoxelSizeMm, part.FindThinWalls);
+        if (SimulationChecks.TooThin(Places(walls)) is { } tooThin)
+            return SimulationChecks.NoAnswer(it.Check, tooThin);
         try
         {
             var solved = simulation.Solve(requirements, it.Load!, new ElasticMaterial(modulus, ratio.Value));
-            var on = new SimulatedLoad(
-                it.Load!, Rounded(part.VoxelSizeMm), $"{solved.Solution.Solver} {solved.Solution.Version}", limit => Places(part.FindThinWalls(limit)));
+            var on = new SimulatedLoad(it.Load!, Rounded(part.VoxelSizeMm), $"{solved.Solution.Solver} {solved.Solution.Version}");
             if (it.Check is "safety_factor" or "max_stress")
             {
                 var peak = solved.Reader.Peak(it.Region is null ? simulation.Surface : simulation.Region(it.Region).Patches);
