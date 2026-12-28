@@ -406,6 +406,8 @@ mod tests {
         );
     }
 
+    // Windows keeps its PATH as it is, and separates folders with ";".
+    #[cfg(unix)]
     #[test]
     fn the_usual_folders_come_after_the_person_s_own() {
         let path = with_usual_folders(
