@@ -5,7 +5,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { hashText, RequirementsStore } from "@patina/requirements";
 import { UsageError } from "./build.ts";
-import { APPROVE_IN_WINDOW, CHANGED_OUTSIDE, parseReview, planApproval, review } from "./review.ts";
+import {
+  APPROVE_IN_WINDOW,
+  CHANGED_OUTSIDE,
+  parseReview,
+  planApproval,
+  review,
+  runApprovalPlan,
+  WINDOW_USER,
+} from "./review.ts";
 
 const file = (grams: number) => `requirements:\n  - { check: mass, max: ${grams}, unit: g }\n`;
 let folder: string;
@@ -252,4 +260,47 @@ test("without a terminal, a change outside Patina is shown and not approved", as
   expect(await review(folder, undefined, (text) => (printed += `${text}\n`))).toBe(1);
   expect(printed).toContain("requirements.yaml has never been approved in Patina.");
   expect(await store.approvalState()).toMatchObject({ state: "unapproved" });
+});
+
+test("the plan's record is what the window's shell checks before it writes anything", async () => {
+  // approval.rs refuses a plan whose record doesn't approve exactly what was shown, so the two must agree.
+  const rust = readFileSync(join(import.meta.dir, "../../../apps/desktop/src-tauri/src/approval.rs"), "utf8");
+  expect(rust).toContain(`pub const WINDOW_USER: &str = "${WINDOW_USER}";`);
+  expect(rust).toContain(`pub const CHANGED_OUTSIDE: &str = "${CHANGED_OUTSIDE}";`);
+
+  await approvedAlready(file(50));
+  const proposal = await propose(file(60));
+  const plan = await planApproval(folder, proposal.id, hashText(proposal.text), WINDOW_USER);
+  if (!plan.ok) throw new Error(plan.problem);
+  expect(JSON.parse(plan.history)).toMatchObject({
+    decision: "approved",
+    decidedBy: WINDOW_USER,
+    proposalId: proposal.id,
+    beforeHash: hashText(file(50)),
+    afterHash: hashText(file(60)),
+  });
+  expect(plan).toMatchObject({ currentHash: hashText(file(50)), requirements: file(60), proposal: proposal.id });
+
+  await writeFile(at("requirements.yaml"), file(80));
+  const asIs = await planApproval(folder, CHANGED_OUTSIDE, hashText(file(80)), WINDOW_USER);
+  if (!asIs.ok) throw new Error(asIs.problem);
+  expect(JSON.parse(asIs.history)).toMatchObject({
+    decision: "approved",
+    decidedBy: WINDOW_USER,
+    proposalId: CHANGED_OUTSIDE,
+    afterHash: hashText(file(80)),
+  });
+});
+
+test("the plan's command writes nothing, and needs every part", async () => {
+  const proposal = await propose(file(60));
+  const printed: string[] = [];
+  const args = ["--project", folder, "--target", proposal.id, "--shown", hashText(proposal.text)];
+  expect(await runApprovalPlan(args, (line) => printed.push(line))).toBe(0);
+  expect(JSON.parse(printed[0] as string)).toMatchObject({ ok: true, proposal: proposal.id });
+  expect(existsSync(at("requirements.yaml"))).toBe(false);
+  expect(existsSync(at("requirements-history.jsonl"))).toBe(false);
+  expect(waiting()).toBe(1);
+  expect(await runApprovalPlan([...args.slice(0, 4), "--shown", "0".repeat(64)], () => undefined)).toBe(1);
+  await expect(runApprovalPlan(args.slice(0, 4))).rejects.toThrow(UsageError);
 });

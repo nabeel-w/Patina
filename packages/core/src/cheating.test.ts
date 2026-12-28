@@ -50,7 +50,7 @@ const build: RunBuild = async ({ outputFolder, voxelSizeMm, requirements }) => {
   };
 };
 
-/** What the user does in their own terminal with "patina review". */
+/** What the user does when they approve in the desktop app. */
 async function userApproves() {
   const store = new RequirementsStore(folder);
   const state = await store.approvalState();

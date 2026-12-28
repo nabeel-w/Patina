@@ -24,26 +24,37 @@ export function otherTerminalParts(platform = process.platform, arch = process.a
   return all.filter((it) => it !== `@opentui/core-${platform}-${arch}`);
 }
 
+/** The command that compiles the core. */
+export function compileCommand(outfile: string, release: boolean): string[] {
+  return [
+    "bun",
+    "build",
+    "--compile",
+    "--minify",
+    // The compiled core runs in project folders, which can come from anyone. Bun would otherwise load a bunfig.toml or
+    // .env found there, and with them code or settings that the project chose (#205).
+    "--no-compile-autoload-bunfig",
+    "--no-compile-autoload-dotenv",
+    "--no-compile-autoload-tsconfig",
+    "--no-compile-autoload-package-json",
+    ...(release ? [] : ["--define", `PATINA_BUILT_FROM=${JSON.stringify(root)}`]),
+    // The terminal library loads a native part for each system. Only this one's is installed, and only it is used.
+    ...otherTerminalParts().flatMap((name) => ["--external", name]),
+    join(root, "packages", "core", "src", "serve-cli.ts"),
+    "--outfile",
+    outfile,
+  ];
+}
+
 if (import.meta.main) {
   const target = rustTarget();
   const folder = join(here, "src-tauri", "binaries");
   await mkdir(folder, { recursive: true });
   const outfile = join(folder, `patina-core-${target}${process.platform === "win32" ? ".exe" : ""}`);
-  const built = Bun.spawnSync(
-    [
-      "bun",
-      "build",
-      "--compile",
-      "--minify",
-      ...(process.argv.includes("--release") ? [] : ["--define", `PATINA_BUILT_FROM=${JSON.stringify(root)}`]),
-      // The terminal library loads a native part for each system. Only this one's is installed, and only it is used.
-      ...otherTerminalParts().flatMap((name) => ["--external", name]),
-      join(root, "packages", "core", "src", "serve-cli.ts"),
-      "--outfile",
-      outfile,
-    ],
-    { stdout: "inherit", stderr: "inherit" },
-  );
+  const built = Bun.spawnSync(compileCommand(outfile, process.argv.includes("--release")), {
+    stdout: "inherit",
+    stderr: "inherit",
+  });
   if (built.exitCode !== 0) process.exit(built.exitCode ?? 1);
   console.log(`Built ${outfile}`);
 }

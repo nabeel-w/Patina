@@ -5,7 +5,14 @@ import { resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
 import { materialIds } from "@patina/mcp";
-import { type Change, hashText, type Proposal, RequirementsStore, type UnreadableProposal } from "@patina/requirements";
+import {
+  CHANGED_OUTSIDE,
+  type Change,
+  hashText,
+  type Proposal,
+  RequirementsStore,
+  type UnreadableProposal,
+} from "@patina/requirements";
 import type { Choice, Decided, ReviewStep } from "@patina/tui";
 import { printable, UsageError } from "./build.ts";
 
@@ -22,7 +29,7 @@ export type ApprovalTarget = { target: string; textHash: string };
 export type ReviewLookWithApproval = Awaited<ReturnType<ReviewStep["look"]>> & { approval?: ApprovalTarget };
 export type WindowReviewStep = Omit<ReviewStep, "look"> & { look(): Promise<ReviewLookWithApproval> };
 /** The target of a change made outside Patina, rather than a proposal's id. */
-export const CHANGED_OUTSIDE = "changed-outside-patina";
+export { CHANGED_OUTSIDE };
 
 const USER = "the user, with patina review";
 // Never by colour alone, and "unclear" stands out as much as "looser".

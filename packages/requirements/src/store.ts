@@ -19,6 +19,8 @@ import {
 import type { ParseOptions } from "./parse.ts";
 
 export const approvedFile = "requirements.yaml";
+/** The id that a change made outside Patina is recorded with, in place of a proposal's. */
+export const CHANGED_OUTSIDE = "changed-outside-patina";
 
 /**
  * An approval worked out but not written. `text` is what requirements.yaml becomes, and `proposalId` the proposal to
@@ -150,7 +152,7 @@ export class RequirementsStore {
     const at = (by.now ?? new Date()).toISOString();
     const record: ApprovalRecord = {
       decision: "approved",
-      proposalId: "changed-outside-patina",
+      proposalId: CHANGED_OUTSIDE,
       proposedBy: "a change outside Patina",
       reason: "",
       proposedAt: at,
@@ -243,7 +245,9 @@ export class RequirementsStore {
     const path = join(this.folder, approvedFile);
     const temporary = `${path}.${id}.tmp`;
     try {
-      await writeFile(temporary, plan.text);
+      // A file or link already at that name is removed, and the new one must be new, so nothing planted there is used.
+      await rm(temporary, { force: true });
+      await writeFile(temporary, plan.text, { flag: "wx" });
       // Recorded first, so that the requirements never change without a record. If they then can't change, it is undone.
       const undo = await this.record(plan.record);
       await rename(temporary, path).catch(async (error) => {

@@ -19,7 +19,14 @@ export type {
 } from "./parse.ts";
 export { formatErrors, parseRequirements, requirementKey } from "./parse.ts";
 export type { ApprovalPlanResult, ApprovalState, UnreadableProposal } from "./store.ts";
-export { approvedFile, FINE_VOXEL_MM, historyFile, proposalsFolder, RequirementsStore } from "./store.ts";
+export {
+  approvedFile,
+  CHANGED_OUTSIDE,
+  FINE_VOXEL_MM,
+  historyFile,
+  proposalsFolder,
+  RequirementsStore,
+} from "./store.ts";
 export { closestNames, didYouMean } from "./suggest.ts";
 export type { Dimension } from "./units.ts";
 export { fromWorkingUnit, lookupUnit, toWorkingUnit, unitsFor, workingUnits } from "./units.ts";

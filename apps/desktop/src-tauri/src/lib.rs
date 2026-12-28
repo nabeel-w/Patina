@@ -253,6 +253,11 @@ fn approve_change(
             "Nothing was approved, because the change wasn't named as Patina names it.".into(),
         );
     }
+    // One approval at a time, so that two presses can't both pass the checks and record twice.
+    static APPROVING: Mutex<()> = Mutex::new(());
+    let _one = APPROVING
+        .lock()
+        .map_err(|_| "Patina is in a bad state. Close it and open it again.")?;
     let project = current_project(&state)?;
     let mut command = std::process::Command::new(core_program()?);
     if let Some(path) = terminal::child_path() {
@@ -268,14 +273,15 @@ fn approve_change(
             "--shown",
             &text_hash,
         ])
-        .current_dir(&project)
+        // Not the project folder, which can come from anyone and hold files that a program would read from where it runs.
+        .current_dir(std::env::temp_dir())
         .stdin(std::process::Stdio::null())
         .output()
         .map_err(|error| {
             format!("Nothing was approved, because Patina's core couldn't start. {error}")
         })?;
     let plan = approval::read_plan(&String::from_utf8_lossy(&output.stdout))?;
-    approval::apply(Path::new(&project), plan)
+    approval::apply(Path::new(&project), &target, &text_hash, plan)
 }
 
 /// Starts the core again by hand, after it stopped too often.

@@ -36,4 +36,4 @@ The colours in [docs/design.md](../../docs/design.md) need a terminal that says 
 
 ## Testing
 
-`bun test apps` draws the app on a screen in memory at several sizes, with a stand-in agent. `packages/core/src/chat.app.test.ts` runs the real `patina chat` in a real terminal on each system, with a stand-in model server: a streamed reply, an approval through `/review`, stopping, resuming and leaving.
+`bun test apps` draws the app on a screen in memory at several sizes, with a stand-in agent. `packages/core/src/chat.app.test.ts` runs the real `patina chat` in a real terminal on each system, with a stand-in model server: a streamed reply, a rejection through `/review`, stopping, resuming and leaving.

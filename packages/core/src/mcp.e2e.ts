@@ -103,7 +103,7 @@ test.if(process.platform === "darwin")(
     expect(text(built)).toContain("Built Bracket.cs");
     const drawn = await call("render");
     expect(drawn.content.filter((it) => it.type === "image")).toHaveLength(1);
-    // As the user would approve it with "patina review".
+    // As the user would approve it in the desktop app.
     const requirements = "requirements:\n  - { check: size, max: [70, 50, 70], unit: mm }\n";
     await writeFile(join(folder, "requirements.yaml"), requirements);
     await new RequirementsStore(folder).approveAsIs({ approvedBy: "user", shownTextHash: hashText(requirements) });
