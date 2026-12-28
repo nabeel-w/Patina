@@ -14,6 +14,7 @@ import {
   TextRenderable,
 } from "@opentui/core";
 import type { AgentEvent, Message, SessionInfo, Stop, Usage } from "@patina/agent";
+import { Banner } from "./banner.ts";
 import { Conversation, clean } from "./conversation.ts";
 import { Panels, WIDE } from "./panels.ts";
 import type { ProjectView, Review } from "./project.ts";
@@ -65,9 +66,10 @@ const LEAVE_MS = 5000;
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 export async function runApp(options: AppOptions): Promise<void> {
-  const theme = themeFor(options.colours ?? chooseColours());
+  const colours = options.colours ?? chooseColours();
+  const theme = themeFor(colours);
   const renderer = options.renderer ?? (await openScreen(theme));
-  const app = new App(options, renderer, theme);
+  const app = new App(options, renderer, theme, colours);
   try {
     await app.start();
     await app.left;
@@ -117,16 +119,21 @@ class App {
   #menu: BoxRenderable | undefined;
   readonly #clock: ReturnType<typeof setInterval>;
   readonly #theme: Theme;
+  readonly #colours: Colours;
+  /** What a new conversation opens with, until the first message. */
+  #banner: Banner | undefined;
 
   constructor(
     private readonly options: AppOptions,
     private readonly renderer: CliRenderer,
     theme: Theme,
+    colours: Colours,
   ) {
     this.left = new Promise((resolve) => {
       this.#leave = resolve;
     });
     this.#theme = theme;
+    this.#colours = colours;
     const root = new BoxRenderable(renderer, {
       width: "100%",
       height: "100%",
@@ -197,8 +204,27 @@ class App {
     this.#middle.flexDirection = wide ? "row" : "column";
     this.#panels.view.visible = !this.#panelsHidden;
     this.#panels.place(this.options.chat ? (wide ? "beside" : "below") : "alone");
+    this.#fitBanner();
     this.#review?.resized();
   };
+
+  #fitBanner() {
+    const { width, height } = this.renderer;
+    const shown = !this.#panelsHidden;
+    // The conversation's padding takes two columns, and its scroll bar one more. The header, the message box and the
+    // status line take five rows.
+    const columns = width - (shown ? this.#panels.besideColumns : 0) - 3;
+    const rows = height - 5 - (shown ? this.#panels.belowRows : 0);
+    this.#banner?.fit(columns, rows, width);
+  }
+
+  /** The first message takes the banner away, and the conversation follows its newest lines again. */
+  #dropBanner() {
+    if (!this.#banner) return;
+    this.#banner.box.destroyRecursively();
+    this.#banner = undefined;
+    this.#conversation.view.stickyStart = "bottom";
+  }
 
   async start() {
     if (this.options.chat) await this.#open(this.options.chat.resume);
@@ -319,6 +345,7 @@ class App {
     const agent = this.#agent;
     if (!agent) return;
     this.#conversation.unselect();
+    this.#dropBanner();
     this.#conversation.you(text);
     this.#conversation.view.scrollTo(this.#conversation.view.scrollHeight);
     const stop = new AbortController();
@@ -380,6 +407,14 @@ class App {
       await last?.close();
       this.#usage = agent.usage;
       this.#conversation.clear();
+      this.#banner = undefined;
+      // A new conversation opens with the banner, from the top. A saved one opens at its newest lines, as before.
+      if (session === undefined && !agent.messages.length) {
+        this.#banner = new Banner(this.renderer, this.#theme, this.#colours, chat.model);
+        this.#conversation.view.add(this.#banner.box);
+        this.#fitBanner();
+      }
+      this.#conversation.view.stickyStart = this.#banner ? "top" : "bottom";
       this.#conversation.patina(chat.intro);
       this.#conversation.restore(agent.messages);
       if (session !== undefined)

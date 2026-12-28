@@ -3,6 +3,8 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { createTestRenderer, type TestRendererSetup } from "@opentui/core/testing";
 import type { AgentEvent, Message, SessionInfo, Stop } from "@patina/agent";
 import { type AppAgent, type AppOptions, type Chat, runApp } from "./app.ts";
+import { TAGLINE } from "./banner.ts";
+import { logoCells } from "./logo.ts";
 import type { ProjectView, Review, ReviewStep } from "./project.ts";
 import { type Colours, chooseColours } from "./theme.ts";
 
@@ -453,6 +455,68 @@ const view: ProjectView = {
   ],
 };
 const labels = [...view.requirements, ...view.versions].map((it) => it.label);
+
+describe("the landing screen", () => {
+  /** The logo's widest row, which no other part of the screen draws. */
+  const logoRow = (logoCells(20)[2] ?? []).map((it) => it.text).join("").trim();
+
+  test.each([100, 140])("opens a new conversation with the logo, the model and the first keys, at %d columns", async (width) => {
+    const { shows } = await app(undefined, { width, height: 40 });
+    const frame = await shows(TAGLINE);
+    expect(frame).toContain(logoRow);
+    expect(frame).toContain("Model  local/test");
+    expect(frame).toContain("/review  shows what waits for your approval");
+    // The core's notes follow, unchanged.
+    expect(frame).toContain("Only you approve requirements.");
+  });
+
+  test("leaves at the first message, and comes back for a new conversation", async () => {
+    const { shows, say, keys } = await app(undefined, { height: 40 });
+    await shows(TAGLINE);
+    await say("A bracket");
+    const after = await shows("A bracket");
+    expect(after).not.toContain(TAGLINE);
+    expect(after).not.toContain(logoRow);
+    keys.pressKey("n", { ctrl: true });
+    expect(await shows(TAGLINE)).toContain(logoRow);
+  });
+
+  test("isn't shown for a resumed conversation", async () => {
+    const saved = { 4: [{ role: "user" as const, text: "Make it lighter" }] };
+    const { shows } = await app(undefined, { height: 40, saved, resume: 4 });
+    const frame = await shows("This is conversation 4");
+    expect(frame).not.toContain(TAGLINE);
+  });
+
+  test.each<[string, Extra]>([
+    ["a narrow window", { width: 58, height: 40 }],
+    ["a short window", { width: 100, height: 22 }],
+    ["no colours", { height: 40, colours: "none" }],
+  ])("has only the words in %s", async (_name, extra) => {
+    const { shows } = await app(undefined, extra);
+    const frame = await shows(TAGLINE);
+    expect(frame).not.toContain(logoRow);
+    expect(frame).toContain("Ctrl+K   lists every command");
+  });
+
+  test("draws each part of the logo in its own colour", async () => {
+    const { shows } = await app(undefined, { height: 40 });
+    await shows(TAGLINE);
+    const hex = (colour: { toInts(): number[] }) =>
+      colour
+        .toInts()
+        .slice(0, 3)
+        .map((it) => it.toString(16).padStart(2, "0"))
+        .join("");
+    const colours = new Set<string>();
+    for (const line of screen.captureSpans().lines.slice(1, 13))
+      for (const span of line.spans.filter((it) => /[▀▄█]/.test(it.text)))
+        if (/^[▀▄█ ]+$/.test(span.text.trim())) colours.add(hex(span.fg));
+    // The scroll bar is drawn in the colour of the dividers, and the rest only in the logo's.
+    colours.delete("3a322b");
+    expect(colours).toEqual(new Set(["e06c36", "f2e6d5", "4f9e89"]));
+  });
+});
 
 describe("the panels", () => {
   test.each([

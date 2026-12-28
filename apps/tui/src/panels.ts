@@ -37,6 +37,10 @@ export function wrapWords(text: string, columns: number): string {
 export class Panels {
   readonly view: ScrollBoxRenderable;
   #shown: ProjectView | undefined;
+  /** How many columns the panels take beside the conversation, and 0 anywhere else. */
+  besideColumns = 0;
+  /** How many rows the panels take below the conversation, and 0 anywhere else. */
+  belowRows = 0;
   /** What a line can hold, beside the padding, the border and the scroll bar. */
   #columns = 40;
 
@@ -69,7 +73,9 @@ export class Panels {
     this.view.minHeight = 0;
     const beside = Math.min(64, Math.max(44, Math.floor(width * 0.38)));
     this.view.width = where === "beside" ? beside : "100%";
-    this.view.height = where === "below" ? Math.max(4, Math.floor((height - 5) * 0.4)) : "auto";
+    this.besideColumns = where === "beside" ? beside : 0;
+    this.belowRows = where === "below" ? Math.max(4, Math.floor((height - 5) * 0.4)) : 0;
+    this.view.height = where === "below" ? this.belowRows : "auto";
     this.#columns = (where === "beside" ? beside : width) - 4;
     this.view.border = where === "beside" ? ["left"] : where === "below" ? ["top"] : false;
     if (this.#shown) this.show(this.#shown);
