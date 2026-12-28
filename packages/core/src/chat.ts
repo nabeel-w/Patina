@@ -481,6 +481,7 @@ export async function runChat(args: string[], deps: ChatDeps = terminal): Promis
         }
         running = new AbortController();
         if (text.trim() === "/concerns") {
+          deps.write("  … asking the reviewer, which can take minutes with a small model\n");
           const { words, note } = await agent.concerns(running.signal);
           deps.write(`${words ? said(words, "reviewer") : ""}\n[Patina] ${printable(note)}\n`);
         } else {

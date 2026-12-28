@@ -68,7 +68,7 @@ export const BENCH_USAGE = `       patina bench --model <name> [--url <server>] 
        patina bench reviewer --model <name> [--provider <provider> --max-cost <dollars>] [options]
                                        Measure how many planted gaps the model notices as a reviewer. It builds
                                        nothing, so it runs on every system. Takes --url, --problem, --repeat and --out,
-                                       and --minutes for one answer. Default 5`;
+                                       and --minutes for one answer. Default 10`;
 
 const root = resolve(import.meta.dir, "../../..");
 const RUNS = join(root, "bench", "runs");
@@ -195,7 +195,7 @@ export function parseBench(args: string[]): BenchCommand {
   if (action === "reviewer" && !runs.length) {
     const other = given.find((name) => ["agent", "note", "resume"].includes(name));
     if (other) throw new UsageError(`"patina bench reviewer" takes no --${other}.`);
-    return { kind: "reviewer", start: startFrom({ ...values, minutes: values.minutes ?? "5" }) };
+    return { kind: "reviewer", start: startFrom({ ...values, minutes: values.minutes ?? "10" }) };
   }
   if (action !== undefined) {
     if (given.length) throw new UsageError(`"patina bench ${action}" takes no --${given[0]}.`);

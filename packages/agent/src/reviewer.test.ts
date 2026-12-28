@@ -14,9 +14,13 @@ const json = (...concerns: unknown[]) => JSON.stringify({ concerns });
 describe("reading the reviewer's answer", () => {
   test("a concern needs something it is about, and a reason", () => {
     const { reason: _, ...without } = wall;
-    expect(readConcerns(json(wall, without, { ...wall, reason: "  " }, { ...wall, about: 3 }, null, "x"))).toEqual({
+    expect(
+      readConcerns(
+        json(wall, without, { ...wall, reason: "  " }, { ...wall, about: 3 }, null, "x", { ...wall, reason: "<why>" }),
+      ),
+    ).toEqual({
       concerns: [wall as never],
-      dropped: 5,
+      dropped: 6,
     });
   });
 
