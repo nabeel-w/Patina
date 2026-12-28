@@ -200,6 +200,47 @@ describe("patina agent", () => {
     lines.close();
   });
 
+  test("asks questions that arrive together one at a time, and each gets its own answer", async () => {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    output.resume();
+    const lines = createInterface({ input, output, terminal: true });
+    let shown = "";
+    const conversation = terminalConversation(
+      lines,
+      (text) => {
+        shown += text;
+      },
+      () => {},
+    );
+    const step = (title: string) => ({
+      title,
+      options: [
+        { id: `${title}: yes`, name: "Allow", kind: "allow_once" as const },
+        { id: `${title}: no`, name: "Reject", kind: "reject_once" as const },
+      ],
+    });
+    const stop = new AbortController();
+    const [first, second, third, fourth] = ["one", "two", "three", "four"].map((title) =>
+      conversation.choose(step(title), stop.signal),
+    );
+    await Bun.sleep(20);
+    expect(shown).toContain("asks to: one");
+    expect(shown).not.toContain("asks to: two");
+    input.write("1\r");
+    expect(await first).toBe("one: yes");
+    await Bun.sleep(20);
+    expect(shown).toContain("asks to: two");
+    input.write("2\r");
+    expect(await second).toBe("two: no");
+    await Bun.sleep(20);
+    // Stopping the turn ends the open question, and the last one is never shown.
+    stop.abort();
+    expect(await Promise.all([third, fourth])).toEqual([undefined, undefined]);
+    expect(shown).not.toContain("asks to: four");
+    lines.close();
+  });
+
   test("a second Ctrl-C ends a turn the agent won't stop", async () => {
     const lines = createInterface({ input: new PassThrough(), terminal: false });
     let ended = 0;

@@ -133,6 +133,29 @@ export function terminalConversation(lines: Interface, write: (text: string) => 
       waiting = done;
     });
   const titles = new Map<string, string>();
+  const question = async (permission: Permission, signal: AbortSignal) => {
+    if (signal.aborted) return undefined;
+    const options = permission.options.map(
+      (it, index) => `  ${index + 1}. ${printable(it.name)} (${KINDS[it.kind] ?? printable(it.kind)})`,
+    );
+    const input = permission.input
+      ? printable(permission.input)
+          .split("\n")
+          .map((line) => `    ${line}`)
+      : ["    The agent gave no details. Go by the name above, or refuse it."];
+    say(
+      [
+        `The agent asks to: ${printable(permission.title)}${permission.kind ? ` (${permission.kind})` : ""}`,
+        ...input,
+        ...options,
+        "  Anything else refuses.",
+      ].join("\n"),
+    );
+    const answer = await ask("choose> ", signal, true);
+    return answer === undefined ? undefined : permission.options[Number(answer.trim()) - 1]?.id;
+  };
+  // An agent that runs steps side by side can ask several questions at once, and there is one line to answer on.
+  let earlier: Promise<unknown> = Promise.resolve();
   return {
     async next() {
       turn = undefined;
@@ -160,25 +183,10 @@ export function terminalConversation(lines: Interface, write: (text: string) => 
         say(`  (${STOPPED[event.reason]})`);
       } else if (midLine) say("");
     },
-    async choose(permission: Permission, signal: AbortSignal) {
-      const options = permission.options.map(
-        (it, index) => `  ${index + 1}. ${printable(it.name)} (${KINDS[it.kind] ?? printable(it.kind)})`,
-      );
-      const input = permission.input
-        ? printable(permission.input)
-            .split("\n")
-            .map((line) => `    ${line}`)
-        : ["    The agent gave no details. Go by the name above, or refuse it."];
-      say(
-        [
-          `The agent asks to: ${printable(permission.title)}${permission.kind ? ` (${permission.kind})` : ""}`,
-          ...input,
-          ...options,
-          "  Anything else refuses.",
-        ].join("\n"),
-      );
-      const answer = await ask("choose> ", signal, true);
-      return answer === undefined ? undefined : permission.options[Number(answer.trim()) - 1]?.id;
+    choose(permission: Permission, signal: AbortSignal) {
+      const answer = earlier.then(() => question(permission, signal));
+      earlier = answer.catch(() => {});
+      return answer;
     },
     turn() {
       turn = new AbortController();
