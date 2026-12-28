@@ -7,15 +7,15 @@ namespace Patina.Worker;
 public sealed record MaxSize(double X, double Y, double Z);
 
 /// <summary>
-/// Refuses builds that are clearly too large, before any generated code runs. Many parts need more memory than this
-/// allows for, and the memory limit then stops them.
+/// Refuses builds that are probably too large, before any generated code runs. Many parts need more memory than this
+/// allows for, and the memory limit then stops them. A part that leaves most of its box empty can need less.
 /// </summary>
 public static class SizeLimit
 {
-    // Memory for each voxel in the part's largest box, measured with PicoGK 2.4.1 on 100 mm cubes at 0.25 mm. Building and
-    // measuring a plain solid took 12 bytes, so nothing that needs more voxels than that allows could ever fit.
-    // Building four lattices joined together took 38, so a size chosen with 40 leaves room for a detailed part.
-    private const double LeastBytesPerVoxel = 12;
+    // Memory for each voxel in the part's largest box, measured with PicoGK 2.4.1 at 0.25 mm on Apple Silicon. A plain
+    // solid took 10.2 bytes for a 100 mm cube and 9.1 for a 200 mm cube, so with 9 no solid block that fits is refused.
+    // Building four lattices joined together took 41, so a size chosen with 40 suits most detailed parts.
+    private const double LeastBytesPerVoxel = 9;
     private const double RoomyBytesPerVoxel = 40;
 
     public static void CheckVoxelCount(MaxSize size, double voxelSizeMm, double memoryMb)
