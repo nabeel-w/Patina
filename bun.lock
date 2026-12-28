@@ -113,6 +113,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@modelcontextprotocol/server": "2.6.0",
+        "@patina/protocol": "workspace:*",
         "@patina/reference": "workspace:*",
         "@patina/requirements": "workspace:*",
         "zod": "4.6.7",

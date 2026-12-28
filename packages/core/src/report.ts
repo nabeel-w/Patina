@@ -5,9 +5,8 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { materialIds, VIEWS } from "@patina/mcp";
-import type { RenderParams, RenderResult, RequirementResult } from "@patina/protocol";
+import { type RenderParams, type RenderResult, type RequirementResult, VERSION } from "@patina/protocol";
 import { hashText, isSimulated, parseRequirements } from "@patina/requirements";
-import manifest from "../package.json" with { type: "json" };
 import { printable } from "./build.ts";
 import { describeVerdict, verdictOfVersion } from "./export.ts";
 import { describeRegions } from "./regions.ts";
@@ -283,7 +282,7 @@ export function reportOf(version: SavedVersion, { image, noImage, approvedNow }:
       ["Geometry worker", results.workerVersion],
       [".NET", results.dotnetVersion],
       ["Platform", results.platform],
-      ["Report made by", `Patina ${manifest.version}`],
+      ["Report made by", `Patina ${VERSION}`],
     ]),
     paragraph("SHA-256 of the files, to tell whether you have the same ones:"),
     facts([

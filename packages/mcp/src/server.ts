@@ -1,14 +1,14 @@
 // Patina's tools over MCP (#30). The rules live here, not in a prompt, because an external agent writes its own
 // prompts: no tool can approve a requirement or mark a design as passed.
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type CallToolResult, McpServer, type ServerContext } from "@modelcontextprotocol/server";
+import { VERSION } from "@patina/protocol";
 import { examplesFor, format, reference, search } from "@patina/reference";
 import { FINE_VOXEL_MM, formatErrors, hashText, parseRequirements, RequirementsStore } from "@patina/requirements";
 import { z } from "zod";
+import bracket from "../../../examples/bracket/model/Bracket.cs" with { type: "text" };
 import materialList from "../../../worker/src/Patina.Checks/Materials/materials.yaml";
-import manifest from "../package.json" with { type: "json" };
 import { BLOCKS_GUIDE } from "./blocks-guide.ts";
 import {
   type ParameterValues,
@@ -241,10 +241,7 @@ async function answer(work: () => Promise<CallToolResult>): Promise<CallToolResu
 }
 
 /** The example bracket, which Patina's own tests build, as a model that is known to work. */
-function exampleModel(): string {
-  const path = join(import.meta.dir, "../../../examples/bracket/model/Bracket.cs");
-  return readFileSync(path, "utf8").trimEnd();
-}
+const exampleModel = () => bracket.replaceAll("\r\n", "\n").trimEnd();
 
 /** A query about writing a model rather than about PicoGK, such as "IDesign" or "Param". */
 const ABOUT_MODELS = /\b(idesign|params?|paramattribute|maxsize(attribute)?|sdk|patina|templates?|models?)\b/i;
@@ -330,7 +327,7 @@ async function describeRequirements(store: RequirementsStore, mark: string): Pro
 
 export function createServer({ project, core }: ServerOptions): McpServer {
   const server = new McpServer(
-    { name: "patina", version: manifest.version },
+    { name: "patina", version: VERSION },
     {
       instructions:
         "Patina designs parts as C# models that use PicoGK. Start with read_project, which shows the model and the " +

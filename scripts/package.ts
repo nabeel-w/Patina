@@ -1,6 +1,10 @@
 // Puts the geometry worker, .NET and the sandbox launcher in one folder that runs without .NET installed.
-// Needs "bun run build" first. The command and the apps are not included yet.
-import { cp, exists, mkdir, readdir, rm } from "node:fs/promises";
+// Needs "bun run build" first. scripts/installer.ts adds the command and the desktop app, and makes an installer.
+//
+//   bun scripts/package.ts [--installer]
+//
+// With --installer it leaves out the archive, and stops if a file that an installer needs is missing.
+import { copyFile, cp, exists, mkdir, readdir, rm } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { env, root, run, tools, windows } from "./tools.ts";
 
@@ -13,6 +17,7 @@ const target = TARGETS[`${process.platform}-${process.arch}`];
 if (!target)
   throw new Error(`PicoGK has no files for ${process.platform} on ${process.arch}, so Patina can't run on it.`);
 
+const forInstaller = process.argv.includes("--installer");
 const exe = (name: string) => (windows ? `${name}.exe` : name);
 const built = join(root, "worker/src/Patina.Worker/bin/Release/net10.0");
 const launcher = join(root, "sandbox/target/release", exe("patina-sandbox"));
@@ -59,8 +64,32 @@ for (const part of [`host/fxr/${version}`, `shared/Microsoft.NETCore.App/${versi
 }
 await copy(launcher, exe("patina-sandbox"));
 
+/**
+ * The Visual C++ runtime, which PicoGK needs and Windows doesn't always have. Microsoft lets a program keep its own copy
+ * beside itself, which needs no administrator, unlike its installer.
+ */
+if (windows) {
+  const finder = join(process.env["ProgramFiles(x86)"] ?? "", "Microsoft Visual Studio/Installer/vswhere.exe");
+  const pattern = "VC\\Redist\\MSVC\\*\\x64\\Microsoft.VC*.CRT\\msvcp140.dll";
+  const found = (await exists(finder))
+    ? (await Bun.$`${finder} -latest -products * -find ${pattern}`.nothrow().text()).trim().split(/\r?\n/).at(-1)
+    : "";
+  if (found) {
+    for (const file of ["msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"]) {
+      await copyFile(join(dirname(found), file), join(folder, "worker", file));
+    }
+    await copyFile(join(dirname(found), "vcruntime140.dll"), join(folder, "vcruntime140.dll")); // For the launcher.
+  } else {
+    const missing =
+      "Visual Studio's copy of the Visual C++ runtime wasn't found. Add \"C++ Redistributable Update\" to the Visual " +
+      "Studio Build Tools.";
+    if (forInstaller) throw new Error(missing);
+    console.warn(`${missing} Without it, this folder works only on computers that already have the runtime.`);
+  }
+}
+
 await copy(join(root, "LICENSE"), "LICENSE");
-await copy(join(root, "scripts/third-party.md"), "licences", "README.md");
+await copy(join(root, "scripts/licences/third-party.md"), "licences", "README.md");
 for (const file of ["LICENSE.txt", "ThirdPartyNotices.txt"]) await copy(join(dotnet, file), "licences", "dotnet", file);
 /** A file from exactly the version of a C# package that the worker uses. */
 const fromPackage = (library: string, file: string) =>
@@ -71,7 +100,7 @@ for (const file of ["LICENSE.txt", "THIRD-PARTY-NOTICES.txt"]) {
 const notices = "ThirdPartyNotices.rtf";
 await copy(fromPackage("Microsoft.CodeAnalysis.CSharp", notices), "licences", "roslyn", notices);
 // Its package names the licence but doesn't include the text.
-await copy(join(root, "scripts/yamldotnet-licence.txt"), "licences", "yamldotnet.txt");
+await copy(join(root, "scripts/licences/yamldotnet.txt"), "licences", "yamldotnet.txt");
 const rustc = Bun.which("rustc", { PATH: join(tools, "cargo", "bin") }) ?? "rustc";
 const rust = (
   await Bun.$`${rustc} --print sysroot`
@@ -83,11 +112,12 @@ await copy(join(rust, "share/doc/rust/COPYRIGHT-library.html"), "licences", "rus
 
 // Names without a folder, because some versions of tar read "C:" as another computer.
 const archive = `${name}.tar.gz`;
-await run(["tar", "-czf", archive, name], join(root, "dist"));
+if (!forInstaller) await run(["tar", "-czf", archive, name], join(root, "dist"));
 
 const files = await readdir(folder, { recursive: true, withFileTypes: true });
 const sizes = files.filter((it) => it.isFile()).map((it) => Bun.file(join(it.parentPath, it.name)).size);
 const mb = (bytes: number) => `${(bytes / 1e6).toFixed(0)} MB`;
 const unpacked = sizes.reduce((sum, size) => sum + size, 0);
-console.log(`\nWrote dist/${name} and dist/${archive}, with .NET ${version}.`);
-console.log(`Size: ${mb(Bun.file(join(root, "dist", archive)).size)} to download, ${mb(unpacked)} unpacked.`);
+console.log(`\nWrote dist/${name}${forInstaller ? "" : ` and dist/${archive}`}, with .NET ${version}.`);
+const download = forInstaller ? "" : `${mb(Bun.file(join(root, "dist", archive)).size)} to download, `;
+console.log(`Size: ${download}${mb(unpacked)} unpacked.`);

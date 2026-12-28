@@ -1,9 +1,13 @@
-// Compiles the core into one program for the desktop app to start (#50): bun run sidecar, in apps/desktop.
-// Tauri wants it in src-tauri/binaries, named for the platform it runs on, such as patina-core-aarch64-apple-darwin.
+// Compiles the "patina" command into one program (#50): bun run sidecar, in apps/desktop. The desktop app starts it as
+// "patina serve", and an installed Patina offers it in the terminal, where requirements are approved.
+// Tauri wants it in src-tauri/binaries, named for the platform it runs on, such as patina-aarch64-apple-darwin.
 // It is built to use the worker in this checkout. With --release it isn't, and looks only beside itself, where a package
-// would put the worker.
+// would put the worker. scripts/installer.ts also passes the version, and a file to write the parts of the program to:
+//
+//   bun scripts/sidecar.ts [--release [--version 0.1.0] [--metafile <file>]]
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
+import { parseArgs } from "node:util";
 
 const here = join(import.meta.dir, "..");
 const root = join(here, "..", "..");
@@ -17,18 +21,23 @@ export function rustTarget(platform = process.platform, arch = process.arch): st
 }
 
 if (import.meta.main) {
+  const { values } = parseArgs({
+    options: { release: { type: "boolean" }, version: { type: "string" }, metafile: { type: "string" } },
+  });
   const target = rustTarget();
   const folder = join(here, "src-tauri", "binaries");
   await mkdir(folder, { recursive: true });
-  const outfile = join(folder, `patina-core-${target}${process.platform === "win32" ? ".exe" : ""}`);
+  const outfile = join(folder, `patina-${target}${process.platform === "win32" ? ".exe" : ""}`);
   const built = Bun.spawnSync(
     [
       "bun",
       "build",
       "--compile",
       "--minify",
-      ...(process.argv.includes("--release") ? [] : ["--define", `PATINA_BUILT_FROM=${JSON.stringify(root)}`]),
-      join(root, "packages", "core", "src", "serve-cli.ts"),
+      ...(values.release ? [] : ["--define", `PATINA_BUILT_FROM=${JSON.stringify(root)}`]),
+      ...(values.version ? ["--define", `PATINA_VERSION=${JSON.stringify(values.version)}`] : []),
+      ...(values.metafile ? [`--metafile=${values.metafile}`] : []),
+      join(root, "packages", "core", "src", "cli.ts"),
       "--outfile",
       outfile,
     ],

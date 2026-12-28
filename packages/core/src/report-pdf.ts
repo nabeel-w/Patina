@@ -1,9 +1,10 @@
 // Draws a report as an A4 PDF. See report.ts for what it says.
+
+import { VERSION } from "@patina/protocol";
 import fontkit from "@pdf-lib/fontkit";
 import { PDFDocument, type PDFFont, type PDFPage, rgb } from "pdf-lib";
 import regularFile from "../assets/DejaVuSans.ttf" with { type: "file" };
 import boldFile from "../assets/DejaVuSans-Bold.ttf" with { type: "file" };
-import manifest from "../package.json" with { type: "json" };
 import type { Block, Report } from "./report.ts";
 
 const [WIDTH, HEIGHT] = [595.28, 841.89];
@@ -54,8 +55,8 @@ export async function pdfOf(report: Report): Promise<Uint8Array> {
     pdf.embedFont(await Bun.file(file).bytes(), { subset: true, features: { liga: false } });
   const [regular, bold] = [await embed(regularFile), await embed(boldFile)];
   pdf.setTitle(`Design report: ${report.title}`);
-  pdf.setCreator(`Patina ${manifest.version}`);
-  pdf.setProducer(`Patina ${manifest.version}`);
+  pdf.setCreator(`Patina ${VERSION}`);
+  pdf.setProducer(`Patina ${VERSION}`);
   pdf.setLanguage("en-GB");
   pdf.setCreationDate(report.createdAt);
   pdf.setModificationDate(report.createdAt);

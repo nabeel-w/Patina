@@ -1,4 +1,3 @@
-import { PROTOCOL_VERSION } from "@patina/protocol";
-import manifest from "../package.json" with { type: "json" };
+import { PROTOCOL_VERSION, VERSION } from "@patina/protocol";
 
-export const versions = { patina: manifest.version, protocol: PROTOCOL_VERSION };
+export const versions = { patina: VERSION, protocol: PROTOCOL_VERSION };

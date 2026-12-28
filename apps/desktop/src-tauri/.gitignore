@@ -1,4 +1,4 @@
 /target
 /gen
 # Built by "bun run sidecar" in apps/desktop.
-/binaries/patina-core-*
+/binaries/patina-*

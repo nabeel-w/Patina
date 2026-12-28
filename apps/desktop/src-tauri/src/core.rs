@@ -1,7 +1,7 @@
 //! Starts Patina's core as a child process, passes lines to and from it, and starts it again if it stops (#50).
 //!
-//! The core is the bundled `patina-core` sidecar, run as `patina-core serve --project <folder>`. It speaks JSON-RPC over
-//! its standard input and output, one message per line, so nothing here opens a network port. All of a project's work is
+//! The core is the bundled `patina` command, run as `patina serve --project <folder>`. It speaks JSON-RPC over its
+//! standard input and output, one message per line, so nothing here opens a network port. All of a project's work is
 //! in its folder, which the core writes before it answers, so starting it again loses nothing. The app says hello again
 //! after each start.
 //!
@@ -468,7 +468,7 @@ mod tests {
     #[test]
     fn a_core_that_cant_start_is_reported() {
         let (sender, events) = events();
-        let mut launch = Launch::serve("/no/such/patina-core".into(), ".");
+        let mut launch = Launch::serve("/no/such/patina".into(), ".");
         launch.max_restarts = 0;
         let _core = Supervisor::start(launch, sender);
         let Event::Stopped { reason, again } = next(&events) else {

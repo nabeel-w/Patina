@@ -1,12 +1,13 @@
 // "patina connect claude" and "patina disconnect claude" (#32). Patina only runs the user's own Claude Code with its
 // "mcp add" and "mcp remove" commands. It never opens Claude Code's settings, where the login may be.
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { lstat, mkdir, readFile, rm, rmdir, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { printable, UsageError } from "./build.ts";
-import { PatinaError } from "./worker.ts";
+import skill from "./claude-skill.md" with { type: "text" };
+import { isCompiled, PatinaError } from "./worker.ts";
 
 export const CONNECT_USAGE = `       patina connect claude [--project <folder>]
                                        Give your own Claude Code Patina's tools in this project
@@ -63,8 +64,7 @@ export function findClaude(which: (name: string) => string | null = Bun.which): 
 
 /** What Claude Code runs to start Patina's tools. */
 export const serverCommand = (project: string) => [
-  Bun.which("bun") ?? process.execPath,
-  join(import.meta.dir, "cli.ts"),
+  ...(isCompiled ? [process.execPath] : [Bun.which("bun") ?? process.execPath, join(import.meta.dir, "cli.ts")]),
   "mcp",
   "--project",
   project,
@@ -75,7 +75,7 @@ const mark = (text: string) =>
 
 /** The instructions, ending in a hash, so that a copy that the user has changed can be told apart. */
 export function skillText(): string {
-  const text = readFileSync(join(import.meta.dir, "claude-skill.md"), "utf8").replaceAll("\r\n", "\n");
+  const text = skill.replaceAll("\r\n", "\n");
   return `${text}\n${mark(`${text}\n`)}`;
 }
 

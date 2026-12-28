@@ -127,7 +127,7 @@ test("the compiled core looks for the worker only in fixed places, never up thro
   };
   try {
     const app = join(folder, "app", "bin");
-    const program = join(app, `patina-core${exe}`);
+    const program = join(app, `patina${exe}`);
     // A worker left in a folder above the program is never used.
     touch("worker", `patina-worker${exe}`);
     touch(`patina-sandbox${exe}`);
@@ -147,8 +147,16 @@ test("the compiled core looks for the worker only in fixed places, never up thro
     touch("Patina.app", "Contents", "Resources", "worker", `patina-worker${exe}`);
     touch("Patina.app", "Contents", "Resources", `patina-sandbox${exe}`);
     mkdirSync(join(mac, "Resources", "dotnet"));
-    expect(installationFor(join(mac, "MacOS", "patina-core"))?.sandbox).toBe(
+    expect(installationFor(join(mac, "MacOS", "patina"))?.sandbox).toBe(
       join(mac, "MacOS", "..", "Resources", `patina-sandbox${exe}`),
+    );
+
+    // And where the .deb puts it: the program in /usr/bin, and the rest in /usr/lib/patina-cad.
+    touch("usr", "lib", "patina-cad", "worker", `patina-worker${exe}`);
+    touch("usr", "lib", "patina-cad", `patina-sandbox${exe}`);
+    mkdirSync(join(folder, "usr", "lib", "patina-cad", "dotnet"));
+    expect(installationFor(join(folder, "usr", "bin", "patina"))?.dotnet).toBe(
+      join(folder, "usr", "lib", "patina-cad", "dotnet"),
     );
 
     // A development build uses the checkout it was compiled from.

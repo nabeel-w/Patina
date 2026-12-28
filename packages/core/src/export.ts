@@ -4,8 +4,7 @@ import { existsSync, realpathSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
-import type { AnnotateParams, AnnotateResult } from "@patina/protocol";
-import manifest from "../package.json" with { type: "json" };
+import { type AnnotateParams, type AnnotateResult, VERSION } from "@patina/protocol";
 import { printable, UsageError } from "./build.ts";
 import { readLimits } from "./project.ts";
 import { describeNotCovered, describeResults, notCoveredBy, summarise, type Verdict } from "./requirements.ts";
@@ -135,7 +134,7 @@ export async function exportVersion(
         description: printable(
           `${describeVerdict(verdictOfVersion(version))} Built by Patina with ${version.results.voxelSizeMm} mm voxels.`,
         ),
-        application: `Patina ${manifest.version}`,
+        application: `Patina ${VERSION}`,
         createdAt: new Date(version.results.createdAt),
         own: factsOf(version),
       });
