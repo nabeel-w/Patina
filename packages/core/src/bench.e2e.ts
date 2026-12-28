@@ -53,6 +53,7 @@ test.if(process.platform === "darwin")(
       problems: () => loadProblems(join(root, "bench", "problems")),
       runs: folder,
       prepare: async () => ({ System: "test" }),
+      source: async () => "test",
       model: async () => model,
       findAgents: () => [],
       findClaude: () => null,

@@ -19,6 +19,15 @@ export {
   testConnection,
   validate,
 } from "./providers.ts";
+export {
+  askReviewer,
+  type Concern,
+  type ConcernKind,
+  type Design,
+  type Opinion,
+  REVIEWER_PROMPT,
+  type ReviewerReply,
+} from "./reviewer.ts";
 export { type ProviderMetadata, sdkModel } from "./sdk.ts";
 export { KEYCHAIN_SERVICE, KeychainError, keychain, memorySecrets, redact, type Secrets } from "./secrets.ts";
 export { SESSION_FILE, type SessionInfo, type SessionState, SessionStore } from "./sessions.ts";

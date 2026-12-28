@@ -1,4 +1,4 @@
-export { MAX_MODEL_BYTES, ToolError } from "./project.ts";
+export { MAX_MODEL_BYTES, readModel, readParameters, ToolError } from "./project.ts";
 export type {
   BuildFailed,
   BuildRequest,
@@ -18,5 +18,5 @@ export type {
   Stage,
   Stopped,
 } from "./server.ts";
-export { createServer, materialIds, VIEWS } from "./server.ts";
+export { createServer, materialIds, materialValues, VIEWS } from "./server.ts";
 export { serveStdio } from "./stdio.ts";

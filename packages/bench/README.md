@@ -11,6 +11,7 @@ Runs, scores and compares benchmark runs ([#40](https://github.com/nabeel-w/Pati
 | `record.ts` | What is saved, and where |
 | `score.ts` | Counts, from what Patina measured |
 | `report.ts` | The report and the comparison |
+| `reviewer.ts` | Plants gaps for the [reviewer](../../bench/README.md#measuring-the-reviewer), and counts what it notices |
 
 The agents and the judge are in `packages/core`, in `bench-agents.ts` and `bench-judge.ts`, because they need the builds and the tools.
 

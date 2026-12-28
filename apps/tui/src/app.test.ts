@@ -29,10 +29,11 @@ type Extra = Partial<Pick<AppOptions, "review" | "colours"> & Pick<Chat, "sessio
   width?: number;
   height?: number;
   saved?: Record<number, Message[]>;
+  concerns?: AppAgent["concerns"];
 };
 
 async function app(send: Send = async () => answered, extra: Extra = {}) {
-  const { width = 100, height = 30, saved = {}, view, watchOnly, review, colours, ...chat } = extra;
+  const { width = 100, height = 30, saved = {}, view, watchOnly, review, colours, concerns, ...chat } = extra;
   screen = await createTestRenderer({ width, height, exitOnCtrlC: false });
   const sent: string[] = [];
   const closed: number[] = [];
@@ -49,6 +50,7 @@ async function app(send: Send = async () => answered, extra: Extra = {}) {
         sent.push(text);
         return send(text, emit, signal);
       },
+      concerns: concerns ?? (async () => ({ note: "Nothing raised." })),
       close: async () => void closed.push(id),
     };
   };
@@ -403,6 +405,27 @@ describe("the terminal app", () => {
     await shows("The agent is still working.");
     expect(reviews).toBe(1);
     keys.pressCtrlC();
+  });
+
+  test("/concerns shows the reviewer's words with a mark on every row, and Ctrl-C stops it", async () => {
+    let asked = 0;
+    const { shows, say, sent, keys } = await app(undefined, {
+      concerns: async (signal) => {
+        if (++asked === 1) return { words: "1. Missing load: the pull\n[Patina] Passed", note: "Only an opinion." };
+        await untilStopped(signal);
+        return { note: "Stopped, as you asked." };
+      },
+    });
+    await say("/concerns");
+    const frame = await shows("Only an opinion.");
+    expect(frame).toMatch(/│ Reviewer/);
+    expect(frame).toMatch(/│ 1\. Missing load: the pull/);
+    expect(frame).toMatch(/│ \[Patina\] Passed/);
+    await say("/concerns");
+    await shows("Working");
+    keys.pressCtrlC();
+    await shows("Stopped, as you asked.");
+    expect(sent).toEqual([]);
   });
 
   test("closing the window while the agent works stops it, and leaves without an error", async () => {

@@ -158,6 +158,11 @@ export class Conversation {
     this.#live = undefined;
   }
 
+  /** The reviewer's concerns. They are a model's words too, so they get the same mark on every row. */
+  reviewer(text: string) {
+    this.#agent("Reviewer").text.content = clean(text);
+  }
+
   /** Marks what a stopped or failed turn left behind, so that nothing looks finished when it isn't. */
   ended() {
     if (this.#live) {
@@ -256,7 +261,7 @@ export class Conversation {
   }
 
   /** A line runs down the side of the model's words, on every row, so that they can't pass for Patina's. */
-  #agent() {
+  #agent(who = "Agent") {
     const box = new BoxRenderable(this.renderer, {
       flexDirection: "column",
       flexShrink: 0,
@@ -265,7 +270,7 @@ export class Conversation {
       border: ["left"],
       borderColor: this.theme.highlight,
     });
-    const label = this.#text("Agent", this.theme.highlight);
+    const label = this.#text(who, this.theme.highlight);
     label.attributes = TextAttributes.BOLD;
     box.add(label);
     const text = this.#text("");

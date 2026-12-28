@@ -20,6 +20,14 @@ The built-in agent's design loop ([#33](https://github.com/nabeel-w/Patina/issue
 - **It can't approve requirements or pass a version.** No tool does either. The user approves requirements with `patina review`, and a version passes only when the user saves it.
 - **Sessions are saved** in `.patina/session.db` after each step, with every message, tool result and image, and the tokens used, so a session can be resumed. A session that stopped mid-step, as in a crash, is repaired when it is resumed. Git ignores `.patina/`. The file holds no key or token, because the loop has none. One message at a time: a second while the agent is working is refused. Two programs working on one session at once aren't prevented yet.
 
+## The reviewer
+
+`Agent.concerns()` asks the same model for a second look at the design ([#37](https://github.com/nabeel-w/Patina/issues/37)), for `/concerns` in `patina chat`. [docs/agent.md](../../docs/agent.md#a-second-look-at-the-design) says what it is for.
+
+- **`reviewer.ts`** holds its instructions, and reads its answer. The request has no tools, and nothing runs if the model asks for one anyway.
+- **The words and Patina's note come back apart** (`Opinion`), so that whatever shows them marks the model's words as the model's. Each concern is put on its own lines, without the line breaks it came with.
+- **It changes only the session's tokens and cost.** The conversation stays as it was.
+
 ## Models
 
 `Model` is a small interface: a system prompt, the messages and the tools go in, words and tool calls come out, with the tokens used. An adapter can also pass on the words as they arrive, for showing only. Each provider gets an adapter to it.
@@ -39,4 +47,4 @@ All of them share `sdk.ts`, on the [AI SDK](https://ai-sdk.dev). The adapter for
 
 ## Testing
 
-`bun test packages/agent` runs the loop on a stand-in model and a stand-in core. It covers each way to stop, progress, an unknown tool, a proposal, a cancel, a model error, and resuming. `local.test.ts` runs the local adapter against a stand-in server that answers as Ollama does. `providers.test.ts` runs each cloud provider's connection test and model against stand-ins that answer as the provider does, and `prices.test.ts` checks the estimates against sums worked by hand. No real key or provider is used. `packages/core/src/agent.e2e.ts` runs the loop with the real core and worker, and a stand-in model, on macOS only.
+`bun test packages/agent` runs the loop on a stand-in model and a stand-in core. It covers each way to stop, progress, an unknown tool, a proposal, a cancel, a model error, and resuming. `reviewer.test.ts` covers the reviewer's answers, good and bad, and that a review changes nothing but the tokens. `local.test.ts` runs the local adapter against a stand-in server that answers as Ollama does. `providers.test.ts` runs each cloud provider's connection test and model against stand-ins that answer as the provider does, and `prices.test.ts` checks the estimates against sums worked by hand. No real key or provider is used. `packages/core/src/agent.e2e.ts` runs the loop with the real core and worker, and a stand-in model, on macOS only.

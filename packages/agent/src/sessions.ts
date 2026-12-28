@@ -15,6 +15,8 @@ export type SessionState = {
   usage: Usage;
   /** What the last reply with a known cost cost, to judge whether another fits under a cost limit. */
   lastCostUsd?: number;
+  /** The same for the reviewer, whose requests can cost far more than a reply in the conversation. */
+  lastReviewCostUsd?: number;
   /** Some reply's cost couldn't be told, so `usage.costUsd` is less than the whole. */
   costUnknown?: boolean;
 };

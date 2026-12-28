@@ -13,7 +13,7 @@ import {
   TextareaRenderable,
   TextRenderable,
 } from "@opentui/core";
-import type { AgentEvent, Message, SessionInfo, Stop, Usage } from "@patina/agent";
+import type { AgentEvent, Message, Opinion, SessionInfo, Stop, Usage } from "@patina/agent";
 import { Conversation, clean } from "./conversation.ts";
 import { Panels, WIDE } from "./panels.ts";
 import type { ProjectView, Review } from "./project.ts";
@@ -28,6 +28,8 @@ export type AppAgent = {
   /** True when some reply's cost couldn't be told. */
   readonly costUnknown?: boolean;
   send(text: string, signal: AbortSignal): Promise<Stop>;
+  /** A second look at the design by the model. Only an opinion. */
+  concerns(signal: AbortSignal): Promise<Opinion>;
   close(): Promise<void>;
 };
 
@@ -228,6 +230,7 @@ class App {
   readonly #chatActions: Action[] = [
     { name: "Stop the agent, or leave when it isn't working", key: "Ctrl+C", run: () => this.#interrupt() },
     { name: "Review the changes that wait for you, as /review does", key: "Ctrl+R", run: () => this.#startReview() },
+    { name: "Ask the model to look for gaps in the design", key: "/concerns", run: () => this.#concerns() },
     { name: "Hide or show the requirements and versions", key: "Ctrl+P", run: () => this.#togglePanels() },
     { name: "Scroll the requirements and versions up", key: "Alt+Up", run: () => this.#panels.scroll(-0.5) },
     { name: "Scroll the requirements and versions down", key: "Alt+Down", run: () => this.#panels.scroll(0.5) },
@@ -294,6 +297,7 @@ class App {
     const commands: Record<string, () => void | Promise<void>> = {
       "/exit": () => this.#leave(),
       "/review": () => this.#startReview(),
+      "/concerns": () => this.#concerns(),
       "/sessions": () => this.#pickSession(),
       "/new": () => this.#open(undefined),
       "/help": () => this.#commands(),
@@ -318,17 +322,33 @@ class App {
   #send(text: string) {
     const agent = this.#agent;
     if (!agent) return;
-    this.#conversation.unselect();
     this.#conversation.you(text);
+    this.#work(agent, async (signal) => {
+      const ended = await agent.send(text, signal);
+      if (this.renderer.isDestroyed) return;
+      this.#conversation.ended();
+      if (ended.kind !== "answered") this.#conversation.patina(ended.message);
+    });
+  }
+
+  #concerns() {
+    const agent = this.#agent;
+    if (!agent || !this.#isFree()) return;
+    this.#conversation.you("/concerns");
+    this.#work(agent, async (signal) => {
+      const { words, note } = await agent.concerns(signal);
+      if (this.renderer.isDestroyed) return;
+      if (words) this.#conversation.reviewer(words);
+      this.#conversation.patina(note);
+    });
+  }
+
+  /** Something that the model does, which Ctrl-C stops. */
+  #work(agent: AppAgent, run: (signal: AbortSignal) => Promise<void>) {
+    this.#conversation.unselect();
     this.#conversation.view.scrollTo(this.#conversation.view.scrollHeight);
     const stop = new AbortController();
-    const done = agent
-      .send(text, stop.signal)
-      .then((ended) => {
-        if (this.renderer.isDestroyed) return;
-        this.#conversation.ended();
-        if (ended.kind !== "answered") this.#conversation.patina(ended.message);
-      })
+    const done = run(stop.signal)
       .catch((error) => {
         if (this.renderer.isDestroyed) return;
         this.#conversation.ended();
@@ -425,7 +445,7 @@ class App {
   #commands() {
     this.#openMenu(
       " Commands ",
-      this.#actions.map((it) => ({ name: `${it.key.padEnd(9)} ${it.name}`, run: it.run })),
+      this.#actions.map((it) => ({ name: `${it.key.padEnd(10)} ${it.name}`, run: it.run })),
     );
   }
 

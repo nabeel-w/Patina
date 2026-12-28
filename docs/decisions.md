@@ -31,6 +31,7 @@
 | 25 | The through hole check asks for at least a number of holes within a range of diameters that the user gives | Patina doesn't assume a tolerance, because we couldn't confirm the values in the current ISO 2768. "At least" is enough to notice a lost hole. Positions aren't checked. See [through holes](verification.md#through-holes) (#145) |
 | 26 | Flat strips up to 0.5 mm wide, and bridges up to 2 mm, are allowed unless `requirements.yaml` says otherwise. An agent can only propose other widths, and wider is shown as looser. The part is built along z | Chosen by the maintainer. The default widths are advice for metal, and are used for every material because we have no source for plastic. The model can be turned instead of the build direction. See [overhangs](verification.md#overhangs) (#135) |
 | 27 | The benchmark runs only what a provider allows without a person there: local models, API keys with a cost limit, and Codex | Chosen by the maintainer (#40). A Claude plan waits for Anthropic's answer. See [the benchmark](../bench/README.md#which-agents-it-runs) |
+| 28 | The reviewer runs only when the user asks for it, and code measures it with gaps that code plants | Chosen by the maintainer (#37). Every review costs tokens, and a model can't be trusted to mark another. See [a second look](agent.md#a-second-look-at-the-design) |
 
 ## Proposed
 

@@ -78,6 +78,7 @@ Use only the headings you need, in this order:
 - `patina chat` fills the screen when you are at a terminal. Replies appear as they are written, each tool step is one line that you can open, and `Ctrl+K` lists every command. You can stop the agent, switch between saved conversations, and approve proposals with `/review`. `--plain` keeps the lines of text, and `--colours` helps where the colours look wrong (#38).
 - `patina chat` shows the requirements, with the latest result for each, and the saved versions beside the conversation. You can read and approve proposals without leaving the app (#39).
 - `patina watch` shows the same while another agent, such as your own Claude Code, works on the project. It says when a change waits for you, and lets you approve or reject it (#39).
+- Type `/concerns` in `patina chat` to have the model look for gaps in the design, such as a missing load, another material than you asked for, or a requirement that is missing. It gives a reason for each. It is only an opinion, and can't change a result or a limit. `patina bench reviewer` measures how many planted gaps a model notices (#37).
 - `patina bench` gives an AI model ten bracket problems with nobody at the keyboard, saves every try, and reports what passed, false passes, checks, time and cost. `patina bench compare` puts two runs side by side. It works with local models, your own API key, Codex, and Claude Code with an API key, on macOS (#40).
 
 ### Fixed
