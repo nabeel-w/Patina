@@ -8,6 +8,7 @@ import { examplesFor, format, reference, search } from "@patina/reference";
 import { FINE_VOXEL_MM, formatErrors, hashText, parseRequirements, RequirementsStore } from "@patina/requirements";
 import { z } from "zod";
 import manifest from "../package.json" with { type: "json" };
+import { BLOCKS_GUIDE } from "./blocks-guide.ts";
 import {
   type ParameterValues,
   readModel,
@@ -34,6 +35,8 @@ export type Built = {
   stlPath: string;
   /** Every parameter value the model used. */
   parameters: { name: string; value: number }[];
+  /** Each region that the model marks, with its measured area and position. */
+  regions: string[];
   /** What the model printed, if anything. */
   log: string;
 };
@@ -60,6 +63,7 @@ export type FailureKind =
   | "model_error"
   | "crashed"
   | "invalid_output"
+  | "missing_region"
   | "sandbox_unavailable"
   | "too_large"
   | "timed_out"
@@ -120,6 +124,8 @@ export type Checked = {
   requirementsSha256?: string;
   /** What the approved requirements say the part needs that no check looks at. It never changes an outcome. Undefined when they don't say. */
   notCovered: string[] | undefined;
+  /** Each region that the model marks, with its measured area and position. */
+  regions: string[];
   log: string;
 };
 
@@ -201,6 +207,8 @@ export const MODEL_GUIDE = [
   "  Unit, Min and Max are optional. It can't be static, readonly or const, and it starts with a plain number, such",
   '  as "= 5f", within its Min and Max.',
   "- Make shapes that should be joined overlap, by 1 mm for example. Shapes that only touch stay separate pieces.",
+  "- Use Patina's building blocks for plates, holes, bosses, ribs, fillets and lattices, and mark every region that",
+  '  requirements.yaml names. read_docs "blocks" lists them with their valid sizes.',
   "- A model may use these namespaces and no others, not even ones inside them: PicoGK, PicoGK.Shapes, System (such",
   "  as MathF, Array, Random and Console.WriteLine), System.Numerics, System.Linq, System.Text, System.Globalization,",
   "  the collections and Patina.Sdk. So System.Text.Json and System.Text.RegularExpressions are refused.",
@@ -239,6 +247,12 @@ function exampleModel(): string {
 const ABOUT_MODELS = /\b(idesign|params?|paramattribute|maxsize(attribute)?|sdk|patina|templates?|models?)\b/i;
 /** Words that also fit PicoGK, so they get only a pointer when PicoGK has answers. */
 const MAYBE_ABOUT_MODELS = /\b(designs?|parameters?)\b/i;
+
+/** A query about the building blocks and regions of Patina.Sdk. Their names, apart from words PicoGK uses too. */
+const ABOUT_BLOCKS =
+  /\b(building blocks?|blocks?|regions?|plates?|bolt ?holes?|teardrops?|boss(es)?|ribs?|fillets?|gyroid ?(infills?|blocks?)|beamlattices?)\b/i;
+/** Words that also fit PicoGK, so they get only a pointer when PicoGK has answers. */
+const MAYBE_ABOUT_BLOCKS = /\b(lattices?|gyroids?|holes?|box(es)?|cubes?|cylinders?|corners?)\b/i;
 
 /** A query about requirements.yaml. Names with an underscore, such as "min_wall", are ours and never PicoGK's. */
 const ABOUT_REQUIREMENTS = /\b(requirements?|not_covered|[a-z]+_(body|wall|gap|angle|powder|factor|stress))\b/i;
@@ -392,7 +406,7 @@ export function createServer({ project, core }: ServerOptions): McpServer {
         'Searches the PicoGK reference for types and methods by name or description, such as "offset voxels" or ' +
         '"CalculateProperties". Give an example\'s name, such as "ShellAndOffset", to read its code. Use this ' +
         'before calling a PicoGK method you aren\'t sure exists. Ask for "template" to learn how a Patina model is ' +
-        'written, with a working example, and for "requirements" to learn how requirements.yaml is written.',
+        'written, with a working example, for "blocks" to see Patina\'s own building blocks and regions, and for "requirements" to learn how requirements.yaml is written.',
       inputSchema: z.object({
         query: z.string().trim().min(1).max(200),
         limit: z.number().int().min(1).max(20).optional(),
@@ -404,6 +418,15 @@ export function createServer({ project, core }: ServerOptions): McpServer {
       if (named) return reply([`${named.name}: ${named.title}`, "", named.code.trimEnd()]);
       const fullGuide = [MODEL_GUIDE, "", "A working model:", "", example, ""];
       const hits = search(query, limit ?? 8);
+      const isBlocks = /^(building )?blocks?$/i.test(query);
+      const aboutBlocks = ABOUT_BLOCKS.test(query) || (hits.length === 0 && MAYBE_ABOUT_BLOCKS.test(query));
+      if (isBlocks || (aboutBlocks && !ABOUT_REQUIREMENTS.test(query) && !ABOUT_MODELS.test(query)))
+        return reply([
+          BLOCKS_GUIDE,
+          "",
+          ...(hits.length && !isBlocks ? ["In the PicoGK reference:", "", ...hits.map(format), ""] : []),
+          "Next: use these in your model with write_model, then build it.",
+        ]);
       if (ABOUT_REQUIREMENTS.test(query) || (hits.length === 0 && MAYBE_ABOUT_REQUIREMENTS.test(query)))
         return reply([
           // "Model requirements" could mean either.
@@ -432,6 +455,9 @@ export function createServer({ project, core }: ServerOptions): McpServer {
       const pointer = 'To learn how requirements.yaml is written, and what Patina checks, ask for "requirements".';
       return reply([
         ...guide,
+        ...(MAYBE_ABOUT_BLOCKS.test(query)
+          ? ['Patina has its own plates, holes and lattices, which are easier to get right: ask for "blocks".', ""]
+          : []),
         ...(MAYBE_ABOUT_REQUIREMENTS.test(query) ? [pointer, ""] : []),
         `${reference.package} ${reference.version}, ${hits.length} found:`,
         "",
@@ -831,6 +857,8 @@ function nextWhenInconclusive(stopped: Stopped | undefined, askedMm: number): st
 
 function describeCheck(result: Checked, askedMm: number): CallToolResult {
   const lines = [result.described, "", result.summary, ...result.notes];
+  if (result.regions.length)
+    lines.push("Regions that the model marks, as Patina measured them:", ...result.regions.map((it) => `- ${it}`));
   lines.push(`This is about the part built with ${result.voxelSizeMm} mm voxels, and no other.`);
   if (!result.notCovered)
     lines.push(
@@ -887,6 +915,10 @@ function nextAfterFailure(result: BuildFailed, saved: ParameterValues, overrides
       return ['Next: follow the rules for IDesign, [MaxSize] and [Param] in read_docs "template", then build again.'];
     return ["Next: fix these lines with write_model, using read_docs to find the real PicoGK names, then build again."];
   }
+  if (result.kind === "missing_region")
+    return [
+      "Next: mark each of these places in Build with Regions.Mark, as read_docs \"blocks\" shows, then build again. If the part can't have one, propose a change to the requirements. Don't mark some other place to get past this.",
+    ];
   if (result.kind === "invalid_parameter") {
     const blamed = blamedSavedValues(result.message, saved, overrides);
     if (Object.keys(blamed).length)
@@ -911,6 +943,7 @@ function describeBuild(
     `Volume      ${result.volumeMm3.toFixed(1)} mm³`,
     `Size        ${size} mm`,
     ...(values.length ? [`Parameters  ${values.join(" ")}`] : []),
+    ...result.regions.map((region) => `Region      ${region}`),
     `Part        ${result.stlPath}`,
   ];
   if (result.log.trim()) lines.push("The model printed:", result.log.trimEnd());

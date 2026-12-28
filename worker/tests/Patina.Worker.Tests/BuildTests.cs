@@ -34,10 +34,11 @@ public class BuildTests
 
         Assert.Equal((5, 5), (normal.Parameters[0].Default, normal.Parameters[0].Value));
         Assert.Equal((5, 6), (thicker.Parameters[0].Default, thicker.Parameters[0].Value));
-        Assert.Equal(["Plate", "Cell", "Wall"], normal.Parameters.Select(it => it.Name));
-        Assert.Equal(1.6, normal.Parameters[2].Default);
+        Assert.Equal(["Plate", "Hole", "Cell", "Wall"], normal.Parameters.Select(it => it.Name));
+        Assert.Equal(1.6, normal.Parameters[3].Default);
+        Assert.Equal(["bolt_holes", "load_face"], normal.Regions.Select(it => it.Name));
         // Exact volume of two t mm plates sharing an edge is 40 (60 t + t (60 - t)). The web between them is 40 (35 - t)²,
-        // partly filled by the lattice. The share it fills is the same for both, so the first build predicts the second.
+        // partly filled by the lattice. The two holes take away less than 0.6% together, so they are left out. The share it fills is the same for both, so the first build predicts the second.
         static double Plates(double t) => 40 * (60 * t + t * (60 - t));
         static double Web(double t) => 40 * (35 - t) * (35 - t);
         var filled = (normal.VolumeMm3 - Plates(5)) / Web(5);

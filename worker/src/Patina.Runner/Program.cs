@@ -46,6 +46,7 @@ try
     if (part.fVoxelSize != library.fVoxelSize)
         throw new InvalidOperationException("Build must use the Library it is given, not create its own.");
     part.SaveToVdbFile(job.VdbPath);
+    design.Regions?.Save(library, job.RegionsPath);
     return 0;
 }
 catch (Exception error)

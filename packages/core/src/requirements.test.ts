@@ -44,6 +44,8 @@ requirements:
       { check: "safety_factor", min: [2], load: "shelf load" },
       { check: "min_wall", min: [1.5], region: "face" },
     ],
+    // From the load, the support and the wall, each once.
+    regions: ["face", "holes"],
   });
 });
 

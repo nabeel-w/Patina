@@ -4,4 +4,8 @@
     <!-- Exact version. See decision 10 in docs/decisions.md. -->
     <PackageReference Include="PicoGK" Version="[2.4.1]" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- For saving the regions. -->
+    <InternalsVisibleTo Include="patina-runner" />
+  </ItemGroup>
 </Project>

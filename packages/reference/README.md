@@ -42,4 +42,4 @@ This rebuilds `picogk.json` from the installed package and formats it. The worke
 ## What hasn't been done
 
 - ShapeKernel isn't included, because Patina doesn't depend on it yet.
-- The examples cover the basics: lattices, booleans, implicit shapes, offsets and shells, surface queries and meshes. Patina's own building blocks ([#21](https://github.com/nabeel-w/Patina/issues/21)) will need examples of their own.
+- The examples cover the basics: lattices, booleans, implicit shapes, offsets and shells, surface queries and meshes. Patina's own building blocks are described in `read_docs "blocks"` instead.

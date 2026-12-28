@@ -36,7 +36,7 @@ A second **reviewer** prompt reads each finished design and looks for gaps: a mi
 | Tool | What it does |
 | --- | --- |
 | `read_project` | Returns the model, its saved parameters and the requirements, with whether you approved them |
-| `read_docs` | Searches bundled PicoGK and ShapeKernel references |
+| `read_docs` | Searches the bundled PicoGK reference, and explains models, building blocks, regions and requirements |
 | `estimate` | Runs a formula from the verification library |
 | `propose_requirements` | Suggests changes to the requirements, which need your approval |
 | `write_model` | Creates or edits model code. To replace a whole model, the agent must give the revision it read |
@@ -50,12 +50,12 @@ The same tools are offered over MCP, which is how Claude Code uses them.
 
 ## Helping models write PicoGK code
 
-PicoGK is a small, specialised library, so we expect models to invent methods that don't exist. Four defences. The first three are built in [packages/reference](../packages/reference/README.md), and `patina build` adds its suggestions under compile errors:
+PicoGK is a small, specialised library, so we expect models to invent methods that don't exist. Four defences. All are built, the first three in [packages/reference](../packages/reference/README.md), and `patina build` adds its suggestions under compile errors:
 
 - **A compact API reference** generated from the installed PicoGK package, so it always matches the version in use
 - **Working examples** for common patterns, each compiled in our own tests
 - **Compiler errors** returned with the closest real method names
-- **Building blocks** such as plates, bolt holes, ribs, gyroid infill and channels, so that most parts need little raw geometry code
+- **[Building blocks](architecture.md#building-blocks)** such as plates, bolt holes, ribs and gyroid infill, so that most parts need little raw geometry code
 
 ### What a model can use
 

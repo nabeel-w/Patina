@@ -12,6 +12,7 @@ import { RequirementsStore } from "@patina/requirements";
 import { z } from "zod";
 import { explain, runBuild, UsageError } from "./build.ts";
 import { readLimits } from "./project.ts";
+import { describeRegions } from "./regions.ts";
 import { describeResults, requirementsFrom, summarise } from "./requirements.ts";
 import { describeComparison } from "./version-commands.ts";
 import { approvalOf, compareVersions, ProjectVersions, valuesDiffer } from "./versions.ts";
@@ -232,6 +233,7 @@ export function projectCore(
           results: result.checks,
           requirementsSha256: result.requirementsSha256,
           notCovered: result.notCovered,
+          regions: describeRegions(result.regions),
           log: result.log,
         };
       } catch (error) {
@@ -318,6 +320,7 @@ export function projectCore(
           voxelSizeMm: result.voxelSizeMm,
           seconds: (performance.now() - started) / 1000,
           stlPath: out,
+          regions: describeRegions(result.regions),
           parameters: result.parameters.map(({ name, value }) => ({ name, value })),
           log: result.log,
         };

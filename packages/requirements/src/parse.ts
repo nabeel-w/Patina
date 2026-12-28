@@ -104,7 +104,8 @@ const loadKeys = ["name", "region", "force", "pressure", "unit", "source"];
 const supportKeys = ["region", "fixed", "source"];
 const requirementKeys = ["check", "count", "min", "max", "unit", "strip_mm", "bridge_mm", "load", "region", "source"];
 const axes: Axis[] = ["x", "y", "z"];
-const regionPattern = /^[A-Za-z][A-Za-z0-9_-]*$/;
+// The same as in Patina.Sdk and Patina.Geometry, so that a model can mark every region a file names.
+const regionPattern = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 
 // More than a part could sensibly need, so that a slip of the keyboard is noticed.
 const MOST_COUNTED = 1000;
@@ -234,7 +235,7 @@ class Reader {
         `"${value}" isn't a valid region name.`,
         regionPattern.test(underscored)
           ? `Use "${underscored}". Region names have no spaces.`
-          : "Region names start with a letter and use only letters, digits, _ and -, such as bolt_holes.",
+          : "Region names start with a letter and use only letters, digits, _ and -, such as bolt_holes. At most 64 characters.",
       );
       return undefined;
     }

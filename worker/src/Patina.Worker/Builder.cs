@@ -70,16 +70,16 @@ public static class Builder
             var assembly = Path.Combine(Directory.CreateDirectory(Path.Combine(temporary, "model")).FullName, "PatinaModel.dll");
             await File.WriteAllBytesAsync(assembly, model.Assembly, cancel);
             var run = Directory.CreateDirectory(Path.Combine(temporary, "run")).FullName;
-            var vdb = Path.Combine(run, "part.vdb");
+            var (vdb, regions) = (Path.Combine(run, "part.vdb"), Path.Combine(run, "regions.vdb"));
             var log = await RunModel(
                 programs,
-                new Job(assembly, model.TypeName, vdb, voxelSize, parameters.ToDictionary(it => it.Name, it => it.Value)), run, model.MaxSize, memoryMb, cancel);
+                new Job(assembly, model.TypeName, vdb, regions, voxelSize, parameters.ToDictionary(it => it.Name, it => it.Value)), run, model.MaxSize, memoryMb, cancel);
             var buildSeconds = Lap(clock);
 
             progress(Stage.Measure);
             var measured = Directory.CreateDirectory(Path.Combine(temporary, "measured")).FullName;
             var stl = Path.Combine(measured, "part.stl");
-            var (volume, bounds, checks) = await Measurement.Run(programs, vdb, stl, voxelSize, model.MaxSize, request.Requirements, memoryMb, cancel);
+            var (volume, bounds, found, checks) = await Measurement.Run(programs, vdb, File.Exists(regions) ? regions : null, stl, voxelSize, model.MaxSize, request.Requirements, memoryMb, cancel);
             SizeLimit.CheckPart(model.MaxSize, bounds, voxelSize);
 
             var (vdbPath, stlPath) = Publish(vdb, stl, request.OutputFolder);
@@ -97,6 +97,7 @@ public static class Builder
                     BuildSeconds = buildSeconds,
                     MeasureSeconds = Lap(clock),
                 },
+                Regions = found,
                 Checks = checks,
                 Log = log,
             };
@@ -135,7 +136,7 @@ public static class Builder
         }
         var saved = new FileInfo(job.VdbPath);
         // A link, or a folder replaced by a link, could make us read or publish a file from somewhere else.
-        var linked = saved.LinkTarget is not null || new DirectoryInfo(folder).LinkTarget is not null;
+        var linked = saved.LinkTarget is not null || new FileInfo(job.RegionsPath).LinkTarget is not null || new DirectoryInfo(folder).LinkTarget is not null;
         if (result.ExitCode != 0 || !saved.Exists || linked)
         {
             throw new BuildException(FailureKind.Crashed,

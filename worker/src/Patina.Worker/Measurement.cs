@@ -17,17 +17,18 @@ internal static class Measurement
     // that the model could never write to.
     private const string ReplyFile = "reply.json";
 
-    private sealed record Job(string VdbPath, string StlPath, float VoxelSizeMm, MaxSize MaxSize, Requirements? Requirements);
+    private sealed record Job(string VdbPath, string? RegionsPath, string StlPath, float VoxelSizeMm, MaxSize MaxSize, Requirements? Requirements);
 
-    private sealed record Reply(double VolumeMm3, Bounds? Bounds, IReadOnlyList<RequirementResult> Checks, string? Error);
+    private sealed record Reply(
+        double VolumeMm3, Bounds? Bounds, IReadOnlyList<Region> Regions, IReadOnlyList<RequirementResult> Checks, string? Error, string? RegionError = null);
 
-    public static async Task<(double VolumeMm3, Bounds Bounds, IReadOnlyList<RequirementResult> Checks)> Run(
-        ChildProcess programs, string vdbPath, string stlPath, float voxelSizeMm, MaxSize maxSize, Requirements? requirements,
+    public static async Task<(double VolumeMm3, Bounds Bounds, IReadOnlyList<Region> Regions, IReadOnlyList<RequirementResult> Checks)> Run(
+        ChildProcess programs, string vdbPath, string? regionsPath, string stlPath, float voxelSizeMm, MaxSize maxSize, Requirements? requirements,
         double memoryMb, CancellationToken cancel)
     {
-        var job = JsonSerializer.Serialize(new Job(vdbPath, stlPath, voxelSizeMm, maxSize, requirements), Wire.Options);
+        var job = JsonSerializer.Serialize(new Job(vdbPath, regionsPath, stlPath, voxelSizeMm, maxSize, requirements), Wire.Options);
         var folder = Path.GetDirectoryName(stlPath)!;
-        var result = await programs.Run("patina-worker", [Command], job, folder, [vdbPath], cancel);
+        var result = await programs.Run("patina-worker", [Command], job, folder, regionsPath is null ? [vdbPath] : [vdbPath, regionsPath], cancel);
         if (result.OutOfMemory || result.ExitCode == RunnerExitCodes.OutOfMemory)
             throw Builder.OutOfMemory(requirements is null ? "measuring the part" : "measuring and checking the part", maxSize, voxelSizeMm, memoryMb);
         var replyPath = Path.Combine(folder, ReplyFile);
@@ -39,7 +40,9 @@ internal static class Measurement
         }
         if (reply.Error is not null || reply.Bounds is null)
             throw new BuildException(FailureKind.InvalidOutput, $"{reply.Error} Change the model or its parameters and build again.");
-        return (reply.VolumeMm3, reply.Bounds, reply.Checks);
+        if (reply.RegionError is not null)
+            throw new BuildException(FailureKind.MissingRegion, reply.RegionError);
+        return (reply.VolumeMm3, reply.Bounds, reply.Regions, reply.Checks);
     }
 
     /// <summary>What the second copy does.</summary>
@@ -52,18 +55,22 @@ internal static class Measurement
         Reply reply;
         try
         {
-            using IPrintablePart part = PicoGKPart.Open(job.VdbPath, job.VoxelSizeMm);
+            using var part = PicoGKPart.Open(job.VdbPath, job.VoxelSizeMm);
             var size = part.Measure();
             var bounds = new Bounds { Min = Point(size.MinMm), Max = Point(size.MaxMm) };
             // The builder refuses a part that is too large. Checking it first could run out of time or memory, which would
             // hide the real reason.
-            var checks = SizeLimit.Fits(job.MaxSize, bounds, job.VoxelSizeMm) ? RequirementChecks.Run(part, size, job.Requirements) : [];
+            var fits = SizeLimit.Fits(job.MaxSize, bounds, job.VoxelSizeMm);
+            var regions = fits && job.RegionsPath is not null ? part.FindRegions(job.RegionsPath) : [];
+            // Checks can take much longer than this, and a load on nothing would leave their results without meaning.
+            var regionError = fits ? RegionProblems.Find(regions, job.Requirements?.Regions ?? []) : null;
+            var checks = fits && regionError is null ? RequirementChecks.Run(part, size, job.Requirements) : [];
             part.SaveStl(job.StlPath);
-            reply = new Reply(size.VolumeMm3, bounds, checks, null);
+            reply = new Reply(size.VolumeMm3, bounds, [.. regions.Select(Region)], checks, null, regionError);
         }
         catch (PartException error)
         {
-            reply = new Reply(0, null, [], error.Message);
+            reply = new Reply(0, null, [], [], error.Message);
         }
         catch (Exception error) when (IsOutOfMemory(error))
         {
@@ -76,6 +83,13 @@ internal static class Measurement
     // Work that is spread over several threads wraps its errors.
     private static bool IsOutOfMemory(Exception error) =>
         error is OutOfMemoryException || error is AggregateException several && several.Flatten().InnerExceptions.Any(IsOutOfMemory);
+
+    private static Region Region(PartRegion it) => new()
+    {
+        Name = it.Name,
+        AreaMm2 = it.AreaMm2,
+        Bounds = new Bounds { Min = Point(it.MinMm), Max = Point(it.MaxMm) },
+    };
 
     private static Point Point(System.Numerics.Vector3 position) => new() { X = position.X, Y = position.Y, Z = position.Z };
 }

@@ -7,6 +7,7 @@ import { parseArgs } from "node:util";
 import type { BuildParams, BuildResult, InitializeResult, Stage } from "@patina/protocol";
 import { explainCompilerError } from "@patina/reference";
 import { readLimits } from "./project.ts";
+import { describeRegions } from "./regions.ts";
 import { ProjectVersions } from "./versions.ts";
 import { GeometryWorker, PatinaError } from "./worker.ts";
 
@@ -90,6 +91,7 @@ export function describe(result: BuildResult, out: string, seconds: number): str
     `Volume  ${result.volumeMm3.toFixed(1)} mm³`,
     `Size    ${size} mm`,
     `Voxels  ${result.voxelSizeMm} mm`,
+    ...describeRegions(result.regions).map((region) => `Region  ${region}`),
     `Time    ${seconds.toFixed(2)} s (${stages})`,
   ].join("\n");
 }
