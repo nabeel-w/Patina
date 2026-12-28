@@ -3,6 +3,7 @@
 import type { BuildFailed, Checked, Core } from "@patina/mcp";
 import { FINE_VOXEL_MM } from "@patina/requirements";
 import type { Message, Model, Usage } from "./model.ts";
+import { dollars } from "./prices.ts";
 import { improves, passesFinely, type Score, scoreOf } from "./progress.ts";
 import type { SessionState, SessionStore } from "./sessions.ts";
 import { openTools, type Tools } from "./tools.ts";
@@ -16,6 +17,8 @@ export type Limits = {
   steps: number;
   /** Checks in a row that bring no improvement. */
   withoutImprovement: number;
+  /** US dollars over the whole session, or undefined for no limit. Only for a model whose cost Patina can tell. */
+  costUsd?: number;
 };
 
 export const DEFAULT_LIMITS: Limits = { attempts: 10, tokens: 500_000, steps: 40, withoutImprovement: 3 };
@@ -34,7 +37,10 @@ export type AgentEvent =
 /** Why a run ended. `message` is Patina's own words, for the user. */
 export type Stop =
   | { kind: "answered" }
-  | { kind: "passed" | "attempts" | "tokens" | "no_improvement" | "steps" | "cancelled" | "failed"; message: string };
+  | {
+      kind: "passed" | "attempts" | "tokens" | "cost" | "no_improvement" | "steps" | "cancelled" | "failed";
+      message: string;
+    };
 
 const LOOP_PROMPT = `You are Patina's built-in design agent. You design a part for the user as a PicoGK model in C#, using only Patina's tools.
 
@@ -54,6 +60,7 @@ const stopNote = (why: string) =>
 const sum = (a: Usage, b: Usage): Usage => ({
   inputTokens: a.inputTokens + b.inputTokens,
   outputTokens: a.outputTokens + b.outputTokens,
+  ...(a.costUsd === undefined && b.costUsd === undefined ? {} : { costUsd: (a.costUsd ?? 0) + (b.costUsd ?? 0) }),
 });
 const tokensOf = (usage: Usage) => usage.inputTokens + usage.outputTokens;
 
@@ -119,6 +126,11 @@ export class Agent {
     return this.#state.usage;
   }
 
+  /** True when some reply's cost couldn't be told, so the cost shown is only part of the whole. */
+  get costUnknown(): boolean {
+    return this.#state.costUnknown === true;
+  }
+
   async close() {
     await this.#tools.close();
   }
@@ -150,9 +162,34 @@ export class Agent {
     const save = () => this.options.store.append(this.sessionId, added.splice(0), this.#state);
     const system = [LOOP_PROMPT, this.#tools.instructions].filter(Boolean).join("\n\n");
 
-    // Asks the model once. Undefined when the token limit is already reached.
+    // Why the model can't be asked again, if it can't.
+    const limitReached = (): Exclude<Stop, { kind: "answered" }> | undefined => {
+      if (tokensOf(this.#state.usage) >= this.limits.tokens)
+        return {
+          kind: "tokens",
+          message: `The session reached its limit of ${this.limits.tokens} tokens. Raise the limit to go on.`,
+        };
+      const max = this.limits.costUsd;
+      if (max === undefined) return undefined;
+      const goOn = `End the conversation with /exit, then carry on with a higher limit: patina chat --resume ${this.sessionId} --max-cost <dollars>, with the same --provider and --model.`;
+      if (this.#state.costUnknown)
+        return {
+          kind: "cost",
+          message: `Patina couldn't tell what a reply in this conversation cost, so it can't keep to your limit of ${dollars(max)}. Carry on without --max-cost, or start a new conversation with it.`,
+        };
+      // The next reply costs at least about as much as the last, because the conversation only grows.
+      const spent = this.#state.usage.costUsd ?? 0;
+      if (spent + (this.#state.lastCostUsd ?? 0) > max)
+        return {
+          kind: "cost",
+          message: `Another reply would likely take this conversation past its limit of ${dollars(max)}. It has cost about ${dollars(spent)} so far. ${goOn}`,
+        };
+      return undefined;
+    };
+
+    // Asks the model once. Undefined when a limit is already reached.
     const ask = async (withTools: boolean) => {
-      if (tokensOf(this.#state.usage) >= this.limits.tokens) return undefined;
+      if (limitReached()) return undefined;
       // The tools are always described, because some providers refuse a history of tool calls without them.
       const reply = await this.options.model.generate({
         system,
@@ -163,7 +200,12 @@ export class Agent {
           if (!signal.aborted) emit({ type: "words", text: words });
         },
       });
-      this.#state = { ...this.#state, usage: sum(this.#state.usage, reply.usage) };
+      const cost = reply.usage.costUsd;
+      this.#state = {
+        ...this.#state,
+        usage: sum(this.#state.usage, reply.usage),
+        ...(cost === undefined ? { costUnknown: true } : { lastCostUsd: cost }),
+      };
       emit({ type: "usage", total: this.#state.usage });
       add({ role: "assistant", text: reply.text, toolCalls: withTools ? reply.toolCalls : [] });
       // Kept at once, with the tokens it cost. A crash before its tools finish is repaired when the session resumes.
@@ -196,12 +238,10 @@ export class Agent {
     try {
       for (let step = 0; step < this.limits.steps; step++) {
         if (signal.aborted) return { kind: "cancelled", message: "Stopped, as you asked." };
+        const limited = limitReached();
+        if (limited) return limited;
         const reply = await ask(true);
-        if (!reply)
-          return {
-            kind: "tokens",
-            message: `The session reached its limit of ${this.limits.tokens} tokens. Raise the limit to go on.`,
-          };
+        if (!reply) return limitReached() ?? { kind: "failed", message: "The model couldn't be asked." };
         if (!reply.toolCalls.length) return { kind: "answered" };
         // Whether the part as it now stands passed finely. Set by a check, and cleared by anything that changes it.
         let passed = false;

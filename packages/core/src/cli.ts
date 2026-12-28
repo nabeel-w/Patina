@@ -4,6 +4,7 @@ import { BUILD_USAGE, build, parseBuild, UsageError } from "./build.ts";
 import { CHAT_USAGE, runChat } from "./chat.ts";
 import { CONNECT_USAGE, isConnectCommand, runConnectCommand } from "./connect.ts";
 import { versions } from "./index.ts";
+import { isKeysCommand, KEYS_USAGE, runKeys } from "./keys.ts";
 import { MCP_USAGE, serveMcp } from "./mcp.ts";
 import { REVIEW_USAGE, runReview } from "./review.ts";
 import { isVersionCommand, runVersionCommand, VERSION_USAGE } from "./version-commands.ts";
@@ -20,6 +21,8 @@ ${AGENT_USAGE}
 
 ${CHAT_USAGE}
 
+${KEYS_USAGE}
+
 ${MCP_USAGE}
 
        patina --version
@@ -34,6 +37,7 @@ export async function run([command, ...rest]: string[]): Promise<number> {
     if (isConnectCommand(command)) return await runConnectCommand(command, rest);
     if (command === "agent") return await runAgentCommand(rest);
     if (command === "chat") return await runChat(rest);
+    if (isKeysCommand(command)) return await runKeys(rest);
     if (command === "review") return await runReview(rest);
     if (command === "mcp") return await serveMcp(rest);
     if (command === "--version" && !rest.length) {
