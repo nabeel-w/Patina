@@ -72,7 +72,7 @@ test.each(Object.keys(EXPECTED))(
     // The numbers and the reason that the pages of the other two give.
     const found = (check: string) => results.checks.find((it) => it.requirement.check === check);
     if (name === "light-block") expect((found("mass")?.values[0] as number) * 1000).toBeCloseTo(61.5, 0);
-    if (name === "bracket") expect(found("safety_factor")?.explanation).toContain("Poisson's ratio");
+    if (name === "bracket") expect(found("safety_factor")?.explanation).toContain("less than 3 voxels");
 
     const rebuilt = await patina(project, "rebuild", "1");
     expect(rebuilt.output).toContain("is identical");

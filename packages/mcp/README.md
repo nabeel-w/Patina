@@ -62,7 +62,7 @@ For small local models ([#68](https://github.com/nabeel-w/Patina/issues/68)), us
 
 - **Code writes the C#,** from inputs that are checked first. The pieces are kept as JSON in a comment in the model. A model that was edited by hand is never changed.
 - **Each reply lists the pieces with their corners,** and says what to correct, such as a hole that meets nothing.
-- **After a failed `check`, code says which size would help,** from the worker's numbers. That is advice, and never changes a result.
+- **After a failed `check`, code says which size would help,** from the worker's numbers. It does the same for a wall or gap that is too close to its limit to confirm, with room for the check's own error. That is advice, and never changes a result.
 
 `packages/core/src/guided.e2e.ts` builds every kind of block with the real worker.
 
