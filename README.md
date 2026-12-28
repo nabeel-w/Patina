@@ -52,6 +52,7 @@ Patina closes that loop. You state what the part must do, the agent writes a Pic
 | Searchable PicoGK reference for agents, with compiled examples | **Built**. `patina build` uses it to suggest real names under compile errors |
 | Starter material list, with a source for every value | **Built**, and used by the mass check |
 | Mass, size, single body, minimum wall and minimum gap checks | **Built**, as [`patina check`](docs/verification.md#checking-a-part), which also lists the requirements that Patina can't check yet. macOS only for now, because it runs the model |
+| Overhang and trapped powder checks, and suggested limits for metal powder bed printing | **Built**, as a library with tests. `patina check` doesn't run them yet, and lists them as not checked |
 | Structural formulas, tested against published examples | **Built**, not yet used by any check |
 | Reading, validating and approving `requirements.yaml` | **Built**. `patina check` and `patina save` read it. Agents can propose changes over MCP, but there is no command to approve them yet |
 | Agent tools over MCP, for Claude Code and other agents | **Started**. `patina mcp` offers six of the nine tools, tested by hand with Claude Code and the real worker on macOS, before the model guide was added |

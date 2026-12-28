@@ -324,6 +324,189 @@ public sealed class GeometryTests : IDisposable
         Assert.Contains("inside out", Assert.Throws<PartException>(() => part.FindThinWalls(1.5)).Message);
     }
 
+    // A block that stands on the plate, with something at its side. The part and the build direction are turned together. The
+    // exact width is 0 when nothing is flatter than 45°.
+    [Theory]
+    [InlineData("block", 0, 0)]
+    [InlineData("shelf, 2 mm", 0, 2)]
+    [InlineData("arm at 40°", 40, 7.8)] // 6 mm out, along a 40° slope.
+    [InlineData("arm at 55°", 0, 0)] // The edges of a turned part can read up to about 7° too flat.
+    [InlineData("round fillet under a shelf", 0, 4.59)] // Flatter than 45° for an eighth of a circle, 12 × sin 22.5° across.
+    public void Finds_undersides_that_are_too_flat(string shape, double exactDegrees, double exactMm)
+    {
+        using var part = Standing(shape);
+
+        var found = part.FindOverhangs(45, Vector3.Transform(Vector3.UnitZ * 7, Quaternion.Inverse(Turn)));
+
+        if (exactMm == 0)
+        {
+            Assert.Empty(found);
+            return;
+        }
+        var overhang = Assert.Single(found);
+        Assert.InRange(overhang.AngleDegrees, exactDegrees - 1, exactDegrees + 12);
+        // Rounded edges take up to 2.25 voxels off the width, or 4 near the limit, which the check allows for.
+        Assert.InRange(overhang.WidthMm, exactMm - (exactDegrees > 30 ? 4 : 2.25) * 0.25, exactMm + 0.125);
+        Assert.InRange(overhang.ReachMm, 0.4 * exactMm, exactMm + 0.4);
+    }
+
+    [Theory]
+    [InlineData("peak of a teardrop hole", false)]
+    [InlineData("point that hangs down", true)]
+    public void Tells_a_held_up_strip_from_one_that_starts_in_mid_air(string shape, bool isInMidAir)
+    {
+        using var part = Standing(shape);
+
+        var overhang = part.FindOverhangs(43, Vector3.Transform(Vector3.UnitZ, Quaternion.Inverse(Turn))).MaxBy(it => it.ReachMm)!;
+
+        Assert.Equal(isInMidAir, double.IsInfinity(overhang.ReachMm));
+        Assert.InRange(overhang.WidthMm, 0, 0.75); // Both are sharp, so this is only rounding.
+    }
+
+    // A blade hangs from an arm. Its lower end is cut at an angle steep enough that the blade is beside its own cut.
+    [Theory]
+    [InlineData(42, 45)]
+    [InlineData(50, 55)]
+    public void A_cut_tip_in_mid_air_does_not_hold_itself_up(float cutDegrees, double limitDegrees)
+    {
+        var (sin, cos) = MathF.SinCos(cutDegrees * MathF.PI / 180);
+        using var part = Reopen(0.1f, library => Shape(library, 5, p =>
+        {
+            var post = InBox(p - new Vector3(-2, 0, 0), 1, 2, 6);
+            var arm = InBox(p - new Vector3(0, 0, 2.5f), 5, 2, 1);
+            var blade = Math.Max(InBox(p - new Vector3(1.5f, 0, 1), 0.4f, 2, 4), (p.X - 1.5f) * sin - (p.Z + 0.6f) * cos);
+            return Math.Min(Math.Min(post, arm), blade);
+        }));
+
+        var tip = part.FindOverhangs(limitDegrees, Vector3.UnitZ).Single(it => it.PositionMm.Z < 0);
+
+        Assert.True(double.IsInfinity(tip.ReachMm));
+    }
+
+    // The peak is a narrow strip that climbs 7 mm, but the sides hold it up all the way.
+    [Fact]
+    public void The_peak_of_a_climbing_teardrop_channel_is_held_up_along_its_sides()
+    {
+        using var part = Reopen(0.1f, library => Shape(library, 8, p =>
+        {
+            var along = Vector3.Transform(p, Quaternion.CreateFromAxisAngle(Vector3.UnitX, -30 * MathF.PI / 180));
+            var (x, z) = (Math.Abs(along.X), along.Z);
+            var channel = Math.Min(new Vector2(x, z).Length() - 1, Math.Max((x * 0.866f) + (z * 0.5f) - 1, -z));
+            return Math.Max(InBox(p, 5, 12, 12), -channel);
+        }));
+
+        Assert.All(part.FindOverhangs(45, Vector3.UnitZ), it => Assert.InRange(it.ReachMm, 0, 0.3));
+    }
+
+    // Both stick out 0.3 mm from a post, with an underside that slopes at 25°, either down to the tip or down to the post.
+    [Theory]
+    [InlineData(-1, true)]
+    [InlineData(1, false)]
+    public void A_barb_that_droops_starts_in_mid_air(int slope, bool isInMidAir)
+    {
+        using var part = Reopen(0.05f, library => Shape(library, 3, p =>
+        {
+            var post = InBox(p, 1, 1, 4);
+            var barb = Math.Max(InBox(p - new Vector3(0.4f, 0, 0), 0.8f, 1, 1.5f), (slope * (p.X - 0.5f) * 0.4226f) - (p.Z * 0.9063f));
+            return Math.Min(post, barb);
+        }));
+
+        Assert.Equal(isInMidAir, double.IsInfinity(Assert.Single(part.FindOverhangs(45, Vector3.UnitZ)).ReachMm));
+    }
+
+    // Both hang from an arm: a point 0.15 mm from a post, and a leg that ends 0.07 mm above the plate.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Something_close_by_does_not_hold_up_what_it_does_not_touch(bool isPoint)
+    {
+        using var part = Reopen(0.1f, library => Shape(library, 5, p =>
+        {
+            var post = InBox(p - new Vector3(-1, 0, 0), 1, 2, 6);
+            var arm = InBox(p - new Vector3(0.5f, 0, 2.5f), 4, 2, 1);
+            var leg = InBox(p - new Vector3(1.5f, 0, 0.07f), 0.4f, 2, 6);
+            var point = Math.Max(
+                InBox(p - new Vector3(-0.15f, 0, 1), 0.4f, 2, 4), Math.Abs(p.X + 0.15f) * 0.866f - (p.Z + 0.8f) * 0.5f);
+            return Math.Min(Math.Min(post, arm), isPoint ? point : leg);
+        }));
+
+        Assert.Contains(part.FindOverhangs(45, Vector3.UnitZ), it => it.PositionMm.Z < 0 && double.IsInfinity(it.ReachMm));
+    }
+
+    [Fact]
+    public void Finds_a_narrow_groove_in_the_base_that_is_shallower_than_a_voxel()
+    {
+        using var part = Reopen(0.2f, library => Shape(library, 5, p =>
+            Math.Max(InBox(p, 6, 6, 4), -InBox(p + new Vector3(0, 0, 2), 0.9f, 8, 0.3f)))); // 0.15 mm deep.
+
+        Assert.NotEmpty(part.FindOverhangs(45, Vector3.UnitZ));
+    }
+
+    [Fact]
+    public void Finds_a_recess_in_the_base_that_is_shallower_than_a_voxel()
+    {
+        using var part = Reopen(0.25f, library => Shape(library, 8, p =>
+            Math.Max(InBox(p, 12, 12, 6), -InBox(p + new Vector3(0, 0, 3), 8, 8, 0.4f)))); // 0.2 mm deep.
+
+        var ceiling = Assert.Single(part.FindOverhangs(45, Vector3.UnitZ));
+
+        Assert.InRange(ceiling.WidthMm, 7, 8.2);
+    }
+
+    private PicoGKPart Standing(string shape) => Reopen(0.25f, library => Shape(library, 16, turned =>
+    {
+        var p = Vector3.Transform(turned, Turn) + new Vector3(2, 0, 6);
+        float Slope(float degrees, float x, float z)
+        {
+            var (sin, cos) = MathF.SinCos(degrees * MathF.PI / 180);
+            return (p.X - x) * sin - (p.Z - z) * cos;
+        }
+        var block = InBox(p - new Vector3(0, 0, 6), 8, 8, 12);
+        var side = InBox(p - new Vector3(5, 0, 9), 10, 8, 6); // From z = 6 to 12, and out to x = 10.
+        return shape switch
+        {
+            "block" => block,
+            "shelf, 2 mm" => Math.Min(block, InBox(p - new Vector3(2, 0, 9), 8, 8, 6)),
+            "arm at 40°" => Math.Min(block, Math.Max(InBox(p - new Vector3(5, 0, 6), 10, 8, 12), Slope(40, 4, 2))),
+            "arm at 55°" => Math.Min(block, Math.Max(InBox(p - new Vector3(5, 0, 6), 10, 8, 12), Slope(55, 4, 2))),
+            "round fillet under a shelf" => Math.Min(
+                Math.Min(block, InBox(p - new Vector3(5, 0, 11), 10, 8, 2)),
+                Math.Max(InBox(p - new Vector3(6.5f, 0, 7.5f), 7, 8, 7), 6 - new Vector2(p.X - 10, p.Z - 4).Length())),
+            "peak of a teardrop hole" => Math.Max(block, -Math.Min(
+                new Vector2(p.X, p.Z - 5).Length() - 2,
+                Math.Max((Math.Abs(p.X) + p.Z - 5) * 0.7071f - 2 + (Math.Abs(p.X) * 0.1f), 5 - p.Z))),
+            _ => Math.Min(
+                Math.Min(block, Math.Max(side, Slope(50, 4, 6))),
+                Math.Max(new Vector2(p.X - 8, p.Y).Length() * 0.866f - (p.Z - 5) * 0.5f, p.Z - 11.5f)),
+        };
+    }));
+
+    [Fact]
+    public void Finds_sealed_voids_but_not_open_ones()
+    {
+        using var hollow = Reopen(0.5f, Hollow);
+        var inside = Assert.Single(hollow.FindSealedVoids());
+        Assert.InRange(inside.VolumeMm3, 0.97 * 4 / 3 * Math.PI * 216, 1.01 * 4 / 3 * Math.PI * 216); // 6 mm radius.
+
+        using var open = Reopen(0.5f, library =>
+        {
+            var part = Hollow(library);
+            part.BoolSubtract(Voxels.voxSphere(library, new Vector3(8, 0, 0), 3));
+            return part;
+        });
+        Assert.Empty(open.FindSealedVoids());
+    }
+
+    [Fact]
+    public void Refuses_a_build_direction_or_an_angle_that_makes_no_sense()
+    {
+        using var part = Reopen(0.5f, library => Box(library, new Vector3(6)));
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => part.FindOverhangs(45, Vector3.Zero));
+        Assert.Throws<ArgumentOutOfRangeException>(() => part.FindOverhangs(45, new Vector3(float.NaN, 0, 1)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => part.FindOverhangs(double.NaN, Vector3.UnitZ));
+    }
+
     [Fact]
     public void Refuses_to_look_for_thin_places_in_a_broken_surface()
     {

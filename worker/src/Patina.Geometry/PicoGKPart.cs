@@ -3,13 +3,15 @@ using PicoGK;
 
 namespace Patina.Geometry;
 
-public sealed class PicoGKPart : IPart
+public sealed class PicoGKPart : IPrintablePart
 {
     private readonly Library _library;
     private readonly Voxels _voxels;
     private Mesh? _surface;
+    private DistanceField? _field;
     private ThinPlaces? _thin;
-    private IReadOnlyList<PartPiece>? _pieces;
+    private Overhangs? _overhangs;
+    private (IReadOnlyList<PartPiece> Pieces, IReadOnlyList<PartPiece> Voids, IReadOnlySet<int> Rounding)? _surfaces;
 
     private PicoGKPart(Library library, Voxels voxels) => (_library, _voxels) = (library, voxels);
 
@@ -43,7 +45,9 @@ public sealed class PicoGKPart : IPart
     // void as solid, and can include stray voxels outside the part. See "How volume is measured" in docs/verification.md.
     private Mesh Surface => _surface ??= _voxels.mshAsMesh();
 
-    private ThinPlaces Thin => _thin ??= new ThinPlaces(_voxels);
+    private DistanceField Field => _field ??= new DistanceField(_voxels);
+
+    private ThinPlaces Thin => _thin ??= new ThinPlaces(Field);
 
     public PartSize Measure()
     {
@@ -73,9 +77,16 @@ public sealed class PicoGKPart : IPart
         return double.IsFinite(sixTimes) && sixTimes > 0 ? sixTimes / 6 : throw new PartException("The part has no volume.");
     }
 
-    public IReadOnlyList<PartPiece> FindPieces() => _pieces ??= SeparatePieces();
+    public IReadOnlyList<PartPiece> FindPieces() => Surfaces.Pieces;
 
-    private IReadOnlyList<PartPiece> SeparatePieces()
+    public IReadOnlyList<PartPiece> FindSealedVoids() => Surfaces.Voids;
+
+    // Rounding leaves sealed bubbles and slivers with less volume than a voxel, often at the peak of a hole, and
+    // triangles squeezed into one point. The last of these has the corners of both.
+    private (IReadOnlyList<PartPiece> Pieces, IReadOnlyList<PartPiece> Voids, IReadOnlySet<int> Rounding) Surfaces =>
+        _surfaces ??= SeparateSurfaces();
+
+    private (IReadOnlyList<PartPiece>, IReadOnlyList<PartPiece>, IReadOnlySet<int>) SeparateSurfaces()
     {
         if (Surface.nTriangleCount() == 0)
             throw new PartException("The part is empty.");
@@ -128,9 +139,20 @@ public sealed class PicoGKPart : IPart
             .OrderByDescending(it => it.VolumeMm3)
             .ToList();
         // Leaving out something that isn't a void would hide a loose piece.
-        if (surfaces.Values.Any(it => it.SixTimes < 0 && !pieces.Any(piece => Encloses(piece, it.Min, it.Max))))
+        var voids = surfaces.Values
+            .Where(it => it.SixTimes < 0)
+            .Select(it => new PartPiece(-it.SixTimes / 6, it.Min, it.Max))
+            .OrderByDescending(it => it.VolumeMm3)
+            .ToList();
+        if (voids.Any(it => !pieces.Any(piece => Encloses(piece, it.MinMm, it.MaxMm))))
             throw new PartException("Part of the surface is inside out, so its pieces can't be told apart.");
-        return pieces;
+        var voxel = Math.Pow(VoxelSizeMm, 3);
+        var small = surfaces
+            .Where(it => it.Value.Min == it.Value.Max || (it.Value.SixTimes < 0 && -it.Value.SixTimes / 6 < voxel))
+            .Select(it => it.Key)
+            .ToHashSet();
+        var rounding = small.Count == 0 ? [] : Enumerable.Range(0, points.Length).Where(it => small.Contains(Last(it))).ToHashSet();
+        return (pieces, voids, rounding);
     }
 
     public IReadOnlyList<ThinPlace> FindThinWalls(double limitMm) => FindThinPlaces(limitMm, gaps: false);
@@ -145,6 +167,18 @@ public sealed class PicoGKPart : IPart
         // out, where a wall would look like a gap.
         FindPieces();
         return Thin.Find(Surface, (float)limitMm, gaps);
+    }
+
+    public IReadOnlyList<Overhang> FindOverhangs(double limitDegrees, Vector3 up)
+    {
+        if (!(limitDegrees is > 0 and <= 90))
+            throw new ArgumentOutOfRangeException(nameof(limitDegrees), limitDegrees, "An angle to the build plate must be over 0° and at most 90°.");
+        var length = up.Length();
+        if (!float.IsFinite(length) || length == 0)
+            throw new ArgumentOutOfRangeException(nameof(up), up, "The build direction needs a length and must be finite.");
+        // As for thin places, this refuses a damaged surface. In an inside-out one, down would look like up.
+        var rounding = Surfaces.Rounding;
+        return (_overhangs ??= new Overhangs(Field)).Find(Surface, (float)limitDegrees, up / length, rounding);
     }
 
     private static bool Encloses(PartPiece piece, Vector3 min, Vector3 max) =>

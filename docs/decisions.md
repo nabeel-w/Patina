@@ -24,6 +24,7 @@
 | 18 | Local models target a 16 GB laptop | A backup route, so it should need no special hardware |
 | 19 | Use .NET 10 | .NET 9 support ended on 10 November 2026. .NET 10 is supported until November 2028 |
 | 20 | Build the subscription routes without waiting for replies from Anthropic and OpenAI | Both follow the published documentation. We change course if an answer requires it |
+| 21 | Suggested print limits cover metal powder bed fusion only, and users can change them | That is the focus for now. See [default limits](verification.md#default-limits) |
 
 ## Proposed
 
@@ -50,7 +51,6 @@ These are not final. Each is confirmed or changed when its work begins.
 | Final name. `patina` and `patina-cli` are taken on npm, and several projects share the name | Keep as the working name | Before the first public release |
 | Can we use ChatGPT plan sign-in? OpenAI's pages disagree on who has access | Build it now and ask OpenAI. Fall back to Codex over ACP or MCP | First public release |
 | Does opening Claude Code inside Patina meet Anthropic's terms? The docs don't cover this exact case | Build it now and ask Anthropic. Fall back to the user adding our MCP server themselves | First public release |
-| Default limits for wall and overhang | Presets for metal powder bed and plastic FDM, which users can change | Milestone 1 |
 | Is the CPU solver fast enough? | Measure first | Milestone 2 |
 | Light theme? | Dark only at launch | After release |
 | How will the project be funded, if at all? | Not decided | Not urgent |

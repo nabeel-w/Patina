@@ -1,6 +1,6 @@
 # Verification
 
-> **Status:** partly built. The [mass, size, single body, minimum wall and minimum gap](#level-1-geometry-and-printability) checks run with [`patina check`](#checking-a-part). The structural [formulas](#level-2-formulas) are built as a library that nothing calls yet. See [what works today](../README.md#what-works-today).
+> **Status:** partly built. The [mass, size, single body, minimum wall and minimum gap](#level-1-geometry-and-printability) checks run with [`patina check`](#checking-a-part). The [overhang](#overhangs) and [trapped powder](#trapped-powder) checks and the structural [formulas](#level-2-formulas) are built as libraries that nothing calls yet. See [what works today](../README.md#what-works-today).
 
 This is the part of Patina that has to be right. Every check runs as ordinary, tested code, and every result says how it was obtained.
 
@@ -33,8 +33,8 @@ Simulated checks run at two voxel sizes. If the results differ by more than 10%,
 | Single body (built) | Count disconnected pieces |
 | Minimum wall (built) | [Distance straight through the solid](#minimum-wall-and-gap) to the opposite face |
 | Minimum gap or channel (built) | The same through the empty space |
-| Overhang | Angle between each downward-facing surface and the build plate |
-| Trapped powder | Flood the empty space from outside. Anything not reached is sealed in |
+| Overhang (built) | [Angle between each underside and the build plate](#overhangs) |
+| Trapped powder (built) | [Surfaces that face inwards](#trapped-powder), which enclose a sealed space |
 
 ### Mass, size and single body
 
@@ -141,6 +141,89 @@ On an Apple Silicon Mac with 10 cores, one `patina save` with the single body, w
 | Example bracket, limits of 1 mm | 1 to 2 s | 2 s |
 | 100 mm lattice, limits of 1 mm | 4 s | 14 s |
 | 100 mm lattice, limits of 2.5 mm | 7 s | 28 s |
+
+### Overhangs
+
+The limit is the smallest angle to the build plate that prints without supports: 0° is a level ceiling and 90° an upright wall. The part is built along +Z unless another direction is given. What stands on the plate is left out. Supports that are removed after printing are not modelled, so a part that relies on them fails.
+
+Patina takes the angle from the distances around each triangle, not from the triangle itself, which can be 8° to 22° off on a curved surface. From distances, 98% of readings were within 2°. Undersides that are too flat and touch each other form a strip, and Patina measures how wide it is and how far it is from something that holds it up.
+
+To find what starts in mid-air, Patina looks for the lowest point of every underside, as printing layer by layer would. If the surface rises from there by half a voxel before it meets anything lower, that point starts in mid-air.
+
+**Narrow strips are allowed.** Voxels leave a small flat strip at the peak of every teardrop hole, and metal printers can bridge a short distance. A strip up to 0.5 mm wide passes by default, if it is held up. The result always says how many there were and how wide the widest was. The width is set beside the limit. With 0, no strip that is found ever passes, and a pass says how narrow a strip could have been missed. A strip that starts in mid-air never passes, however narrow.
+
+| Result | When |
+| --- | --- |
+| Pass | Nothing is flatter than the limit, or only strips that are narrow enough with 2.25 voxels added to their width, or 4 if their slope is within 15° of the limit |
+| Fail | A strip more than 2° flatter than the limit is over the allowed width by more than half a voxel, and is over 4 voxels wide. Or it is over a voxel wide and starts in mid-air |
+| Inconclusive | Anything in between, or no strip was found but the voxels are over 0.4 times the allowed width, which is 0.2 mm for 0.5 mm. With 0 allowed it is also 0.2 mm |
+
+The voxels are added because rounded edges make strips read too narrow. In 2,097 trials it was by up to 2.2 voxels, or 3.3 near the limit. Our first margin, half a voxel, passed strips up to 0.95 mm wide.
+
+We then tried it on random parts that were not used to choose these numbers, at 0.1, 0.125 and 0.2 mm voxels, with 0.5 mm allowed. The strips were tried at limits of 45° and 55°, the rest at 45°:
+
+| | Pass | Fail | Inconclusive |
+| --- | --- | --- | --- |
+| 403 flat strips over 0.5 mm wide | 0 | 262 | 141 |
+| 190 flat strips up to 0.5 mm wide | 73 | 0 | 117 |
+| 115 level holes, slots, shelves, slopes, and points and ridges in mid-air that are clearly too flat | 0 | 104 | 11 |
+| 78 slopes of 45° to 56°, built upright | 78 | 0 | 0 |
+| 166 slopes of 45° to 56°, with the part turned to an odd angle | 106 | 0 | 60 |
+
+These are cases that an earlier version got wrong, or that we thought it might. The first three were tried at limits of 35°, 45° and 55°, the rest at 45°:
+
+| | Voxels | Pass | Fail | Inconclusive |
+| --- | --- | --- | --- | --- |
+| 97 blades in mid-air with the tip cut at an angle | 0.06 to 0.1 mm | 0 | 97 | 0 |
+| 89 wide recesses in the base, less than a voxel deep | 0.06 to 0.1 mm | 0 | 89 | 0 |
+| 88 teardrop holes with sides steeper than the limit | 0.06 to 0.1 mm | 88 | 0 | 0 |
+| 143 blades in mid-air, 1 to 2 voxels from a post | 0.1 to 0.2 mm | 0 | 128 | 15 |
+| 143 legs that end about a voxel above the plate | 0.1 to 0.2 mm | 0 | 126 | 17 |
+| 132 barbs of 0.2 to 0.6 mm that droop away from a post | 0.05 to 0.08 mm | 3 | 129 | 0 |
+| 138 barbs of 0.1 to 0.35 mm that rise away from a post | 0.05 to 0.08 mm | 116 | 0 | 22 |
+| 148 teardrop channels that climb through the part at up to 60° | 0.05 to 0.08 mm | 148 | 0 | 0 |
+| 857 grooves in the base, 0.55 to 1.4 mm wide and less than a voxel deep | 0.1 to 0.2 mm | 1 | 703 | 153 |
+| 872 blocks with the base chamfered at 45° to 60° | 0.1 to 0.2 mm | 857 | 0 | 15 |
+| 133 wide cones of 43° to 44.9° | 0.05 to 0.1 mm | 0 | 3 | 130 |
+
+The three barbs that passed were under 3 voxels long, and rounding had taken off most of their droop. The groove that passed was 0.04 mm deep. The check describes the exported part.
+
+**To fix an overhang,** add a straight slope of at least the limit. A round fillet doesn't work, because its top is still level.
+
+**What it doesn't cover**
+
+- **Voxels over about 0.1 mm** often leave narrow strips inconclusive. With a 45° limit, teardrop holes with sides of 47° to 65° passed 11 of 11 times at 0.1 mm, 5 of 10 at 0.125 mm and 0 of 8 at 0.2 mm. With sides of exactly 45° it was 9 of 37 at 0.1 mm and none above, so use at least 50°.
+- **Something smaller than about 3 voxels** may not be seen, even if it starts in mid-air.
+- **On a part turned to an odd angle,** a good teardrop hole can fail when rounding pinches its peak into a tube. This happened in 2 of about 1,700 holes. Try a slightly different voxel size. Also, edges can read up to about 7° too flat. A slope of up to about 52° can then be inconclusive at a 45° limit.
+- **A recess in the base** less than a third of a voxel deep counts as standing on the plate.
+- **Lattices** with walls flatter than the limit fail, even where they would print. [#121](https://github.com/nabeel-w/Patina/issues/121) covers this.
+- **Heat, warping and the printer's own limits** aren't considered.
+
+On the 100 mm lattice above, at 0.25 mm voxels, the check took 23 s and memory reached 3.7 GB. Measured on one Windows x64 PC.
+
+### Trapped powder
+
+A closed surface that faces inwards encloses a space that nothing connects to the outside. This found the same voids as flooding the empty space from outside in all 386 parts we tried, and needs no extra memory.
+
+Every such space fails and is listed with its volume and position, except for what rounding leaves where curved surfaces meet, which also happens in good parts:
+
+- **Bubbles less than a voxel across** are ignored, and the result says how many. A real void that small is ignored too.
+- **Longer slivers with less volume than one voxel** are inconclusive.
+
+The overhang check ignores the ceilings of both.
+
+It doesn't check whether an opening is large enough for powder to come out, or whether a long channel can be emptied. The result says so.
+
+### Default limits
+
+`worker/src/Patina.Checks/Printing/printing.yaml` has suggested limits for metal laser powder bed fusion, each with its source. They are starting points: only limits that the user approves count. Users can add their own in a file with the same format.
+
+| | Overhang | Flat strip | Minimum wall |
+| --- | --- | --- | --- |
+| Most metals | 45° | 0.5 mm | 1 mm |
+| 316L stainless steel and CuNi2SiCr copper | 55° | 0.5 mm | 1 mm |
+
+The values are from Protolabs' [design guide](https://www.protolabs.com/media/bn1dvyuy/pl_3dp_dmls_design_guide_en.pdf) and [design tips](https://www.protolabs.com/resources/design-tips/how-to-design-and-manufacture-metal-3d-printed-parts/). Other printers and suppliers differ. No part has been printed to test them. There are no presets for plastic.
 
 ## Level 2: formulas
 
