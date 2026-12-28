@@ -137,9 +137,9 @@ public sealed class WholeAreaTests : IDisposable
     [InlineData(40f)]
     public void Part_of_a_wide_curve(float radius)
     {
-        // Nothing is missing, because the curve goes on beside the mark. Its ends are 10 voxels from those of the part.
+        // Nothing is missing, because the curve goes on beside the mark.
         float Away(Vector3 p) => new Vector2(p.X - 15, p.Z - 20 + radius).Length() - radius;
-        Voxels Mark(Voxels part, Library lib) => Shape(lib, p => MathF.Max(MathF.Abs(Away(p)) - 1, MathF.Max(MathF.Abs(p.X - 15) - 2.5f, MathF.Abs(p.Y - 15) - 10)));
+        Voxels Mark(Voxels part, Library lib) => Shape(lib, p => MathF.Max(MathF.Abs(Away(p)) - 1, MathF.Max(MathF.Abs(p.X - 15) - 2.5f, MathF.Abs(p.Y - 15) - 12)));
         Voxels Part(Library lib) => Shape(lib, p => MathF.Max(Away(p), MathF.Max(5 - p.Z, MathF.Max(MathF.Abs(p.X - 15) - 13, MathF.Abs(p.Y - 15) - 15))));
         Near(Area(0.5f, Part, Mark, whole: false), Area(0.5f, Part, Mark), 0.02);
     }

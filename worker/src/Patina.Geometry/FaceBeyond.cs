@@ -23,9 +23,10 @@ internal static class FaceBeyond
     private const float Same = 0.95f;
 
     // If the face is still there this far from the mark, it doesn't end here, so the mark wasn't kept away from an edge. A flat face
-    // is followed further, because it may only be starting to fall away.
+    // is followed further, because it may only be starting to fall away: cos 8°. A sharp edge that far away doesn't matter.
     private const float GoesOn = 3.25f;
     private const float FlatGoesOn = 5.25f;
+    private const float FallsAway = 0.99f;
 
     // cos 60°: what faces the same way as a marked patch.
     private const float SameWay = 0.5f;
@@ -117,7 +118,7 @@ internal static class FaceBeyond
             if (back is null || Back(near.Place, near.Facing, near.Way) is not { } far)
                 return true;
             var turn = (near.Turn + far.Turn) / 2;
-            if (MathF.Abs(turn) < 0.001f || MathF.Abs(near.Turn - far.Turn) > MathF.Max(0.01f, MathF.Abs(turn)))
+            if (MathF.Abs(turn) < 0.001f || MathF.Abs(near.Turn - far.Turn) > MathF.Abs(turn))
                 return true;
             var isWide = MathF.Abs(turn) < 0.03f;
             return !GoesOnAt(ahead =>
@@ -133,8 +134,9 @@ internal static class FaceBeyond
             for (var ahead = 1.25f; ahead <= farthest; ahead += 0.5f)
             {
                 var (place, facing) = face(ahead);
-                if (!part.Within(place, around).Any(it => Vector3.Dot(part.Facing(it), facing) > alike && MathF.Abs(Vector3.Dot(surface[it].MiddleMm - place, facing)) < level * voxelMm))
-                    return false;
+                var there = part.Within(place, around).Where(it => Vector3.Dot(part.Facing(it), facing) > MathF.Min(alike, FallsAway)).ToArray();
+                if (!there.Any(it => Vector3.Dot(part.Facing(it), facing) > alike && MathF.Abs(Vector3.Dot(surface[it].MiddleMm - place, facing)) < level * voxelMm))
+                    return ahead > GoesOn && there.Length == 0;
             }
             return true;
         }
