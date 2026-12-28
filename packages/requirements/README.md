@@ -52,7 +52,7 @@ not_covered:                      # optional
 
 This is what the file accepts. `through_holes` needs all three numbers: at least `count` [round holes that go right through](../../docs/verification.md#through-holes), each between `min` and `max` wide. It can be listed again for another size, as long as the sizes don't overlap.
 
-`overhang_angle` can also say how wide a flat strip may still be, always in mm: `strip_mm` if something holds it up, and `bridge_mm` if it is held up on two opposite sides. Left out, they are 0.5 and 2. 0 allows none, and `strip_mm: 0` allows no bridges either. See [overhangs](../../docs/verification.md#overhangs).
+`overhang_angle` can also say how wide a flat strip may still be, always in mm: `strip_mm` if something holds it up, and `bridge_mm` if it is held up on two opposite sides. Left out, they are 0.5 and 2. A bridge is a flat strip too, so `bridge_mm` can't be less than `strip_mm`. `strip_mm: 0` allows neither. See [overhangs](../../docs/verification.md#overhangs).
 
 **Only `mass`, `size`, `single_body`, `min_wall`, `min_gap`, `through_holes`, `overhang_angle` and `trapped_powder` are built,** and only for the whole part, not one region. [`patina check`](../../docs/verification.md#checking-a-part) lists the others as "Not checked". See [verification](../../docs/verification.md) and [simulation](../../docs/simulation.md) for when each is planned.
 
@@ -78,7 +78,7 @@ Every mistake gives a line, a column, the problem and a suggested fix. All mista
 ```text
 requirements.yaml:6:14: There is no check called "mas". Did you mean "mass"?
 requirements.yaml:8:29: "1.5 mm" isn't a number. Write the number and the unit separately, as in "min: 1.5, unit: mm".
-requirements.yaml:9:35: This limit can't be met: for "overhang_angle", the angle to the build plate must be over 0 deg, a level ceiling, and at most 90 deg, an upright wall. Correct the value (in deg), or check that the unit is right.
+requirements.yaml:9:35: This limit can't be met: for "overhang_angle", an angle to the build plate is at most 90 deg, an upright wall. Correct the value (in deg), or check that the unit is right.
 ```
 
 Errors include unknown checks, keys, units and load cases, missing units, limits that can't be met (zero walls, a minimum above the maximum, a safety factor below 1), loads with no supports, duplicates, and YAML that doesn't parse.

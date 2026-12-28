@@ -781,7 +781,9 @@ function readRequirement(
     if (strip === undefined || bridge === undefined) valid = false;
     else {
       requirement.stripMm = strip ?? FLAT_STRIP_DEFAULTS.stripMm;
-      requirement.bridgeMm = bridge ?? (requirement.stripMm === 0 ? 0 : FLAT_STRIP_DEFAULTS.bridgeMm);
+      // A bridge is a flat strip too, so one as wide as an allowed strip passes anyway.
+      requirement.bridgeMm =
+        bridge ?? (requirement.stripMm === 0 ? 0 : Math.max(FLAT_STRIP_DEFAULTS.bridgeMm, requirement.stripMm));
       if (requirement.stripMm === 0 && requirement.bridgeMm > 0) {
         reader.error(
           fields.get("bridge_mm"),
@@ -789,6 +791,15 @@ function readRequirement(
           `${path}.bridge_mm`,
           'With "strip_mm: 0" no flat strips are allowed, so no bridges are either.',
           'Remove "bridge_mm", or give a "strip_mm" over 0.',
+        );
+        valid = false;
+      } else if (requirement.bridgeMm < requirement.stripMm) {
+        reader.error(
+          fields.get("bridge_mm"),
+          item,
+          `${path}.bridge_mm`,
+          `Bridges are flat strips too, and those pass up to ${requirement.stripMm} mm${strip === null ? " by default" : ""}, so bridges can't be limited to ${requirement.bridgeMm} mm.`,
+          `Use at least "bridge_mm: ${requirement.stripMm}", or a smaller "strip_mm". "strip_mm: 0" allows neither.`,
         );
         valid = false;
       }
@@ -876,7 +887,10 @@ function readRequirement(
       : value * unit.factor;
     const components = Array.isArray(working) ? working : [working];
     if (!components.every((component) => withinBound(component, definition))) {
-      boundError(reader, fields.get(limit), item, `${path}.${limit}`, check, definition, unit.unit);
+      const tooLow = components.every(
+        (component) => component <= (definition.bound?.lowest ?? Number.NEGATIVE_INFINITY),
+      );
+      boundError(reader, fields.get(limit), item, `${path}.${limit}`, check, definition, unit.unit, tooLow);
       valid = false;
       continue;
     }
@@ -933,7 +947,7 @@ function readWidth(
   }
   const width = reader.number(node, item, `${path}.${key}`);
   if (width === undefined) return undefined;
-  if (width >= 0 && width <= WIDEST_STRIP_MM) return width;
+  if (width >= 0 && width <= WIDEST_STRIP_MM) return width === 0 ? 0 : width; // Never -0, which JSON would change.
   reader.error(
     node,
     item,
@@ -1007,13 +1021,17 @@ function boundError(
   check: string,
   definition: CheckDefinition,
   unit: string,
+  tooLow: boolean,
 ) {
   const reason = definition.bound?.reason ?? "it is out of range";
+  const useless = tooLow && definition.bound?.uselessBelow;
   reader.error(
     node,
     item,
     path,
-    `This limit can't be met: for "${check}", ${reason}.`,
+    useless
+      ? `This limit checks nothing: for "${check}", ${useless}.`
+      : `This limit can't be met: for "${check}", ${reason}.`,
     unit ? `Correct the value (in ${unit}), or check that the unit is right.` : "Correct the value.",
   );
 }

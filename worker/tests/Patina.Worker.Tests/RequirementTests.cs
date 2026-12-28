@@ -271,6 +271,7 @@ public class RequirementTests
     [InlineData("overhang_angle", 45d, -0.1, 2d)]
     [InlineData("overhang_angle", 45d, 0.5, 1e40)]
     [InlineData("overhang_angle", 45d, double.NaN, 2d)]
+    [InlineData("overhang_angle", 45d, 2d, 0d)]
     [InlineData("overhang_angle", 0d, 0.5, 2d)]
     [InlineData("overhang_angle", 91d, 0.5, 2d)]
     [InlineData("min_wall", 1d, 0.5, null)]
@@ -299,9 +300,12 @@ public class RequirementTests
     public async Task The_widths_that_the_user_allows_reach_the_overhang_check()
     {
         var checks = await Check(Boxes("0, 0, 0, 2, 4, 5", "3.5f, 0, 0, 2, 4, 5", "0, 0, 3, 5.5f, 4, 2"), 0.1,
-            Overhang(), Overhang(bridge: 1), Overhang(strip: 2, bridge: 0), Overhang(strip: 0, bridge: 0));
+            Overhang(), Overhang(bridge: 1), Overhang(strip: 2), Overhang(strip: 0, bridge: 0));
+        // A ledge of 1.2 mm is no bridge, however long those may be.
+        var ledge = await Check(Boxes("0, 0, 0, 4, 4, 6", "0, 0, 4, 5.2f, 4, 2"), 0.1, Overhang(), Overhang(strip: 2));
 
         Assert.Equal([Outcome.Pass, Outcome.Fail, Outcome.Pass, Outcome.Fail], checks.Select(it => it.Outcome));
+        Assert.Equal([Outcome.Fail, Outcome.Pass], ledge.Select(it => it.Outcome));
         Assert.Contains("up to 0.5 mm wide", checks[0].Method);
         Assert.Contains("up to 2 mm", checks[0].Method);
         Assert.Equal(1, checks[1].Requirement.BridgeMm);

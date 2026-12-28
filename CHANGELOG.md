@@ -36,7 +36,7 @@ Use only the headings you need, in this order:
 - Every pull request is built and tested on macOS ARM64, Windows x64 and Linux x64, and reports the PicoGK version and a measured volume for each (#10).
 - Starter material list for AlSi10Mg, 316L, Ti-6Al-4V, PLA, PETG and PA12. Every value has a source and a condition, values without a trustworthy source are left out, and you can add your own (#26).
 - Preview images of a part from any angle, with section cuts and failed areas marked. They need no window or display (#28).
-- A check for undersides too flat to print without supports, with the angle, width and position of each. Narrow flat strips that are held up are allowed, 0.5 mm by default, and every result says how many. Bridges held up on two opposite sides are allowed up to 2 mm wide (#121). The build direction can be set. `patina check` doesn't run it yet (#24).
+- A check for undersides too flat to print without supports, with the angle, width and position of each. Narrow flat strips that are held up are allowed, 0.5 mm by default, and every result says how many. Bridges held up on two opposite sides are allowed up to 2 mm wide (#24, #121).
 - A check for sealed spaces that would trap powder, with the volume and position of each (#24).
 - Suggested overhang and wall limits for metal powder bed printing, each with its source. You can add your own in a file (#24).
 - Models can use `GyroidBlock` for a box filled with a gyroid that lines up with its faces, has a rim and drain holes, and leaves no sealed pockets (#121).

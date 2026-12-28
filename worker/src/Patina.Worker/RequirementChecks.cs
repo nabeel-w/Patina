@@ -52,10 +52,11 @@ internal static class RequirementChecks
         return it.Load is null && Matches(it.Min, limits.Min) && Matches(it.Max, limits.Max)
             && !(limits.Either && it.Min is null && it.Max is null)
             && (limits.Counted ? it.Count >= 1 && (float)it.Min![0] < (float)it.Max![0] : it.Count is null)
-            && (limits.FlatStrips ? it.Min![0] <= 90 && IsWidth(it.StripMm) && IsWidth(it.BridgeMm) : it.StripMm is null && it.BridgeMm is null);
+            && (limits.FlatStrips ? it.Min![0] <= 90 && IsWidth(it.StripMm) && IsWidth(it.BridgeMm) && it.BridgeMm >= it.StripMm : it.StripMm is null && it.BridgeMm is null);
     }
 
     // Never filled in here: the core always gives both, so that the result says which widths were used.
+    // A bridge is a flat strip too, so allowing less for bridges would say something that the check doesn't do.
     private static bool IsWidth(double? mm) => mm >= 0 && float.IsFinite((float)mm.Value);
 
     /// <summary>One result for each requirement, in the same order.</summary>

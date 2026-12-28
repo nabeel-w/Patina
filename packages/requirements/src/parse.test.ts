@@ -104,13 +104,21 @@ requirements:
   test.each([
     ["", 0.5, 2],
     [", strip_mm: 0.3", 0.3, 2],
-    [", bridge_mm: 0", 0.5, 0],
+    [", bridge_mm: 0.5", 0.5, 0.5],
+    [", strip_mm: 3", 3, 3], // A bridge is a strip too, so the default can't be less.
     [", strip_mm: 1, bridge_mm: 3", 1, 3],
     [", strip_mm: 0", 0, 0], // No bridges either, so the default for them doesn't apply.
     [", strip_mm: 0, bridge_mm: 0", 0, 0],
   ])("the flat strips that an overhang check allows: '%s'", (widths, stripMm, bridgeMm) => {
     const { requirements } = parsed(`requirements:\n  - { check: overhang_angle, min: 45, unit: deg${widths} }\n`);
     expect(requirements[0]).toMatchObject({ stripMm, bridgeMm });
+  });
+
+  test("no width is -0, which would come back from the worker as another number", () => {
+    const text = "requirements:\n  - { check: overhang_angle, min: 45, unit: deg, strip_mm: -0, bridge_mm: -0 }\n";
+    const [overhang] = parsed(text).requirements;
+    expect(Object.is(overhang?.stripMm, 0)).toBe(true);
+    expect(Object.is(overhang?.bridgeMm, 0)).toBe(true);
   });
 
   test("only an overhang check has flat strips", () => {
@@ -206,7 +214,7 @@ describe("errors point to the line and suggest a fix", () => {
     ["{ check: min_wall, min: 0, unit: mm }", "greater than zero"],
     ["{ check: min_wall, min: -1, unit: mm }", "greater than zero"],
     ["{ check: mass, max: 0, unit: g }", "greater than zero"],
-    ["{ check: overhang_angle, min: 0, unit: deg }", "over 0 deg"],
+    ["{ check: overhang_angle, min: 0, unit: deg }", "every part would meet it"],
     ["{ check: overhang_angle, min: 95, unit: deg }", "at most 90 deg"],
     ["{ check: overhang_angle, min: 2, unit: rad }", "at most 90 deg"],
     ["{ check: size, max: [10, 0, 10], unit: mm }", "greater than zero"],
@@ -219,6 +227,13 @@ describe("errors point to the line and suggest a fix", () => {
     ["overhang_angle, min: 45, unit: deg, bridge_mm: 1e40", "bridge_mm", "mm wide", "to 100"],
     ["overhang_angle, min: 45, unit: deg, strip_mm: 0.3 mm", "strip_mm", '"0.3 mm" isn\'t', "always in mm"],
     ["overhang_angle, min: 45, unit: deg, strip_mm: 0, bridge_mm: 1", "bridge_mm", "no bridges are", "Remove"],
+    [
+      "overhang_angle, min: 45, unit: deg, bridge_mm: 0",
+      "bridge_mm",
+      "up to 0.5 mm by default",
+      '"strip_mm: 0" allows',
+    ],
+    ["overhang_angle, min: 45, unit: deg, strip_mm: 2, bridge_mm: 1", "bridge_mm", "up to 2 mm, so", "at least"],
     ["min_wall, min: 1, unit: mm, strip_mm: 0.5", "strip_mm", "nothing to do with flat strips", 'Remove "strip_mm"'],
     ["trapped_powder, bridge_mm: 2", "bridge_mm", "nothing to do with flat strips", 'Remove "bridge_mm"'],
   ])("a flat strip that can't be used: %s", (requirement, key, problem, fix) => {

@@ -13,6 +13,8 @@ export interface Bound {
   highest?: number;
   /** Why a limit outside the range can't be met, for the error message. */
   reason: string;
+  /** Why a limit that is too low says nothing at all, if every part would meet it. */
+  uselessBelow?: string;
 }
 
 export interface CheckDefinition {
@@ -109,7 +111,8 @@ export const checks: Record<string, CheckDefinition> = {
       lowest: 0,
       lowestAllowed: false,
       highest: 90,
-      reason: "the angle to the build plate must be over 0 deg, a level ceiling, and at most 90 deg, an upright wall",
+      reason: "an angle to the build plate is at most 90 deg, an upright wall",
+      uselessBelow: "even a level ceiling is at 0 deg, so every part would meet it. Use an angle over 0",
     },
     load: "none",
     region: false,
