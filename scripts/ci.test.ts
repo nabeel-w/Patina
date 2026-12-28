@@ -53,3 +53,10 @@ test("main fills the same caches that CI reads", () => {
     ...caches("cache.yml", "installer"),
   ]);
 });
+
+test("releases are signed with a kind of key that minisign 0.12 and earlier can read", () => {
+  // "RW" is how an Ed25519 key starts. Those of minisign 2 start with "U0".
+  const key = read("minisign.pub").trim().split(/\r?\n/)[1];
+  expect(key).toMatch(/^RW[A-Za-z0-9+/]{54}$/);
+  expect(read("README.md")).toContain(`minisign -V -P ${key} `);
+});
