@@ -47,7 +47,8 @@ export const CHAT_USAGE = `       patina chat [--model <name>] [--url <server>] 
        patina chat --provider <provider> --model <name> [--max-cost <dollars>] [--project <folder>] [--resume [<session>]]
                                        The same with a cloud model and your own key, kept with "patina keys set"
                                        At a terminal this fills the screen. Add --plain for lines of text only, or
-                                       --colours full, 16 or none if the colours look wrong
+                                       --colours full, 16 or none if the colours look wrong, and --no-panels to
+                                       hide the requirements and versions, as Patina's desktop app does
        patina chat --sessions [--project <folder>]
                                        List the saved conversations`;
 
@@ -68,6 +69,8 @@ export type ChatOptions = {
   plain: boolean;
   /** Undefined to choose by the terminal. */
   colours: Colours | undefined;
+  /** Whether the requirements and versions show beside the conversation. The desktop app shows its own. */
+  panels?: boolean;
 };
 
 /** What to say when no model is named and there is no list to pick one from. */
@@ -98,6 +101,7 @@ export function parseChat(args: string[], { modelOptional = false } = {}): ChatO
         sessions: { type: "boolean", default: false },
         plain: { type: "boolean", default: false },
         colours: { type: "string" },
+        "no-panels": { type: "boolean", default: false },
       },
     });
   try {
@@ -165,6 +169,7 @@ export function parseChat(args: string[], { modelOptional = false } = {}): ChatO
     sessions: values.sessions,
     plain: values.plain,
     colours: parseColours(values.colours),
+    panels: !values["no-panels"],
   };
 }
 
@@ -499,6 +504,7 @@ async function runInApp(
   await app({
     ...appFor(options.project),
     colours: options.colours,
+    ...(options.panels === false ? { panelsHidden: true } : {}),
     chat: {
       ...(current ? { model: current.opened.model.name } : {}),
       intro: current

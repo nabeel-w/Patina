@@ -3,6 +3,7 @@
 // messages. Anything else goes to standard error. It ends when its input does.
 import { basename } from "node:path";
 import { parseArgs } from "node:util";
+import { keychain } from "@patina/agent";
 import {
   APP_PROTOCOL_VERSION,
   type Handlers,
@@ -22,6 +23,7 @@ import { readLastBuild } from "./mcp.ts";
 import { chunksOf, PartMeshError, readPart, readStress, simplify } from "./part-mesh.ts";
 import { compareInApp, readProject, versionDetail, watchProject } from "./project-view.ts";
 import { parseReview, reviewInApp } from "./review.ts";
+import { readSettings, type SettingsDeps, saveDefaults } from "./settings.ts";
 import { boundsOf, type Mesh } from "./stl.ts";
 import { approvalOf } from "./versions.ts";
 
@@ -57,7 +59,12 @@ export const IN_THE_APP = "Patina's desktop app (patina serve)";
 const storeOf = (project: string) => new RequirementsStore(project, { materials: materialIds() });
 
 /** The answers to each request, for one project. `notify` writes a line the core sends by itself. */
-export function handlersFor(project: string, notify: (line: string) => void, build = runBuild) {
+export function handlersFor(
+  project: string,
+  notify: (line: string) => void,
+  build = runBuild,
+  settingsDeps: () => SettingsDeps = () => ({ secrets: keychain(), which: Bun.which, fetch, materials: materialIds() }),
+) {
   let stopWatching: (() => void) | undefined;
   const work = workFor(project, notify, build);
   /** The review the person started last. Its steps are looked at and decided by their place in it. */
@@ -159,6 +166,15 @@ export function handlersFor(project: string, notify: (line: string) => void, bui
       };
     },
     "version.compare": async ({ from, to }) => compareInApp(project, from, to),
+    "settings.read": async () => readSettings(project, settingsDeps()),
+    "settings.defaults": async ({ defaults }) => {
+      try {
+        await saveDefaults(settingsDeps().secrets, defaults, materialIds());
+        return { ok: true as const };
+      } catch (error) {
+        return { ok: false as const, problem: messageOf(error) };
+      }
+    },
     "parameters.read": async () => readSliders(project),
     "work.start": async ({ kind, parameters, note }) => ({ id: work.start(kind, parameters, note) }),
     "work.stop": async () => {

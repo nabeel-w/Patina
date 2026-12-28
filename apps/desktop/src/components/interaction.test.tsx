@@ -1,9 +1,19 @@
 // The panels in a document, clicked as a person would. happy-dom stands in for the window's web view, only in this file.
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import type { Choice, Decided, RequirementsFile, ReviewList, ReviewLook, Slider, WorkKind } from "@patina/app-protocol";
+import type {
+  Choice,
+  Decided,
+  RequirementsFile,
+  ReviewList,
+  ReviewLook,
+  SettingsView,
+  Slider,
+  WorkKind,
+} from "@patina/app-protocol";
 import type { Root } from "react-dom/client";
 import type { WorkNotice } from "../lib/session.ts";
+import type { TerminalBridge, TerminalEvent } from "../lib/terminal.ts";
 
 beforeAll(() => GlobalRegistrator.register());
 afterAll(() => GlobalRegistrator.unregister());
@@ -237,9 +247,120 @@ const DELAYS = { previewMs: 5, checkMs: 30 };
 
 test("without a build there are no sliders, and the panel says why", async () => {
   const { ParametersPanel } = await import("./parameters-panel.tsx");
-  const { api } = parametersApi({ problem: "Build the part once, and its parameters will show here as sliders." });
-  const container = await show(<ParametersPanel api={api} ready changed="" built={() => {}} delays={DELAYS} />);
+  const { api, started, say } = parametersApi({
+    problem: "Build the part once, and its parameters will show here as sliders.",
+  });
+  let builds = 0;
+  const container = await show(<ParametersPanel api={api} ready changed="" built={() => builds++} delays={DELAYS} />);
   expect(container.textContent).toContain("Build the part once");
+  // The example bracket, on a first run, is built and checked from here (#59).
+  await click(container, "Build and check the part");
+  expect(started).toEqual([["check", {}, undefined]]);
+  expect(container.textContent).toContain("Checking…");
+  await say({ method: "work.done", id: 1, kind: "check", ok: false, problem: "The model didn't compile." });
+  expect(container.querySelector('[role="alert"]')?.textContent).toBe("The model didn't compile.");
+  expect(builds).toBe(1);
+});
+
+test("the settings list subscriptions, then keys, then local models, and run each account step in a terminal", async () => {
+  const { SettingsPanel } = await import("./settings-panel.tsx");
+  const saved: unknown[] = [];
+  let reads = 0;
+  const view: SettingsView = {
+    claude: { installed: true, connected: true },
+    chatgpt: { signedIn: false },
+    keys: [
+      { provider: "anthropic", label: "Anthropic", kept: true },
+      { provider: "openai", label: "OpenAI", kept: false },
+    ],
+    local: { reachable: false, models: [], url: "http://localhost:11434" },
+    defaults: { voxelMm: 0.4 },
+    builtIn: { voxelMm: 0.5, timeSeconds: 120, memoryMb: 4096 },
+    materials: ["pla-fdm"],
+    keychain: true,
+  };
+  const api = {
+    read: async () => {
+      reads++;
+      return view;
+    },
+    saveDefaults: async (defaults: unknown) => {
+      saved.push(defaults);
+      return saved.length === 1
+        ? ({ ok: false, problem: "Patina has no material called x." } as const)
+        : ({ ok: true } as const);
+    },
+  };
+  const opened: string[] = [];
+  const terminal: TerminalBridge = {
+    open: async (kind) => {
+      opened.push(kind);
+      throw new Error("No terminal in this test.");
+    },
+    write: async () => {},
+    resize: async () => {},
+    close: async () => {},
+    listen: async () => () => {},
+  };
+  const container = await show(<SettingsPanel api={api} terminal={terminal} ready close={() => {}} />);
+  const text = container.textContent ?? "";
+  expect(text.indexOf("Subscriptions")).toBeLessThan(text.indexOf("API keys"));
+  expect(text.indexOf("API keys")).toBeLessThan(text.indexOf("Local models"));
+  expect(text).toContain("Connected to this project");
+  expect(text).toContain("Ollama isn't running at http://localhost:11434");
+  expect((container.querySelector("#default-voxel") as HTMLInputElement).value).toBe("0.4");
+  expect((container.querySelector("#default-time") as HTMLInputElement).placeholder).toBe("120");
+
+  // Each step runs Patina's own command in a terminal, where a key is typed: the page never holds one.
+  // xterm.js loads before each step starts, which can take a while, so each is waited for before the next.
+  const started = async (count: number) => {
+    for (let tries = 0; opened.length < count && tries < 400; tries++) await wait(10);
+  };
+  await click(container, "Disconnect");
+  await started(1);
+  await click(container, "Add a key");
+  await started(2);
+  await click(container, "Sign in");
+  await started(3);
+  expect(opened).toEqual(["claude-disconnect", "keys-set:openai", "chatgpt-sign-in"]);
+  expect(container.querySelector('[role="alert"]')?.textContent).toBe("No terminal in this test.");
+
+  await click(container, "Save the defaults");
+  expect(container.textContent).toContain("Patina has no material called x.");
+  await click(container, "Save the defaults");
+  expect(saved).toEqual([{ voxelMm: 0.4 }, { voxelMm: 0.4 }]);
+  expect(container.textContent).toContain("Saved. Projects that Patina makes, such as the example, start with these.");
+  expect(reads).toBe(2);
+});
+
+test("without a keychain, the settings say so and keep nothing", async () => {
+  const { SettingsPanel } = await import("./settings-panel.tsx");
+  const terminal = {
+    open: async () => 1,
+    write: async () => {},
+    resize: async () => {},
+    close: async () => {},
+    listen: async () => () => {},
+  };
+  const api = {
+    read: async (): Promise<SettingsView> => ({
+      claude: { installed: false, connected: false },
+      chatgpt: { signedIn: false },
+      keys: [],
+      local: { reachable: true, models: ["qwen3:4b"], url: "http://localhost:11434" },
+      defaults: {},
+      builtIn: { voxelMm: 0.5, timeSeconds: 120, memoryMb: 4096 },
+      materials: [],
+      keychain: false,
+    }),
+    saveDefaults: async () => ({ ok: true }) as const,
+  };
+  const container = await show(<SettingsPanel api={api} terminal={terminal} ready close={() => {}} />);
+  expect(container.textContent).toContain("couldn't read this computer's keychain");
+  expect(container.textContent).toContain("Not installed.");
+  expect(container.textContent).toContain("with qwen3:4b");
+  const save = [...container.querySelectorAll("button")].find((it) => it.textContent === "Save the defaults");
+  expect(save?.disabled).toBe(true);
 });
 
 test("moving a slider builds roughly, checks once it settles, and shows what the core said", async () => {
@@ -411,4 +532,66 @@ test("a comparison shows each version's verdict, each result in both, the values
   expect(text).toContain("Volume 1200.0 mm³ in v1");
   await click(container, "Close the comparison");
   expect(closed).toBe(true);
+});
+
+/** A stand-in shell that holds each "open" until the test lets it go, and records what the panel asks. */
+function heldBridge() {
+  const calls: string[] = [];
+  let listener: ((event: TerminalEvent) => void) | undefined;
+  let release: ((id: number) => void) | undefined;
+  const bridge: TerminalBridge = {
+    open: (kind) => {
+      calls.push(`open ${kind}`);
+      return new Promise((done) => {
+        release = done;
+      });
+    },
+    write: async (id, data) => void calls.push(`write ${id} ${data}`),
+    resize: async () => {},
+    close: async (id) => void calls.push(`close ${id}`),
+    listen: async (it) => {
+      listener = it;
+      return () => {
+        listener = undefined;
+      };
+    },
+  };
+  const say = async (event: TerminalEvent) => {
+    const { act } = await import("react");
+    await act(async () => listener?.(event));
+  };
+  const open = async (id: number) => {
+    const { act } = await import("react");
+    await act(async () => release?.(id));
+    await wait(5);
+  };
+  return { bridge, calls, say, open };
+}
+
+test("a terminal hears only its own program, including what it said before its id arrived", async () => {
+  const { TerminalPanel } = await import("./terminal-panel.tsx");
+  const { bridge, say, open } = heldBridge();
+  const ended: (number | null)[] = [];
+  const container = await show(
+    <TerminalPanel kind="chat" bridge={bridge} intro="" startLabel="Start" ready ended={(code) => ended.push(code)} />,
+  );
+  await click(container, "Start");
+  // Another panel's program ends, and this one's ends before the shell has said which id it has.
+  await say({ event: "exited", id: 8, code: 3 });
+  await say({ event: "exited", id: 7, code: 0 });
+  await open(7);
+  expect(ended).toEqual([0]);
+  expect(container.textContent).toContain("It has finished.");
+});
+
+test("a program that starts after its panel has gone is stopped, not left running hidden", async () => {
+  const { TerminalPanel } = await import("./terminal-panel.tsx");
+  const { bridge, calls, open } = heldBridge();
+  const container = await show(<TerminalPanel kind="claude" bridge={bridge} intro="" startLabel="Start" ready />);
+  await click(container, "Start");
+  const { act } = await import("react");
+  await act(async () => root?.unmount());
+  root = undefined;
+  await open(4);
+  expect(calls).toEqual(["open claude", "close 4"]);
 });

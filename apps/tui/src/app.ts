@@ -75,6 +75,8 @@ export type AppOptions = {
   colours: Colours | undefined;
   /** Without it, the app only shows the project. */
   chat?: Chat;
+  /** Starts with the requirements and versions hidden, as in the desktop app, which shows its own. Ctrl+P shows them. */
+  panelsHidden?: boolean;
   /** Calls `show` with the project now and after every change to it, until the returned function is called. */
   watch(show: (view: ProjectView) => void): () => void;
   /** The changes that wait for the person. Called only when they ask for the review. */
@@ -150,7 +152,7 @@ class App {
   readonly #middle: BoxRenderable;
   readonly #panels: Panels;
   readonly #stopWatching: () => void;
-  #panelsHidden = false;
+  #panelsHidden: boolean;
   #review: ReviewScreen | undefined;
   #agent: AppAgent | undefined;
   #usage: Usage = { inputTokens: 0, outputTokens: 0 };
@@ -212,6 +214,7 @@ class App {
     });
     this.#conversation = new Conversation(renderer, theme);
     this.#panels = new Panels(renderer, theme, !options.chat);
+    this.#panelsHidden = Boolean(options.chat && options.panelsHidden);
     this.#middle = new BoxRenderable(renderer, { flexGrow: 1, flexShrink: 1, minHeight: 0 });
     if (options.chat) this.#middle.add(this.#conversation.view);
     this.#middle.add(this.#panels.view);

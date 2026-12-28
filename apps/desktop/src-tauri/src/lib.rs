@@ -2,6 +2,7 @@
 //! of the Next.js app in apps/desktop, served by Tauri from the app itself, so there is no web server and no port.
 
 mod core;
+mod terminal;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -11,6 +12,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::core::{Event, Launch, Supervisor};
+use crate::terminal::{Kind, TerminalEvent, Terminals};
 
 /// What the window is told about the core, as the "core" event. `generation` counts the projects opened, so that the
 /// window can drop what an earlier core says after another was opened.
@@ -40,9 +42,11 @@ struct Open {
     core: Option<Supervisor>,
     /// The last start or stop, for a window that opened after it and so missed the event.
     last: Arc<Mutex<Option<CoreEvent>>>,
+    /// The project the core was started for, so that starting it again keeps the panels.
+    project: Option<String>,
 }
 
-struct App(Mutex<Open>);
+struct App(Mutex<Open>, Arc<Mutex<Terminals>>);
 
 /// Where the bundled core is: beside the app's own program, where Tauri puts an external binary.
 fn core_program() -> Result<PathBuf, String> {
@@ -153,6 +157,13 @@ fn open_core(app: &AppHandle, state: &App, project: String) -> Result<(), String
     if let Some(old) = open.core.take() {
         old.stop();
     }
+    // A panel works in the project that was open, so it goes with it. Starting the same project's core again keeps it.
+    if open.project.as_deref() != Some(project.as_str())
+        && let Ok(mut terminals) = state.1.lock()
+    {
+        terminals.close_all();
+    }
+    open.project = Some(project.clone());
     open.generation += 1;
     let generation = open.generation;
     let last = Arc::new(Mutex::new(None));
@@ -175,8 +186,7 @@ fn open_core(app: &AppHandle, state: &App, project: String) -> Result<(), String
 /// The last start or stop of the core, for a window that opened after it. None before a project is opened.
 #[tauri::command]
 fn core_status(state: State<'_, App>) -> Option<CoreEvent> {
-    let open = state.0.lock().ok()?;
-    open.last.lock().ok()?.clone()
+    core_status_of(&state)
 }
 
 /// Opens a project folder, as `patina watch --project` would.
@@ -187,14 +197,44 @@ fn open_project(app: AppHandle, state: State<'_, App>, path: String) -> Result<S
     Ok(folder)
 }
 
+/// Makes the example project in a new or empty folder, with Patina's own `patina example`, then opens it (#59).
+#[tauri::command(async)]
+fn make_example(app: AppHandle, state: State<'_, App>, path: String) -> Result<String, String> {
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        return Err("Choose a folder for the example.".into());
+    }
+    let folder = expand_home(trimmed, home_folder())?;
+    if !folder.is_absolute() {
+        return Err("Type the whole path of the folder, such as ~/Patina/Example.".into());
+    }
+    let mut command = std::process::Command::new(core_program()?);
+    if let Some(path) = terminal::child_path() {
+        command.env("PATH", path);
+    }
+    let output = command
+        .arg("example")
+        .arg(&folder)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|error| format!("Patina couldn't make the example. {error}"))?;
+    if !output.status.success() {
+        let said = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return Err(if said.is_empty() {
+            "Patina couldn't make the example, and didn't say why.".into()
+        } else {
+            said
+        });
+    }
+    let folder = project_folder(&folder.to_string_lossy(), None)?;
+    open_core(&app, &state, folder.clone())?;
+    Ok(folder)
+}
+
 /// Starts the core again by hand, after it stopped too often.
 #[tauri::command(async)]
 fn restart_core(app: AppHandle, state: State<'_, App>) -> Result<(), String> {
-    let project = match core_status(state.clone()) {
-        Some(CoreEvent::Started { project, .. } | CoreEvent::Stopped { project, .. }) => project,
-        _ => return Err("Open a project first.".into()),
-    };
-    open_core(&app, &state, project)
+    open_core(&app, &state, current_project(&state)?)
 }
 
 /// One message for the core. It only queues the line, so a core that has stopped reading can't hold up the window.
@@ -213,6 +253,72 @@ fn core_send(state: State<'_, App>, generation: u64, line: String) -> Result<(),
         .send(&line)
 }
 
+/// The project that is open, from the core's last start or stop.
+fn current_project(state: &App) -> Result<String, String> {
+    match core_status_of(state) {
+        Some(CoreEvent::Started { project, .. } | CoreEvent::Stopped { project, .. }) => {
+            Ok(project)
+        }
+        _ => Err("Open a project first.".into()),
+    }
+}
+
+fn core_status_of(state: &App) -> Option<CoreEvent> {
+    let open = state.0.lock().ok()?;
+    open.last.lock().ok()?.clone()
+}
+
+/// Opens a terminal panel of one of the kinds in `terminal::Kind`, in the open project. Returns its id.
+#[tauri::command(async)]
+fn terminal_open(
+    app: AppHandle,
+    state: State<'_, App>,
+    kind: String,
+    cols: u16,
+    rows: u16,
+) -> Result<u64, String> {
+    let kind = Kind::parse(&kind)?;
+    let project = current_project(&state)?;
+    let core = core_program()?;
+    let command = terminal::command_for(kind, &core, &project, terminal::child_path())?;
+    if kind == Kind::Claude {
+        terminal::connect_claude(&core, &project)?;
+    }
+    Terminals::open(
+        &state.1,
+        kind,
+        command,
+        &project,
+        (cols, rows),
+        move |event: TerminalEvent| {
+            let _ = app.emit("terminal", event);
+        },
+    )
+}
+
+/// What the person typed in a panel.
+#[tauri::command(async)]
+fn terminal_write(state: State<'_, App>, id: u64, data: String) -> Result<(), String> {
+    state.1.lock().map_err(|_| BAD_STATE)?.write(id, &data)
+}
+
+#[tauri::command(async)]
+fn terminal_resize(state: State<'_, App>, id: u64, cols: u16, rows: u16) -> Result<(), String> {
+    state
+        .1
+        .lock()
+        .map_err(|_| BAD_STATE)?
+        .resize(id, cols, rows)
+}
+
+#[tauri::command(async)]
+fn terminal_close(state: State<'_, App>, id: u64) -> Result<(), String> {
+    state.1.lock().map_err(|_| BAD_STATE)?.close(id);
+    Ok(())
+}
+
+const BAD_STATE: &str = "Patina is in a bad state. Close it and open it again.";
+
 /// The folder given when Patina was started, as in `patina-desktop ~/parts/bracket` or `--project <folder>`.
 fn folder_from(args: &[String]) -> Option<String> {
     match args {
@@ -224,7 +330,7 @@ fn folder_from(args: &[String]) -> Option<String> {
 
 pub fn run() {
     tauri::Builder::default()
-        .manage(App(Mutex::default()))
+        .manage(App(Mutex::default(), Arc::default()))
         .setup(|app| {
             let args: Vec<String> = std::env::args().skip(1).collect();
             if let Some(folder) =
@@ -238,8 +344,13 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             core_status,
             open_project,
+            make_example,
             restart_core,
-            core_send
+            core_send,
+            terminal_open,
+            terminal_write,
+            terminal_resize,
+            terminal_close
         ])
         .run(tauri::generate_context!())
         .expect("Patina's window couldn't open");
