@@ -128,6 +128,10 @@ export type Checked = {
   notCovered: string[] | undefined;
   /** Each region that the model marks, with its measured area and position. */
   regions: string[];
+  /** What each load did to the whole part, one line each, or why it has no answer. */
+  simulations?: string[];
+  /** How the measured numbers changed since the version saved last. */
+  progress?: { since: number | undefined; lines: string[] };
   log: string;
 };
 
@@ -874,6 +878,13 @@ function describeCheck(result: Checked, askedMm: number): CallToolResult {
   const lines = [result.described, "", result.summary, ...result.notes];
   if (result.regions.length)
     lines.push("Regions that the model marks, as Patina measured them:", ...result.regions.map((it) => `- ${it}`));
+  if (result.simulations?.length)
+    lines.push(
+      "What the simulation found on the whole part, to show where to change it. These aren't results:",
+      ...result.simulations.map((it) => `- ${it}`),
+    );
+  if (result.progress?.lines.length)
+    lines.push(`Since version ${result.progress.since}, saved last:`, ...result.progress.lines.map((it) => `- ${it}`));
   lines.push(`This is about the part built with ${result.voxelSizeMm} mm voxels, and no other.`);
   if (!result.notCovered)
     lines.push(

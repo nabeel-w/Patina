@@ -76,7 +76,12 @@ public interface ISolidPart : IPart
     /// </summary>
     /// <param name="surface">From <see cref="FindSurface"/>. It is large, so this doesn't make another one.</param>
     IReadOnlyList<Vector3> FindWholeAreas(RegionSurface region, IReadOnlyList<(Vector3 MiddleMm, Vector3 AreaMm2)> surface, CancellationToken cancel = default);
+
+    /// <summary>Saves the part in a VDB file, together with the stress and the movement at corners of its voxels.</summary>
+    void SaveWithFields(string path, IEnumerable<FieldValue> values);
 }
+
+public readonly record struct FieldValue(Vector3 AtMm, float StressMPa, Vector3 MovedMm);
 
 /// <param name="OriginMm">The lowest corner of the first cube.</param>
 /// <param name="Fill">For each cube along x, then y, then z: from 0 for empty to 255 for solid all through.</param>
