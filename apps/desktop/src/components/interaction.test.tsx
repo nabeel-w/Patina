@@ -321,3 +321,94 @@ test("saving sends the values and the note, and nothing can move until it is don
   expect(slider.disabled).toBe(false);
   expect(container.textContent).toContain("Saved version 3. It passed.");
 });
+
+test("two versions are picked from the list, the newest two to begin with", async () => {
+  const { VersionsPanel } = await import("./versions-panel.tsx");
+  const compared: [number, number][] = [];
+  const rows = [3, 2, 1].map((version) => ({
+    mark: "none" as const,
+    label: "– Not passed",
+    text: `v${version}`,
+    version,
+  }));
+  const container = await show(
+    <VersionsPanel
+      versions={rows}
+      open={async () => ({ title: "", text: "" })}
+      compare={(a, b) => compared.push([a, b])}
+    />,
+  );
+  await click(container, "Compare");
+  const first = container.querySelector('select[aria-label="First version to compare"]') as HTMLSelectElement;
+  const { act } = await import("react");
+  await act(async () => {
+    first.value = "1";
+    first.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await click(container, "Compare");
+  expect(compared).toEqual([
+    [2, 3],
+    [1, 3],
+  ]);
+  // The same version twice is nothing to compare.
+  await act(async () => {
+    first.value = "3";
+    first.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  const button = [...container.querySelectorAll("button")].find((it) => it.textContent === "Compare");
+  expect(button?.disabled).toBe(true);
+});
+
+test("a comparison shows each version's verdict, each result in both, the values and the changed lines", async () => {
+  const { ComparePanel } = await import("./compare-panel.tsx");
+  let closed = false;
+  const container = await show(
+    <ComparePanel
+      close={() => {
+        closed = true;
+      }}
+      compared={{
+        versions: [
+          { mark: "none", label: "– Not passed", text: "v1", version: 1 },
+          { mark: "pass", label: "✓ Passed", text: "v2", version: 2 },
+        ],
+        results: [
+          {
+            requirement: "mass: at most 30 g",
+            from: { mark: "fail", label: "✕ Fail", text: "mass: 32 g, at most 30 g" },
+            to: { mark: "pass", label: "✓ Pass", text: "mass: 28 g, at most 30 g" },
+          },
+          { requirement: "size: at most 70 mm", to: { mark: "pass", label: "✓ Pass", text: "size" } },
+        ],
+        parameters: [
+          { name: "Plate", from: 4, to: 6 },
+          { name: "Hole", from: 4.5, to: 4.5 },
+        ],
+        code: {
+          changed: true,
+          lines: [
+            { kind: "skipped", count: 4 },
+            { kind: "removed", text: "float Plate = 4f;" },
+            { kind: "added", text: "float Plate = 6f;" },
+          ],
+        },
+        notes: ["Volume 1200.0 mm³ in v1, 1300.0 mm³ in v2."],
+      }}
+    />,
+  );
+  const text = container.textContent ?? "";
+  expect(text).toContain("Version 1 and version 2");
+  // Each badge has its word, beside an icon, so that no result shows by colour alone.
+  expect(text).toContain("v1Not passedv2Passed");
+  expect(text).toContain("Failmass: 32 g");
+  expect(text).toContain("Not a requirement then");
+  expect(text).toContain("Plate (changed)");
+  expect(text).not.toContain("Hole (changed)");
+  // Changed lines carry + and -, not only a colour.
+  expect(container.querySelector("pre")?.textContent).toBe(
+    "  … 4 unchanged lines- float Plate = 4f;+ float Plate = 6f;",
+  );
+  expect(text).toContain("Volume 1200.0 mm³ in v1");
+  await click(container, "Close the comparison");
+  expect(closed).toBe(true);
+});

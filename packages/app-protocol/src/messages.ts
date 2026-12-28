@@ -136,6 +136,31 @@ export const WorkDone = z.union([
 ]);
 export type WorkDone = z.infer<typeof WorkDone>;
 
+/** A line of a model, as it changed between two versions, or how many unchanged lines were left out. */
+export const DiffLine = z.union([
+  z.object({ kind: z.enum(["same", "added", "removed"]), text: z.string().max(10_000) }),
+  z.object({ kind: z.literal("skipped"), count: z.number().int().positive() }),
+]);
+export type DiffLine = z.infer<typeof DiffLine>;
+
+/** Two saved versions side by side (#56), in the core's words. Each version passes only when every requirement does. */
+export const VersionComparison = z.union([
+  z.object({
+    versions: z.tuple([Row, Row]),
+    /** Each requirement with its result in each version, or none where that version didn't have it. */
+    results: z.array(z.object({ requirement: z.string(), from: Row.optional(), to: Row.optional() })).max(500),
+    parameters: z
+      .array(z.object({ name: z.string(), from: z.number().optional(), to: z.number().optional() }))
+      .max(500),
+    /** The model's lines, or none when it is the same, or too large to compare line by line. */
+    code: z.object({ changed: z.boolean(), lines: z.array(DiffLine).max(5_000).optional() }),
+    /** What else changed, and why some numbers can't be compared fairly. */
+    notes: z.array(z.string()).max(100),
+  }),
+  z.object({ problem: z.string() }),
+]);
+export type VersionComparison = z.infer<typeof VersionComparison>;
+
 /** Each request: what it takes and what it gives back. */
 export const REQUESTS = {
   /** The first message. The core answers with its own version and the project it opened. */
@@ -176,6 +201,11 @@ export const REQUESTS = {
   "part.chunk": {
     params: z.object({ id: z.string().max(100), index: z.number().int().nonnegative() }),
     result: z.object({ data: z.string() }),
+  },
+  /** Two saved versions side by side. */
+  "version.compare": {
+    params: z.object({ from: z.number().int().positive(), to: z.number().int().positive() }),
+    result: VersionComparison,
   },
   /** The sliders, from the last build. */
   "parameters.read": {

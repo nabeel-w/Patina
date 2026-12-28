@@ -19,7 +19,7 @@ import type { ReviewStep } from "@patina/tui";
 import { readSliders, workFor } from "./app-work.ts";
 import { runBuild, UsageError } from "./build.ts";
 import { chunksOf, PartMeshError, readPart, readStress, simplify } from "./part-mesh.ts";
-import { readProject, versionDetail, watchProject } from "./project-view.ts";
+import { compareInApp, readProject, versionDetail, watchProject } from "./project-view.ts";
 import { parseReview, reviewInApp } from "./review.ts";
 import { boundsOf, type Mesh } from "./stl.ts";
 import { approvalOf } from "./versions.ts";
@@ -155,6 +155,7 @@ export function handlersFor(project: string, notify: (line: string) => void, bui
         stress,
       };
     },
+    "version.compare": async ({ from, to }) => compareInApp(project, from, to),
     "parameters.read": async () => readSliders(project),
     "work.start": async ({ kind, parameters, note }) => ({ id: work.start(kind, parameters, note) }),
     "work.stop": async () => {

@@ -20,6 +20,7 @@ const handlers = (changes: Partial<Handlers> = {}): Handlers => ({
   "parameters.read": async () => ({ problem: "" }),
   "work.start": async () => ({ id: 1 }),
   "work.stop": async () => ({}),
+  "version.compare": async () => ({ problem: "" }),
   ...changes,
 });
 
