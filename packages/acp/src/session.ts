@@ -19,6 +19,8 @@ export type AgentEvent =
   | { type: "text"; text: string }
   | { type: "tool"; id: string; title?: string; status?: ToolCallStatus }
   | { type: "plan"; steps: string[] }
+  /** What the session has cost so far, as the agent reports it. The currency can also be a unit such as "credits". */
+  | { type: "cost"; amount: number; currency: string }
   | { type: "stopped"; reason: StopReason }
   /** A turn that failed. The conversation carries on. */
   | { type: "failed"; message: string };
@@ -306,6 +308,8 @@ export function describe(update: SessionUpdate): AgentEvent | undefined {
       };
     case "plan":
       return { type: "plan", steps: update.entries.map((it) => it.content) };
+    case "usage_update":
+      return update.cost ? { type: "cost", amount: update.cost.amount, currency: update.cost.currency } : undefined;
     default:
       return undefined;
   }

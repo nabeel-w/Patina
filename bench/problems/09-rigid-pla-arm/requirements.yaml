@@ -1,4 +1,4 @@
-# Rigid PLA arm. This can't be met: see notes.md.
+# Rigid PLA arm. Where every number comes from is in notes.md.
 material: pla-fdm
 loads:
   - name: weight

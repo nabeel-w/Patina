@@ -94,6 +94,24 @@ OpenAI [documents](https://developers.openai.com/siwc) plan usage for open-sourc
 
 OpenAI's rules include the "Continue with ChatGPT" button label, a notice while plan usage is active, and a link to manage usage. Tokens must be stored so that only the user can read them.
 
+**Built**, as `patina chatgpt` in the terminal, and tested only against a stand-in for OpenAI's service. No real account has signed in yet, so whether OpenAI lets Patina in is still open.
+
+```sh
+bun run patina chatgpt sign-in      # Continue with ChatGPT, in your browser
+bun run patina chatgpt status       # the account, and the models it may use
+bun run patina chat --provider chatgpt --model <a model from status> --project /path/to/project
+bun run patina chatgpt sign-out     # revokes the sign-in at OpenAI, then clears it here
+```
+
+- **The sign-in follows OpenAI's [flow for open-source apps](https://developers.openai.com/siwc/token-sharing-open-source/sign-in).** Patina opens your browser, waits for the reply on 127.0.0.1, uses PKCE, checks the ID token's signature against OpenAI's published keys, and keeps nothing unless ChatGPT granted plan usage. Signing in again, also after signing out, reuses the client that OpenAI registered for your account. `--new-account` registers another.
+- **The tokens stay in the system keychain,** in parts, because Windows keeps only about 2.5 KB in one entry. They are never shown, logged or put in an address. The access token is refreshed a minute before its hour runs out, one refresh at a time across every Patina on the computer, and once more if ChatGPT refuses it. A brief problem at OpenAI keeps you signed in. Only a refresh token that can't be used again is cleared, and then you sign in again.
+- **Requests follow the flow's rules:** OpenAI's Responses API, streamed and not stored, with the instructions in their own field and none of the settings that the flow refuses. Only a model that your account lists can be used.
+- **OpenAI's wording:** "Continue with ChatGPT" starts the sign-in. The welcome, "You're using your ChatGPT plan", is shown once. Each conversation starts with "Using ChatGPT plan" and the link to manage usage, and the app's status line shows "Using ChatGPT plan".
+- **When plan usage isn't available,** for your account, workspace or region, Patina says so and offers `patina agent codex` or an OpenAI API key. It never switches to a key by itself. At a usage limit, it stops at once, without asking again, and gives the link to manage usage.
+- **There is no cost limit,** because usage counts against your plan.
+
+Not tested yet: a real ChatGPT account, OpenAI's real sign-in pages, and Windows' keychain with real tokens.
+
 ### What this means for the design
 
 When someone uses Claude Code, Patina does not control the conversation. **So the rules live in the tools, not in the prompt:**
@@ -184,7 +202,7 @@ Not tested yet: a design from a request to a checked part with either agent, whi
 
 ### Patina's own agent
 
-**Built**, as a [terminal app](../apps/tui/README.md), and tried on Windows with a small local model. It works with a local model, through [Ollama](https://ollama.com) or any server that speaks OpenAI's chat API, or with your own API key for Anthropic, OpenAI, Amazon Bedrock, OpenRouter or Vercel AI Gateway, which has been tested only with stand-in providers. ChatGPT plans (#34) come later.
+**Built**, as a [terminal app](../apps/tui/README.md), and tried on Windows with a small local model. It works with a local model, through [Ollama](https://ollama.com) or any server that speaks OpenAI's chat API, or with your own API key for Anthropic, OpenAI, Amazon Bedrock, OpenRouter or Vercel AI Gateway, which has been tested only with stand-in providers, or on your [ChatGPT plan](#chatgpt), which has been tested only against a stand-in.
 
 ```sh
 ollama pull qwen3

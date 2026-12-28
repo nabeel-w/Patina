@@ -12,6 +12,7 @@ import { RequirementsStore } from "@patina/requirements";
 import { z } from "zod";
 import { explain, runBuild, UsageError } from "./build.ts";
 import { readLimits } from "./project.ts";
+import { recordChecks } from "./record-checks.ts";
 import { describeRegions } from "./regions.ts";
 import { describeResults, requirementsFrom, summarise } from "./requirements.ts";
 import { describeComparison } from "./version-commands.ts";
@@ -99,17 +100,24 @@ async function describeLastBuild(record: LastBuild, versions: ProjectVersions): 
   };
 }
 
-export function parseMcp(args: string[]): { project: string } {
-  let values: { project: string };
+export function parseMcp(args: string[]): { project: string; recordChecks?: string } {
+  let values: { project: string; "record-checks"?: string | undefined };
   try {
-    ({ values } = parseArgs({ args, options: { project: { type: "string", default: "." } } }));
+    ({ values } = parseArgs({
+      args,
+      // "record-checks" is for the benchmark, which starts this itself, so the usage doesn't list it.
+      options: { project: { type: "string", default: "." }, "record-checks": { type: "string" } },
+    }));
   } catch (error) {
     throw new UsageError(error instanceof Error ? error.message : String(error));
   }
   const project = resolve(values.project);
   if (!statSync(project, { throwIfNoEntry: false })?.isDirectory())
     throw new UsageError(`There is no folder at ${project}.`);
-  return { project };
+  const record = values["record-checks"];
+  if (record !== undefined && !statSync(record, { throwIfNoEntry: false })?.isDirectory())
+    throw new UsageError(`There is no folder at ${record}.`);
+  return { project, ...(record === undefined ? {} : { recordChecks: resolve(record) }) };
 }
 
 /** A project may come from someone else, so a link could point anywhere. */
@@ -340,8 +348,9 @@ export function projectCore(
 
 /** Serves until the agent closes the connection. Nothing may print to standard output meanwhile. */
 export async function serveMcp(args: string[]): Promise<number> {
-  const { project } = parseMcp(args);
+  const { project, recordChecks: folder } = parseMcp(args);
+  const core = folder === undefined ? projectCore(project) : recordChecks(projectCore(project), project, folder);
   console.error(`Patina is serving its tools over MCP for ${project}. Close standard input to stop.`);
-  await serveStdio(() => createServer({ project, core: projectCore(project) }));
+  await serveStdio(() => createServer({ project, core }));
   return 0;
 }

@@ -8,13 +8,19 @@ import { parseArgs } from "node:util";
 import {
   Agent,
   type AgentEvent,
+  BUTTON,
+  ChatGptSession,
   canEstimateCost,
+  chatGptModel,
   cloudModel,
   dollars,
   isProvider,
   keychain,
+  listChatGptModels,
+  loadChatGptAccount,
   loadCredentials,
   localModel,
+  MANAGE_USAGE_URL,
   type Model,
   OLLAMA_URL,
   PROVIDER_NAMES,
@@ -22,7 +28,9 @@ import {
   type ProviderName,
   type Secrets,
   SessionStore,
+  USING_PLAN,
   type Usage,
+  WELCOME,
 } from "@patina/agent";
 import type { AppOptions, Colours } from "@patina/tui";
 import { printable, UsageError } from "./build.ts";
@@ -43,7 +51,7 @@ export type ChatOptions = {
   project: string;
   model: string | undefined;
   /** "local" for Ollama or another server at --url, or a cloud provider. */
-  provider: "local" | ProviderName;
+  provider: "local" | "chatgpt" | ProviderName;
   url: string;
   /** US dollars for the whole conversation. */
   maxCost: number | undefined;
@@ -96,18 +104,22 @@ export function parseChat(args: string[]): ChatOptions {
   if (values.sessions && (values.model || values.resume))
     throw new UsageError('"--sessions" only lists conversations, so it takes no --model or --resume.');
   const provider = values.provider;
-  if (provider !== "local" && !isProvider(provider))
-    throw new UsageError(`There is no provider "${provider}". Use local, or one of ${PROVIDER_NAMES.join(", ")}.`);
+  if (provider !== "local" && provider !== "chatgpt" && !isProvider(provider))
+    throw new UsageError(
+      `There is no provider "${provider}". Use local, chatgpt, or one of ${PROVIDER_NAMES.join(", ")}.`,
+    );
   if (!values.sessions && !values.model)
     throw new UsageError(
       provider === "local"
         ? 'Name the model to use, such as "--model qwen3". "ollama list" shows the ones you have.'
-        : `Name the model to use, such as "--model ${PROVIDERS[provider].example}".`,
+        : provider === "chatgpt"
+          ? 'Name the model to use. "patina chatgpt status" lists the ones your account may use.'
+          : `Name the model to use, such as "--model ${PROVIDERS[provider].example}".`,
     );
-  // A key goes only to its provider's own address, never to one typed here.
+  // A key or a sign-in goes only to its provider's own address, never to one typed here.
   if (provider !== "local" && values.url !== undefined)
     throw new UsageError(
-      `--url is only for a local model. ${PROVIDERS[provider].label} is always reached at its own address.`,
+      `--url is only for a local model. ${provider === "chatgpt" ? "ChatGPT" : PROVIDERS[provider].label} is always reached at its own address.`,
     );
   const url = values.url ?? OLLAMA_URL;
   if (!/^https?:\/\//.test(url)) throw new UsageError(`--url must start with http:// or https://, not "${url}".`);
@@ -122,6 +134,10 @@ export function parseChat(args: string[]): ChatOptions {
       throw new UsageError(`--max-cost is an amount in US dollars, such as 2.50, not "${cost}".`);
     if (provider === "local")
       throw new UsageError("--max-cost is for a cloud model. A local model costs nothing to use.");
+    if (provider === "chatgpt")
+      throw new UsageError(
+        `--max-cost is for an API key. With ChatGPT, usage counts against your plan, which you manage at ${MANAGE_USAGE_URL}`,
+      );
     if (values.model && !canEstimateCost(provider, values.model))
       throw new UsageError(
         `Patina doesn't know the price of ${values.model} on ${PROVIDERS[provider].label}, so it can't keep to a cost limit. Leave out --max-cost, or pick a model whose price it knows. The token limit still applies.`,
@@ -141,7 +157,10 @@ export function parseChat(args: string[]): ChatOptions {
 }
 
 /** Where the model runs, for what the user reads before the conversation starts. */
-export type Where = { provider: "local"; url: string } | { provider: ProviderName; maxCost: number | undefined };
+export type Where =
+  | { provider: "local"; url: string }
+  | { provider: "chatgpt"; email: string }
+  | { provider: ProviderName; maxCost: number | undefined };
 
 /** What the user reads before the conversation starts. The app marks who is speaking in its own way. */
 export function beforeYouStart(model: string, where: Where, project: string, inApp = false): string {
@@ -156,6 +175,12 @@ export function beforeYouStart(model: string, where: Where, project: string, inA
         ? "- The model runs on this computer, so nothing you write or Patina sends it leaves it."
         : `- The model isn't on this computer. Your messages, the model code, results and the requirements go to ${url}.`,
       ...(local || url.startsWith("https://") ? [] : ["- That address uses http, so what goes there isn't encrypted."]),
+    ];
+  } else if (where.provider === "chatgpt") {
+    opening = `Patina's agent, with the model ${model} on your ChatGPT plan, as ${where.email}, in ${project}.`;
+    lines = [
+      `- ${USING_PLAN}`,
+      "- Your messages, the model code, results and the requirements go to OpenAI, under your ChatGPT account.",
     ];
   } else {
     const { label } = PROVIDERS[where.provider];
@@ -250,21 +275,46 @@ function show(write: (text: string) => void) {
 }
 
 /** The model to talk to. A cloud model's key comes from the keychain, and stays in this process. */
-export async function openModel(options: ChatOptions, secrets: Secrets): Promise<Model> {
+export async function openModel(
+  options: Pick<ChatOptions, "model" | "provider" | "url">,
+  secrets: Secrets,
+  fetch: typeof globalThis.fetch = globalThis.fetch,
+): Promise<OpenedModel> {
   const model = options.model ?? "";
-  if (options.provider === "local") return localModel({ model, baseURL: options.url });
+  if (options.provider === "local") return { model: localModel({ model, baseURL: options.url }) };
+  if (options.provider === "chatgpt") {
+    const account = await loadChatGptAccount(secrets);
+    if (!account) throw new Error(`You aren't signed in to ChatGPT here. ${BUTTON} with "patina chatgpt sign-in".`);
+    const session = new ChatGptSession(secrets, account, fetch);
+    // Only a model that the account lists, as the flow asks.
+    const models = await listChatGptModels(session, fetch);
+    if (!models.some((it) => it.slug === model))
+      throw new Error(
+        `Your ChatGPT account doesn't offer "${model}" to this app.${models.length ? ` It offers ${models.map((it) => it.slug).join(", ")}.` : ""}`,
+      );
+    const welcome = (await session.welcome()) ? WELCOME : undefined;
+    return {
+      model: chatGptModel({ session, model, fetch }),
+      where: { provider: "chatgpt", email: account.email },
+      ...(welcome ? { notice: welcome } : {}),
+    };
+  }
   const credentials = await loadCredentials(secrets, options.provider);
   if (!credentials)
     throw new Error(
       `There's no ${PROVIDERS[options.provider].label} key yet. Add one with "patina keys set ${options.provider}".`,
     );
-  return cloudModel({ provider: options.provider, model, credentials });
+  return { model: cloudModel({ provider: options.provider, model, credentials }) };
 }
+
+/** The model, and what to tell the user about it before anything else. */
+export type OpenedModel = { model: Model; where?: Where; notice?: string };
 
 /** Tokens, and the estimated cost where Patina can tell it, such as "1,200 tokens and about $0.012 so far". */
 export function spentSoFar(usage: Usage, provider: string, costUnknown = false): string {
   const tokens = `${(usage.inputTokens + usage.outputTokens).toLocaleString("en-GB")} tokens`;
   if (provider === "local") return `${tokens} so far`;
+  if (provider === "chatgpt") return `${tokens} so far, on your ChatGPT plan`;
   if (usage.costUsd === undefined) return `${tokens} so far, at a cost Patina can't estimate for this model`;
   // Some replies had no cost that Patina could tell, so the sum is only part of the whole.
   return costUnknown
@@ -276,6 +326,7 @@ export function spentSoFar(usage: Usage, provider: string, costUnknown = false):
 export function spentShort(usage: Usage, provider: string, costUnknown = false): string {
   const tokens = `${(usage.inputTokens + usage.outputTokens).toLocaleString("en-GB")} tokens`;
   if (provider === "local") return tokens;
+  if (provider === "chatgpt") return `${tokens}  │  Using ChatGPT plan`;
   if (usage.costUsd === undefined) return `${tokens}, cost unknown`;
   return `${tokens}, ${costUnknown ? "at least" : "about"} ${dollars(usage.costUsd)}`;
 }
@@ -283,7 +334,7 @@ export function spentShort(usage: Usage, provider: string, costUnknown = false):
 export type ChatDeps = {
   open: () => Interface;
   write: (text: string) => void;
-  model: (options: ChatOptions) => Promise<Model>;
+  model: (options: ChatOptions) => Promise<OpenedModel>;
   core: typeof projectCore;
   /** Whether a person is at the terminal, which approving requirements needs. */
   interactive: boolean;
@@ -322,17 +373,22 @@ export async function runChat(args: string[], deps: ChatDeps = terminal): Promis
       console.error('There is no conversation to resume. Start one with "patina chat --model <name>".');
       return 1;
     }
-    let model: Model;
+    let opened: OpenedModel;
     try {
-      model = await deps.model(options);
+      opened = await deps.model(options);
     } catch (error) {
       console.error(printable(error instanceof Error ? error.message : String(error)));
       return 1;
     }
+    const { model } = opened;
     const where: Where =
-      options.provider === "local"
+      opened.where ??
+      (options.provider === "local"
         ? { provider: "local", url: options.url }
-        : { provider: options.provider, maxCost: options.maxCost };
+        : options.provider === "chatgpt"
+          ? { provider: "chatgpt", email: "" }
+          : { provider: options.provider, maxCost: options.maxCost });
+    const notice = opened.notice ? `${opened.notice}\n\n` : "";
     const limits = options.maxCost === undefined ? {} : { limits: { costUsd: options.maxCost } };
     // A "dumb" terminal can't move its cursor, so nothing could be drawn there.
     if (deps.interactive && deps.app && !options.plain && process.env.TERM !== "dumb") {
@@ -341,7 +397,7 @@ export async function runChat(args: string[], deps: ChatDeps = terminal): Promis
         colours: options.colours,
         chat: {
           model: model.name,
-          intro: beforeYouStart(model.name, where, options.project, true),
+          intro: `${notice}${beforeYouStart(model.name, where, options.project, true)}`,
           spent: (usage, costUnknown) => spentShort(usage, options.provider, costUnknown),
           ...(sessionId === undefined ? {} : { resume: sessionId }),
           open: (id, onEvent) =>
@@ -359,7 +415,7 @@ export async function runChat(args: string[], deps: ChatDeps = terminal): Promis
       });
       return 0;
     }
-    deps.write(`${beforeYouStart(model.name, where, options.project)}\n`);
+    deps.write(`${notice}${beforeYouStart(model.name, where, options.project)}\n`);
     let agent: Agent;
     try {
       agent = await Agent.start({

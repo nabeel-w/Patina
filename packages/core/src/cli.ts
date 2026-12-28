@@ -1,7 +1,9 @@
 #!/usr/bin/env bun
 import { AGENT_USAGE, runAgentCommand } from "./agent.ts";
+import { BENCH_USAGE, runBenchCommand } from "./bench.ts";
 import { BUILD_USAGE, build, parseBuild, UsageError } from "./build.ts";
 import { CHAT_USAGE, runChat } from "./chat.ts";
+import { CHATGPT_USAGE, isChatGptCommand, runChatGpt } from "./chatgpt.ts";
 import { CONNECT_USAGE, isConnectCommand, runConnectCommand } from "./connect.ts";
 import { versions } from "./index.ts";
 import { isKeysCommand, KEYS_USAGE, runKeys } from "./keys.ts";
@@ -26,6 +28,10 @@ ${CHAT_USAGE}
 
 ${KEYS_USAGE}
 
+${BENCH_USAGE}
+
+${CHATGPT_USAGE}
+
 ${MCP_USAGE}
 
        patina --version
@@ -41,6 +47,8 @@ export async function run([command, ...rest]: string[]): Promise<number> {
     if (command === "agent") return await runAgentCommand(rest);
     if (command === "chat") return await runChat(rest);
     if (isKeysCommand(command)) return await runKeys(rest);
+    if (command === "bench") return await runBenchCommand(rest);
+    if (isChatGptCommand(command)) return await runChatGpt(rest);
     if (command === "review") return await runReview(rest);
     if (command === "watch") return await runWatch(rest);
     if (command === "mcp") return await serveMcp(rest);

@@ -68,6 +68,7 @@ Use only the headings you need, in this order:
 - Agents connected over MCP can ask how to write a Patina model and get a working example, and a failed build now names `params.json` when a saved value no longer fits the model (#30).
 - Agents connected over MCP can check the part against your requirements with `check`, run a structural formula with `estimate`, and see the latest build from any angle, with a section cut, with `render`. An estimate says when it applies and where it comes from, and never passes a requirement (#30).
 - `patina connect claude` gives your own, unmodified Claude Code Patina's tools in one project, with instructions for designing a part. `patina disconnect claude` removes both. Patina never reads your Claude login (#32).
+- `patina chatgpt sign-in` lets Patina's own agent use your ChatGPT plan, with "Continue with ChatGPT" in your browser, following OpenAI's flow for open-source apps. The sign-in stays in the system keychain, refreshes itself and is revoked by `patina chatgpt sign-out`. Use it with `patina chat --provider chatgpt` (#34).
 - `patina chat --provider` runs Patina's own agent with your own API key for Anthropic, OpenAI, Amazon Bedrock, OpenRouter or Vercel AI Gateway. `patina keys set` tests a key and keeps it in the system keychain, never in a file. Each reply shows the tokens and an estimated cost, and `--max-cost` stops the conversation before it would likely go past a limit in US dollars (#35).
 - `patina chat` runs Patina's own design agent in the terminal, with a local model through Ollama or another OpenAI-compatible server. It uses Patina's tools, stops when code says the part passes or a limit is reached, and saves each conversation so you can resume it. You approve requirements with /review (#33).
 - `patina agent` starts Gemini CLI, GitHub Copilot CLI, OpenCode or Codex, if you have one installed, over the Agent Client Protocol with Patina's tools. The agent handles its own login, and you answer every permission request it makes (#36).
@@ -80,6 +81,7 @@ Use only the headings you need, in this order:
 - `patina chat` fills the screen when you are at a terminal. Replies appear as they are written, each tool step is one line that you can open, and `Ctrl+K` lists every command. You can stop the agent, switch between saved conversations, and approve proposals with `/review`. `--plain` keeps the lines of text, and `--colours` helps where the colours look wrong (#38).
 - `patina chat` shows the requirements, with the latest result for each, and the saved versions beside the conversation. You can read and approve proposals without leaving the app (#39).
 - `patina watch` shows the same while another agent, such as your own Claude Code, works on the project. It says when a change waits for you, and lets you approve or reject it (#39).
+- `patina bench` gives an AI model ten bracket problems with nobody at the keyboard, saves every try, and reports what passed, false passes, checks, time and cost. `patina bench compare` puts two runs side by side. It works with local models, your own API key, Codex, and Claude Code with an API key, on macOS (#40).
 
 ### Fixed
 

@@ -55,6 +55,39 @@ export function memorySecrets(start: Record<string, string> = {}): Secrets & { e
   };
 }
 
+/**
+ * Windows Credential Manager holds about 2.5 KB in one entry, so a long value, such as a set of sign-in tokens, is
+ * kept in parts: "name" holds how many, and "name#1" onwards hold the parts.
+ */
+const PART = 1000;
+
+export async function setLong(secrets: Secrets, name: string, value: string): Promise<void> {
+  const parts = Math.max(1, Math.ceil(value.length / PART));
+  for (let index = 0; index < parts; index++)
+    await secrets.set(`${name}#${index + 1}`, value.slice(index * PART, (index + 1) * PART));
+  const before = Number((await secrets.get(name)) ?? 0);
+  await secrets.set(name, String(parts));
+  for (let index = parts + 1; index <= before; index++) await secrets.delete(`${name}#${index}`);
+}
+
+export async function getLong(secrets: Secrets, name: string): Promise<string | undefined> {
+  const count = Number(await secrets.get(name));
+  if (!Number.isInteger(count) || count < 1 || count > 100) return undefined;
+  const parts: string[] = [];
+  for (let index = 1; index <= count; index++) {
+    const part = await secrets.get(`${name}#${index}`);
+    if (part === undefined) return undefined;
+    parts.push(part);
+  }
+  return parts.join("");
+}
+
+export async function deleteLong(secrets: Secrets, name: string): Promise<boolean> {
+  const count = Number((await secrets.get(name)) ?? 0);
+  for (let index = 1; index <= Math.min(count, 100); index++) await secrets.delete(`${name}#${index}`);
+  return secrets.delete(name);
+}
+
 /** Takes every secret out of a message, in case a provider's error repeats part of what it was sent. */
 export function redact(text: string, values: Iterable<string>): string {
   let result = text;
