@@ -1,4 +1,4 @@
-// Reads an STL file into triangles for the 3D viewer (#52). The file comes from the core, which read it from a version
+// Reads an STL file into triangles for the desktop app's 3D viewer (#52). The file comes from a version
 // that a model built, so nothing in it is trusted: every count and number is checked before it is used.
 
 /** Every triangle's three corners, nine numbers each, in mm. */

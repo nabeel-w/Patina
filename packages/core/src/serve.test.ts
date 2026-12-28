@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { APP_PROTOCOL_VERSION, ERRORS } from "@patina/app-protocol";
@@ -264,4 +264,72 @@ test("its options are checked, and the folder must exist", () => {
   expect(parseServe(["--project", folder])).toEqual({ project: folder });
   expect(() => parseServe(["--port", "80"])).toThrow(UsageError);
   expect(() => parseServe(["--project", join(folder, "nope")])).toThrow("There is no folder");
+});
+
+/** A binary STL of a sphere cut into bands and slices, with 2 × bands × slices triangles. */
+function sphereStl(bands: number, slices: number) {
+  const at = (band: number, slice: number) => {
+    const [polar, around] = [(Math.PI * band) / bands, (2 * Math.PI * slice) / slices];
+    return [10 * Math.sin(polar) * Math.cos(around), 10 * Math.sin(polar) * Math.sin(around), 10 * Math.cos(polar)];
+  };
+  const count = bands * slices * 2;
+  const bytes = new Uint8Array(84 + count * 50);
+  const view = new DataView(bytes.buffer);
+  view.setUint32(80, count, true);
+  let triangle = 0;
+  for (let band = 0; band < bands; band++)
+    for (let slice = 0; slice < slices; slice++) {
+      const [a, b, c, d] = [at(band, slice), at(band + 1, slice), at(band + 1, slice + 1), at(band, slice + 1)];
+      for (const corners of [
+        [a, b, c],
+        [a, c, d],
+      ]) {
+        corners
+          .flat()
+          .forEach((value, index) => void view.setFloat32(84 + triangle * 50 + 12 + index * 4, value as number, true));
+        triangle++;
+      }
+    }
+  return bytes;
+}
+
+test("sends the last part in pieces, simplified when it is large, and a version's as it is", async () => {
+  await mkdir(join(folder, ".patina"), { recursive: true });
+  await writeFile(join(folder, ".patina", "last-build.stl"), sphereStl(420, 420));
+  await mkdir(join(folder, "versions", "0001"), { recursive: true });
+  await writeFile(join(folder, "versions", "0001", "part.stl"), sphereStl(10, 10));
+  const { answers } = await serve(
+    HELLO,
+    request(1, "part.mesh"),
+    request(2, "part.mesh", { version: 1 }),
+    request(3, "part.chunk", { id: "2", index: 0 }),
+    request(4, "part.chunk", { id: "2", index: 1 }),
+    request(5, "part.mesh", { version: 9 }),
+  );
+  const last = answers[1].result;
+  expect(last.fullTriangles).toBe(420 * 420 * 2);
+  expect(last.triangles).toBeLessThanOrEqual(300_000);
+  expect(last.cellMm).toBeGreaterThan(0);
+  expect(last.min[0]).toBeCloseTo(-10, 0);
+  const version = answers[2].result;
+  expect(version).toMatchObject({ id: "2", triangles: 200, fullTriangles: 200, chunks: 1 });
+  expect(version.cellMm).toBeUndefined();
+  expect(Buffer.from(answers[3].result.data, "base64").length).toBe(200 * 36);
+  expect(answers[4].error.message).toContain("Show the part again");
+  expect(answers[5].result.problem).toContain("Version 9 has no part file.");
+});
+
+test("only the latest meshes are kept", async () => {
+  await mkdir(join(folder, ".patina"), { recursive: true });
+  await writeFile(join(folder, ".patina", "last-build.stl"), sphereStl(4, 4));
+  const { answers } = await serve(
+    HELLO,
+    request(1, "part.mesh"),
+    request(2, "part.mesh"),
+    request(3, "part.mesh"),
+    request(4, "part.chunk", { id: "1", index: 0 }),
+    request(5, "part.chunk", { id: "3", index: 0 }),
+  );
+  expect(answers[4].error).toBeDefined();
+  expect(answers[5].result.data.length).toBeGreaterThan(0);
 });

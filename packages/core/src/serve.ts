@@ -17,9 +17,17 @@ import { materialIds } from "@patina/mcp";
 import { formatErrors, RequirementsStore } from "@patina/requirements";
 import type { ReviewStep } from "@patina/tui";
 import { UsageError } from "./build.ts";
+import { chunksOf, PartMeshError, readPart, simplify } from "./part-mesh.ts";
 import { readProject, versionDetail, watchProject } from "./project-view.ts";
 import { parseReview, reviewInApp } from "./review.ts";
+import { boundsOf, type Mesh } from "./stl.ts";
 import { approvalOf } from "./versions.ts";
+
+/** How many meshes are kept for the window to fetch: the part, and one more while the next replaces it. */
+const KEPT_MESHES = 2;
+
+/** An empty part has no box, so it is shown as a point at the origin. */
+const finite = (it: [number, number, number]) => it.map((value) => (Number.isFinite(value) ? value : 0)) as typeof it;
 
 export const SERVE_USAGE = `       patina serve [--project <folder>]
                                        The core for Patina's desktop app, which starts it. It reads and writes messages
@@ -51,6 +59,9 @@ export function handlersFor(project: string, notify: (line: string) => void) {
   let stopWatching: (() => void) | undefined;
   /** The review the person started last. Its steps are looked at and decided by their place in it. */
   let review: ReviewStep[] = [];
+  /** Meshes made ready for the window, as their pieces. */
+  const meshes = new Map<string, string[]>();
+  let meshCount = 0;
   const step = (id: number) => {
     const found = review[id];
     if (!found) throw new RequestFailed("That proposal isn't in the review any more. Start the review again.");
@@ -111,6 +122,36 @@ export function handlersFor(project: string, notify: (line: string) => void) {
       versionDetail(project, number).catch((error) => {
         throw new RequestFailed(messageOf(error));
       }),
+    "part.mesh": async ({ version, full }) => {
+      let mesh: Mesh;
+      try {
+        mesh = await readPart(project, version);
+      } catch (error) {
+        if (error instanceof PartMeshError) return { problem: error.message };
+        throw error;
+      }
+      const shown = full ? { mesh } : simplify(mesh);
+      const id = String(++meshCount);
+      meshes.set(id, chunksOf(shown.mesh));
+      // Only the latest few are kept, so that a window that asks again and again can't fill the memory.
+      for (const old of [...meshes.keys()].slice(0, -KEPT_MESHES)) meshes.delete(old);
+      const { min, max } = shown.mesh.triangles ? boundsOf(shown.mesh) : boundsOf(mesh);
+      return {
+        id,
+        triangles: shown.mesh.triangles,
+        chunks: meshes.get(id)?.length ?? 0,
+        min: finite(min),
+        max: finite(max),
+        ...(shown.cellMm ? { cellMm: shown.cellMm } : {}),
+        fullTriangles: mesh.triangles,
+      };
+    },
+    "part.chunk": async ({ id, index }) => {
+      const data = meshes.get(id)?.[index];
+      if (data === undefined)
+        throw new RequestFailed("That piece of the part isn't kept any more. Show the part again.");
+      return { data };
+    },
   };
   return { handlers, stop: () => stopWatching?.() };
 }

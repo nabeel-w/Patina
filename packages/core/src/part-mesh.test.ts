@@ -1,0 +1,111 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { CHUNK_BYTES, chunksOf, PartMeshError, readPart, simplify } from "./part-mesh.ts";
+import { boundsOf, type Mesh } from "./stl.ts";
+
+let folder: string;
+beforeEach(async () => {
+  folder = await mkdtemp(join(tmpdir(), "patina-mesh-"));
+});
+afterEach(() => rm(folder, { recursive: true, force: true }));
+
+/** A binary STL of these triangles. */
+function stl(mesh: Mesh) {
+  const bytes = new Uint8Array(84 + mesh.triangles * 50);
+  const view = new DataView(bytes.buffer);
+  view.setUint32(80, mesh.triangles, true);
+  mesh.positions.forEach((value, index) => {
+    const [triangle, corner] = [Math.floor(index / 9), index % 9];
+    view.setFloat32(84 + triangle * 50 + 12 + corner * 4, value, true);
+  });
+  return bytes;
+}
+
+/** A sphere of this radius, cut into bands and slices: a closed surface with 2 × bands × slices triangles. */
+function sphere(radius: number, bands: number, slices: number): Mesh {
+  const at = (band: number, slice: number) => {
+    const [polar, around] = [(Math.PI * band) / bands, (2 * Math.PI * slice) / slices];
+    return [
+      radius * Math.sin(polar) * Math.cos(around),
+      radius * Math.sin(polar) * Math.sin(around),
+      radius * Math.cos(polar),
+    ];
+  };
+  const values: number[] = [];
+  for (let band = 0; band < bands; band++)
+    for (let slice = 0; slice < slices; slice++) {
+      const [a, b, c, d] = [at(band, slice), at(band + 1, slice), at(band + 1, slice + 1), at(band, slice + 1)];
+      values.push(...a, ...b, ...c, ...a, ...c, ...d);
+    }
+  return { positions: Float32Array.from(values), triangles: values.length / 9 };
+}
+
+test("a small part is sent as it is", () => {
+  const mesh = sphere(10, 8, 8);
+  expect(simplify(mesh, 1000)).toEqual({ mesh });
+});
+
+test("a large part is simplified under the limit, and keeps its size", () => {
+  const mesh = sphere(10, 400, 400);
+  const { mesh: simple, cellMm } = simplify(mesh, 20_000);
+  expect(simple.triangles).toBeGreaterThan(1000);
+  expect(simple.triangles).toBeLessThanOrEqual(20_000);
+  expect(cellMm).toBeGreaterThan(0);
+  const [before, after] = [boundsOf(mesh), boundsOf(simple)];
+  for (let axis = 0; axis < 3; axis++) {
+    expect(Math.abs((after.min[axis] as number) - (before.min[axis] as number))).toBeLessThan(cellMm as number);
+    expect(Math.abs((after.max[axis] as number) - (before.max[axis] as number))).toBeLessThan(cellMm as number);
+  }
+  // Every corner stays near the sphere.
+  for (let index = 0; index < simple.positions.length; index += 3) {
+    const [x, y, z] = [simple.positions[index], simple.positions[index + 1], simple.positions[index + 2]] as number[];
+    expect(Math.abs(Math.hypot(x as number, y as number, z as number) - 10)).toBeLessThan(cellMm as number);
+  }
+});
+
+test("a part with no size has nothing to show, and a limit must make sense", () => {
+  const flat = { positions: new Float32Array(9 * 5), triangles: 5 };
+  expect(simplify(flat, 2).mesh.triangles).toBe(0);
+  expect(() => simplify(sphere(1, 10, 10), 0)).toThrow(RangeError);
+});
+
+test("the pieces hold whole triangles, fit in a message, and join back into the part", () => {
+  const mesh = sphere(5, 200, 200);
+  const chunks = chunksOf(mesh);
+  expect(chunks.length).toBeGreaterThan(1);
+  const joined = Buffer.concat(chunks.map((it) => Buffer.from(it, "base64")));
+  for (const chunk of chunks) expect(Buffer.from(chunk, "base64").length % 36).toBe(0);
+  expect(Math.max(...chunks.map((it) => it.length))).toBeLessThanOrEqual(Math.ceil(CHUNK_BYTES / 3) * 4);
+  expect([...new Float32Array(joined.buffer, joined.byteOffset, joined.length / 4)]).toEqual([...mesh.positions]);
+  expect(chunksOf({ positions: new Float32Array(), triangles: 0 })).toEqual([]);
+});
+
+test("reads the last part built, or a saved version's", async () => {
+  await mkdir(join(folder, ".patina"));
+  await writeFile(join(folder, ".patina", "last-build.stl"), stl(sphere(3, 4, 4)));
+  expect((await readPart(folder)).triangles).toBe(32);
+  await mkdir(join(folder, "versions", "0002"), { recursive: true });
+  await writeFile(join(folder, "versions", "0002", "part.stl"), stl(sphere(3, 2, 4)));
+  expect((await readPart(folder, 2)).triangles).toBe(16);
+});
+
+test("says what to do when there is no part, and never follows a link", async () => {
+  await expect(readPart(folder)).rejects.toThrow("No part has been built yet.");
+  await expect(readPart(folder, 3)).rejects.toThrow("Version 3 has no part file.");
+  const elsewhere = join(folder, "elsewhere.stl");
+  await writeFile(elsewhere, stl(sphere(3, 4, 4)));
+  await mkdir(join(folder, ".patina"));
+  await symlink(elsewhere, join(folder, ".patina", "last-build.stl")).catch(() => undefined);
+  if (await Bun.file(join(folder, ".patina", "last-build.stl")).exists())
+    await expect(readPart(folder)).rejects.toThrow("isn't a plain file");
+});
+
+test("a part file that isn't an STL is refused with what to do", async () => {
+  await mkdir(join(folder, ".patina"));
+  await writeFile(join(folder, ".patina", "last-build.stl"), "not a part");
+  const error = await readPart(folder).catch((it) => it);
+  expect(error).toBeInstanceOf(PartMeshError);
+  expect(error.message).toContain("Build the part again");
+});

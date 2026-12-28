@@ -4,7 +4,7 @@
 import { z } from "zod";
 
 /** Raise it whenever a message changes. The first message carries it, and a mismatch is refused. */
-export const APP_PROTOCOL_VERSION = 1;
+export const APP_PROTOCOL_VERSION = 2;
 
 /** Which colour a label gets. The label itself always says the same in words, with an icon. */
 export const Mark = z.enum(["pass", "fail", "doubt", "none"]);
@@ -67,6 +67,24 @@ export const RequirementsFile = z.object({
 });
 export type RequirementsFile = z.infer<typeof RequirementsFile>;
 
+/** The part's triangles, sent in pieces. A large part is simplified first, which `cellMm` says. */
+export const PartMesh = z.union([
+  z.object({
+    id: z.string().max(100),
+    triangles: z.number().int().nonnegative(),
+    /** How many pieces "part.chunk" gives, each little-endian 32-bit floats, nine for each triangle, in base64. */
+    chunks: z.number().int().nonnegative(),
+    min: z.tuple([z.number(), z.number(), z.number()]),
+    max: z.tuple([z.number(), z.number(), z.number()]),
+    /** Set when the part was simplified for showing: the size of the cubes its corners were merged in, in mm. */
+    cellMm: z.number().positive().optional(),
+    /** The triangles in the part's own file, before it was simplified. */
+    fullTriangles: z.number().int().nonnegative(),
+  }),
+  z.object({ problem: z.string() }),
+]);
+export type PartMesh = z.infer<typeof PartMesh>;
+
 /** Each request: what it takes and what it gives back. */
 export const REQUESTS = {
   /** The first message. The core answers with its own version and the project it opened. */
@@ -97,6 +115,16 @@ export const REQUESTS = {
   "review.decide": {
     params: z.object({ id: z.number().int().nonnegative(), choice: Choice }),
     result: Decided,
+  },
+  /** The last part built, or a saved version's, ready to be fetched in pieces. Nothing in it is a result. */
+  "part.mesh": {
+    params: z.object({ version: z.number().int().positive().optional(), full: z.boolean().optional() }),
+    result: PartMesh,
+  },
+  /** One piece of a mesh that "part.mesh" made ready. Only the latest few are kept. */
+  "part.chunk": {
+    params: z.object({ id: z.string().max(100), index: z.number().int().nonnegative() }),
+    result: z.object({ data: z.string() }),
   },
   /** One saved version's results, and what changed from the one before. */
   "version.detail": {
