@@ -447,6 +447,27 @@ public class PartChecksTests
         }
     }
 
+    // With 0.5 mm strips allowed, nothing passes above 0.2 mm voxels.
+    [Theory]
+    [InlineData(1, 0.5, 0.5)] // A step to 0.2 mm would be too large.
+    [InlineData(0.8f, 0.5, 0.4)]
+    [InlineData(0.6f, 0.5, 0.3)]
+    [InlineData(0.5, 0.5, 0.2)]
+    [InlineData(0.4, 0.5, 0.2)]
+    [InlineData(0.25, 0.5, 0.125)]
+    [InlineData(0.2f, 0.5, 0.1)]
+    [InlineData(0.5, 1, 0.25)] // 0.4 mm would be enough to pass, but this is too close to call.
+    [InlineData(0.5, 0.4, 0.25)] // Needs 0.16 mm, which is also too large a step.
+    [InlineData(0.5, 0.1, 0.25)]
+    [InlineData(0.5, 0, 0.2)]
+    public void An_unsure_overhang_asks_for_voxels_with_which_it_could_pass(double voxelSizeMm, double allowedMm, double next)
+    {
+        var result = PartChecks.OverhangAngle((_, _) => [Strip(allowedMm + 0.5 * voxelSizeMm, 44)], voxelSizeMm, 45, allowedMm, 0);
+
+        Assert.Equal(Outcome.Inconclusive, result.Outcome);
+        Assert.Equal(next, result.FinerVoxelSizeMm!.Value, 1e-6);
+    }
+
     [Fact]
     public void A_smaller_voxel_size_is_suggested_only_where_it_could_settle_the_answer()
     {

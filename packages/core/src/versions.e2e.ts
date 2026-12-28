@@ -133,6 +133,44 @@ onMac(
   90_000,
 );
 
+// A good teardrop hole. Its peak is a narrow strip, which only voxels of about 0.1 mm can tell from one that is too wide.
+const TEARDROP = `using System.Numerics;
+using Patina.Sdk;
+using PicoGK;
+
+[MaxSize(20, 12, 20)]
+public sealed class Teardrop : IDesign
+{
+    public Voxels Build(Library lib)
+    {
+        var part = new Plate(new(0, 0, 0), new(20, 12, 20)).Build(lib);
+        part.BoolSubtract(new BoltHole(new(10, 0, 8), Vector3.UnitY, 6, 12) { Teardrop = true, TeardropAngle = 55 }.Build(lib));
+        return part;
+    }
+}
+`;
+
+onMac(
+  "passes a good teardrop hole without being told a voxel size",
+  async () => {
+    const project = join(temporary, "teardrop");
+    await Bun.write(join(project, "model/Teardrop.cs"), TEARDROP);
+    // The wall limit alone would ask for 0.333 mm, from where two rebuilds don't reach 0.1 mm.
+    await approve(
+      project,
+      "requirements:\n  - { check: overhang_angle, min: 45, unit: deg }\n  - { check: min_wall, min: 1, unit: mm }\n",
+    );
+
+    const { output, errors, code } = await patina("check", "--project", project);
+    expect(errors).toContain("Building again with 0.2 mm voxels");
+    expect(errors).toContain("Building again with 0.1 mm voxels");
+    expect(output).toContain("This is about the part built with 0.1 mm voxels");
+    expect(output).toContain("All 2 requirements passed.");
+    expect(code).toBe(0);
+  },
+  90_000,
+);
+
 // A solid block, so that only the voxel size can leave the wall check unsure. 1.2 mm needs voxels of 0.4 mm or less.
 const BLOCK = `using System.Numerics;
 using Patina.Sdk;

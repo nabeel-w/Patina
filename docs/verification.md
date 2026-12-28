@@ -32,7 +32,7 @@ Simulated checks run at [two voxel sizes](simulation.md#when-a-number-cant-be-tr
 **Built.** A wall can be too close to its limit to measure with 0.5 mm voxels, or too thin for them to show. The check then says which voxel size to try next, and `patina check`, `patina save` and the agent's `check` tool build the whole part again with it.
 
 - **Only when the voxel size is the reason.** Smaller voxels don't settle a missing material, a damaged surface, or a sharp edge once 3 voxels fit in the limit, so those don't start a rebuild. Nor does anything once a requirement has failed, because the design has to change first.
-- **At most two rebuilds,** in steps of about half where possible, so that one very small limit can't keep the other results from an answer. All the builds share the project's time limit, and each must stay within its memory limit. Patina says when it stops, and why.
+- **At most two rebuilds,** in steps of about half where possible, or a little further if the check can't pass sooner, so that one very small limit can't keep the other results from an answer. All the builds share the project's time limit, and each must stay within its memory limit. Patina says when it stops, and why.
 - **The part that was checked is the part that is kept.** All results come from the last build that finished and could be measured, and so do the saved version, its voxel size and the image an agent sees. Results of different builds are never mixed, and a failure found with smaller voxels stands.
 - **`--voxel` is exact.** If you choose a size, Patina uses only that one. An agent's `voxelSizeMm` is only where it starts, and the result says which size it ended with.
 
@@ -316,7 +316,7 @@ The three barbs that passed were under 3 voxels long, and rounding had taken off
 
 **What it doesn't cover**
 
-- **Voxels over about 0.1 mm** often leave narrow strips inconclusive. With a 45° limit, teardrop holes with sides of 47° to 65° passed 11 of 11 times at 0.1 mm, 5 of 10 at 0.125 mm and 0 of 8 at 0.2 mm. With sides of exactly 45° it was 9 of 37 at 0.1 mm and none above, so use at least 50°. `patina check` starts at 0.5 mm and halves twice, so it can stop at 0.125 mm with an inconclusive result that `--voxel 0.1` settles. This happened with a 6 mm teardrop hole with sides of 55°.
+- **Voxels over about 0.1 mm** often leave narrow strips inconclusive. With a 45° limit, teardrop holes with sides of 47° to 65° passed 11 of 11 times at 0.1 mm, 5 of 10 at 0.125 mm and 0 of 8 at 0.2 mm. With sides of exactly 45° it was 9 of 37 at 0.1 mm and none above, so use at least 50°. `patina check` tries 0.5, 0.2 and then 0.1 mm. Larger voxels in between are a wasted build, because nothing can pass with them.
 - **Something smaller than about 3 voxels** may not be seen, even if it starts in mid-air.
 - **On a part turned to an odd angle,** a good teardrop hole can fail when rounding pinches its peak into a tube. This happened in 2 of about 1,700 holes. Try a slightly different voxel size. Also, edges can read up to about 7° too flat. A slope of up to about 52° can then be inconclusive at a 45° limit.
 - **A recess in the base** less than a third of a voxel deep counts as standing on the plate.

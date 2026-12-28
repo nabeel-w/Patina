@@ -117,6 +117,40 @@ public class RequirementTests
         Assert.Null(finer.FinerVoxelSizeMm);
     }
 
+    // It starts with 0.5 mm voxels and builds at most twice more, as "patina check" does. Only 0.1 mm settles these holes.
+    [Theory]
+    [InlineData(50)]
+    [InlineData(55)]
+    public async Task A_good_teardrop_hole_passes_within_two_rebuilds(int angle)
+    {
+        var model = $$"""
+            [MaxSize(20, 12, 20)]
+            public sealed class Test : IDesign
+            {
+                public Voxels Build(Library lib)
+                {
+                    var part = new Plate(new(0, 0, 0), new(20, 12, 20)).Build(lib);
+                    part.BoolSubtract(new BoltHole(new(10, 0, 8), Vector3.UnitY, 6, 12) { Teardrop = true, TeardropAngle = {{angle}} }.Build(lib));
+                    return part;
+                }
+            }
+            """;
+        await using var worker = await WorkerProcess.Start();
+        worker.Requirements = new() { List = [Overhang()] };
+        var sizes = new List<double> { 0.5 };
+        while (true)
+        {
+            var check = Assert.Single((await worker.Build(model, sizes[^1])).Checks);
+            if (check.Outcome != Outcome.Inconclusive || sizes.Count == 3)
+            {
+                Assert.True(check.Outcome == Outcome.Pass, $"With {string.Join(", ", sizes)} mm voxels: {check.Explanation}");
+                break;
+            }
+            sizes.Add(check.FinerVoxelSizeMm!.Value);
+        }
+        Assert.Equal([0.5, 0.2, 0.1], sizes);
+    }
+
     // 0.4 is 0.4000000059604645 in single precision, and half of that must not end up in a saved version.
     [Fact]
     public async Task A_suggested_voxel_size_is_a_plain_number()

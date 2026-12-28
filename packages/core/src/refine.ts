@@ -43,7 +43,9 @@ const count = (number: number) => (number === 1 ? "1 result" : `${number} result
 
 /**
  * Only what the checks asked for, and only if nothing failed, because then the design has to change first. It goes no
- * further than half the size if it can: a tiny limit that no build can settle must not keep the others from an answer.
+ * further than 0.4 times the size if it can: a tiny limit that no build can settle must not keep the others from an answer.
+ * Half would be too little: from 0.5 mm, an overhang needs 0.2 mm, and a wall that asks for 0.333 mm would win instead.
+ * NextVoxelSize in PartChecks.cs has the same limit.
  * Of those it takes the smallest, so that a rebuild isn't spent on a size that is hardly any different.
  */
 export function nextVoxelSize(checks: RequirementResult[], voxelSizeMm: number): number | undefined {
@@ -53,7 +55,7 @@ export function nextVoxelSize(checks: RequirementResult[], voxelSizeMm: number):
     .map((it) => it.finerVoxelSizeMm)
     .filter((size): size is number => size !== undefined && size > 0 && size < voxelSizeMm);
   if (!sizes.length) return undefined;
-  const near = sizes.filter((size) => size >= (voxelSizeMm / 2) * (1 - 1e-6));
+  const near = sizes.filter((size) => size >= voxelSizeMm * 0.4 * (1 - 1e-6));
   return near.length ? Math.min(...near) : Math.max(...sizes);
 }
 
