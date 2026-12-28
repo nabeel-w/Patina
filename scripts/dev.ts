@@ -50,7 +50,7 @@ const buildLauncher = () => run(["cargo", "build", "--locked", "--release"], san
 export const testParts: Record<string, () => Promise<void>> = {
   async code() {
     await run(["node", "--test", "scripts/changelog.test.mjs"]);
-    await run(["bun", "test", "packages", "apps", "./scripts/ci.test.ts"]);
+    await run(["bun", "test", "packages", "apps", "./scripts/ci.test.ts", "./scripts/licences.test.ts"]);
   },
   async builds() {
     await buildLauncher(); // These tests start it.

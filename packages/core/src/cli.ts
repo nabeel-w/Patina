@@ -9,7 +9,7 @@ import { EXAMPLE_USAGE, runExample } from "./example.ts";
 import { versions } from "./index.ts";
 import { isKeysCommand, KEYS_USAGE, runKeys } from "./keys.ts";
 import { MCP_USAGE, serveMcp } from "./mcp.ts";
-import { REVIEW_USAGE, runReview } from "./review.ts";
+import { REVIEW_USAGE, runApprovalPlan, runReview } from "./review.ts";
 import { runServe, SERVE_USAGE } from "./serve.ts";
 import { isVersionCommand, runVersionCommand, VERSION_USAGE } from "./version-commands.ts";
 import { runWatch, WATCH_USAGE } from "./watch.ts";
@@ -60,6 +60,8 @@ export async function run([command, ...rest]: string[]): Promise<number> {
     if (command === "mcp") return await serveMcp(rest);
     if (command === "serve") return await runServe(rest);
     if (command === "example") return await runExample(rest);
+    // Only for the desktop window, and it writes nothing (decision 36), so the usage leaves it out.
+    if (command === "approval-plan") return await runApprovalPlan(rest);
     if (command === "--version" && !rest.length) {
       console.log(`patina ${versions.patina} (protocol ${versions.protocol})`);
       return 0;

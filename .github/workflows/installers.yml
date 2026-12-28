@@ -1,0 +1,265 @@
+name: Installers
+
+# Makes an installer for each system, then installs it and uses it. release.yml runs this for a release. A pull request
+# runs it only if it changes something that could break an installer.
+on:
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/installers.yml
+      - .github/workflows/release.yml
+      - scripts/installer.ts
+      - scripts/licences.ts
+      - scripts/licences/**
+      - scripts/package.ts
+      - scripts/sign-release.sh
+      - scripts/tools.ts
+      - scripts/try-installer.ts
+      - apps/desktop/package.json
+      - apps/desktop/scripts/**
+      - apps/desktop/src-tauri/**
+      - apps/tui/package.json
+      - packages/*/package.json
+      - bun.lock
+      - global.json
+      - rust-toolchain.toml
+      - worker/**/packages.lock.json
+      - sandbox/Cargo.lock
+
+permissions:
+  contents: read
+
+concurrency:
+  group: installers-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # A pre-release, because its Debian package needs a version of its own.
+  VERSION: ${{ inputs.version || '0.0.1-test.1' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: Make for ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, target: macos-arm64 }
+          - { os: windows-latest, target: windows-x64 }
+          # The oldest that GitHub offers. A program made on a newer Linux doesn't start on an older one.
+          - { os: ubuntu-22.04, target: linux-x64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      # cache.yml fills both on main. Keep the paths and keys the same there.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .tools
+          key: tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('global.json', 'rust-toolchain.toml', '**/packages.lock.json', '**/Cargo.lock') }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            apps/desktop/src-tauri/target/release/.fingerprint
+            apps/desktop/src-tauri/target/release/build
+            apps/desktop/src-tauri/target/release/deps
+            .tools/cargo/registry/index
+            .tools/cargo/registry/cache
+          key: installer-${{ matrix.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'apps/desktop/src-tauri/Cargo.lock') }}
+      - name: Install WebKitGTK for the desktop app's window
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev librsvg2-dev
+      - run: bun run setup
+      - run: bun run installer "$VERSION"
+      - name: Compile the test program
+        run: |
+          mkdir -p dist/try
+          bun build --compile scripts/try-installer.ts --outfile dist/try/try
+          cp examples/bracket/model/Bracket.cs dist/try/
+          tar -cf dist/try.tar -C dist try # Keeps the permissions, which an artifact doesn't.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installer-${{ matrix.target }}
+          path: dist/release/*
+          compression-level: 0 # It is compressed already.
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: try-${{ matrix.target }}
+          path: dist/try.tar
+          retention-days: 1
+
+  macos:
+    name: Install on macOS without developer tools
+    needs: build
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: "*-macos-arm64"
+          merge-multiple: true
+      - run: tar -xf try.tar
+      - name: Move the developer tools out of reach
+        run: |
+          sudo mkdir /private/hidden
+          for path in /Applications/Xcode*.app /Library/Developer /opt/homebrew /usr/local/share/dotnet ~/.dotnet ~/.nuget; do
+            if [ -e "$path" ]; then sudo mv "$path" "/private/hidden/$(uuidgen)" && echo "Moved $path"; fi
+          done
+      - name: Install
+        run: |
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/image" patina-cad-*.dmg
+          cp -R "$RUNNER_TEMP/image/Patina.app" /Applications/
+          hdiutil detach "$RUNNER_TEMP/image"
+          codesign --verify --deep --strict /Applications/Patina.app
+      - run: try/try /Applications/Patina.app/Contents/MacOS/patina "$VERSION" try/Bracket.cs
+      - name: Open the window
+        run: |
+          mkdir -p project/model && cp try/Bracket.cs project/model/
+          open -a /Applications/Patina.app --args "$PWD/project"
+          sleep 15
+          screencapture -x window.png || true
+          pgrep -fl "MacOS/patina-desktop"
+          pgrep -fl "MacOS/patina serve"
+          pkill -f "MacOS/patina-desktop"
+          sleep 2
+          ! pgrep -fl "MacOS/patina serve"
+      - name: Uninstall
+        run: rm -R /Applications/Patina.app
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: window-macos-arm64, path: window.png, retention-days: 7 }
+
+  windows:
+    name: Install on Windows
+    needs: build
+    runs-on: windows-2022 # It can run Windows Server Core, which has no Visual C++ runtime.
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: "*-windows-x64"
+          merge-multiple: true
+      - run: tar -xf try.tar
+      - name: Install without questions
+        shell: pwsh
+        run: |
+          $setup = Get-Item patina-cad-*.exe
+          $done = Start-Process $setup -ArgumentList '/S' -Wait -PassThru
+          if ($done.ExitCode -ne 0) { throw "The installer ended with $($done.ExitCode)." }
+          $folder = "$env:LOCALAPPDATA\Patina"
+          Get-ChildItem $folder
+          "FOLDER=$folder" >> $env:GITHUB_ENV
+      - run: try/try.exe "$FOLDER/patina.exe" "$VERSION" try/Bracket.cs
+      - name: Open the window
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory project\model | Out-Null
+          Copy-Item try\Bracket.cs project\model
+          $app = Start-Process "$env:FOLDER\patina-desktop.exe" -ArgumentList "$PWD\project" -PassThru
+          Start-Sleep 20
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $image = New-Object System.Drawing.Bitmap $screen.Width, $screen.Height
+          [System.Drawing.Graphics]::FromImage($image).CopyFromScreen(0, 0, 0, 0, $image.Size)
+          $image.Save("$PWD\window.png")
+          $app.Refresh()
+          if ($app.HasExited) { throw "The window closed with $($app.ExitCode)." }
+          if ($app.MainWindowTitle -ne 'Patina') { throw "The window is called '$($app.MainWindowTitle)'." }
+          if (-not (Get-Process patina -ErrorAction SilentlyContinue)) { throw "The window didn't start the core." }
+          $app.CloseMainWindow() | Out-Null
+          if (-not $app.WaitForExit(10000)) { throw "The window didn't close." }
+          Start-Sleep 2
+          if (Get-Process patina -ErrorAction SilentlyContinue) { throw "The core still runs after the window closed." }
+      - name: Use it on Windows Server Core, which has no Visual C++ runtime
+        shell: pwsh
+        run: |
+          # Docker is sometimes still starting when the job begins.
+          for ($i = 0; $i -lt 30; $i++) { Start-Service docker -ErrorAction SilentlyContinue; docker info *> $null; if ($?) { break }; Start-Sleep 5 }
+          Copy-Item -Recurse $env:FOLDER clean\Patina
+          Copy-Item try\* clean
+          docker run --rm --network none -v "${PWD}\clean:C:\clean" mcr.microsoft.com/windows/servercore:ltsc2022 cmd /c "if exist C:\Windows\System32\msvcp140.dll (echo It has the runtime. & exit 1) else C:\clean\try.exe C:\clean\Patina\patina.exe $env:VERSION C:\clean\Bracket.cs"
+          if ($LASTEXITCODE -ne 0) { throw "It doesn't work there." }
+      - name: Uninstall
+        shell: pwsh
+        run: |
+          Start-Process "$env:FOLDER\uninstall.exe" -ArgumentList '/S' -Wait
+          # The uninstaller goes on in a copy of itself.
+          for ($i = 0; $i -lt 30 -and (Test-Path "$env:FOLDER\patina.exe"); $i++) { Start-Sleep 1 }
+          if (Test-Path "$env:FOLDER\patina.exe") { throw "Uninstalling left patina.exe behind." }
+          Get-ChildItem $env:FOLDER -Recurse -ErrorAction SilentlyContinue
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: window-windows-x64, path: window.png, retention-days: 7 }
+
+  linux:
+    name: Install on ${{ matrix.image }}
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["debian:12", "ubuntu:22.04", "ubuntu:24.04", "ubuntu:26.04"]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: "*-linux-x64"
+          merge-multiple: true
+      - run: tar -xf try.tar
+      - name: Install it, use it, open its window and uninstall it
+        run: |
+          mkdir -p project/model && cp try/Bracket.cs project/model/
+          cat > inside.sh <<'SCRIPT'
+          set -eux
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends /work/patina-cad-*.deb > /tmp/apt.log || { cat /tmp/apt.log; exit 1; }
+          dpkg -s patina-cad | grep -E "^(Package|Version|Depends)"
+          case "$VERSION" in
+            *-*) dpkg --compare-versions "$(dpkg-query -W -f '${Version}' patina-cad)" lt "${VERSION%%-*}" ;; # Or nobody could update.
+          esac
+          useradd --create-home person
+          runuser -u person -- /work/try/try /usr/bin/patina "$VERSION" /work/try/Bracket.cs
+          # Only these are added for the test: a screen, and something to take a picture of it.
+          apt-get install -y -qq --no-install-recommends xvfb xauth imagemagick procps > /tmp/apt.log || { cat /tmp/apt.log; exit 1; }
+          cp -r /work/project /home/person/project && chown -R person /home/person/project
+          cat > /tmp/window.sh <<'WINDOW'
+          set -eux
+          patina-desktop /home/person/project &
+          sleep 15
+          import -window root /tmp/window.png
+          pgrep -a patina-desktop
+          pgrep -af "patina serve"
+          pkill patina-desktop
+          sleep 2
+          ! pgrep -af "patina serve"
+          WINDOW
+          runuser -u person -- xvfb-run -a -s "-screen 0 1400x900x24" bash /tmp/window.sh
+          cp /tmp/window.png /work/window.png
+          apt-get remove -y -qq patina-cad > /dev/null
+          test ! -e /usr/bin/patina && test ! -e /usr/lib/patina-cad
+          SCRIPT
+          # WebKit starts its pages in a sandbox of its own, which a container forbids.
+          docker run --rm --security-opt seccomp=unconfined --security-opt apparmor=unconfined --shm-size 1g \
+            -e VERSION -v "$PWD:/work" "${{ matrix.image }}" bash /work/inside.sh
+      - name: Name the picture
+        if: always()
+        run: echo "NAME=$(echo '${{ matrix.image }}' | tr ':' '-')" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: "window-${{ env.NAME }}", path: window.png, retention-days: 7 }

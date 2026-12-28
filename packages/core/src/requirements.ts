@@ -70,18 +70,21 @@ export function describeNotCovered(needs: string[] | undefined): string {
 /** Whether a version passed as a whole, and why. Only code decides this, from the results themselves (#31). */
 export type Verdict = { passed: boolean; reason: string };
 
+/** Saved in every version, so reports look for it. What to do about it may change, and has. */
+const NOT_APPROVED = "requirements.yaml wasn't approved in Patina, so the version can't pass.";
+const APPROVE_IT = 'Approve it in Patina\'s desktop app, where "patina review" only shows it.';
+
+/** Whether the requirements were approved when a verdict was made, or undefined if it doesn't say. */
+export const approvedAtVerdict = (verdict: Verdict | undefined, results: RequirementResult[]): boolean | undefined =>
+  verdict && results.length ? !verdict.reason.startsWith(NOT_APPROVED) : undefined;
+
 /**
  * A version passes only when there are requirements, the user approved them in Patina, every one of them passed, and
  * the check ran at the fine voxel size or finer. Anything less, an inconclusive result included, is not a pass.
  */
 export function verdictOf(results: RequirementResult[], voxelSizeMm: number, approved: boolean): Verdict {
   if (!results.length) return { passed: false, reason: "There are no requirements, so nothing can pass." };
-  if (!approved)
-    return {
-      passed: false,
-      reason:
-        "requirements.yaml wasn't approved in Patina, so the version can't pass. Approve it in Patina's desktop app, where \"patina review\" only shows it.",
-    };
+  if (!approved) return { passed: false, reason: `${NOT_APPROVED} ${APPROVE_IT}` };
   if (!allPassed(results)) return { passed: false, reason: `It didn't pass. ${summarise(results)}` };
   // Each result's own voxel size counts too, so a result from a coarser build can't stand in for a fine one.
   if (!(voxelSizeMm <= FINE_VOXEL_MM) || results.some((it) => !(it.voxelSizeMm <= FINE_VOXEL_MM)))

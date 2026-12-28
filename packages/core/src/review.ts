@@ -337,7 +337,7 @@ export async function runReview(args: string[]): Promise<number> {
   }
 }
 
-export const APPROVAL_PLAN_USAGE = `       patina-core approval-plan --project <folder> --target <id> --shown <hash>
+export const APPROVAL_PLAN_USAGE = `       patina approval-plan --project <folder> --target <id> --shown <hash>
                                        For the desktop window only: what approving one change would write, as JSON`;
 
 /**

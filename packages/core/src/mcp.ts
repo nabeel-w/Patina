@@ -19,7 +19,7 @@ import { describeResults, requirementsFrom, summarise } from "./requirements.ts"
 import { describeProgress, describeSimulations, measuredIn } from "./simulations.ts";
 import { describeComparison } from "./version-commands.ts";
 import { approvalOf, compareVersions, ProjectVersions, valuesDiffer } from "./versions.ts";
-import { GeometryWorker, PatinaError } from "./worker.ts";
+import { commandName, GeometryWorker, PatinaError } from "./worker.ts";
 
 export const MCP_USAGE = `       patina mcp [--project <folder>]  Serve Patina's tools to an agent such as Claude Code, over MCP`;
 
@@ -261,6 +261,7 @@ export function projectCore(
 ): Core {
   const versions = new ProjectVersions(project);
   return {
+    command: commandName(),
     async check({ voxelSizeMm, parameters }, onStage, signal) {
       const refused = await requirementsProblem(project);
       if (typeof refused === "string") return { ok: false, message: refused, kind: "requirements", codes: [] };

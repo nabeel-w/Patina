@@ -1,5 +1,5 @@
 // Starts the geometry worker and exchanges messages with it.
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
   type AnnotateParams,
@@ -19,12 +19,25 @@ import {
   Response,
   type RpcError,
   type Stage,
+  VERSION,
 } from "@patina/protocol";
 import type { z } from "zod";
-import manifest from "../package.json" with { type: "json" };
 
 const root = join(import.meta.dir, "../../..");
 const windows = process.platform === "win32";
+
+/**
+ * What to type in a terminal to run Patina. The installers for macOS and Windows don't add it to the terminal's list of
+ * programs, so then it is the whole path.
+ */
+export function commandName(
+  program = isCompiled() ? realpathSync(process.execPath) : undefined,
+  found = Bun.which("patina"),
+): string {
+  if (!program || (found && existsSync(found) && realpathSync(found) === program)) return "patina";
+  // PowerShell runs a quoted path only after "&".
+  return windows ? `& "${program}"` : `'${program.replaceAll("'", "'\\''")}'`;
+}
 const exe = (name: string) => (windows ? `${name}.exe` : name);
 
 /** Where the parts of Patina are. Only code can choose this, so that no setting can replace the sandbox launcher. */
@@ -43,15 +56,15 @@ export function packaged(folder: string): Installation {
     program: join(folder, "worker", exe("patina-worker")),
     sandbox: join(folder, exe("patina-sandbox")),
     dotnet: join(folder, "dotnet"),
-    repair: "The Patina folder is incomplete. Replace it with a new copy.",
+    repair: "Patina's folder is incomplete. Replace it with a new copy, or install Patina again.",
   };
 }
 
 /**
  * Where the parts of Patina are for a core compiled into one program, as the desktop app's is. Only fixed places are
  * looked at, never a search up through folders, where anyone could have left a worker: the checkout it was compiled
- * from, if its development build named one, and then a packaged folder beside the program, or in the app's Resources
- * on macOS. Never a setting.
+ * from, if its development build named one, and then a packaged folder beside the program, in the app's Resources on
+ * macOS, or in lib/patina-cad on Linux, where the .deb puts it. Never a setting.
  */
 export function installationFor(executable: string, builtFrom?: string): Installation | undefined {
   if (builtFrom) {
@@ -59,7 +72,7 @@ export function installationFor(executable: string, builtFrom?: string): Install
     if (existsSync(fromCheckout.program)) return fromCheckout;
   }
   const beside = dirname(executable);
-  for (const folder of [beside, join(beside, "..", "Resources")]) {
+  for (const folder of [beside, join(beside, "..", "Resources"), join(beside, "..", "lib", "patina-cad")]) {
     const fromPackage = packaged(folder);
     if ([fromPackage.program, fromPackage.dotnet, fromPackage.sandbox].every((it) => existsSync(it)))
       return fromPackage;
@@ -92,7 +105,9 @@ declare const PATINA_BUILT_FROM: string | undefined;
 function installed(): Installation {
   if (!isCompiled()) return checkout;
   const builtFrom = typeof PATINA_BUILT_FROM === "string" ? PATINA_BUILT_FROM : undefined;
-  return installationFor(process.execPath, builtFrom) ?? checkout;
+  // A link to the program, such as one in /usr/local/bin, has nothing beside it.
+  const program = realpathSync(process.execPath);
+  return installationFor(program, builtFrom) ?? packaged(dirname(program));
 }
 
 /** Something the user should see. The message says what happened and what to do next. */
@@ -138,7 +153,7 @@ export class GeometryWorker {
     // If the sandbox launcher is missing, the worker starts but refuses to build.
     const worker = new GeometryWorker(installation);
     try {
-      const params = { protocolVersion: PROTOCOL_VERSION, clientVersion: manifest.version };
+      const params = { protocolVersion: PROTOCOL_VERSION, clientVersion: VERSION };
       worker.#versions = await worker.#ask(METHODS.initialize, params, InitializeResult).answer;
       return worker;
     } catch (error) {

@@ -36,6 +36,7 @@ export async function openTools(
   onChecked: (checked: Checked | BuildFailed) => void,
 ): Promise<Tools> {
   const observed: Core = {
+    command: core.command,
     build: (...args) => core.build(...args),
     compare: (...args) => core.compare(...args),
     estimate: (...args) => core.estimate(...args),

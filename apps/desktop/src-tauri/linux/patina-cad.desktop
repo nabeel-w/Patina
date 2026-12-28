@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Patina
+Comment={{comment}}
+Exec={{exec}}
+Icon={{icon}}
+Categories={{categories}}
+Terminal=false
+StartupWMClass=patina-desktop

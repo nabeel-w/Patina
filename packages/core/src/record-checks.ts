@@ -21,6 +21,7 @@ async function writeNext(folder: string, content: unknown): Promise<string> {
 export function recordChecks(core: Core, project: string, folder: string): Core {
   const versions = new ProjectVersions(project);
   return {
+    command: core.command,
     build: (...args) => core.build(...args),
     compare: (...args) => core.compare(...args),
     estimate: (...args) => core.estimate(...args),

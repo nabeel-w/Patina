@@ -43,7 +43,7 @@ import { interruptible, parseNumber, printable, UsageError } from "./build.ts";
 import { openModel, parseChat } from "./chat.ts";
 import { skillText } from "./connect.ts";
 import { materialIn } from "./design.ts";
-import { GeometryWorker, PatinaError } from "./worker.ts";
+import { GeometryWorker, isCompiled, PatinaError } from "./worker.ts";
 
 export const BENCH_USAGE = `       patina bench --model <name> [--url <server>] [options]
                                        Run Patina's own agent on the design problems, with a local model
@@ -507,6 +507,12 @@ async function work(
 
 export async function runBenchCommand(args: string[], deps: BenchDeps = real): Promise<number> {
   const command = parseBench(args);
+  if (isCompiled()) {
+    console.error(
+      "The benchmark's problems and results are kept with Patina's source, so run it from there. See bench/README.md.",
+    );
+    return 1;
+  }
   try {
     switch (command.kind) {
       case "report": {

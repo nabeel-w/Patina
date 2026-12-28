@@ -21,7 +21,7 @@
 </p>
 
 > [!NOTE]
-> **Status: early development.** There is nothing to install yet, but you can [build a part from source](#try-it). Most of this page describes what we are building, and the images are mock-ups. See [what works today](#what-works-today).
+> **Status: early development.** There is [nothing to download yet](docs/installing.md), but you can [build a part from source](#try-it). Most of this page describes what we are building, and the images are mock-ups. See [what works today](#what-works-today).
 
 ![Mock-up of the Patina desktop app: chat on the left, a lattice bracket in the centre, a requirements table on the right](docs/assets/mockup-gui.png)
 
@@ -49,6 +49,7 @@ Patina closes that loop. You state what the part must do, the agent writes a Pic
 | Saving versions, and listing, comparing, restoring and rebuilding them | **Built**, as [commands](docs/architecture.md#versions). A saved version says [whether it passed](docs/verification.md#passing-a-version), which needs 0.25 mm voxels. Saving and rebuilding run the model, so they work only on macOS for now |
 | Running PicoGK without a window, on macOS, Windows and Linux | **Built**, as a test only |
 | Exporting a saved version as 3MF, VDB or STL | **Built**, as [`patina export`](docs/architecture.md#exporting-a-part). A 3MF or VDB says which version it is and what passed. Adding that to a VDB needs the sandbox, so for now it is macOS only |
+| A report of a saved version, as Markdown or PDF, that another engineer can follow and repeat | **Built**, as [`patina report`](docs/verification.md#reports) |
 | Preview images from any angle, with section cuts and failed areas marked | **Built**. Agents can ask for them over MCP with `render` |
 | Searchable PicoGK reference for agents, with compiled examples | **Built**. `patina build` uses it to suggest real names under compile errors |
 | Starter material list, with a source for every value | **Built**, and used by the mass check |
@@ -61,7 +62,7 @@ Patina closes that loop. You state what the part must do, the agent writes a Pic
 | Structural formulas, tested against published examples | **Built**. Agents can run them over MCP with `estimate`, but no check uses them yet |
 | Reading, validating and approving `requirements.yaml` | **Built**. `patina check` and `patina save` read it. Agents can propose changes over MCP. You approve them in the desktop app's review, for now, and [`patina review`](docs/agent.md#approving-requirements) shows them in a terminal, to reject or skip ([#205](https://github.com/nabeel-w/Patina/issues/205)) |
 | Agent tools over MCP, for Claude Code and other agents | **Built**. `patina mcp` offers all ten tools in the agent document. Tried by hand on macOS with [Claude Code and with the client in Codex](packages/mcp/README.md) |
-| A folder with the geometry worker and .NET, so that .NET need not be installed | **Built**, but the `patina` command is not in it yet and there is nothing to download |
+| Installers for macOS, Windows and Linux, with the app, the `patina` command and everything they need | **Built** and [tested on CI](docs/architecture.md#installers), but nothing is released yet. macOS and Windows [warn about them](docs/installing.md#your-computer-will-warn-you), because we have no paid certificates |
 | Connecting your own Claude Code | **Built**, as [`patina connect claude`](docs/agent.md#connecting-your-own-claude-code). It never sees your login |
 | Connecting Gemini CLI, Copilot CLI, OpenCode or Codex over ACP | **Built**, as [`patina agent`](docs/agent.md#connecting-other-agents) in the terminal. On macOS, [Codex and Copilot CLI have each taken a bracket from a request to a checked part](docs/agent.md#connecting-other-agents). OpenCode was tried on Windows, where Patina can't build a part yet. Gemini CLI was tried only up to its sign-in |
 | Patina's own agent, with a local model or your own API key | **Built**, as [`patina chat`](docs/agent.md#patinas-own-agent) in the terminal, with Ollama, Anthropic, OpenAI, Amazon Bedrock, OpenRouter or Vercel AI Gateway. It [fills the screen](apps/tui/README.md) at a terminal, with the requirements and versions beside the conversation, a list to pick the model from, the last part drawn on request, and saved versions you can open. Keys stay in the system keychain, and each reply shows tokens and an estimated cost, with a limit. Code decides when it stops, and conversations can be resumed. [Tried on Windows with a small local model](docs/agent.md#patinas-own-agent), which can't build the parts it writes there. API keys are tested only with stand-in providers |
@@ -114,6 +115,7 @@ macOS on Apple Silicon, Windows x64 and Linux x64. These are the platforms PicoG
 | Document | What it covers |
 | --- | --- |
 | [Product](docs/product.md) | Who it is for, features, and what is out of scope |
+| [Installing](docs/installing.md) | Each system, checking a download, and removing it |
 | [Architecture](docs/architecture.md) | Processes, languages, sandboxing, file formats |
 | [Agent](docs/agent.md) | The design loop, tools, and model providers |
 | [Verification](docs/verification.md) | Every check, its formula, and its limits |

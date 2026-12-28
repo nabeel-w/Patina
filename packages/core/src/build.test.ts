@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { BuildResult } from "@patina/protocol";
 import { describe as describeResult, explain, parseBuild, printable } from "./build.ts";
-import { installationFor, PatinaError, workerEnvironment } from "./worker.ts";
+import { commandName, installationFor, PatinaError, workerEnvironment } from "./worker.ts";
 
 test("reads options and fills in defaults", () => {
   const model = import.meta.path;
@@ -118,6 +118,14 @@ test("the worker gets no keys or tokens", () => {
   expect(Object.keys(environment).sort()).toEqual(["DOTNET_ROOT", "TMPDIR"]);
 });
 
+test("says how to run Patina in a terminal", () => {
+  const here = realpathSync(import.meta.path);
+  expect(commandName(undefined, null)).toBe("patina");
+  expect(commandName(here, here)).toBe("patina");
+  expect(commandName(here, null)).toBe(process.platform === "win32" ? `& "${here}"` : `'${here}'`);
+  if (process.platform !== "win32") expect(commandName("/it's/patina", null)).toBe("'/it'\\''s/patina'");
+});
+
 test("the compiled core looks for the worker only in fixed places, never up through folders", () => {
   const exe = process.platform === "win32" ? ".exe" : "";
   const folder = mkdtempSync(join(tmpdir(), "patina-installation-"));
@@ -127,7 +135,7 @@ test("the compiled core looks for the worker only in fixed places, never up thro
   };
   try {
     const app = join(folder, "app", "bin");
-    const program = join(app, `patina-core${exe}`);
+    const program = join(app, `patina${exe}`);
     // A worker left in a folder above the program is never used.
     touch("worker", `patina-worker${exe}`);
     touch(`patina-sandbox${exe}`);
@@ -147,8 +155,16 @@ test("the compiled core looks for the worker only in fixed places, never up thro
     touch("Patina.app", "Contents", "Resources", "worker", `patina-worker${exe}`);
     touch("Patina.app", "Contents", "Resources", `patina-sandbox${exe}`);
     mkdirSync(join(mac, "Resources", "dotnet"));
-    expect(installationFor(join(mac, "MacOS", "patina-core"))?.sandbox).toBe(
+    expect(installationFor(join(mac, "MacOS", "patina"))?.sandbox).toBe(
       join(mac, "MacOS", "..", "Resources", `patina-sandbox${exe}`),
+    );
+
+    // And where the .deb puts it: the program in /usr/bin, and the rest in /usr/lib/patina-cad.
+    touch("usr", "lib", "patina-cad", "worker", `patina-worker${exe}`);
+    touch("usr", "lib", "patina-cad", `patina-sandbox${exe}`);
+    mkdirSync(join(folder, "usr", "lib", "patina-cad", "dotnet"));
+    expect(installationFor(join(folder, "usr", "bin", "patina"))?.dotnet).toBe(
+      join(folder, "usr", "lib", "patina-cad", "dotnet"),
     );
 
     // A development build uses the checkout it was compiled from.

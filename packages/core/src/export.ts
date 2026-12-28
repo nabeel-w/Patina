@@ -4,8 +4,7 @@ import { existsSync, realpathSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
-import type { AnnotateParams, AnnotateResult } from "@patina/protocol";
-import manifest from "../package.json" with { type: "json" };
+import { type AnnotateParams, type AnnotateResult, VERSION } from "@patina/protocol";
 import { printable, UsageError } from "./build.ts";
 import { readLimits } from "./project.ts";
 import { describeNotCovered, describeResults, notCoveredBy, summarise, type Verdict } from "./requirements.ts";
@@ -65,8 +64,14 @@ export function factsOf(version: SavedVersion): [string, string][] {
 export const nameOf = ({ results, number }: SavedVersion) => `${basename(results.modelFile, ".cs")}-v${number}`;
 
 /** Where to write, checked before any work is done. */
-export function exportPath(project: ProjectVersions, version: SavedVersion, format: string, out?: string): string {
-  const path = resolve(out ?? `${nameOf(version)}.${format}`);
+export function exportPath(
+  project: ProjectVersions,
+  version: SavedVersion,
+  format: string,
+  out?: string,
+  name = nameOf(version),
+): string {
+  const path = resolve(out ?? `${name}.${format}`);
   if (extname(path).toLowerCase() !== `.${format}`) throw new UsageError(`--out must end in .${format}.`);
   if (!existsSync(dirname(path))) throw new UsageError(`There is no folder at ${dirname(path)}.`);
   // A slip here could replace the very files that show what a version was.
@@ -129,7 +134,7 @@ export async function exportVersion(
         description: printable(
           `${describeVerdict(verdictOfVersion(version))} Built by Patina with ${version.results.voxelSizeMm} mm voxels.`,
         ),
-        application: `Patina ${manifest.version}`,
+        application: `Patina ${VERSION}`,
         createdAt: new Date(version.results.createdAt),
         own: factsOf(version),
       });

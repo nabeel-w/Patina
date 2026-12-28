@@ -432,4 +432,13 @@ Stress cases must also move closer to the answer as voxels shrink, or stay withi
 
 ## Reports
 
-Each exported part comes with a report listing every requirement, the result, the method, voxel sizes, material source, assumptions and software versions. A reader should be able to repeat the work.
+**Built**, as `patina report <version>` (#66). It writes Markdown with a picture beside it, or a PDF with `--format pdf`, for another engineer to follow and repeat.
+
+- **It decides nothing.** It repeats the results that Patina recorded when the version was saved, and refuses a version whose results were edited since. Anyone can edit the report itself, so the project is the record.
+- **What failed, is inconclusive or wasn't checked comes first,** then what no check covers, and only then everything that passed.
+- **For each requirement:** its limit and where that came from, the value, the result, the method and the voxel size.
+- **After that:** loads and supports, assumptions, material properties with their sources, parameters, regions, whether the requirements were approved, software versions, hashes and the command that builds the version again.
+- **Material properties are recorded when a version is saved,** because the list may change later. For versions saved before that, the report says that they weren't.
+- **Names and words from a model are only ever text,** so they can't look like a result of their own. A version's note is left out, because an agent can write one that does.
+
+A PDF can't show every script, such as Chinese. It says so if a character is missing, and the Markdown has them all.
