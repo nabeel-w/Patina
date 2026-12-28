@@ -2,7 +2,7 @@
 import { isAlias, isMap, isScalar, isSeq, LineCounter, type Node, parseDocument, type YAMLMap } from "yaml";
 import { type CheckDefinition, checks, FLAT_STRIP_DEFAULTS } from "./checks.ts";
 import { didYouMean } from "./suggest.ts";
-import { type Dimension, dimensionNames, lookupUnit, unitsFor, workingUnits } from "./units.ts";
+import { ABSOLUTE_ZERO_C, type Dimension, dimensionNames, lookupUnit, unitsFor, workingUnits } from "./units.ts";
 
 export interface RequirementsError {
   /** Line in the file, counting from 1. */
@@ -63,6 +63,33 @@ export interface Support extends Sourced {
   fixed: Axis[];
 }
 
+/** The region is kept at one temperature, in °C once converted. */
+export interface FixedTemperature extends Sourced {
+  region: string;
+  kind: "temperature";
+  temperature: Quantity;
+}
+
+/** Heat goes into the part, spread evenly over the region, in W once converted. A negative one takes heat out. */
+export interface HeatFlow extends Sourced {
+  region: string;
+  kind: "heat_flow";
+  heatFlow: Quantity;
+}
+
+/** A gas or a liquid flows past the region. */
+export interface Convection extends Sourced {
+  region: string;
+  kind: "convection";
+  /** The heat transfer coefficient, in W/(m² K) once converted. */
+  coefficient: Quantity;
+  /** The fluid's temperature away from the surface, in °C once converted. */
+  fluid: Quantity;
+}
+
+/** What happens to the heat at one region. Surfaces that aren't named let no heat through. */
+export type Heat = FixedTemperature | HeatFlow | Convection;
+
 export interface Requirement extends Sourced {
   check: string;
   /** The fewest there may be. Only for a check that counts. */
@@ -82,6 +109,8 @@ export interface Requirements {
   material?: string;
   loads: Load[];
   supports: Support[];
+  /** Where heat goes in and out, all at once, for the temperature checks. Empty when the file doesn't say. */
+  heat: Heat[];
   requirements: Requirement[];
   /**
    * What the part needs that no check looks at, such as where the holes are. It never affects a result. Undefined when the file
@@ -99,9 +128,10 @@ export interface ParseOptions {
 
 export type ParseResult = { ok: true; value: Requirements } | { ok: false; errors: RequirementsError[] };
 
-const topLevelKeys = ["material", "loads", "supports", "requirements", "not_covered"];
+const topLevelKeys = ["material", "loads", "supports", "heat", "requirements", "not_covered"];
 const loadKeys = ["name", "region", "force", "pressure", "unit", "source"];
 const supportKeys = ["region", "fixed", "source"];
+const heatKeys = ["region", "temperature", "heat_flow", "convection", "unit", "fluid", "fluid_unit", "source"];
 const requirementKeys = ["check", "count", "min", "max", "unit", "strip_mm", "bridge_mm", "load", "region", "source"];
 const axes: Axis[] = ["x", "y", "z"];
 // The same as in Patina.Sdk and Patina.Geometry, so that a model can mark every region a file names.
@@ -179,7 +209,7 @@ class Reader {
         node,
         parent,
         path,
-        `"${path}" must be a list of ${what}s.`,
+        `"${path}" must be a list of ${what.endsWith("y") ? `${what.slice(0, -1)}ies` : `${what}s`}.`,
         `Start each ${what} on a new line with "- ".`,
       );
       return undefined;
@@ -297,6 +327,8 @@ function hint(what: string): string {
       return "{ name: shelf load, region: load_face, force: [0, 0, -500], unit: N }";
     case "support":
       return "{ region: bolt_holes, fixed: all }";
+    case "heat entry":
+      return "{ region: heater, heat_flow: 15, unit: W }";
     case "requirement":
       return "{ check: mass, max: 120, unit: g }";
     default:
@@ -349,7 +381,7 @@ export function parseRequirements(text: string, options: ParseOptions = {}): Par
   if (!top) return { ok: false, errors: sorted(reader.errors) };
 
   const regions = setOf(options.regions);
-  const result: Requirements = { loads: [], supports: [], requirements: [] };
+  const result: Requirements = { loads: [], supports: [], heat: [], requirements: [] };
 
   if (top.has("material")) {
     const material = reader.name(top.get("material"), root, "material", "material", setOf(options.materials));
@@ -372,6 +404,10 @@ export function parseRequirements(text: string, options: ParseOptions = {}): Par
     );
   }
 
+  const heatNode = top.get("heat");
+  result.heat = readHeat(reader, heatNode, root, regions);
+  const heatWritten = isSeq(heatNode) && heatNode.items.length > 0;
+
   if (!top.has("requirements")) {
     reader.error(
       root,
@@ -381,7 +417,15 @@ export function parseRequirements(text: string, options: ParseOptions = {}): Par
       `Add one, for example:\n${example}`,
     );
   } else {
-    result.requirements = readRequirements(reader, top.get("requirements"), root, result.loads, declaredLoads, regions);
+    result.requirements = readRequirements(
+      reader,
+      top.get("requirements"),
+      root,
+      result.loads,
+      declaredLoads,
+      heatWritten,
+      regions,
+    );
   }
 
   if (top.has("not_covered")) {
@@ -461,7 +505,7 @@ function readLoads(
       return;
     }
     const dimension: Dimension = hasForce ? "force" : "stress";
-    const unit = readUnit(reader, fields, item, path, dimension, true);
+    const unit = readUnit(reader, fields, item, path, dimension, "The load");
     const line = reader.lines.linePos(item.range?.[0] ?? 0).line;
 
     if (hasForce) {
@@ -549,6 +593,154 @@ function readSupports(
   return supports;
 }
 
+const heatKinds = ["temperature", "heat_flow", "convection"] as const;
+
+function readHeat(reader: Reader, node: Node | null | undefined, root: Node, regions: Set<string> | undefined): Heat[] {
+  const items = reader.list(node, root, "heat", "heat entry");
+  if (!items) return [];
+  const heat: Heat[] = [];
+  const seen = new Set<string>();
+  const errorsBefore = reader.errors.length;
+  let anyWritten = false;
+  let setsTemperature = false;
+  items.forEach((item, index) => {
+    const path = `heat[${index}]`;
+    const before = reader.errors.length;
+    const fields = reader.entries(item, path, heatKeys, "heat entry");
+    // After an unknown key, the rest of this entry would only give confusing follow-on errors.
+    if (!fields || reader.errors.length > before) return;
+    anyWritten = true;
+    const region = reader.name(fields.get("region"), item, `${path}.region`, "region", regions);
+    const source = optionalText(reader, fields, item, path);
+    if (region !== undefined && seen.has(region)) {
+      reader.error(
+        fields.get("region"),
+        item,
+        `${path}.region`,
+        `The region "${region}" is in the heat list twice.`,
+        "Give each region one entry: a temperature, a heat flow or convection.",
+      );
+      return;
+    }
+    if (region !== undefined) seen.add(region);
+
+    const kinds = heatKinds.filter((kind) => fields.has(kind));
+    if (kinds.length !== 1) {
+      reader.error(
+        item,
+        undefined,
+        path,
+        kinds.length === 0
+          ? "This heat entry doesn't say what happens to the heat."
+          : `A region can't have both ${kinds.map((it) => `"${it}"`).join(" and ")}.`,
+        'Give exactly one of "temperature" (kept at it), "heat_flow" (heat going in) and "convection" (air or a liquid flowing past).',
+      );
+      return;
+    }
+    const kind = kinds[0] as (typeof heatKinds)[number];
+    if (kind !== "heat_flow") setsTemperature = true;
+    if (kind !== "convection") {
+      for (const key of ["fluid", "fluid_unit"].filter((it) => fields.has(it))) {
+        reader.error(
+          fields.get(key),
+          item,
+          `${path}.${key}`,
+          `"${key}" is only for convection.`,
+          `Remove "${key}".`,
+        );
+        return;
+      }
+    }
+    const line = reader.lines.linePos(item.range?.[0] ?? 0).line;
+    const dimension: Dimension =
+      kind === "temperature" ? "temperature" : kind === "heat_flow" ? "power" : "heatTransfer";
+    const value = reader.number(fields.get(kind), item, `${path}.${kind}`);
+    const unit = readUnit(reader, fields, item, path, dimension, "The value");
+    if (value === undefined || unit === undefined) return;
+    const quantity: Quantity = { value, unit: unit.unit, working: value * unit.factor + unit.offset };
+
+    if (kind === "temperature") {
+      if (!aboveAbsoluteZero(reader, quantity, fields.get(kind), item, `${path}.${kind}`) || region === undefined)
+        return;
+      heat.push({ region, kind, temperature: quantity, ...withSource(source), line });
+      return;
+    }
+    if (kind === "heat_flow") {
+      if (value === 0) {
+        reader.error(
+          fields.get(kind),
+          item,
+          `${path}.${kind}`,
+          "The heat flow is zero.",
+          "Give the heat going in, or a negative one for heat taken out, or remove the entry.",
+        );
+        return;
+      }
+      if (region === undefined) return;
+      heat.push({ region, kind, heatFlow: quantity, ...withSource(source), line });
+      return;
+    }
+    if (!(quantity.working > 0)) {
+      reader.error(
+        fields.get(kind),
+        item,
+        `${path}.${kind}`,
+        `A heat transfer coefficient can't be ${value}.`,
+        "Give one over zero, such as 10 W/(m^2*K) for still air or 1000 for flowing water.",
+      );
+      return;
+    }
+    if (!fields.has("fluid")) {
+      reader.error(
+        item,
+        undefined,
+        path,
+        "The convection doesn't say how warm the air or liquid is.",
+        'Add "fluid: 20" with "fluid_unit: degC".',
+      );
+      return;
+    }
+    const fluidValue = reader.number(fields.get("fluid"), item, `${path}.fluid`);
+    const fluidUnit = readUnit(reader, fields, item, path, "temperature", "The value", "fluid_unit");
+    if (fluidValue === undefined || fluidUnit === undefined) return;
+    const fluid: Quantity = {
+      value: fluidValue,
+      unit: fluidUnit.unit,
+      working: fluidValue * fluidUnit.factor + fluidUnit.offset,
+    };
+    if (!aboveAbsoluteZero(reader, fluid, fields.get("fluid"), item, `${path}.fluid`) || region === undefined) return;
+    heat.push({ region, kind, coefficient: quantity, fluid, ...withSource(source), line });
+  });
+  if (anyWritten && !setsTemperature && reader.errors.length === errorsBefore) {
+    reader.error(
+      node,
+      root,
+      "heat",
+      "Nothing in the heat list sets the part's temperature, so it could be at any temperature.",
+      'Add a region kept at a "temperature", or one cooled by "convection".',
+    );
+  }
+  return heat;
+}
+
+function aboveAbsoluteZero(
+  reader: Reader,
+  quantity: Quantity,
+  node: Node | null | undefined,
+  item: Node,
+  path: string,
+): boolean {
+  if (quantity.working > ABSOLUTE_ZERO_C && Number.isFinite(quantity.working)) return true;
+  reader.error(
+    node,
+    item,
+    path,
+    `${quantity.value} ${quantity.unit} is colder than absolute zero.`,
+    "Correct the value, or check that the unit is right.",
+  );
+  return false;
+}
+
 function readFixed(reader: Reader, node: Node | null | undefined, parent: Node, path: string): Axis[] | undefined {
   const fix = 'Use "fixed: all", or list the directions that can\'t move, such as "fixed: [x, z]".';
   if (isScalar(node) && node.value === "all") return [...axes];
@@ -578,6 +770,7 @@ function readRequirements(
   root: Node,
   loads: Load[],
   declaredLoads: Set<string>,
+  heatWritten: boolean,
   regions: Set<string> | undefined,
 ): Requirement[] {
   const items = reader.list(node, root, "requirements", "requirement");
@@ -626,6 +819,7 @@ function readRequirements(
       definition,
       loadNames,
       declaredLoads,
+      heatWritten,
       regions,
     );
     if (!requirement) return;
@@ -670,6 +864,7 @@ function readRequirement(
   definition: CheckDefinition,
   loadNames: string[],
   declaredLoads: Set<string>,
+  heatWritten: boolean,
   regions: Set<string> | undefined,
 ): Requirement | undefined {
   let valid = true;
@@ -718,6 +913,18 @@ function readRequirement(
       `${path}.load`,
       `The "${check}" check doesn't use a load case.`,
       'Remove "load".',
+    );
+    valid = false;
+  }
+
+  // Heat.
+  if (definition.heat && !heatWritten) {
+    reader.error(
+      item,
+      undefined,
+      path,
+      `The "${check}" check needs to know where heat goes in and out.`,
+      'Add a "heat" list, such as { region: heater, heat_flow: 15, unit: W } and { region: base, temperature: 25, unit: degC }.',
     );
     valid = false;
   }
@@ -878,14 +1085,14 @@ function readRequirement(
   if (!numbersValid) return undefined;
 
   const dimension = definition.dimension ?? "ratio";
-  const unit = readUnit(reader, fields, item, path, dimension, false);
+  const unit = readUnit(reader, fields, item, path, dimension, "The limit");
   if (unit === undefined) return undefined;
 
   const quantities: Partial<Record<"min" | "max", Quantity | VectorQuantity>> = {};
   for (const [limit, value] of Object.entries(values) as ["min" | "max", number | Vector][]) {
     const working = Array.isArray(value)
-      ? (value.map((component) => component * unit.factor) as Vector)
-      : value * unit.factor;
+      ? (value.map((component) => component * unit.factor + unit.offset) as Vector)
+      : value * unit.factor + unit.offset;
     const components = Array.isArray(working) ? working : [working];
     if (!components.every((component) => withinBound(component, definition))) {
       const tooLow = components.every(
@@ -965,24 +1172,25 @@ function readUnit(
   item: Node,
   path: string,
   dimension: Dimension,
-  forLoad: boolean,
-): { unit: string; factor: number } | undefined {
-  const node = fields.get("unit");
+  subject: "The load" | "The limit" | "The value",
+  key: "unit" | "fluid_unit" = "unit",
+): { unit: string; factor: number; offset: number } | undefined {
+  const node = fields.get(key);
   if (dimension === "ratio") {
-    if (fields.has("unit")) {
-      reader.error(node, item, `${path}.unit`, "This value is a plain number and has no unit.", 'Remove "unit".');
+    if (fields.has(key)) {
+      reader.error(node, item, `${path}.${key}`, "This value is a plain number and has no unit.", `Remove "${key}".`);
       return undefined;
     }
-    return { unit: "", factor: 1 };
+    return { unit: "", factor: 1, offset: 0 };
   }
-  if (!fields.has("unit")) {
+  if (!fields.has(key)) {
     const units = unitsFor(dimension);
     reader.error(
       item,
       undefined,
       path,
-      `The unit is missing. ${forLoad ? "The load" : "The limit"} is ${dimensionNames[dimension]}.`,
-      `Add "unit: ${workingUnits[dimension]}", or another of: ${units.join(", ")}.`,
+      `The ${key === "unit" ? "unit" : "fluid's unit"} is missing. ${subject} is ${dimensionNames[dimension]}.`,
+      `Add "${key}: ${workingUnits[dimension]}", or another of: ${units.join(", ")}.`,
     );
     return undefined;
   }
@@ -990,7 +1198,7 @@ function readUnit(
     reader.error(
       node,
       item,
-      `${path}.unit`,
+      `${path}.${key}`,
       "The unit must be written as text, such as mm.",
       `Use one of: ${unitsFor(dimension).join(", ")}.`,
     );
@@ -998,10 +1206,10 @@ function readUnit(
   }
   const found = lookupUnit(node.value, dimension);
   if (!found.ok) {
-    reader.error(node, item, `${path}.unit`, found.problem, found.fix);
+    reader.error(node, item, `${path}.${key}`, found.problem, found.fix);
     return undefined;
   }
-  return { unit: node.value, factor: found.factor };
+  return { unit: node.value, factor: found.factor, offset: found.offset };
 }
 
 function withinBound(value: number, definition: CheckDefinition): boolean {

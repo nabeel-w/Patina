@@ -415,3 +415,54 @@ test("a claim that the checks cover everything is shown, and so is taking it bac
   expect(described("not_covered: []\n", "not_covered: []\n")).toEqual([]);
   expect(described("", "")).toEqual([]);
 });
+
+describe("heat changes", () => {
+  const file = (heat: string) => `material: alsi10mg-lpbf-as-built
+heat:
+${heat}
+requirements:
+  - { check: max_temperature, max: 80, unit: degC }
+`;
+  const before = [
+    "  - { region: heater, heat_flow: 15, unit: W }",
+    "  - { region: base, temperature: 25, unit: degC }",
+    "  - { region: fins, convection: 25, unit: W/(m^2*K), fluid: 20, fluid_unit: degC }",
+  ];
+  const changed = (index: number, entry: string) => {
+    const lines = [...before];
+    lines[index] = entry;
+    return diffRequirements(read(file(before.join("\n"))), read(file(lines.join("\n"))));
+  };
+  const directions = (changes: Change[]) => changes.map((it) => [it.description, it.direction]);
+
+  test("less heat, colder places and better cooling are looser", () => {
+    expect(directions(changed(0, "  - { region: heater, heat_flow: 10, unit: W }"))).toEqual([
+      ['Heat on "heater": heat flow changed from 15 W to 10 W', "looser"],
+    ]);
+    expect(directions(changed(1, "  - { region: base, temperature: 30, unit: degC }"))).toEqual([
+      ['Heat on "base": temperature changed from 25 degC to 30 degC', "stricter"],
+    ]);
+    expect(
+      directions(changed(2, "  - { region: fins, convection: 50, unit: W/(m^2*K), fluid: 30, fluid_unit: degC }")),
+    ).toEqual([
+      ['Heat on "fins": fluid temperature changed from 20 degC to 30 degC', "stricter"],
+      ['Heat on "fins": heat transfer coefficient changed from 25 W/(m^2*K) to 50 W/(m^2*K)', "looser"],
+    ]);
+  });
+
+  test("the same temperature in another unit has no direction", () => {
+    expect(directions(changed(1, "  - { region: base, temperature: 298.15, unit: K }"))).toEqual([
+      ['Heat on "base": temperature changed from 25 degC to 298.15 K', undefined],
+    ]);
+  });
+
+  test("a change of kind, an added or a removed entry is unclear", () => {
+    expect(directions(changed(1, "  - { region: base, heat_flow: -5, unit: W }"))).toEqual([
+      ['Heat on "base": changed from kept at 25 degC to 5 W of heat taken out', "unclear"],
+    ]);
+    const fewer = diffRequirements(read(file(before.join("\n"))), read(file(before.slice(1).join("\n"))));
+    expect(directions(fewer)).toEqual([['Removed heat on "heater": 15 W of heat going in', "unclear"]]);
+    const more = diffRequirements(read(file(before.slice(1).join("\n"))), read(file(before.join("\n"))));
+    expect(directions(more)).toEqual([['Added heat on "heater": 15 W of heat going in', "unclear"]]);
+  });
+});
