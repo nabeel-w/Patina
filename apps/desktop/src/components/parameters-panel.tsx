@@ -38,7 +38,11 @@ export function ParametersPanel({
   delays?: Delays;
 }) {
   const [sliders, setSliders] = useState<Slider[]>();
+  /** The voxel size that checks and saves start from: the project's, or Patina's 0.5 mm. */
+  const [voxelSizeMm, setVoxelSizeMm] = useState(0.5);
   const [problem, setProblem] = useState<string>();
+  /** Set when the part hasn't been built yet, so that it can be built and checked from here (#59). */
+  const [unbuilt, setUnbuilt] = useState(false);
   const [values, setValues] = useState<Record<string, number>>({});
   const [typed, setTyped] = useState<Record<string, string>>({});
   const [status, setStatus] = useState<Status>();
@@ -59,16 +63,23 @@ export function ParametersPanel({
         if (!live) return;
         if ("problem" in read) {
           setProblem(read.problem);
+          setUnbuilt(true);
           setSliders(undefined);
           return;
         }
         setProblem(undefined);
+        setUnbuilt(false);
         setSliders(read.sliders);
+        if (read.startVoxelMm !== undefined) setVoxelSizeMm(read.startVoxelMm);
         setValues((before) =>
           Object.fromEntries(read.sliders.map((it) => [it.name, before[it.name] ?? it.value] as const)),
         );
       })
-      .catch((error) => live && setProblem(error instanceof Error ? error.message : String(error)));
+      .catch((error) => {
+        if (!live) return;
+        setUnbuilt(false);
+        setProblem(error instanceof Error ? error.message : String(error));
+      });
     return () => {
       live = false;
     };
@@ -143,6 +154,27 @@ export function ParametersPanel({
     schedule(next);
   };
 
+  if (problem && unbuilt) {
+    const checking = status?.kind === "check" && status.running;
+    return (
+      <div className="flex flex-col gap-2">
+        <p className="text-sm text-ash">{problem}</p>
+        <div>
+          <Button variant="primary" disabled={!ready || checking} onClick={() => void start("check", {})}>
+            {checking ? "Checking…" : "Build and check the part"}
+          </Button>
+        </div>
+        {status ? (
+          <p
+            role={status.problem ? "alert" : "status"}
+            className={cn("text-sm", status.problem ? "text-amber" : "text-ash")}
+          >
+            {status.text}
+          </p>
+        ) : null}
+      </div>
+    );
+  }
   if (problem) return <p className="text-sm text-ash">{problem}</p>;
   if (!sliders) return <p className="text-sm text-ash">Reading the parameters…</p>;
   if (!sliders.length)
@@ -153,8 +185,8 @@ export function ParametersPanel({
   return (
     <div className="flex flex-col gap-3">
       <p className="text-xs text-ash">
-        Moving a slider builds the part roughly, then checks it at 0.5 mm voxels once you let go. Nothing is saved until
-        you save a version.
+        Moving a slider builds the part roughly, then checks it at {voxelSizeMm} mm voxels once you let go. Nothing is
+        saved until you save a version.
       </p>
       <ul className="flex flex-col gap-3">
         {sliders.map((slider) => {
@@ -259,7 +291,8 @@ export function ParametersPanel({
           {changedFromSaved.length
             ? `This also writes ${changedFromSaved.map((it) => it.label).join(", ")} to params.json.`
             : "The values are the ones in params.json."}{" "}
-          Saving builds and checks the part again, at 0.5 mm voxels or finer, and decides whether the version passes.
+          Saving builds and checks the part again, at {voxelSizeMm} mm voxels or finer, and decides whether the version
+          passes.
         </p>
         <Button type="submit" variant="primary" disabled={!ready || saving}>
           {saving ? "Saving…" : "Save as a version"}

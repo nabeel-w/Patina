@@ -1,8 +1,12 @@
 // Terminal panels (#53): what the window says to the shell, and hears from it, about a program running in a
 // pseudo-terminal. Tests stand in for the shell through `TerminalBridge`.
 
-/** The only programs a panel can run. The shell decides what each of them is. */
-export type TerminalKind = "claude" | "chat" | "review";
+/** The account steps in the settings, each run by Patina's own command, so that a key never passes through the page. */
+export type AccountStep =
+  `keys-set:${string}` | `keys-remove:${string}` | "chatgpt-sign-in" | "chatgpt-sign-out" | "claude-disconnect";
+
+/** The only programs a panel can run. The shell decides what each of them is, and refuses any other name. */
+export type TerminalKind = "claude" | "chat" | "review" | AccountStep;
 
 /** What the shell sends as the "terminal" event. `data` is the program's output in base64. */
 export type TerminalEvent =

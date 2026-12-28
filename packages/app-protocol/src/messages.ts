@@ -248,7 +248,13 @@ export const REQUESTS = {
   "parameters.read": {
     params: z.object({}),
     result: z.union([
-      z.object({ sliders: z.array(Slider).max(500), voxelSizeMm: z.number() }),
+      z.object({
+        sliders: z.array(Slider).max(500),
+        /** The last build's voxel size. */
+        voxelSizeMm: z.number(),
+        /** The voxel size that checks and saves start from, from the project's patina.yaml or Patina's own. */
+        startVoxelMm: z.number().optional(),
+      }),
       z.object({ problem: z.string() }),
     ]),
   },

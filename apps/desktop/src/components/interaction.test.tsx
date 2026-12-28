@@ -1,9 +1,19 @@
 // The panels in a document, clicked as a person would. happy-dom stands in for the window's web view, only in this file.
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import type { Choice, Decided, RequirementsFile, ReviewList, ReviewLook, Slider, WorkKind } from "@patina/app-protocol";
+import type {
+  Choice,
+  Decided,
+  RequirementsFile,
+  ReviewList,
+  ReviewLook,
+  SettingsView,
+  Slider,
+  WorkKind,
+} from "@patina/app-protocol";
 import type { Root } from "react-dom/client";
 import type { WorkNotice } from "../lib/session.ts";
+import type { TerminalBridge } from "../lib/terminal.ts";
 
 beforeAll(() => GlobalRegistrator.register());
 afterAll(() => GlobalRegistrator.unregister());
@@ -237,9 +247,113 @@ const DELAYS = { previewMs: 5, checkMs: 30 };
 
 test("without a build there are no sliders, and the panel says why", async () => {
   const { ParametersPanel } = await import("./parameters-panel.tsx");
-  const { api } = parametersApi({ problem: "Build the part once, and its parameters will show here as sliders." });
-  const container = await show(<ParametersPanel api={api} ready changed="" built={() => {}} delays={DELAYS} />);
+  const { api, started, say } = parametersApi({
+    problem: "Build the part once, and its parameters will show here as sliders.",
+  });
+  let builds = 0;
+  const container = await show(<ParametersPanel api={api} ready changed="" built={() => builds++} delays={DELAYS} />);
   expect(container.textContent).toContain("Build the part once");
+  // The example bracket, on a first run, is built and checked from here (#59).
+  await click(container, "Build and check the part");
+  expect(started).toEqual([["check", {}, undefined]]);
+  expect(container.textContent).toContain("Checking…");
+  await say({ method: "work.done", id: 1, kind: "check", ok: false, problem: "The model didn't compile." });
+  expect(container.querySelector('[role="alert"]')?.textContent).toBe("The model didn't compile.");
+  expect(builds).toBe(1);
+});
+
+test("the settings list subscriptions, then keys, then local models, and run each account step in a terminal", async () => {
+  const { SettingsPanel } = await import("./settings-panel.tsx");
+  const saved: unknown[] = [];
+  let reads = 0;
+  const view: SettingsView = {
+    claude: { installed: true, connected: true },
+    chatgpt: { signedIn: false },
+    keys: [
+      { provider: "anthropic", label: "Anthropic", kept: true },
+      { provider: "openai", label: "OpenAI", kept: false },
+    ],
+    local: { reachable: false, models: [], url: "http://localhost:11434" },
+    defaults: { voxelMm: 0.4 },
+    builtIn: { voxelMm: 0.5, timeSeconds: 120, memoryMb: 4096 },
+    materials: ["pla-fdm"],
+    keychain: true,
+  };
+  const api = {
+    read: async () => {
+      reads++;
+      return view;
+    },
+    saveDefaults: async (defaults: unknown) => {
+      saved.push(defaults);
+      return saved.length === 1
+        ? ({ ok: false, problem: "Patina has no material called x." } as const)
+        : ({ ok: true } as const);
+    },
+  };
+  const opened: string[] = [];
+  const terminal: TerminalBridge = {
+    open: async (kind) => {
+      opened.push(kind);
+      throw new Error("No terminal in this test.");
+    },
+    write: async () => {},
+    resize: async () => {},
+    close: async () => {},
+    listen: async () => () => {},
+  };
+  const container = await show(<SettingsPanel api={api} terminal={terminal} ready close={() => {}} />);
+  const text = container.textContent ?? "";
+  expect(text.indexOf("Subscriptions")).toBeLessThan(text.indexOf("API keys"));
+  expect(text.indexOf("API keys")).toBeLessThan(text.indexOf("Local models"));
+  expect(text).toContain("Connected to this project");
+  expect(text).toContain("Ollama isn't running at http://localhost:11434");
+  expect((container.querySelector("#default-voxel") as HTMLInputElement).value).toBe("0.4");
+  expect((container.querySelector("#default-time") as HTMLInputElement).placeholder).toBe("120");
+
+  // Each step runs Patina's own command in a terminal, where a key is typed: the page never holds one.
+  await click(container, "Disconnect");
+  await click(container, "Add a key");
+  await click(container, "Sign in");
+  expect(opened).toEqual(["claude-disconnect", "keys-set:openai", "chatgpt-sign-in"]);
+  expect(container.querySelector('[role="alert"]')?.textContent).toBe("No terminal in this test.");
+
+  await click(container, "Save the defaults");
+  expect(container.textContent).toContain("Patina has no material called x.");
+  await click(container, "Save the defaults");
+  expect(saved).toEqual([{ voxelMm: 0.4 }, { voxelMm: 0.4 }]);
+  expect(container.textContent).toContain("Saved. New projects start with these.");
+  expect(reads).toBe(2);
+});
+
+test("without a keychain, the settings say so and keep nothing", async () => {
+  const { SettingsPanel } = await import("./settings-panel.tsx");
+  const terminal = {
+    open: async () => 1,
+    write: async () => {},
+    resize: async () => {},
+    close: async () => {},
+    listen: async () => () => {},
+  };
+  const api = {
+    read: async (): Promise<SettingsView> => ({
+      claude: { installed: false, connected: false },
+      chatgpt: { signedIn: false },
+      keys: [],
+      local: { reachable: true, models: ["qwen3:4b"], url: "http://localhost:11434" },
+      defaults: {},
+      builtIn: { voxelMm: 0.5, timeSeconds: 120, memoryMb: 4096 },
+      materials: [],
+      keychain: false,
+    }),
+    saveDefaults: async () => ({ ok: true }) as const,
+  };
+  const container = await show(<SettingsPanel api={api} terminal={terminal} ready close={() => {}} />);
+  expect(container.textContent).toContain("couldn't read this computer's keychain");
+  expect(container.textContent).toContain("Not installed.");
+  expect(container.textContent).toContain("with qwen3:4b");
+  const save = [...container.querySelectorAll("button")].find((it) => it.textContent === "Save the defaults");
+  expect(save?.disabled).toBe(true);
 });
 
 test("moving a slider builds roughly, checks once it settles, and shows what the core said", async () => {

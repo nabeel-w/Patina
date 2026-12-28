@@ -24,6 +24,8 @@ export function TerminalPanel({
   intro,
   startLabel,
   ready,
+  autoStart = false,
+  ended,
 }: {
   kind: TerminalKind;
   bridge: TerminalBridge;
@@ -31,12 +33,18 @@ export function TerminalPanel({
   intro: ReactNode;
   startLabel: string;
   ready: boolean;
+  /** Starts at once, for a step the person has just asked for by pressing its button. */
+  autoStart?: boolean;
+  /** Told when the program ends by itself, with its exit code. */
+  ended?: (code: number | null) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const running = useRef<{ stop(): void } | undefined>(undefined);
   const [state, setState] = useState<State>({ status: "idle" });
   const [problem, setProblem] = useState<string>();
 
+  const endedRef = useRef(ended);
+  endedRef.current = ended;
   useEffect(() => () => running.current?.stop(), []);
 
   const start = async () => {
@@ -70,6 +78,7 @@ export function TerminalPanel({
         const text = endedText(event.code);
         terminal.write(`\r\n\x1b[2m[Patina] ${text}\x1b[0m\r\n`);
         setState({ status: "ended", text });
+        endedRef.current?.(event.code);
       }
     };
     const unlisten = await bridge.listen((event) => (id === undefined ? early.push(event) : handle(event)));
@@ -102,6 +111,20 @@ export function TerminalPanel({
     terminal.focus();
   };
 
+  const begin = () =>
+    void start().catch((error) => {
+      running.current?.stop();
+      running.current = undefined;
+      setProblem(`The terminal couldn't start. ${error instanceof Error ? error.message : String(error)}`);
+      setState({ status: "idle" });
+    });
+  const autoStarted = useRef(false);
+  useEffect(() => {
+    if (!autoStart || !ready || autoStarted.current) return;
+    autoStarted.current = true;
+    begin();
+  });
+
   return (
     <div className="flex h-full min-h-0 flex-col gap-2">
       {state.status === "idle" ? <div className="text-sm text-ash">{intro}</div> : null}
@@ -116,18 +139,7 @@ export function TerminalPanel({
       />
       {state.status === "idle" || state.status === "ended" ? (
         <div className="flex items-center gap-2">
-          <Button
-            variant="primary"
-            disabled={!ready}
-            onClick={() =>
-              void start().catch((error) => {
-                running.current?.stop();
-                running.current = undefined;
-                setProblem(`The terminal couldn't start. ${error instanceof Error ? error.message : String(error)}`);
-                setState({ status: "idle" });
-              })
-            }
-          >
+          <Button variant="primary" disabled={!ready} onClick={begin}>
             {state.status === "ended" ? `${startLabel} again` : startLabel}
           </Button>
           {state.status === "ended" ? <span className="text-xs text-ash">{state.text}</span> : null}

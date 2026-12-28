@@ -15,6 +15,8 @@ export const tauriBridge: Bridge = {
 /** Opens a project folder. Resolves with the folder as the app found it, or fails with a message for the person. */
 export const openProject = (path: string) => invoke<string>("open_project", { path });
 export const restartCore = () => invoke<void>("restart_core");
+/** Makes the example project in a new or empty folder, then opens it (#59). Resolves with the folder. */
+export const makeExample = (path: string) => invoke<string>("make_example", { path });
 /** The core's last start or stop, for a window that opened after it. */
 export const coreStatus = () => invoke<CoreEvent | null>("core_status");
 

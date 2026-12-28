@@ -28,7 +28,7 @@ const STAGES: Record<Stage, string> = { compile: "Compiling the model", build: "
 /** The sliders: each [Param] field from the last build, with the value in that build and the one in params.json. */
 export async function readSliders(
   project: string,
-): Promise<{ sliders: Slider[]; voxelSizeMm: number } | { problem: string }> {
+): Promise<{ sliders: Slider[]; voxelSizeMm: number; startVoxelMm: number } | { problem: string }> {
   const record = await readLastBuild(project);
   if (!record) return { problem: "Build the part once, and its parameters will show here as sliders." };
   const saved = await readParameters(project).catch(() => ({}) as Record<string, number>);
@@ -45,7 +45,7 @@ export async function readSliders(
     value,
     saved: saved[name] ?? fallback,
   }));
-  return { sliders, voxelSizeMm: record.voxelSizeMm };
+  return { sliders, voxelSizeMm: record.voxelSizeMm, startVoxelMm: readStartVoxel(project) };
 }
 
 type Build = typeof runBuild;
