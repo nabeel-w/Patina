@@ -1,6 +1,6 @@
 # Agent
 
-> **Status:** mostly planned. The [PicoGK reference](#helping-models-write-picogk-code) and the [list of what a model can use](#what-a-model-can-use) are built, and six of the [tools](#tools), all but `estimate`, `render` and `check`, are offered over MCP by `patina mcp` ([packages/mcp](../packages/mcp/README.md)). The rest is not. See [what works today](../README.md#what-works-today).
+> **Status:** mostly planned. The [PicoGK reference](#helping-models-write-picogk-code) and the [list of what a model can use](#what-a-model-can-use) are built, and six of the [tools](#tools), all but `estimate`, `render` and `check`, are offered over MCP by `patina mcp` ([packages/mcp](../packages/mcp/README.md)). You can [connect your own Claude Code](#connecting-your-own-claude-code) with one command. The rest is not. See [what works today](../README.md#what-works-today).
 
 ## The loop
 
@@ -101,6 +101,24 @@ When someone uses Claude Code, Patina does not control the conversation. **So th
 - The built-in agent uses the same tools and gets no special powers.
 
 An external agent also has its own tools, such as a shell, which run under that agent's permissions and outside Patina's sandbox. Patina tells the user this when they connect one.
+
+### Connecting your own Claude Code
+
+**Built**, as commands. Opening Claude Code in a panel comes with the desktop app.
+
+```sh
+bun run patina connect claude --project /path/to/project
+bun run patina disconnect claude --project /path/to/project
+```
+
+Connecting does two things, and disconnecting undoes both:
+
+- It runs Claude Code's own `claude mcp add`, for this project and this user only. Patina doesn't open Claude Code's settings or its login, and doesn't change the program.
+- It adds `.claude/skills/patina/SKILL.md` to the project, which teaches Claude the [design loop](#the-loop). If you change that file, Patina leaves it alone from then on.
+
+**Claude Code's own shell and file tools run outside Patina's sandbox,** under Claude Code's permissions. Only the models that Claude writes run inside it. Read what Claude Code asks to run before you allow it.
+
+Claude Code keeps one connection for a whole Git repository. If a repository holds several Patina projects, connect again when you move to another. If you move Patina itself, connect again too.
 
 ### Local models
 

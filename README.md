@@ -56,7 +56,8 @@ Patina closes that loop. You state what the part must do, the agent writes a Pic
 | Reading, validating and approving `requirements.yaml` | **Built**. `patina check` and `patina save` read it. Agents can propose changes over MCP, but there is no command to approve them yet |
 | Agent tools over MCP, for Claude Code and other agents | **Started**. `patina mcp` offers six of the nine tools, tested by hand with Claude Code and the real worker on macOS, before the model guide was added |
 | A folder with the geometry worker and .NET, so that .NET need not be installed | **Built**, but the `patina` command is not in it yet and there is nothing to download |
-| Design loop, the other checks and AI connections | Planned, [M1](docs/roadmap.md#m1-design-loop) |
+| Connecting your own Claude Code | **Built**, as [`patina connect claude`](docs/agent.md#connecting-your-own-claude-code). It never sees your login |
+| Design loop, the other checks and the other AI connections | Planned, [M1](docs/roadmap.md#m1-design-loop) |
 | FEA, and refining designs from its results | Proposed, [M2](docs/roadmap.md#m2-simulation) |
 | Desktop app | Planned, [M3](docs/roadmap.md#m3-desktop-app) |
 

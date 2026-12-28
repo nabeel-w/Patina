@@ -2,10 +2,10 @@
 
 Patina's tools over the [Model Context Protocol](https://modelcontextprotocol.io) (MCP), so that the user's own agent, such as Claude Code, can design with Patina ([#30](https://github.com/nabeel-w/Patina/issues/30)).
 
-Start it with `patina mcp`, in a project folder or with `--project <folder>`. It talks over standard input and output, which is how agents start an MCP server. For example, Claude Code can add it with:
+Start it with `patina mcp`, in a project folder or with `--project <folder>`. It talks over standard input and output, which is how agents start an MCP server. To connect Claude Code, use [`patina connect claude`](../../docs/agent.md#connecting-your-own-claude-code). For another agent, give it this command:
 
 ```sh
-claude mcp add patina -- bun /path/to/patina/packages/core/src/cli.ts mcp --project /path/to/project
+bun /path/to/patina/packages/core/src/cli.ts mcp --project /path/to/project
 ```
 
 `build` runs the model, so like `patina build` it works only on macOS for now. The automated tests use the MCP SDK's own client and a stand-in for the geometry worker. On 27 December 2026 it was also checked by hand on an Apple Silicon Mac, with Claude Code 2.1.345 and the real worker ([results](https://github.com/nabeel-w/Patina/pull/115#issuecomment-8132526201)). The changes since then, the model guide and the clearer advice after a failed build, have not been checked with Claude Code.

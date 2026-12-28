@@ -7,16 +7,42 @@ description: Design, change, build and check physical parts in this Patina proje
 
 Patina turns a C# model that uses PicoGK into a part, and checks it against the user's requirements. Use the tools of the `patina` MCP server. The loop:
 
-1. **Clarify.** Ask about anything that changes the answer: loads and their direction, material, size, how it is mounted and how it is made. Turn the answers into requirements with `propose_requirements`. Only the user can approve them. Patina has no command for that yet, so show the user the text and ask them to put what they agree with in `requirements.yaml` themselves.
+1. **Clarify.** Ask about anything that changes the answer: loads and their direction, material, size, how it is mounted and how it is made. Turn the answers into requirements with `propose_requirements`, in the format below. Only the user can approve them. Patina has no command for that yet, so always show the user the full text, not only the proposal's number, and ask them to save what they agree with as `requirements.yaml` themselves.
 2. **Estimate.** Use `estimate` for a first size, where a formula fits. An estimate is never a pass.
 3. **Write.** Call `read_docs` with "template" before the first model. Look up PicoGK names with `read_docs` instead of guessing. Then use `write_model`, with parameters for the sizes that are likely to change.
 4. **Build.** Use `build` with 0.5 mm voxels while the shape is changing.
 5. **Check.** Use `check`, and read the number, the limit and the position for each requirement that did not pass.
-6. **Look.** Use `render` after the last change, to see that the shape is what the user asked for.
+6. **Look.** `render` draws the part from the latest `build`, not from the latest `check`. So after the last change, build again and then render, to see that the shape is what the user asked for.
 7. **Revise.** Change parameters with `set_params`, or the model with `write_model`, then build and check again.
 8. **Confirm.** Check once more with smaller voxels, such as 0.25 mm, before telling the user about the result.
 
 Stop and explain what is in the way when three attempts in a row bring no improvement. Offer choices, such as a thicker wall, another material or a different limit, and let the user decide.
+
+## Requirements
+
+```yaml
+material: alsi10mg-lpbf-as-built
+loads:
+  - name: shelf
+    region: load_face
+    force: [0, 0, -30]
+    unit: N
+    source: 3 kg shelf, from the user
+supports:
+  - region: bolt_holes
+    fixed: all
+requirements:
+  - { check: mass, max: 60, unit: g }
+  - { check: size, max: [60, 40, 40], unit: mm }
+  - { check: single_body }
+  - { check: min_wall, min: 2, unit: mm }
+  - { check: min_gap, min: 1, unit: mm }
+  - { check: safety_factor, min: 2, load: shelf }
+```
+
+- `material` is an id from Patina's list. If one is wrong, the error suggests the closest.
+- `size` limits x, y and z in the model's own directions, so model the part the same way round.
+- Patina can check only `mass`, `size`, `single_body`, `min_wall` and `min_gap` so far. It also accepts `overhang_angle`, `trapped_powder`, `safety_factor`, `max_stress`, `deflection` and `stiffness`, and reports them as "Not checked". Include the ones the user needs anyway, and say that Patina can't confirm them yet. The last four need a load and a support.
 
 ## Rules
 

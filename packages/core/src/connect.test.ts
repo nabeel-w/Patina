@@ -4,6 +4,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { checks } from "@patina/requirements";
 import { UsageError } from "./build.ts";
 import {
   connect,
@@ -15,6 +16,7 @@ import {
   SKILL_FILE,
   skillText,
 } from "./connect.ts";
+import { requirementsFrom } from "./requirements.ts";
 
 let folder: string;
 const at = (...names: string[]) => join(folder, ...names);
@@ -99,6 +101,13 @@ test("notices any change to the instructions", () => {
   expect(isUnchanged(skillText())).toBe(true);
   expect(isUnchanged(skillText().replace("Clarify", "Guess"))).toBe(false);
   expect(isUnchanged("My own skill")).toBe(false);
+});
+
+test("the instructions show requirements that Patina accepts, and name every check", () => {
+  const example = /```yaml\n([\s\S]*?)```/.exec(skillText())?.[1] ?? "";
+
+  expect(requirementsFrom(example, "example")?.list.length).toBe(6);
+  for (const name of Object.keys(checks)) expect(skillText()).toContain(`\`${name}\``);
 });
 
 test("says why Claude Code refused, and adds no instructions", async () => {
