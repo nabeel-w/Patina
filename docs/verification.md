@@ -1,6 +1,6 @@
 # Verification
 
-> **Status:** partly built. The [mass, size, single body, minimum wall and minimum gap](#level-1-geometry-and-printability) checks run with [`patina check`](#checking-a-part), and agents can run them over MCP with the `check` tool. The [overhang](#overhangs) and [trapped powder](#trapped-powder) checks are built as libraries that nothing calls yet. Agents can run the structural [formulas](#level-2-formulas) over MCP with `estimate`, as estimates that never pass a requirement. See [what works today](../README.md#what-works-today).
+> **Status:** partly built. The [mass, size, single body, minimum wall, minimum gap and through hole](#level-1-geometry-and-printability) checks run with [`patina check`](#checking-a-part), and agents can run them over MCP with the `check` tool. The [overhang](#overhangs) and [trapped powder](#trapped-powder) checks are built as libraries that nothing calls yet. Agents can run the structural [formulas](#level-2-formulas) over MCP with `estimate`, as estimates that never pass a requirement. See [what works today](../README.md#what-works-today).
 
 This is the part of Patina that has to be right. Every check runs as ordinary, tested code, and every result says how it was obtained.
 
@@ -24,7 +24,7 @@ Simulated checks run at two voxel sizes. If the results differ by more than 10%,
 - **`patina save` keeps each result** in the version's `results.json`, with its values, method and voxel size, and [whether the version passed](#passing-a-version).
 - **The time and memory limits cover the checks too.** If the build runs out of either, there are no results.
 
-**A pass covers only what was checked.** No check notices whether a part still has its screw holes. So `requirements.yaml` can list such needs under `not_covered`. Every check repeats that list and asks you to look for yourself. It never changes a result. A check for holes is proposed in [#145](https://github.com/nabeel-w/Patina/issues/145).
+**A pass covers only what was checked.** The [through hole check](#through-holes) notices a lost screw hole, but not one in the wrong place, and only if a requirement asks for it. So `requirements.yaml` can list such needs under `not_covered`. Every check repeats that list and asks you to look for yourself. It never changes a result.
 
 #### When the voxels are too large
 
@@ -61,6 +61,7 @@ Reading a version refuses one whose verdict says it passed when its own results 
 | Single body (built) | Count disconnected pieces |
 | Minimum wall (built) | [Distance straight through the solid](#minimum-wall-and-gap) to the opposite face |
 | Minimum gap or channel (built) | The same through the empty space |
+| Through holes (built) | [Circles fitted to the wall](#through-holes) of each hole, followed from end to end |
 | Overhang (built) | [Angle between each underside and the build plate](#overhangs) |
 | Trapped powder (built) | [Surfaces that face inwards](#trapped-powder), which enclose a sealed space |
 
@@ -169,6 +170,61 @@ On an Apple Silicon Mac with 10 cores, one `patina save` with the single body, w
 | Example bracket, limits of 1 mm | 1 to 2 s | 2 s |
 | 100 mm lattice, limits of 1 mm | 4 s | 14 s |
 | 100 mm lattice, limits of 2.5 mm | 7 s | 28 s |
+
+### Through holes
+
+**Built**, as `through_holes`. It checks that a part has at least a number of round holes that go right through, each within a range of diameters that you give:
+
+```yaml
+- { check: through_holes, count: 4, min: 3.9, max: 4.3, unit: mm }
+```
+
+From every triangle of the surface, Patina goes straight out through the empty space to the opposite face. In a round hole, the points halfway all lie on its axis. From there it fits circles to the wall, slice by slice, until the wall ends or is no longer round. Then it checks that a pin of nearly the same width could go on past both ends, for as far as the hole is wide.
+
+| Result | When |
+| --- | --- |
+| Pass | At least that many holes certainly count |
+| Fail | There are too few, even if every doubtful hole counted |
+| Inconclusive | It depends on doubtful holes, a wall is so thin that it could hide a hole, or fewer than 8 voxels fit across the smallest diameter |
+
+A hole certainly counts only if all of these are true. Otherwise it is doubtful, or doesn't count at all:
+
+- **Its diameter is within the range** by at least 0.15 voxels, plus twice as much as its wall is off a circle. In our trials the error was 0.12 voxels at most in walls of at least 6 voxels.
+- **It is round** for at least 240° of the way, and within 0.9% of its diameter. A teardrop with sides of up to 63° counts, because the [overhang check](#overhangs) recommends that shape for sideways holes. A hexagon or an octagon is doubtful, and a slot is doubtful or doesn't count.
+- **It is straight** for at least 85% of its length, and at least 8 voxels long. It isn't where it is wider than at its narrowest, or bent. A straight pin 0.75 voxels thinner all round must also fit through, which finds a rib or a pin across the hole. The openings in many lattices are round too, but widen towards both ends. We measured 40,853 openings in 10 kinds of lattice. Of those round enough and at least 8 voxels long, none was straight for more than 67%. Shorter ones can look just like a drilled hole.
+- **It is open at both ends,** and doesn't lie in a sealed space. A blind hole doesn't count.
+- **No other hole on the same line has been counted.** A hole drilled through both sides of a tube may be meant as one or as two.
+
+We tried it on random plates that were not used to choose these numbers, with voxels of 0.15 to 0.5 mm, most of them turned at random. Most had other holes that were right.
+
+| | Pass | Fail | Inconclusive |
+| --- | --- | --- | --- |
+| 360 with a hole that is missing, blind or narrower lower down | 0 | 353 | 7 |
+| 240 with a hole clearly too small or too large | 0 | 234 | 6 |
+| 400 with a hole up to 0.3 voxels outside the range | 0 | 88 | 312 |
+| 240 with a rod or an open notch instead | 0 | 237 | 3 |
+| 240 with a hexagon or an octagon | 0 | 0 | 240 |
+| 540 with a slot, an oval or a hole with a flat, too wide or too narrow one way | 0 | 292 | 248 |
+| 240 with a slit along the hole, or a taper that leaves the range | 0 | 65 | 175 |
+| 200 with a skin 1.3 to 3 voxels thick across the hole | 0 | 200 | 0 |
+| 300 with a rib across, a bend or a short neck | 0 | 123 | 177 |
+| 120 tubes where two holes on one line would have to count as two | 0 | 0 | 120 |
+| 360 with the right holes: plain, teardrop or countersunk | 270 | 0 | 90 |
+| 300 with holes that cross, lie near an edge or have rounded rims | 285 | 0 | 15 |
+| 120 with a range that leaves up to 0.2 voxels on each side | 11 | 0 | 109 |
+| 220 with walls 1.5 to 6 voxels thick, or a round tube wall | 5 | 0 | 215 |
+| 100 with a slight taper that stays within the range | 0 | 0 | 100 |
+
+On a 100 mm gyroid with 0.25 mm voxels, which has no such holes, the search took up to 18 s on an Apple Silicon Mac. It took 10 s at 0.5 mm.
+
+**What it doesn't cover**
+
+- **Where the holes are.** The result lists the position of each, so compare them with your drawing. Four holes in the wrong place pass.
+- **Blind holes, threads, slots and square holes.** They aren't counted. List them under `not_covered`.
+- **Tapered holes.** They are doubtful, even when both ends are within the range. A countersink above a straight hole is fine.
+- **Holes nearly as wide as the tube they go into.** They are doubtful, because no part of the wall goes all the way round. If less than about 200° of it is left anywhere, the hole can be reported as missing.
+- **Holes in thin walls.** They are doubtful with less than 8 voxels of wall. With less than 3, some weren't found at all, so nothing is reported as missing while a wall under 4 voxels is large enough to hide a hole. Smaller voxels help. A 2 mm plate needs about 0.2 mm voxels, and `patina check` [tries that by itself](#when-the-voxels-are-too-large).
+- **Whether a screw head or a tool fits.** It looks only as far past each end as the hole is wide.
 
 ### Overhangs
 

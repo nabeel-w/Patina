@@ -9,7 +9,7 @@ namespace Patina.Protocol;
 
 public static class ProtocolVersion
 {
-    public const int Current = 5;
+    public const int Current = 6;
 }
 
 public static class Methods
@@ -98,6 +98,10 @@ public sealed record Requirement
 {
     [JsonPropertyName("check")]
     public required string Check { get; init; }
+
+    [JsonPropertyName("count")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Count { get; init; }
 
     [JsonPropertyName("min")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

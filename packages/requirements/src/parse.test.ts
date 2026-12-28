@@ -241,6 +241,39 @@ describe("errors point to the line and suggest a fix", () => {
     );
   });
 
+  const holes = (...lines: string[]) =>
+    `requirements:\n${lines.map((it) => `  - { check: through_holes, ${it}, unit: mm }\n`).join("")}`;
+
+  test("holes say how many and which sizes", () => {
+    const value = parsed(holes("count: 4, min: 3.9, max: 4.3", "count: 2, min: 4.3, max: 6"));
+    expect(value.requirements.map((it) => [it.count, it.min?.working, it.max?.working])).toEqual([
+      [4, 3.9, 4.3],
+      [2, 4.3, 6],
+    ]);
+  });
+
+  test("a hole that could be counted twice", () => {
+    const error = only(holes("count: 4, min: 3.9, max: 4.3", "count: 2, min: 4.2, max: 5"));
+    expect(error.problem).toBe('This "through_holes" overlaps the one on line 2, so one could be counted twice.');
+    expect(error.line).toBe(3);
+  });
+
+  test("holes without a usable count or sizes", () => {
+    expect(only(holes("min: 3.9, max: 4.3")).problem).toBe('The "through_holes" check doesn\'t say how many.');
+    for (const count of ["0", "-1", "2.5", "100000"])
+      expect(only(holes(`count: ${count}, min: 3.9, max: 4.3`)).problem).toBe(`The count can't be ${count}.`);
+    expect(only(holes("count: 4, min: 3.9")).problem).toContain('"max" is missing');
+    expect(only(holes("count: 4, max: 3.9")).problem).toContain('"min" is missing');
+    expect(only(holes("count: 4, min: 4, max: 4")).problem).toContain("are the same");
+    expect(only(holes("count: 4, min: 5, max: 4")).problem).toContain("larger than the maximum");
+    expect(only(holes("count: 4, min: 0, max: 4")).problem).toContain("can't");
+  });
+
+  test("a count where nothing is counted", () => {
+    const error = only("requirements:\n  - { check: mass, count: 2, max: 1, unit: kg }\n");
+    expect(error.problem).toBe('The "mass" check doesn\'t count anything.');
+  });
+
   test("a misspelt key", () => {
     const error = only("requirements:\n  - { check: mass, mx: 1, unit: kg }\n");
     expect(error.fix).toBe('Did you mean "max"?');

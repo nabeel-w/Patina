@@ -14,9 +14,9 @@ export function requirementsFrom(text: string, path: string): Requirements | und
     });
   }
   const { material, requirements } = parsed.value;
-  const list = requirements.map(({ check, min, max, load, region }): Requirement => {
+  const list = requirements.map(({ check, count, min, max, load, region }): Requirement => {
     const limit = (it: typeof min) => (it ? [it.working].flat() : undefined);
-    return { check, min: limit(min), max: limit(max), load, region };
+    return { check, count, min: limit(min), max: limit(max), load, region };
   });
   return { material, list };
 }
@@ -30,7 +30,7 @@ export function notCoveredBy(text: string): string[] | undefined {
 /** For the terminal. It is about the part, not a result, so it never says that something passed or failed. */
 export function describeNotCovered(needs: string[] | undefined): string {
   if (!needs)
-    return 'requirements.yaml doesn\'t say what no check covers, such as screw holes. Look at the part yourself, and list them under "not_covered".';
+    return 'requirements.yaml doesn\'t say what no check covers, such as where the holes are. Look at the part yourself, and list them under "not_covered".';
   if (!needs.length) return "";
   return ["No check covers these, so look at the part yourself:", ...needs.map((need) => `  - ${need}`)].join("\n");
 }
@@ -79,14 +79,17 @@ export const LABELS: Record<Outcome, string> = {
 const plain = (value: number) => Number(value.toPrecision(6)).toString();
 
 /** What a requirement asks for, without its name. Empty for a check without a limit, such as single_body. */
-export function describeLimit({ check, min, max, load, region }: Requirement): string {
+export function describeLimit({ check, count, min, max, load, region }: Requirement): string {
   const dimension = checks[check]?.dimension;
   const grams = dimension === "mass";
   const unit = grams ? "g" : dimension ? workingUnits[dimension] : "";
   const limit = (word: string, values: number[] | undefined) =>
     values && `${word} ${values.map((it) => plain(grams ? it * 1000 : it)).join(" × ")}${unit && ` ${unit}`}`;
-  const parts = [limit("at least", min), limit("at most", max), load && `under "${load}"`, region && `in ${region}`];
-  return parts.filter(Boolean).join(", ");
+  const limits =
+    count === undefined
+      ? [limit("at least", min), limit("at most", max)]
+      : [`at least ${count}`, `${limit("from", min)} ${limit("to", max)}`];
+  return [...limits, load && `under "${load}"`, region && `in ${region}`].filter(Boolean).join(", ");
 }
 
 const describeRequirement = (it: Requirement) => [it.check, describeLimit(it)].filter(Boolean).join(": ");
@@ -98,18 +101,19 @@ export function describeValues({ values, unit }: RequirementResult): string {
   return [text, text && (grams ? "g" : unit)].filter(Boolean).join(" ");
 }
 
-const count = (results: RequirementResult[], outcome: Outcome) => results.filter((it) => it.outcome === outcome).length;
+const countOf = (results: RequirementResult[], outcome: Outcome) =>
+  results.filter((it) => it.outcome === outcome).length;
 
 /** One line that never says more than the results do. */
 export function summarise(results: RequirementResult[]): string {
   const total = results.length;
   if (!total) return "There are no requirements, so nothing was checked.";
-  const passed = count(results, "pass");
+  const passed = countOf(results, "pass");
   if (passed === total) return total === 1 ? "The only requirement passed." : `All ${total} requirements passed.`;
   const rest = [
-    [count(results, "fail"), "failed"],
-    [count(results, "inconclusive"), "inconclusive"],
-    [count(results, "not_checked"), "not checked"],
+    [countOf(results, "fail"), "failed"],
+    [countOf(results, "inconclusive"), "inconclusive"],
+    [countOf(results, "not_checked"), "not checked"],
   ] as const;
   const others = rest.filter(([number]) => number).map(([number, what]) => `${number} ${what}`);
   return `${passed} of ${total} requirements passed: ${others.join(", ")}.`;

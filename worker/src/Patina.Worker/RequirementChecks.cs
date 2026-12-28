@@ -14,7 +14,7 @@ namespace Patina.Worker;
 internal static class RequirementChecks
 {
     /// <summary>How many numbers each limit of a check has. Zero means that the check doesn't use that limit.</summary>
-    private sealed record Limits(int Min, int Max, bool Either = false);
+    private sealed record Limits(int Min, int Max, bool Either = false, bool Counted = false);
 
     private static readonly Dictionary<string, Limits> Built = new()
     {
@@ -23,6 +23,7 @@ internal static class RequirementChecks
         ["single_body"] = new(0, 0),
         ["min_wall"] = new(1, 0),
         ["min_gap"] = new(1, 0),
+        ["through_holes"] = new(1, 1, Counted: true),
     };
 
     /// <summary>
@@ -47,7 +48,8 @@ internal static class RequirementChecks
         bool Matches(IReadOnlyList<double>? given, int count) =>
             given is null ? count == 0 || limits.Either : given.Count == count && given.All(value => float.IsFinite((float)value) && (float)value > 0); // Sizes are compared in single precision.
         return it.Load is null && Matches(it.Min, limits.Min) && Matches(it.Max, limits.Max)
-            && !(limits.Either && it.Min is null && it.Max is null);
+            && !(limits.Either && it.Min is null && it.Max is null)
+            && (limits.Counted ? it.Count >= 1 && (float)it.Min![0] < (float)it.Max![0] : it.Count is null);
     }
 
     /// <summary>One result for each requirement, in the same order.</summary>
@@ -126,6 +128,11 @@ internal static class RequirementChecks
             "single_body" => PartChecks.SingleBody(pieces, voxel),
             "min_wall" => PartChecks.MinWall(limit => Places(part.FindThinWalls(limit)), voxel, it.Min![0]),
             "min_gap" => PartChecks.MinGap(limit => Places(part.FindNarrowGaps(limit)), voxel, it.Min![0]),
+            "through_holes" => HoleChecks.ThroughHoles(
+                (from, to) => [.. part.FindRoundHoles(from, to).Select(hole => new Checks.RoundHole(
+                    hole.NarrowestMm, hole.WidestMm, hole.CentreMm, hole.Axis, hole.LengthMm, hole.StraightShare, hole.RoundDegrees, hole.OffRound,
+                    hole.ClearMm, hole.IsOpenAtSide, hole.IsSealed))],
+                limit => Places(part.FindThinWalls(limit)), voxel, it.Count!.Value, it.Min![0], it.Max![0]),
             _ => throw new InvalidOperationException($"{it.Check} is listed as built, but nothing runs it."),
         };
     }

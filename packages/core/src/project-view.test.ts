@@ -102,6 +102,20 @@ test("the latest check shows each value beside its limit, and what its voxel siz
   expect(notes(await readProject(folder))).not.toContain("or finer to pass");
 });
 
+test("a number of holes is shown beside the number and size that are needed", async () => {
+  await approve(
+    "requirements:\n  - { check: through_holes, count: 4, min: 3.9, max: 4.3, unit: mm }\nnot_covered: []\n",
+  );
+  await new ProjectVersions(folder).check({ voxelSizeMm: 0.25 }, async (params) => {
+    const built = await build()(params);
+    const checks = built.result.checks.map((it) => ({ ...it, values: [4], unit: "" }));
+    return { ...built, result: { ...built.result, checks } };
+  });
+  expect((await readProject(folder)).requirements).toEqual([
+    { mark: "pass", label: "✓ Pass", text: "through_holes: 4, at least 4, from 3.9 mm to 4.3 mm" },
+  ]);
+});
+
 test.each([
   ["the model", () => writeFile(at("model", "Part.cs"), "// another part\n")],
   ["the parameter values", () => writeFile(at("params.json"), '{ "Plate": 6 }')],
