@@ -378,7 +378,9 @@ const CLOSED: &str = "That panel has closed. Open it again.";
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use std::sync::mpsc;
+    #[cfg(unix)]
     use std::time::Duration;
 
     #[test]

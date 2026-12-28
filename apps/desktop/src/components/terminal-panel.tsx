@@ -64,6 +64,8 @@ export function TerminalPanel({
     if (!element) return;
     const { Terminal } = await import("@xterm/xterm");
     const { FitAddon } = await import("@xterm/addon-fit");
+    // The panel may have gone, or another step taken its place, while xterm.js loaded.
+    if (gone.current) return;
     const terminal = new Terminal({
       theme: TERMINAL_THEME,
       fontFamily: '"JetBrains Mono", ui-monospace, monospace',

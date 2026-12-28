@@ -312,9 +312,16 @@ test("the settings list subscriptions, then keys, then local models, and run eac
   expect((container.querySelector("#default-time") as HTMLInputElement).placeholder).toBe("120");
 
   // Each step runs Patina's own command in a terminal, where a key is typed: the page never holds one.
+  // xterm.js loads before each step starts, which can take a while, so each is waited for before the next.
+  const started = async (count: number) => {
+    for (let tries = 0; opened.length < count && tries < 400; tries++) await wait(10);
+  };
   await click(container, "Disconnect");
+  await started(1);
   await click(container, "Add a key");
+  await started(2);
   await click(container, "Sign in");
+  await started(3);
   expect(opened).toEqual(["claude-disconnect", "keys-set:openai", "chatgpt-sign-in"]);
   expect(container.querySelector('[role="alert"]')?.textContent).toBe("No terminal in this test.");
 
