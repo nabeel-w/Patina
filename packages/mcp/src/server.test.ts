@@ -7,6 +7,7 @@ import { Client } from "@modelcontextprotocol/client";
 import { type CallToolResult, InMemoryTransport } from "@modelcontextprotocol/server";
 import { checks, hashText, RequirementsStore } from "@patina/requirements";
 import { BLOCKS_GUIDE } from "./blocks-guide.ts";
+import { GUIDED_EXAMPLE } from "./guided.ts";
 import {
   type BuildRequest,
   type Built,
@@ -1546,5 +1547,18 @@ test("the guided mode offers blocks instead of C#, and the same rules", async ()
   const checked = await put("check");
   expect(core.checks).toHaveLength(1);
   expect(checked.text).not.toMatch(missing);
+  // Which size to change comes from the worker's numbers.
+  core.checkResult = async () => ({
+    ...CHECKED,
+    outcomes: ["fail"],
+    results: [{ requirement: { check: "mass", max: [0.04] }, outcome: "fail", values: [0.05], voxelSizeMm: 0.5 }],
+    openRegions: [{ name: "load", limits: "{ region: load }" }],
+    notCovered: undefined,
+  });
+  const failed = (await put("check")).text;
+  expect(failed).toContain("mass: about 25% less material");
+  // Neither is the model's task here.
+  expect(failed).not.toContain("propose");
+  expect((await put("put_bracket", GUIDED_EXAMPLE)).text).toContain("slope: rib");
   await guided.close();
 });

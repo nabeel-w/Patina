@@ -1020,6 +1020,28 @@ function simulatedAmong({ results = [] }: Checked): "none" | "some" | "all" {
   return !unsure.includes(true) ? "none" : unsure.includes(false) ? "some" : "all";
 }
 
+/** Which size to change for each failure, in the guided mode. Advice only: the results above say what is true. */
+function whatToChange(results: CheckResult[]): string[] {
+  const advice = results.flatMap(({ requirement, outcome, values }) => {
+    if (outcome !== "fail") return [];
+    const { check, max } = requirement;
+    const [value, limit] = [values[0], max?.[0]];
+    if (check === "mass" && value && limit !== undefined && value > limit) {
+      const less = Math.round((1 - limit / value) * 100) + 5;
+      return [`mass: about ${less}% less material. Make armWidth ${less}% smaller, or the pieces thinner.`];
+    }
+    if (["safety_factor", "max_stress", "deflection", "stiffness"].includes(check))
+      return [`${check}: make armThickness and armWidth larger, and wallThickness too.`];
+    if (check === "min_wall") return ["min_wall: make the thinnest piece thicker."];
+    if (check === "size") return ["size: make reach, width or height fit the limit exactly."];
+    if (check === "overhang_angle")
+      return ["overhang_angle: keep the slope, as wide as the arm. If it is under 45°, make reach smaller."];
+    if (check === "single_body") return ["single_body: move the loose piece so that it overlaps another by 1 mm."];
+    return [];
+  });
+  return advice.length ? ["What would help:", ...new Set(advice.map((it) => `- ${it}`))] : [];
+}
+
 function describeCheck(result: Checked, askedMm: number, command: string, guided = false): CallToolResult {
   const lines = [result.described, "", result.summary, ...result.notes];
   if (result.regions.length)
@@ -1035,18 +1057,19 @@ function describeCheck(result: Checked, askedMm: number, command: string, guided
     lines.push(
       `An earlier design did better, with a check at ${result.better.voxelSizeMm} mm voxels: ${result.better.summary} If this change didn't help, go back to that one with restore_best, and try something else.`,
     );
-  if (result.openRegions?.length) {
+  // A small model takes the next two as its task, and forgets the part. The user sees both in Patina anyway.
+  if (result.openRegions?.length && !guided) {
     lines.push(
       'The requirements let a model shrink or move these regions, although they carry a load, a support or heat. The results count, but never change one to get a better result. If they are where the user wants them, propose these lines under "regions" with propose_requirements, and tell the user why:',
       ...result.openRegions.map(({ name, limits }) => `- ${limits ?? `${name}, whose area couldn't be measured yet`}`),
     );
   }
   lines.push(`This is about the part built with ${result.voxelSizeMm} mm voxels, and no other.`);
-  if (!result.notCovered)
+  if (!result.notCovered && !guided)
     lines.push(
       'The approved requirements don\'t say what no check covers, such as where the holes are. Tell the user, and propose adding "not_covered" with propose_requirements.',
     );
-  else if (result.notCovered.length)
+  else if (result.notCovered?.length)
     lines.push(
       "",
       guided
@@ -1081,6 +1104,7 @@ function describeCheck(result: Checked, askedMm: number, command: string, guided
     );
   else if (has("fail"))
     lines.push(
+      ...(guided ? whatToChange(result.results ?? []) : []),
       `Next: ${guided ? "put the pieces that must change again, with new sizes," : "change the model or parameters"} to fix what failed, using the numbers above, then check again.${unchecked}`,
     );
   else if (unsure) lines.push(`${nextWhenInconclusive(result.stopped, askedMm, simulatedAmong(result))}${unchecked}`);
