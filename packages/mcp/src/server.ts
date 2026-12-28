@@ -122,6 +122,8 @@ export type CheckResult = {
   outcome: "pass" | "fail" | "inconclusive" | "not_checked";
   values: number[];
   voxelSizeMm: number;
+  /** Set if smaller voxels could settle it. */
+  finerVoxelSizeMm?: number | undefined;
   /** What about the design leaves a simulated result open. Missing if Patina couldn't tell. */
   because?: "close" | "bends" | undefined;
 };
@@ -1032,23 +1034,46 @@ function clearOf(limitMm: number, voxelSizeMm: number): number {
   return Math.ceil(Number(((limitMm + room) * 10).toFixed(6))) / 10;
 }
 
+/** With fewer voxels across the limit, thin places can be missed. LeastVoxelsAcross in PartChecks.cs, which a test compares. */
+export const LEAST_VOXELS_ACROSS = 3;
+
+/**
+ * Whether a wall or a gap is so close to its limit that it has to change. Only with fine voxels, because larger ones can
+ * read a good wall as too thin. With enough voxels across the limit, the worker asks for finer ones only for a real
+ * wall or gap, never for a sharp edge, which more thickness doesn't settle.
+ */
+function isTooCloseToLimit({ requirement, outcome, values, voxelSizeMm, finerVoxelSizeMm }: CheckResult): boolean {
+  if (requirement.check !== "min_wall" && requirement.check !== "min_gap") return false;
+  const [width, least] = [values[0], requirement.min?.[0]];
+  return (
+    outcome === "inconclusive" &&
+    width !== undefined &&
+    least !== undefined &&
+    finerVoxelSizeMm !== undefined &&
+    voxelSizeMm <= FINE_VOXEL_MM &&
+    least >= LEAST_VOXELS_ACROSS * voxelSizeMm &&
+    width >= least - WIDTH_ERROR_VOXELS * voxelSizeMm
+  );
+}
+
 /**
  * Which size to change, in the guided mode: for each failure, and for a wall or a gap that is too close to its limit to
  * be sure about. Advice only: the results above say what is true.
  */
 function whatToChange(results: CheckResult[]): string[] {
-  const advice = results.flatMap(({ requirement, outcome, values, voxelSizeMm }) => {
+  const advice = results.flatMap((result) => {
+    const { requirement, outcome, values, voxelSizeMm } = result;
     const { check, max } = requirement;
     if (check === "min_wall" || check === "min_gap") {
-      const [width, least] = [values[0], requirement.min?.[0]];
-      if (width === undefined || least === undefined) return [];
-      // Anything narrower that is inconclusive is a sharp edge, which more thickness doesn't settle.
-      const close = outcome === "inconclusive" && width >= least - WIDTH_ERROR_VOXELS * voxelSizeMm;
-      if (outcome !== "fail" && !close) return [];
+      const least = requirement.min?.[0];
+      const close = isTooCloseToLimit(result);
+      if (least === undefined || (outcome !== "fail" && !close)) return [];
       const enough = clearOf(least, voxelSizeMm);
-      const why = close ? `exactly ${least} mm is too close to the limit to confirm, with any voxels. ` : "";
+      const why = close ? `a size of exactly ${least} mm can't be confirmed, even with smaller voxels. ` : "";
       return check === "min_wall"
-        ? [`min_wall: ${why}Make wallThickness, armThickness and every other thickness at least ${enough} mm.`]
+        ? [
+            `min_wall: ${why}Make wallThickness, armThickness and every other thickness at least ${enough} mm. If the thin place is beside a hole, move the hole or make it smaller, so that ${enough} mm is left.`,
+          ]
         : [`min_gap: ${why}Make that gap or hole at least ${enough} mm wide.`];
     }
     if (outcome !== "fail") return [];
@@ -1120,6 +1145,9 @@ function describeCheck(result: Checked, askedMm: number, command: string, guided
   // Patina's own rule, decided by code when a version is saved: only a check this fine can pass one.
   const fine = result.voxelSizeMm <= FINE_VOXEL_MM;
   const advice = guided ? whatToChange(result.results ?? []) : [];
+  const othersOpen = result.results?.some(
+    (it) => it.outcome === "inconclusive" && !isNeverDecided(it.requirement.check) && !isTooCloseToLimit(it),
+  );
   if (passed && !fine)
     lines.push(
       `This can't pass a version: only a check at ${FINE_VOXEL_MM} mm voxels or finer can.`,
@@ -1137,7 +1165,7 @@ function describeCheck(result: Checked, askedMm: number, command: string, guided
   else if (advice.length)
     lines.push(
       ...advice,
-      `Next: put those pieces again with these sizes, then check again. Smaller voxels won't settle it.${unchecked}`,
+      `Next: put those pieces again with these sizes, then check again.${othersOpen ? ` For the other inconclusive results, do what their explanations say.${simulatedAmong(result) === "none" ? "" : ` ${SIMULATED}`}` : ""}${unchecked}`,
     );
   else if (unsure) lines.push(`${nextWhenInconclusive(result.stopped, askedMm, simulatedAmong(result))}${unchecked}`);
   else if (unconfirmed)
