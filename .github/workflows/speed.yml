@@ -1,0 +1,40 @@
+name: Solver speed
+
+# Measures the solvers on every system, for the tables in docs/simulation.md. It decides nothing, so it runs only when someone
+# starts it, and never on a pull request.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: speed-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    name: Measure on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .tools
+          key: tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('global.json', 'rust-toolchain.toml', '**/packages.lock.json', '**/Cargo.lock') }}
+      - run: bun run setup
+      - name: Measure
+        shell: bash
+        run: |
+          bun scripts/tools.ts dotnet run --project worker/tools/Patina.SolverSpeed -c Release | tee speed.txt
+          cat speed.txt >> "$GITHUB_STEP_SUMMARY"
