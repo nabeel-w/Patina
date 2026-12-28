@@ -38,7 +38,9 @@ const name = word.describe("Your own name for the piece. The same name again rep
 /** Each block: what the model gives, what it is for, and the C# it becomes. */
 export const BLOCKS = {
   plate: {
-    about: "A box, such as a wall plate, a shelf or an arm. With region, give face too.",
+    about:
+      "A box between two opposite corners, such as a wall plate, a shelf or an arm. Its size in x, y and z is to minus " +
+      "from, and one of the three should be thin. With region, give face too.",
     input: z.strictObject({ name, ...box, cornerRadius: z.number().min(0).max(1_000).optional(), region, face }),
   },
   post: {
@@ -277,6 +279,11 @@ export async function putPiece(project: string, piece: Piece): Promise<Piece[]> 
   const { pieces, text } = await readPieces(project);
   const at = pieces.findIndex((it) => it.name === piece.name);
   const next = at < 0 ? [...pieces, piece] : pieces.with(at, piece);
+  // A small model can otherwise go round and round, thinking that it changed something.
+  if (text !== undefined && codeFor(next) === text)
+    throw new ToolError(
+      `Nothing changed: "${piece.name}" already has exactly these sizes.\nNext: change a number, or change another piece.`,
+    );
   if (next.length > MOST_PIECES)
     throw new ToolError(`Nothing was changed. A part can have at most ${MOST_PIECES} pieces.`);
   await writePieces(project, next, text);
@@ -298,6 +305,7 @@ export async function removePiece(project: string, name: string): Promise<Piece[
   return next;
 }
 
+const tidy = (value: number) => Number(value.toFixed(2));
 const show = (value: unknown): string => (Array.isArray(value) ? `[${value.join(", ")}]` : String(value));
 
 /**
@@ -307,20 +315,23 @@ const show = (value: unknown): string => (Array.isArray(value) ? `[${value.join(
 export function describePieces(pieces: Piece[], needed: string[]): string[] {
   if (!pieces.length) return ["The part has no pieces yet."];
   const lines = ["The part's pieces, in mm:"];
-  for (const { block, name, ...rest } of pieces)
-    lines.push(
-      `- ${name}: ${block}, ${Object.entries(rest)
-        .filter(([, value]) => value !== undefined)
-        .map(([key, value]) => `${key} ${show(value)}`)
-        .join(", ")}`,
-    );
+  for (const piece of pieces) {
+    const { block, name, ...rest } = piece;
+    const given = Object.entries(rest)
+      .filter(([, value]) => value !== undefined)
+      .map(([key, value]) => `${key} ${show(value)}`);
+    // The size of a box is easier to judge than its corners.
+    const { min, max } = extentOf(piece);
+    const size = "from" in piece ? [`size ${max.map((it, axis) => tidy(it - (min[axis] as number))).join(" × ")}`] : [];
+    lines.push(`- ${name}: ${[block, ...size, ...given].join(", ")}`);
+  }
   const solids = pieces.filter(isSolid);
   const boxes = solids.map(extentOf);
   const span = [0, 1, 2].map(
     (axis) =>
       Math.max(...boxes.map((it) => it.max[axis] as number)) - Math.min(...boxes.map((it) => it.min[axis] as number)),
   );
-  lines.push(`Its size is about ${span.map((it) => Number(it.toFixed(2))).join(" × ")} mm.`);
+  lines.push(`Its size is about ${span.map(tidy).join(" × ")} mm.`);
 
   const hints: string[] = [];
   // Which solids can be reached from the first, through boxes that overlap. A post and a rib reach 1 mm further by themselves.
@@ -346,6 +357,23 @@ export function describePieces(pieces: Piece[], needed: string[]): string[] {
     hints.push(
       `${loose.join(", ")} doesn't overlap the rest, so it would be a loose piece. Make it reach 1 mm into its neighbour.`,
     );
+  // Only boxes, because a rib or a post doesn't fill its own.
+  const contains = (outer: Box, inner: Box) =>
+    outer.min.every(
+      (it, axis) => it <= (inner.min[axis] as number) && (inner.max[axis] as number) <= (outer.max[axis] as number),
+    );
+  solids.forEach((piece, index) => {
+    const around = solids.findIndex(
+      (it, other) => it.block === "plate" && other !== index && contains(boxes[other] as Box, boxes[index] as Box),
+    );
+    if (
+      around >= 0 &&
+      !(piece.block === "plate" && around > index && contains(boxes[index] as Box, boxes[around] as Box))
+    )
+      hints.push(
+        `${piece.name} is completely inside ${solids[around]?.name}, so it adds nothing. Make one of them smaller, or move it.`,
+      );
+  });
   for (const piece of pieces.filter((it) => !isSolid(it)))
     if (!boxes.some((it) => overlap(it, extentOf(piece), 0.01)))
       hints.push(`${piece.name} doesn't touch any solid piece, so it removes nothing. Move it.`);
@@ -359,9 +387,32 @@ export function describePieces(pieces: Piece[], needed: string[]): string[] {
   return lines;
 }
 
-export const GUIDED_INSTRUCTIONS =
-  "Patina designs parts from building blocks. x, y and z are in mm, and z is up. Start with read_project. If there are no " +
-  "approved requirements, call requirements_format, then propose_requirements. Then put the pieces: solid ones first " +
-  "(put_plate, put_post, put_rib, put_lattice, put_gyroid), which must overlap by 1 mm to join, then put_cut and put_hole. Give each surface that requirements.yaml " +
-  "names its region. Then call check, read the numbers, put the pieces that must change again with new sizes, and check again. " +
-  "Requirements change only when the user approves a proposal, and only Patina's checks can pass a design.";
+/** The worked example is a part of its own, so its sizes aren't those of any problem in the benchmark. A test builds it. */
+export const GUIDED_EXAMPLE: Piece[] = [
+  { block: "plate", name: "wall", from: [0, 0, 0], to: [4, 50, 80] },
+  { block: "plate", name: "arm", from: [3, 0, 76], to: [44, 50, 80], region: "load", face: "+z" },
+  {
+    block: "rib",
+    name: "stiffener",
+    at: [4, 25, 76],
+    first: "+x",
+    firstLength: 40,
+    second: "-z",
+    secondLength: 40,
+    thickness: 50,
+  },
+  { block: "hole", name: "low_screw", at: [0, 25, 10], along: "+x", diameter: 5, length: 4, region: "screws" },
+];
+
+const exampleLines = GUIDED_EXAMPLE.map(({ block, ...given }) => `put_${block} ${JSON.stringify(given)}`).join("\n");
+
+export const GUIDED_INSTRUCTIONS = `Patina designs parts from building blocks. x, y and z are in mm, and z is up. Start with read_project. If there are no approved requirements, call requirements_format, then propose_requirements. Then put the pieces: solid ones first, then cuts and holes. Then call check, read the numbers, put the pieces that must change again with new sizes, and check again. Requirements change only when the user approves a proposal, and only Patina's checks can pass a design.
+
+An example: a bracket on a wall. The wall is at x = 0, and the part reaches out along x, 44 mm. Its sizes belong to another part, not to this one:
+${exampleLines}
+
+What it shows:
+- Every plate is thin in one direction: the wall plate is 4 mm in x, the arm 4 mm in z. A plate that is thick in every direction is a heavy block.
+- Pieces overlap by 1 mm to join: the arm starts at x = 3, inside the wall plate.
+- The holes go through the thin side of the wall plate, along x, and carry the region that is held.
+- The rib is as wide as the arm, so that nothing hangs in the air when it is printed. That matters only if there is an overhang limit. Otherwise a thin rib is lighter.`;

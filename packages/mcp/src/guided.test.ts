@@ -6,6 +6,7 @@ import {
   codeFor,
   describePieces,
   extentOf,
+  GUIDED_EXAMPLE,
   type Piece,
   piecesIn,
   putPiece,
@@ -118,4 +119,20 @@ test("the list says what to correct before a build", () => {
   expect(bad).toContain("shelf doesn't overlap the rest");
   expect(bad).toContain("screw doesn't touch any solid piece");
   expect(bad).toContain("the region load_face");
+});
+
+test("a step that changes nothing, or adds nothing, is said so", async () => {
+  const project = await newProject();
+  await putPiece(project, wall);
+  expect(putPiece(project, { ...wall })).rejects.toThrow("Nothing changed");
+  const block: Piece = { block: "plate", name: "block", from: [0, 0, 0], to: [60, 30, 60] };
+  expect(describePieces([block, wall], []).join("\n")).toContain("wall is completely inside block");
+  // Two that are the same are named once.
+  const same = describePieces([block, { ...block, name: "again" }], []).join("\n");
+  expect(same.match(/completely inside/g)).toHaveLength(1);
+  expect(same).toContain("- block: plate, size 60 × 30 × 60");
+});
+
+test("the example has nothing to correct", () => {
+  expect(describePieces(GUIDED_EXAMPLE, ["load", "screws"]).join("\n")).not.toContain("To correct first");
 });

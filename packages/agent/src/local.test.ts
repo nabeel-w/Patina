@@ -81,6 +81,14 @@ test("asks the server with the system prompt, the messages and the tools, and re
   expect(JSON.stringify(sent?.tools)).toContain('"name":"build"');
 });
 
+test("asks the model to think less only when told to", async () => {
+  const request = { system: "", messages: [{ role: "user" as const, text: "Hello" }], tools: [], signal: live() };
+  await model().generate(request);
+  await localModel({ model: "qwen3", baseURL: `${server.url.origin}/v1`, thinking: "none" }).generate(request);
+  expect(received.map((it) => "reasoning_effort" in it)).toEqual([false, true]);
+  expect(received[1]).toMatchObject({ reasoning_effort: "none" });
+});
+
 test("sends tool results back with the call they answer, and says that images weren't sent", async () => {
   const history: Message[] = [
     { role: "user", text: "Go" },

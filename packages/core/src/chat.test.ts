@@ -137,6 +137,15 @@ describe("patina chat", () => {
       plain: true,
       colours: "16",
     });
+    expect(parseChat(["--model", "qwen3"])).toMatchObject({ guided: false, thinking: undefined });
+    expect(parseChat(["--model", "qwen3", "--guided", "--thinking", "low"])).toMatchObject({
+      guided: true,
+      thinking: "low",
+    });
+    expect(() => parseChat(["--model", "qwen3", "--thinking", "lots"])).toThrow("none, low, medium, high");
+    expect(() => parseChat(["--provider", "openai", "--model", "gpt-6.2-sol", "--thinking", "low"])).toThrow(
+      "only for a local model",
+    );
     expect(() => parseChat(["--model", "qwen3", "--colours", "blue"])).toThrow("full, 16 or none");
     expect(() => parseChat(["--sessions", "--model", "qwen3"])).toThrow("takes no --model or --resume");
     expect(() => parseChat(["--model", "qwen3", "--url", "http://me:key@models.example.com/v1"])).toThrow(

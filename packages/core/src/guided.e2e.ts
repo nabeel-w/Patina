@@ -1,10 +1,11 @@
 // The guided mode's pieces with the real core and worker, so that the C# it writes for each block really builds (#68).
 // Building needs the sandbox, so this runs only on macOS. It needs "bun run build" first. See "test" in scripts/dev.ts.
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Agent, type Model, type Reply, SessionStore } from "@patina/agent";
+import { GUIDED_EXAMPLE } from "@patina/mcp";
 import { hashText, RequirementsStore } from "@patina/requirements";
 import { projectCore } from "./mcp.ts";
 
@@ -18,11 +19,17 @@ const REQUIREMENTS = `requirements:
 not_covered: []
 `;
 
+/** A new project with these requirements, as the user would approve them in the desktop app. */
+async function newProject(name: string, requirements: string) {
+  const project = join(folder, name);
+  await mkdir(project);
+  await writeFile(join(project, "requirements.yaml"), requirements);
+  await new RequirementsStore(project).approveAsIs({ approvedBy: "user", shownTextHash: hashText(requirements) });
+  return project;
+}
+
 beforeAll(async () => {
   folder = await mkdtemp(join(tmpdir(), "patina-guided-e2e-"));
-  // As the user would approve it in the desktop app.
-  await writeFile(join(folder, "requirements.yaml"), REQUIREMENTS);
-  await new RequirementsStore(folder).approveAsIs({ approvedBy: "user", shownTextHash: hashText(REQUIREMENTS) });
 });
 
 afterAll(() => rm(folder, { recursive: true, force: true }));
@@ -55,31 +62,58 @@ const calls: [string, Record<string, unknown>][] = [
   ["check", { voxelSizeMm: 0.25 }],
 ];
 
+/** Runs these calls through the loop, as if a model had made them, and returns why it stopped and the last reply. */
+async function run(project: string, calls: [string, Record<string, unknown>][]) {
+  const usage = { inputTokens: 1, outputTokens: 1 };
+  const replies = calls.map(
+    ([name, input], index): Reply => ({ text: "", toolCalls: [{ id: `${index}`, name, input }], usage }),
+  );
+  const model: Model = {
+    name: "stand-in",
+    generate: async () => replies.shift() ?? { text: "Done.", toolCalls: [], usage },
+  };
+  const store = new SessionStore(project);
+  const agent = await Agent.start({ project, core: projectCore(project), model, store, guided: true });
+  try {
+    const stop = await agent.send("Make a part", new AbortController().signal);
+    const results = agent.messages.flatMap((it) => (it.role === "tool" ? [it] : []));
+    expect(results.filter((it) => it.isError).map((it) => it.text)).toEqual([]);
+    return { stop, last: results.at(-1)?.text ?? "" };
+  } finally {
+    await agent.close();
+    store.close();
+  }
+}
+
 test.if(process.platform === "darwin")(
   "a part made of every block builds, and the worker checks it",
   async () => {
-    const replies = calls.map(
-      ([name, input], index): Reply => ({
-        text: "",
-        toolCalls: [{ id: `${index}`, name, input }],
-        usage: { inputTokens: 1, outputTokens: 1 },
-      }),
-    );
-    const done: Reply = { text: "Done.", toolCalls: [], usage: { inputTokens: 1, outputTokens: 1 } };
-    const model: Model = { name: "stand-in", generate: async () => replies.shift() ?? done };
-    const store = new SessionStore(folder);
-    const agent = await Agent.start({ project: folder, core: projectCore(folder), model, store, guided: true });
-    try {
-      const stop = await agent.send("Make a part", new AbortController().signal);
-      const results = agent.messages.flatMap((it) => (it.role === "tool" ? [it] : []));
-      expect(results.filter((it) => it.isError).map((it) => it.text)).toEqual([]);
-      const last = results.at(-1)?.text ?? "";
-      for (const region of ["back", "slope", "seat", "top", "screws"]) expect(last).toContain(`- ${region}: `);
-      expect(stop).toMatchObject({ kind: "passed" });
-    } finally {
-      await agent.close();
-      store.close();
-    }
+    const { stop, last } = await run(await newProject("blocks", REQUIREMENTS), calls);
+    for (const region of ["back", "slope", "seat", "top", "screws"]) expect(last).toContain(`- ${region}: `);
+    expect(stop).toMatchObject({ kind: "passed" });
+  },
+  300_000,
+);
+
+test.if(process.platform === "darwin")(
+  "the example that a small model is shown builds, and prints without supports",
+  async () => {
+    const requirements = `requirements:
+  - { check: size, max: [44, 50, 80], unit: mm }
+  - { check: single_body }
+  - { check: overhang_angle, min: 45, unit: deg }
+  - { check: min_wall, min: 2, unit: mm }
+not_covered: []
+`;
+    const example = GUIDED_EXAMPLE.map(({ block, ...given }): [string, Record<string, unknown>] => [
+      `put_${block}`,
+      given,
+    ]);
+    const { stop, last } = await run(await newProject("example", requirements), [
+      ...example,
+      ["check", { voxelSizeMm: 0.25 }],
+    ]);
+    expect(stop, last).toMatchObject({ kind: "passed" });
   },
   300_000,
 );

@@ -14,7 +14,8 @@ export {
   USING_PLAN,
   WELCOME,
 } from "./chatgpt.ts";
-export { localModel, OLLAMA_URL, toModelMessages } from "./local.ts";
+export type { Thinking } from "./local.ts";
+export { localModel, OLLAMA_URL, THINKING, toModelMessages } from "./local.ts";
 export { Agent, type AgentEvent, type AgentOptions, DEFAULT_LIMITS, type Limits, type Stop } from "./loop.ts";
 export type { Image, Message, Model, Reply, Request, ToolCall, ToolSpec, Usage } from "./model.ts";
 export { costAt, dollars, knownModels, PRICES_READ_ON, type Price, priceOf } from "./prices.ts";
