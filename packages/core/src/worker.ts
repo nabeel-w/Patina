@@ -30,6 +30,19 @@ const root = join(import.meta.dir, "../../..");
  */
 export const isCompiled = import.meta.dir.startsWith("/$bunfs") || import.meta.dir.includes("~BUN");
 const windows = process.platform === "win32";
+
+/**
+ * What to type in a terminal to run Patina. The installers for macOS and Windows don't add it to the terminal's list of
+ * programs, so then it is the whole path.
+ */
+export function commandName(
+  program = isCompiled ? realpathSync(process.execPath) : undefined,
+  found = Bun.which("patina"),
+): string {
+  if (!program || (found && existsSync(found) && realpathSync(found) === program)) return "patina";
+  // PowerShell runs a quoted path only after "&".
+  return windows ? `& "${program}"` : `'${program.replaceAll("'", "'\\''")}'`;
+}
 const exe = (name: string) => (windows ? `${name}.exe` : name);
 
 /** Where the parts of Patina are. Only code can choose this, so that no setting can replace the sandbox launcher. */

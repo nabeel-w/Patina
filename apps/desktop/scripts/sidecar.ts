@@ -35,6 +35,8 @@ if (import.meta.main) {
       "--compile",
       "--minify",
       ...(values.release ? [] : ["--define", `PATINA_BUILT_FROM=${JSON.stringify(root)}`]),
+      // The terminal app's library asks for this one only on a Linux without glibc, which Patina doesn't support.
+      ...(process.platform === "linux" ? ["--external", `@opentui/core-linux-${process.arch}-musl`] : []),
       ...(values.version ? ["--define", `PATINA_VERSION=${JSON.stringify(values.version)}`] : []),
       ...(values.metafile ? [`--metafile=${values.metafile}`] : []),
       join(root, "packages", "core", "src", "cli.ts"),

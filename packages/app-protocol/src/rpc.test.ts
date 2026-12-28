@@ -11,7 +11,7 @@ const handlers = (changes: Partial<Handlers> = {}): Handlers => ({
   "project.unwatch": async () => ({}),
   "requirements.read": async () => ({ text: "", exists: false, approved: false }),
   "requirements.propose": async () => ({ ok: true }),
-  "review.list": async () => ({ steps: [], afterApproval: "" }),
+  "review.list": async () => ({ steps: [], afterApproval: "", approveWith: "patina review" }),
   "review.look": async () => ({ text: "", choices: [] }),
   "review.decide": async () => ({ message: "", failed: false, approved: false }),
   "version.detail": async () => ({ title: "", text: "" }),

@@ -4,7 +4,7 @@
 import { z } from "zod";
 
 /** Raise it whenever a message changes. The first message carries it, and a mismatch is refused. */
-export const APP_PROTOCOL_VERSION = 2;
+export const APP_PROTOCOL_VERSION = 3;
 
 /** Which colour a label gets. The label itself always says the same in words, with an icon. */
 export const Mark = z.enum(["pass", "fail", "doubt", "none"]);
@@ -57,6 +57,8 @@ export const ReviewList = z.union([
   z.object({
     steps: z.array(z.object({ id: z.number().int().nonnegative(), title: z.string() })),
     afterApproval: z.string(),
+    /** What to type in a terminal, in the project folder, to approve. Only the person can (decision 33). */
+    approveWith: z.string(),
   }),
   z.object({ problem: z.string() }),
 ]);

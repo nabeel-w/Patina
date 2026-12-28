@@ -69,11 +69,16 @@ await copy(launcher, exe("patina-sandbox"));
  * beside itself, which needs no administrator, unlike its installer.
  */
 if (windows) {
-  const finder = join(process.env["ProgramFiles(x86)"] ?? "", "Microsoft Visual Studio/Installer/vswhere.exe");
-  const pattern = "VC\\Redist\\MSVC\\*\\x64\\Microsoft.VC*.CRT\\msvcp140.dll";
-  const found = (await exists(finder))
-    ? (await Bun.$`${finder} -latest -products * -find ${pattern}`.nothrow().text()).trim().split(/\r?\n/).at(-1)
-    : "";
+  const places = [process.env.ProgramFiles, process.env["ProgramFiles(x86)"]].filter((it) => it !== undefined);
+  const pattern = new Bun.Glob("*/*/VC/Redist/MSVC/*/x64/Microsoft.VC*.CRT/msvcp140.dll");
+  const copies: string[] = [];
+  for (const place of places) {
+    const studio = join(place, "Microsoft Visual Studio");
+    if (await exists(studio)) copies.push(...(await Array.fromAsync(pattern.scan({ cwd: studio, absolute: true }))));
+  }
+  // The newest, because an older one can't stand in for it.
+  const versionOf = (path: string) => /MSVC[\\/]([\d.]+)/.exec(path)?.[1] ?? "";
+  const found = copies.sort((a, b) => versionOf(a).localeCompare(versionOf(b), "en", { numeric: true })).at(-1);
   if (found) {
     for (const file of ["msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"]) {
       await copyFile(join(dirname(found), file), join(folder, "worker", file));

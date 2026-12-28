@@ -121,7 +121,10 @@ export function ReviewPanel({ waiting, api, ready = true }: { waiting: number; a
               </Button>
             ))}
           </div>
-          <p className="text-xs text-ash">To approve it, run "patina review" in a terminal in the project folder.</p>
+          <p className="text-xs text-ash">
+            To approve it, run this in a terminal in the project folder:{" "}
+            <code className="font-mono break-all text-bone select-all">{list.approveWith}</code>
+          </p>
         </div>
       )}
     </Panel>

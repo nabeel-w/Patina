@@ -24,6 +24,7 @@ import { compareInApp, readProject, versionDetail, watchProject } from "./projec
 import { parseReview, reviewInApp } from "./review.ts";
 import { boundsOf, type Mesh } from "./stl.ts";
 import { approvalOf } from "./versions.ts";
+import { commandName } from "./worker.ts";
 
 /** Parts kept for the window to fetch: the latest, and room for two versions side by side and one more. */
 const KEPT_MESHES = 4;
@@ -112,7 +113,11 @@ export function handlersFor(project: string, notify: (line: string) => void, bui
         return { problem: found.problem ?? "The review can't start." };
       }
       review = found.steps;
-      return { steps: review.map((it, id) => ({ id, title: it.title })), afterApproval: found.afterApproval };
+      return {
+        steps: review.map((it, id) => ({ id, title: it.title })),
+        afterApproval: found.afterApproval,
+        approveWith: `${commandName()} review`,
+      };
     },
     // Never approval (decision 33). Anything with a shell can start "patina serve" and write to it, so an approval here
     // could come from an agent. It stays in "patina review", in a terminal.

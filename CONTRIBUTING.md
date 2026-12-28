@@ -57,11 +57,36 @@ Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a minor v
    git push origin v0.1.0
    ```
 
-The [release workflow](.github/workflows/release.yml) then builds each platform, adds checksums and build provenance, and publishes a GitHub release using the changelog as its notes. Versions such as `0.1.0-beta.1` are marked as pre-releases.
+The [release workflow](.github/workflows/release.yml) then makes the installers, installs and uses each one, adds checksums, signs every file, records where they were built, and publishes a GitHub release using the changelog as its notes. Versions such as `0.1.0-beta.1` are marked as pre-releases.
 
-To rehearse without publishing, run the workflow by hand from the Actions tab.
+To rehearse without publishing, run the workflow by hand from the Actions tab. It signs with a key that it makes and throws away.
 
-**Not there yet:** no app exists to build, so releases currently contain only source code. Adding `scripts/release/build.sh` turns on asset builds.
+### The signing key
+
+**There isn't one yet,** and a release stops until a maintainer makes it. Only the maintainer should ever see it: never paste it into an issue, a chat or a coding agent. You need [minisign](https://jedisct1.github.io/minisign/) and the [GitHub CLI](https://cli.github.com).
+
+1. Make the key, outside the repository. Choose a password when it asks.
+
+   ```sh
+   mkdir -p ~/.minisign && minisign -G -p ~/.minisign/patina-cad.pub -s ~/.minisign/patina-cad.key
+   ```
+
+2. Make a place for it on GitHub that only version tags can use:
+
+   ```sh
+   gh api -X PUT repos/nabeel-w/Patina/environments/release -F 'deployment_branch_policy[protected_branches]=false' -F 'deployment_branch_policy[custom_branch_policies]=true'
+   gh api -X POST repos/nabeel-w/Patina/environments/release/deployment-branch-policies -f name='v*' -f type=tag
+   ```
+
+3. Store the key and its password there. The second command asks for the password.
+
+   ```sh
+   gh secret set MINISIGN_SECRET_KEY --env release --repo nabeel-w/Patina < ~/.minisign/patina-cad.key
+   gh secret set MINISIGN_PASSWORD --env release --repo nabeel-w/Patina
+   ```
+
+4. Copy `~/.minisign/patina-cad.pub` to `minisign.pub` at the top of the repository, and merge it through a pull request.
+5. Keep a copy of the key and its password somewhere safe that isn't this computer. If they are lost, people can't check later releases with the key they already have.
 
 ## Ground rules
 

@@ -39,6 +39,9 @@
 | 33 | The desktop app talks to a core it starts itself, `patina serve`, over standard input and output in the messages of `packages/app-protocol`. Approving requirements stays in `patina review` in a terminal: the app shows each change and can reject or skip it, but `patina serve` refuses to approve | Chosen by the maintainer (#50, #54). Anything with a shell, such as Claude Code, can start `patina serve` and write to it, so an approval there could come from an agent. No port is opened |
 | 34 | No GPU for now. The stress solver first gets multigrid, on the processor | Chosen by the maintainer after [measuring](simulation.md#speed-and-memory) (#49). Time is the problem, because the number of steps doubles when the voxels are halved. A GPU makes each step faster but takes as many, and Apple's Metal has no double precision, which the solver uses. If multigrid (#206) isn't enough, the question comes back |
 | 35 | A minimum wall or gap in one region counts only what is directly behind or in front of the marked surface. Within about a voxel of the region's edge it is inconclusive, and outside it doesn't count | Chosen by the maintainer (#170). A thin place that reaches less than about a voxel into the region can be missed. Counting a voxel outside too would mean that a region ending where a thinner wall starts could never pass |
+| 36 | The product is called Patina, and the command is `patina`. Downloads, packages and the app's identifier are called `patina-cad`. The repository keeps its name | Chosen by the maintainer (#70). `patina` and `patina-cli` are taken on npm. On 28 December 2026 `patina-cad` was free on npm, crates.io, PyPI and Homebrew. The identifier is `io.github.nabeel-w.patina-cad`, because we don't own a domain, and it shouldn't change after a release |
+| 37 | Releases are signed with minisign only. The maintainer makes the key and keeps it, and GitHub gives it only to a job that runs for a version tag and builds nothing | Chosen by the maintainer (#64). It costs nothing and works for all three systems, and can sign updates later. Without paid certificates macOS and Windows still show a warning (#211) |
+| 38 | Bun is inside the installers, with the notices that JavaScriptCore and TinyCC need under the LGPL | Chosen by the maintainer (#64). Their source is public, and Patina's is too, so anyone can build the command again with their own version of them |
 
 ## Proposed
 
@@ -59,7 +62,7 @@ These are not final. Each is confirmed or changed when its work begins.
 
 | Question | Current leaning | Decide by |
 | --- | --- | --- |
-| Final name. `patina` and `patina-cli` are taken on npm, and several projects share the name | Keep as the working name | Before the first public release |
+| May we use the name Patina? A US trademark for PATINA ([registration 4886553](https://trademark.justia.com/863/15/patina-86315164.html)) covers drawing software. Nobody has taken legal advice, or looked outside the US | Keep the name, and ask a lawyer | Before the first public release |
 | Can we use ChatGPT plan sign-in? OpenAI's pages disagree on who has access | Build it now and ask OpenAI. Fall back to Codex over ACP or MCP | First public release |
 | Does opening Claude Code inside Patina meet Anthropic's terms? The docs don't cover this exact case | Build it now and ask Anthropic. Fall back to the user adding our MCP server themselves | First public release |
 | May a Claude plan be used for the benchmark? Anthropic's page says limits assume "ordinary, individual usage" | Ask Anthropic. Until then, Claude is measured with an API key only | Before we publish solve rates |

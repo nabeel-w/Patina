@@ -2,11 +2,11 @@
 
 Patina's desktop app ([#6](https://github.com/nabeel-w/Patina/issues/6)): a Tauri 2 window around a static export of a Next.js app, in Patina's colours. So far it has the shell ([#50](https://github.com/nabeel-w/Patina/issues/50)), the shared colours and components ([#51](https://github.com/nabeel-w/Patina/issues/51)), the requirements panel ([#54](https://github.com/nabeel-w/Patina/issues/54)), the part viewer ([#52](https://github.com/nabeel-w/Patina/issues/52)), the stress overlay ([#57](https://github.com/nabeel-w/Patina/issues/57)), parameter sliders ([#55](https://github.com/nabeel-w/Patina/issues/55)) and comparing versions ([#56](https://github.com/nabeel-w/Patina/issues/56)). The conversation, settings and the temperature overlay come later.
 
-**Status:** built, and not packaged: there is nothing to download yet, and no fonts are bundled, so Inter and JetBrains Mono are used only if they are installed. The window has been opened on Linux only, in a virtual display in the cloud, with software drawing. There it started the core, showed a project, started the core again after it was killed, drew a part of 720,000 triangles, coloured it by a made-up stress, and compared two versions made with a stand-in build. Linux has no sandbox yet ([#61](https://github.com/nabeel-w/Patina/issues/61)), so moving a slider there showed the core's refusal to build, and no real part was built or checked from the window. It hasn't been opened on macOS or Windows. The automatic tests cover the messages, the core's side, starting the core again, the colours, the components, the stress colours, the sliders and the comparison.
+**Status:** built, with [installers](../../docs/architecture.md#installers) that aren't released yet. No fonts are bundled, so Inter and JetBrains Mono are used only if they are installed. The window has been opened on Linux only, in a virtual display in the cloud, with software drawing. There it started the core, showed a project, started the core again after it was killed, drew a part of 720,000 triangles, coloured it by a made-up stress, and compared two versions made with a stand-in build. Linux has no sandbox yet ([#61](https://github.com/nabeel-w/Patina/issues/61)), so moving a slider there showed the core's refusal to build, and no real part was built or checked from the window. DESKTOP_RESULT The automatic tests cover the messages, the core's side, starting the core again, the colours, the components, the stress colours, the sliders and the comparison.
 
 ## How it works
 
-- **The core runs beside the window.** The app starts `patina-core serve --project <folder>`, a copy of the core compiled with Bun, and talks to it over standard input and output, one JSON-RPC message per line. The messages are defined once, in [`packages/app-protocol`](../../packages/app-protocol/src/messages.ts), and each side checks what the other sends. The built app opens no network port: the pages come from the app itself, not from a server. Only `tauri dev`, for development, serves the pages from `127.0.0.1`.
+- **The core runs beside the window.** The app starts `patina serve --project <folder>`, the `patina` command compiled into one program with Bun, and talks to it over standard input and output, one JSON-RPC message per line. The messages are defined once, in [`packages/app-protocol`](../../packages/app-protocol/src/messages.ts), and each side checks what the other sends. The built app opens no network port: the pages come from the app itself, not from a server. Only `tauri dev`, for development, serves the pages from `127.0.0.1`.
 - **A crash loses nothing.** A project's work is in its folder, and the core writes it before it answers. If the core stops, the window says so, and the app starts it again, up to five times a minute. The window then says hello again and reads the project afresh.
 - **The window only shows what the core says.** Every word in the panels is the core's, the same as in the terminal app. A result always has an icon, a word and a colour.
 - **Editing limits makes a proposal.** "Edit limits" opens `requirements.yaml`, and sending it makes a proposal that waits in the review, like an agent's. The review shows each change, and can reject or skip it.
@@ -24,7 +24,7 @@ From a source checkout, after `bun run setup`:
 
 ```sh
 cd apps/desktop
-bun run sidecar                      # compiles the core into src-tauri/binaries
+bun run sidecar                      # compiles the "patina" command into src-tauri/binaries
 bun x tauri dev -- -- ~/parts/bracket
 ```
 

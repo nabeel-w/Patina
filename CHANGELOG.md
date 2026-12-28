@@ -28,6 +28,7 @@ Use only the headings you need, in this order:
 
 ### Added
 
+- Installers for macOS, Windows and Linux, called `patina-cad`, with the desktop app, the `patina` command, .NET and PicoGK inside. Each file is signed with minisign. macOS and Windows still warn about them, because they have no paid certificate (#64, #70).
 - `patina report` writes a saved version up as Markdown or PDF: every requirement with its result, method and voxel size, the material's values with their sources, the assumptions, and how to repeat it. Whatever isn't certain comes first (#66).
 - `patina export` writes a saved version as 3MF, VDB or STL. A 3MF states its unit, and 3MF and VDB files carry the version, its verdict and each result (#67).
 - The errors of the stress and heat solvers on problems with an exact answer are published in the [simulation document](docs/simulation.md#validation-cases), and CI fails if they change. Simulated checks still can't pass a part (#47).

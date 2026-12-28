@@ -41,6 +41,7 @@ const steps: ReviewList = {
     { id: 1, title: "Proposal 2 of 2" },
   ],
   afterApproval: "",
+  approveWith: "patina review",
 };
 
 test("the review goes through each step, and a step with nothing to decide can still be skipped", async () => {

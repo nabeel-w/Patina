@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { BuildResult } from "@patina/protocol";
 import { describe as describeResult, explain, parseBuild, printable } from "./build.ts";
-import { installationFor, PatinaError, workerEnvironment } from "./worker.ts";
+import { commandName, installationFor, PatinaError, workerEnvironment } from "./worker.ts";
 
 test("reads options and fills in defaults", () => {
   const model = import.meta.path;
@@ -116,6 +116,14 @@ test("text from a model can't control the terminal", () => {
 test("the worker gets no keys or tokens", () => {
   const environment = workerEnvironment("/dotnet", { ANTHROPIC_API_KEY: "secret", GH_TOKEN: "secret", TMPDIR: "/tmp" });
   expect(Object.keys(environment).sort()).toEqual(["DOTNET_ROOT", "TMPDIR"]);
+});
+
+test("says how to run Patina in a terminal", () => {
+  const here = realpathSync(import.meta.path);
+  expect(commandName(undefined, null)).toBe("patina");
+  expect(commandName(here, here)).toBe("patina");
+  expect(commandName(here, null)).toBe(process.platform === "win32" ? `& "${here}"` : `'${here}'`);
+  if (process.platform !== "win32") expect(commandName("/it's/patina", null)).toBe("'/it'\\''s/patina'");
 });
 
 test("the compiled core looks for the worker only in fixed places, never up through folders", () => {
