@@ -6,7 +6,14 @@ import { createInterface } from "node:readline/promises";
 import { PassThrough, Writable } from "node:stream";
 import type { FoundAgent } from "@patina/acp";
 import { talk } from "@patina/acp";
-import { type AgentDeps, listAgents, parseAgent, runAgentCommand, terminalConversation } from "./agent.ts";
+import {
+  type AgentDeps,
+  beforeYouStart,
+  listAgents,
+  parseAgent,
+  runAgentCommand,
+  terminalConversation,
+} from "./agent.ts";
 import { UsageError } from "./build.ts";
 
 const TEST_AGENT = join(import.meta.dir, "..", "..", "acp", "src", "test-agent.ts");
@@ -96,6 +103,10 @@ describe("patina agent", () => {
     expect(shown).toContain("OpenCode's own tools, such as its shell and file editing, are NOT in that sandbox");
     expect(shown).toContain("OpenCode handles your login and your plan's usage. Patina never sees either.");
     expect(shown).toContain("echo: hello");
+    expect(shown).not.toContain("so that it asks before it changes a file");
+    expect(beforeYouStart({ ...stand_in, name: "Codex", askFirstMode: "read-only" }, "/p")).toContain(
+      'Patina sets Codex to its "read-only" mode, so that it asks before it changes a file.',
+    );
   });
 
   test("asks the person which answer to give, with numbered choices", async () => {
