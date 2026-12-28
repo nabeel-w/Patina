@@ -134,7 +134,7 @@ onMac(
     // The values and sources are those of the material list.
     expect(report).toContain("| density | 2.67 g/cm3 | As built, EOS M 290,");
     expect(report).toContain("| Requirements | Approved in Patina when the version was saved |");
-    expect(Bun.file(join(folder, "Bracket-v3-report.png")).size).toBeGreaterThan(5_000);
+    expect(Bun.file(join(folder, "Bracket-v3-report-part.png")).size).toBeGreaterThan(5_000);
     expect(await Bun.file(join(folder, "Bracket-v3-report.pdf")).slice(0, 5).text()).toBe("%PDF-");
     await rm(join(folder, "requirements.yaml"));
     await rm(join(folder, "requirements-history.jsonl"));
@@ -220,6 +220,50 @@ onMac(
     expect(voxelSizeMm).toBe(0.4);
     expect(checks).toMatchObject([{ outcome: "pass", voxelSizeMm: 0.4 }]);
     expect((await patina("rebuild", "1", "--project", project)).output).toContain("is identical");
+  },
+  90_000,
+);
+
+// A bar that is held at one end and pulled at the other.
+const BAR = `using System.Numerics;
+using Patina.Sdk;
+using PicoGK;
+
+[MaxSize(60, 10, 10)]
+public sealed class Bar : IDesign
+{
+    public Regions Regions { get; } = new();
+
+    public Voxels Build(Library lib)
+    {
+        var bar = new Plate(new(0, 0, 0), new(60, 10, 10));
+        Regions.Mark("root", bar.Face(lib, -Vector3.UnitX));
+        Regions.Mark("tip", bar.Face(lib, Vector3.UnitX));
+        return bar.Build(lib);
+    }
+}
+`;
+
+onMac(
+  "keeps the stress and movement of a simulated load with the version",
+  async () => {
+    const project = join(temporary, "bar");
+    await Bun.write(join(project, "model/Bar.cs"), BAR);
+    await approve(
+      project,
+      "material: ti-6al-4v-lpbf-as-built\nrequirements:\n  - { check: deflection, max: 1, unit: mm, load: pull }\n" +
+        "loads:\n  - { name: pull, region: tip, force: [5000, 0, 0], unit: N }\nsupports:\n  - { region: root, fixed: all }\n",
+    );
+
+    expect((await patina("save", "--project", project, "--voxel", "1")).code).toBe(0);
+    const { checks, simulations } = await Bun.file(join(project, "versions/0001/results.json")).json();
+    expect(checks).toMatchObject([{ outcome: "inconclusive", unit: "mm" }]);
+    expect(simulations).toMatchObject([
+      { load: "pull", voxelSizeMm: 1, comparedWithMm: 2, movementMm: { region: "tip" }, file: "load-1.vdb" },
+    ]);
+    expect(simulations[0].movementMm.value).toBe(checks[0].values[0]);
+    // The part, and two fields for each of its 6,000 voxels.
+    expect(Bun.file(join(project, "versions/0001/simulation/load-1.vdb")).size).toBeGreaterThan(50_000);
   },
   90_000,
 );

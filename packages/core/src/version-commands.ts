@@ -6,6 +6,7 @@ import type { Region } from "@patina/protocol";
 import { hashText } from "@patina/requirements";
 import { explain, interruptible, parseNumber, parseParameters, printable, runBuild, UsageError } from "./build.ts";
 import { describeVerdict, exportPath, exportVersion, FORMATS, nameOf, verdictOfVersion } from "./export.ts";
+import { readStartVoxel } from "./project.ts";
 import { describeRegionChange, describeRegions } from "./regions.ts";
 import { REPORT_FORMATS, writeReport } from "./report.ts";
 import { allPassed, describeNotCovered, describeResults, notCoveredBy, summarise } from "./requirements.ts";
@@ -132,7 +133,7 @@ export function parseVersionCommand(command: Command, args: string[]) {
   });
   const project = resolve(values.project);
   if (!existsSync(project)) throw new UsageError(`There is no folder at ${project}.`);
-  const voxelSizeMm = parseNumber(values.voxel ?? "0.5", "--voxel");
+  const voxelSizeMm = values.voxel === undefined ? readStartVoxel(project) : parseNumber(values.voxel, "--voxel");
   if (voxelSizeMm <= 0) throw new UsageError("--voxel must be more than 0.");
   const wanted = values.format?.toLowerCase();
   const format = FORMATS.find((it) => it === (wanted ?? "3mf"));
@@ -257,11 +258,17 @@ export async function runVersionCommand(command: Command, args: string[]): Promi
         const { reportFormat, out } = options;
         const version = await project.read(first);
         const path = exportPath(project, version, reportFormat, out, `${nameOf(version)}-report`);
-        const state = await approvalOf(options.project);
+        // The version keeps its own verdict, so a damaged history doesn't stop a report. It says that it can't tell.
+        const state = await approvalOf(options.project).catch((error) => {
+          if (!(error instanceof PatinaError)) throw error;
+          console.error(printable(error.message));
+          return undefined;
+        });
         const approvedNow =
-          state.state === "approved" && version.requirements !== undefined
-            ? state.hash === hashText(version.requirements.toString("utf8"))
-            : false;
+          state &&
+          state.state === "approved" &&
+          version.requirements !== undefined &&
+          state.hash === hashText(version.requirements.toString("utf8"));
         const written = await interruptible((signal) =>
           writeReport(project, version, { format: reportFormat, path, approvedNow }, signal),
         );

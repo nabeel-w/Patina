@@ -13,7 +13,7 @@ The files are called `patina-cad`, because other projects already use the name P
 
 **Only macOS can build and check parts so far.** On Windows and Linux the app opens and shows projects, but refuses to build a part, because Patina has no sandbox there yet ([#62](https://github.com/nabeel-w/Patina/issues/62), [#61](https://github.com/nabeel-w/Patina/issues/61)).
 
-.NET, PicoGK and everything else are inside. Nothing needs an account, and nothing is sent anywhere.
+.NET, PicoGK and everything else are inside. Patina needs no account and sends nothing about you to anyone. If you connect an AI model from a cloud provider, it gets what you write and what its tools show it.
 
 ## Check the download first
 

@@ -48,6 +48,11 @@ const CHECKED: Checked = {
   regions: ["load_face: 2400.0 mm² around (30.0, 20.0, 5.0)"],
   log: "",
 };
+const SIMULATED: Checked = {
+  ...CHECKED,
+  simulations: ["shelf: highest stress 143 MPa at (5.0, 20.0, 5.5) mm, at region back."],
+  progress: { since: 4, lines: ['safety_factor under "shelf": 1.3 → 1.6'] },
+};
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
 
 const built: Built = {
@@ -65,6 +70,7 @@ const built: Built = {
 
 /** A core that records what it was asked, and builds whatever `next` says. */
 class FakeCore implements Core {
+  command?: string;
   requests: BuildRequest[] = [];
   signals: AbortSignal[] = [];
   next: (onStage: (stage: Stage) => void, signal: AbortSignal) => Promise<Awaited<ReturnType<Core["build"]>>> = async (
@@ -357,6 +363,17 @@ describe("read_docs", () => {
 
 describe("propose_requirements", () => {
   beforeEach(() => writeFile(join(project, "requirements.yaml"), approved));
+
+  test("gives the command that works on this computer, where installing Patina doesn't add it", async () => {
+    core.command = "'/Applications/Patina.app/Contents/MacOS/patina'";
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await createServer({ project, core }).connect(serverSide);
+    await client.close();
+    client = new Client({ name: "test", version: "1" });
+    await client.connect(clientSide);
+    const { text } = await call("propose_requirements", { text: looser, reason: "Lighter" });
+    expect(text).toContain(`with: '/Applications/Patina.app/Contents/MacOS/patina' review --project "${project}"`);
+  });
 
   test("keeps the proposal for the user and never touches requirements.yaml", async () => {
     const { text, isError } = await call("propose_requirements", { text: looser, reason: "The plate needs more mass" });
@@ -1284,6 +1301,18 @@ describe("check", () => {
     const empty = await call("check");
     expect(empty.text).toContain("there was nothing to check");
     expect(empty.text).not.toContain("saves nothing");
+  });
+
+  test("shows what the simulation found and what changed, but never as a result", async () => {
+    const without = (await call("check")).text;
+    expect(without).not.toContain("simulation found");
+    expect(without).not.toContain("Since version");
+    core.checkResult = async () => SIMULATED;
+    const { text } = await call("check");
+    expect(text).toContain("These aren't results:\n- shelf: highest stress 143 MPa at (5.0, 20.0, 5.5) mm");
+    expect(text).toContain('Since version 4, saved last:\n- safety_factor under "shelf": 1.3 → 1.6');
+    core.checkResult = async () => ({ ...SIMULATED, progress: { since: undefined, lines: [] } });
+    expect((await call("check")).text).not.toContain("Since version");
   });
 
   test("progress only goes up when Patina builds again, and says with which voxels", async () => {

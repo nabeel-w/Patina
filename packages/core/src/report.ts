@@ -1,6 +1,7 @@
 // "patina report": a record of a saved version that another engineer can follow and repeat (#66). It only repeats what
 // was recorded when the version was saved, and never decides a result. The contents are made once, as plain blocks, and
 // report-md.ts and report-pdf.ts only draw them, so that the two can't disagree.
+import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
@@ -10,7 +11,7 @@ import { hashText, isSimulated, parseRequirements } from "@patina/requirements";
 import { printable } from "./build.ts";
 import { describeVerdict, verdictOfVersion } from "./export.ts";
 import { describeRegions } from "./regions.ts";
-import { markdownOf } from "./report-md.ts";
+import { linkTo, markdownOf } from "./report-md.ts";
 import {
   approvedAtVerdict,
   describeLimit,
@@ -110,6 +111,11 @@ export function reportOf(version: SavedVersion, { image, noImage, approvedNow }:
   const parsed = parseRequirements(text, { materials: materialIds() });
   const asked = parsed.ok ? parsed.value : undefined;
   const sources = sourcesOf(text);
+  /** The list of materials or the format may have changed since. Then nothing here may claim what the file says. */
+  const unread =
+    checks.length && !parsed.ok
+      ? `This version of Patina can't read the version's own requirements. See requirements.yaml in the version's folder. ${plain(parsed.errors[0]?.problem ?? "")}`.trim()
+      : undefined;
   const { min, max } = results.bounds;
   const title = plain(`${name}, version ${number}`);
   const verdict = verdictOfVersion(version);
@@ -151,7 +157,8 @@ export function reportOf(version: SavedVersion, { image, noImage, approvedNow }:
         paragraph(
           needs
             ? "The requirements say that nothing else is needed."
-            : "The requirements don't say what no check covers, such as where the holes are. Look at the part yourself.",
+            : (unread ??
+                "The requirements don't say what no check covers, such as where the holes are. Look at the part yourself."),
         ),
       );
   }
@@ -167,11 +174,12 @@ export function reportOf(version: SavedVersion, { image, noImage, approvedNow }:
         ["Result", it.explanation],
         ["Method", it.method || "Nothing was measured"],
         ["Voxel size", `${it.voxelSizeMm} mm`],
-        ["Limit comes from", sources[index] ?? "The requirements don't say"],
+        ["Limit comes from", sources[index] ?? (unread ? "Can't be read" : "The requirements don't say")],
       ]),
     );
   });
 
+  if (unread) blocks.push(heading(2, "Loads and supports"), paragraph(unread));
   if (asked && (asked.loads.length || asked.supports.length)) {
     blocks.push(heading(2, "Loads and supports"));
     if (asked.loads.length)
@@ -227,7 +235,7 @@ export function reportOf(version: SavedVersion, { image, noImage, approvedNow }:
         `${asked.material}. Its values were not recorded, because the version was saved before Patina kept them. Save it again to record them.`,
       ),
     );
-  else blocks.push(paragraph("The requirements name no material."));
+  else blocks.push(paragraph(unread ?? "The requirements name no material."));
 
   blocks.push(
     heading(2, "The part"),
@@ -338,7 +346,13 @@ export async function writeReport(
       const { pdfOf } = await import("./report-pdf.ts");
       await writeFile(fresh, await pdfOf(report));
     } else {
-      const png = path.replace(/\.md$/i, ".png");
+      const png = `${path.replace(/\.md$/i, "")}-part.png`;
+      const link = `](<${linkTo(basename(png))}>)`;
+      // Nobody asked for this name, so only the picture of the report that is being replaced may be written over.
+      if (picture.image && existsSync(png) && !(await readFile(path, "utf8").catch(() => "")).includes(link))
+        throw new PatinaError({
+          message: `${png} already exists, and the report's picture would replace it. Choose another name with --out.`,
+        });
       await writeFile(fresh, markdownOf(report, basename(png)));
       if (picture.image) {
         const image = join(folder, "report.png");

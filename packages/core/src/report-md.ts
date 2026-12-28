@@ -12,10 +12,16 @@ export const escaped = (text: string) =>
     .replace(/(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu, "\\_")
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;");
+    .replaceAll(">", "&gt;")
+    // GitHub makes links of bare addresses, so a model could put one in a result.
+    .replace(/:(?=\/\/)/g, "\\:")
+    .replace(/\b(www)\./gi, "$1\\.");
 
 /** As above, for text at the start of a line, where "- ", "1. " or "===" would mean something. */
 const startingLine = (text: string) => escaped(text).replace(/^(\d*)([-+=.)])/, "$1\\$2");
+
+/** A file beside the report. "#" and "?" would end its name. */
+export const linkTo = (file: string) => encodeURIComponent(file);
 
 const row = (cells: string[]) => `| ${cells.map(escaped).join(" | ")} |`;
 
@@ -32,7 +38,7 @@ function draw(block: Block, image: string): string {
       return [row(head), `| ${head.map(() => "---").join(" | ")} |`, ...block.rows.map(row)].join("\n");
     }
     case "image":
-      return `![${escaped(block.text)}](<${encodeURI(image)}>)\n\n${startingLine(block.text)}`;
+      return `![${escaped(block.text)}](<${linkTo(image)}>)\n\n${startingLine(block.text)}`;
   }
 }
 

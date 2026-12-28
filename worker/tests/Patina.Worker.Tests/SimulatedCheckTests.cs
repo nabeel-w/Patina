@@ -76,7 +76,7 @@ public sealed class SimulatedCheckTests
         Assert.Equal(6.0 * 200 * 56 / 1000, checks[5].Values[0], 67 * 0.05);
         Assert.Equal(1120 / checks[5].Values[0], checks[4].Values[0], 1e-9);
         Assert.Contains("Under the load \"push\"", checks[4].Explanation);
-        Assert.Contains("on voxels of 0.5 mm, compared with 1 mm (Patina voxel solver 1)", checks[4].Method);
+        Assert.Contains("on voxels of 0.5 mm, compared with 1 mm (Patina voxel solver 2)", checks[4].Method);
         // Movement hardly depends on the voxels. The stress is highest where the bar is held, where it never settles.
         Assert.All(checks.Take(3), it => Assert.Contains("simulation is still being tested", it.Explanation));
         Assert.All(checks.Skip(4), it => Assert.Contains("at the edge of what a support holds", it.Explanation));
@@ -155,7 +155,8 @@ public sealed class SimulatedCheckTests
     }
 
     /// <summary>10 voxels of 1 mm wide, without PicoGK. It can have a pin on top that is one voxel thick and 4 mm high.</summary>
-    private sealed class Cube(bool hasPin = false) : Geometry.IPrintablePart, Geometry.ISolidPart
+    /// <param name="save">Stands in for writing the file of a load.</param>
+    internal sealed class Cube(bool hasPin = false, Action<IEnumerable<Geometry.FieldValue>>? save = null) : Geometry.IPrintablePart, Geometry.ISolidPart
     {
         public int Cut { get; private set; }
 
@@ -181,7 +182,7 @@ public sealed class SimulatedCheckTests
 
         public IReadOnlyList<Geometry.PartPiece> FindPieces() => [new(1000, default, new(10))];
         public Geometry.PartSize Measure() => throw new NotSupportedException();
-        public IReadOnlyList<(System.Numerics.Vector3 MiddleMm, System.Numerics.Vector3 AreaMm2)> FindSurface() => throw new NotSupportedException();
+        public IReadOnlyList<(System.Numerics.Vector3 MiddleMm, System.Numerics.Vector3 AreaMm2)> FindSurface() => [.. FindRegionSurfaces("").SelectMany(it => it.Patches)];
         public IReadOnlyList<Geometry.ThinPlace> FindThinWalls(double limitMm, CancellationToken cancel = default, Geometry.MarkedSurface? region = null) => limitMm is > 3.7 and < 4 ? [] : throw new NotSupportedException();
         public IReadOnlyList<Geometry.ThinPlace> FindNarrowGaps(double limitMm, CancellationToken cancel = default, Geometry.MarkedSurface? region = null) => limitMm == 3 ? [] : throw new NotSupportedException();
         public Geometry.MarkedSurface FindMarked(string vdbPath, string name) => throw new NotSupportedException();
@@ -189,6 +190,7 @@ public sealed class SimulatedCheckTests
         public IReadOnlyList<Geometry.Overhang> FindOverhangs(double limitDegrees, System.Numerics.Vector3 up, double bridgeMm = 0) => throw new NotSupportedException();
         public IReadOnlyList<Geometry.PartPiece> FindSealedVoids() => throw new NotSupportedException();
         public void SaveStl(string path) => throw new NotSupportedException();
+        public void SaveWithFields(string path, IEnumerable<Geometry.FieldValue> values) => (save ?? throw new NotSupportedException())(values);
         public void Dispose() { }
 
         private static Geometry.RegionSurface Region(string name, (System.Numerics.Vector3, System.Numerics.Vector3 AreaMm2)[] patches) =>

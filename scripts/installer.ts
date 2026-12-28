@@ -3,7 +3,7 @@
 //   bun scripts/installer.ts [version]     for example 0.1.0. Default 0.0.0
 //
 // Nothing here signs a download: .github/workflows/release.yml does, in a job of its own that builds nothing.
-import { copyFile, cp, mkdir, readdir, rm, symlink } from "node:fs/promises";
+import { copyFile, cp, mkdir, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { rustTarget } from "../apps/desktop/scripts/sidecar.ts";
 import { writeLicences } from "./licences.ts";
@@ -26,6 +26,20 @@ const shell = join(desktop, "src-tauri");
 const metafile = join(root, "dist/command.json");
 const release = join(root, "dist/release");
 env.NEXT_TELEMETRY_DISABLED = "1";
+
+/** Debian sorts 0.1.0-beta.1 after 0.1.0, so nobody could go on to the real release. 0.1.0~beta.1 comes before it. */
+async function asPreRelease(made: string) {
+  const folder = join(root, "dist/deb");
+  await rm(folder, { recursive: true, force: true });
+  await run(["dpkg-deb", "--raw-extract", made, folder]);
+  const control = join(folder, "DEBIAN/control");
+  const text = await readFile(control, "utf8");
+  const fixed = text.replace(`\nVersion: ${version}\n`, `\nVersion: ${version.replace("-", "~")}\n`);
+  if (fixed === text) throw new Error(`The package doesn't say that it is version ${version}.`);
+  await writeFile(control, fixed);
+  await run(["dpkg-deb", "--root-owner-group", "-Zgzip", "--build", folder, installer]);
+  await rm(folder, { recursive: true, force: true });
+}
 
 const started = performance.now();
 const timed = async (what: string, work: () => Promise<unknown>) => {
@@ -67,13 +81,14 @@ const resources = Object.fromEntries(
     return [`${relative(shell, join(packaged, it.name)).replaceAll("\\", "/")}${end}`, `${it.name}${end}`];
   }),
 );
+const bundles = join(shell, "target/release/bundle", kind.bundle === "app" ? "macos" : kind.bundle);
+await rm(bundles, { recursive: true, force: true }); // An older version's installer may still be there.
 // The pages are built already.
 const config = { version, build: { beforeBuildCommand: "" }, bundle: { resources } };
 await timed("Building the app", () =>
   run(["bun", "x", "tauri", "build", "--ci", "--bundles", kind.bundle, "--config", JSON.stringify(config)], desktop),
 );
 
-const bundles = join(shell, "target/release/bundle", kind.bundle === "app" ? "macos" : kind.bundle);
 const installer = join(release, `patina-cad-${version}-${kind.name}.${kind.extension}`);
 if (kind.bundle === "app") {
   // Tauri's own disk image needs Finder to arrange its window, which is slow and often fails without a screen.
@@ -88,9 +103,10 @@ if (kind.bundle === "app") {
   );
   await rm(image, { recursive: true, force: true });
 } else {
-  const made = (await readdir(bundles)).filter((it) => it.endsWith(`.${kind.extension}`) && it.includes(version));
+  const made = (await readdir(bundles)).filter((it) => it.endsWith(`.${kind.extension}`));
   if (made.length !== 1 || !made[0]) throw new Error(`Expected one installer in ${bundles}, but found ${made.length}.`);
-  await copyFile(join(bundles, made[0]), installer);
+  if (kind.bundle === "deb" && version.includes("-")) await asPreRelease(join(bundles, made[0]));
+  else await copyFile(join(bundles, made[0]), installer);
 }
 const size = Bun.file(installer).size / 1e6;
 console.log(

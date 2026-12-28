@@ -5,7 +5,8 @@ namespace Patina.Solver;
 
 /// <summary>
 /// Patina's own solver, on the processor. Every solid voxel is one brick, and all bricks are the same, so it stores the
-/// stiffness of one brick and never the matrix of the whole part. It solves with conjugate gradients, scaled by the diagonal.
+/// stiffness of one brick and never the matrix of the whole part. It solves with conjugate gradients, helped by
+/// <see cref="Multigrid"/> unless the part is small.
 /// </summary>
 public sealed class VoxelStressSolver : IStressSolver
 {
@@ -15,9 +16,20 @@ public sealed class VoxelStressSolver : IStressSolver
     public string Name => "Patina voxel solver";
 
     /// <summary>Goes up when the same problem could give another answer.</summary>
-    public string Version => "1";
+    public string Version => "2";
 
-    public SolverEstimate Estimate(VoxelGrid part) => ElementMesh.Measure(part, StressRun.Numbers);
+    public SolverEstimate Estimate(StressProblem problem) => Plan(problem, new SolverOptions(), default).Size;
+
+    private static (SolverEstimate Size, MultigridPlan? Multigrid) Plan(StressProblem problem, SolverOptions options, CancellationToken cancel)
+    {
+        var size = ElementMesh.Measure(problem.Part, StressRun.Numbers);
+        if (options.MostGuesses == 0 || MultigridPlan.Make(problem, size.Nodes, cancel) is not { } plan)
+            return (size, null);
+        // Conjugate gradients keep the guess as well.
+        var whole = size with { Bytes = size.Bytes + plan.Bytes + size.Nodes * 3L * sizeof(double) };
+        // Slower is better than not at all.
+        return whole.Bytes > options.MostBytes ? (size, null) : (whole, plan);
+    }
 
     public StressSolution Solve(
         StressProblem problem, SolverOptions? options = null, IProgress<SolverProgress>? progress = null,
@@ -32,12 +44,12 @@ public sealed class VoxelStressSolver : IStressSolver
             throw new SolverException(Invariant($"Poisson's ratio is {ratio}. It has to be above -1 and below 0.5."));
 
         var clock = Stopwatch.StartNew();
-        var size = Estimate(problem.Part);
+        var (size, plan) = Plan(problem, options, cancel);
         options.Check(size);
         cancel.ThrowIfCancellationRequested();
         var mesh = new ElementMesh(problem.Part, size, cancel);
         var element = new BrickElement(ratio);
-        var run = new StressRun(problem, mesh, element, options, cancel);
+        var run = new StressRun(problem, mesh, element, plan, options, cancel);
         run.Solve(progress, cancel);
         return new StressSolution(problem, mesh, element, run.Answer)
         {

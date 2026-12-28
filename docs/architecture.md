@@ -109,13 +109,16 @@ public sealed class Bracket : IDesign
 
 ### Limits
 
-A build is stopped after 2 minutes, or when a process it started uses more than 4 GB. A project can change both in `patina.yaml`:
+A build is stopped after 2 minutes, or when a process it started uses more than 4 GB. A project can change both in `patina.yaml`, and the voxel size that `patina check` and `patina save` start from when no `--voxel` is given, 0.5 mm unless it says otherwise. A version still passes only when it was checked at 0.25 mm or finer (decision 23).
 
 ```yaml
 limits:
   time_seconds: 300
   memory_mb: 8192
+voxel_mm: 0.4
 ```
+
+New projects made by Patina, such as the example in the desktop app, start from the person's own defaults, which the desktop app's settings keep in the system keychain beside the keys. A project's `patina.yaml` always wins over them.
 
 - **Time** covers the whole build, from compiling to the finished STL.
 - **Memory** is checked every 25 ms, or every 100 ms on Linux, so a fast allocation can go over the limit briefly before it is stopped. On macOS and Linux it includes programs that the model starts. On Windows it covers only the model's own process.
@@ -205,6 +208,7 @@ bracket/
       part.vdb           voxels (not committed)
       part.stl           the surface, for exports and the desktop app (not committed)
       stress-1.bin       each load's stress on every surface triangle, for the desktop app (not committed)
+      simulation/        the part with each load's stress and movement, as load-1.vdb and so on (not committed)
       stress.json        which load each stress file is for
       preview.png        planned
   .patina/session.db     chat and tool history (not committed)

@@ -30,8 +30,7 @@
         "object-src": "'none'",
         "frame-src": "'none'",
         "form-action": "'none'"
-      },
-      "freezePrototype": true
+      }
     }
   },
   "bundle": {
@@ -51,7 +50,7 @@
     "windows": {
       "nsis": {
         "installMode": "currentUser",
-        "compression": "lzma"
+        "compression": "zlib"
       }
     }
   }

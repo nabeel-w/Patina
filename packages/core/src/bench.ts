@@ -507,7 +507,7 @@ async function work(
 
 export async function runBenchCommand(args: string[], deps: BenchDeps = real): Promise<number> {
   const command = parseBench(args);
-  if (isCompiled) {
+  if (isCompiled()) {
     console.error(
       "The benchmark's problems and results are kept with Patina's source, so run it from there. See bench/README.md.",
     );

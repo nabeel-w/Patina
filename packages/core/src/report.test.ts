@@ -137,7 +137,7 @@ test("lists every requirement with its result, method, voxel size, source and wh
   expect(text).toContain("| shelf | load_face | (0, 0, -500) N in x, y and z, in total |");
   expect(text).toContain("| wind | load_face | 2 MPa into the surface | Not stated |");
   expect(text).toContain("| bolt_holes | x, y, z | Not stated |");
-  expect(text).toContain("| youngs modulus | 110 GPa | As built | Data sheet, page 2 https://example.com/a_b.pdf |");
+  expect(text).toContain("| youngs modulus | 110 GPa | As built | Data sheet, page 2 https\\://example.com/a_b.pdf |");
   expect(text).toContain("The simulation is linear");
   expect(text).toContain("The material is solid");
   expect(text).not.toContain("printed with z upwards"); // No check here depends on it.
@@ -179,6 +179,12 @@ test("nothing that a model or a file says can look like a result", async () => {
     const cells = rows.split("\n").map((row) => row.match(/(?<!\\)\|/g)?.length);
     expect(new Set(cells).size).toBe(1);
   }
+});
+
+test("a bare address can't become a link", () => {
+  expect(escaped("see https://evil.example or www.evil.example")).toBe(
+    "see https\\://evil.example or www\\.evil.example",
+  );
 });
 
 test("text at the start of a line can't start a list, and numbers stay as they are", () => {
@@ -229,9 +235,37 @@ test("a version without requirements is never made to look checked", async () =>
 test("writes a Markdown report with its picture beside it", async () => {
   const version = await saved();
   const path = at("out/a b.md");
-  expect(await writeReport(project, version, { format: "md", path }, signal, draws)).toEqual([path, at("out/a b.png")]);
-  expect(readFileSync(path, "utf8")).toContain("](<a%20b.png>)");
-  expect(readFileSync(at("out/a b.png"))).toEqual(PNG);
+  expect(await writeReport(project, version, { format: "md", path }, signal, draws)).toEqual([
+    path,
+    at("out/a b-part.png"),
+  ]);
+  expect(readFileSync(path, "utf8")).toContain("](<a%20b-part.png>)");
+  expect(readFileSync(at("out/a b-part.png"))).toEqual(PNG);
+});
+
+test("a report never writes over a picture that isn't its own", async () => {
+  const version = await saved();
+  const [path, picture] = [at("out/part #3?.md"), at("out/part #3?-part.png")];
+  const write = () => writeReport(project, version, { format: "md", path }, signal, draws);
+  await writeFile(picture, "the user's own");
+  await expect(write()).rejects.toThrow("already exists");
+  expect(readFileSync(picture, "utf8")).toBe("the user's own");
+  expect(existsSync(path)).toBe(false);
+
+  await rm(picture);
+  await write();
+  expect(readFileSync(path, "utf8")).toContain("](<part%20%233%3F-part.png>)");
+  await write(); // Its own picture may be replaced.
+});
+
+test("says when it can't read the version's own requirements, instead of guessing what they say", async () => {
+  const version = await saved();
+  const old = REQUIREMENTS.replace("ti-6al-4v-lpbf-as-built", "a-material-since-removed");
+  const { material: _, ...results } = version.results;
+  const text = markdownOf(reportOf({ ...version, results, requirements: Buffer.from(old) }), "x.png");
+  expect(text.match(/can't read the version's own requirements/g)).toHaveLength(3);
+  for (const claim of ["The requirements don't say", "The requirements say", "name no material"])
+    expect(text).not.toContain(claim);
 });
 
 test("without a surface, a report says why there is no picture", async () => {
@@ -267,7 +301,7 @@ test("writes the same report as a PDF, the same each time", async () => {
   expect(pdf.getPageCount()).toBeGreaterThan(1);
   expect(pdf.getCreationDate()).toEqual(new Date(Math.floor(Date.parse(version.results.createdAt) / 1000) * 1000));
   expect(readFileSync(at("out/a.pdf"))).toEqual(readFileSync(at("out/b.pdf")));
-  expect(existsSync(at("out/a.png"))).toBe(false);
+  expect(existsSync(at("out/a-part.png"))).toBe(false);
 });
 
 test("a PDF holds text of any length, in any language", async () => {

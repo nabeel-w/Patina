@@ -31,12 +31,17 @@ Use only the headings you need, in this order:
 - Installers for macOS, Windows and Linux, called `patina-cad`, with the desktop app, the `patina` command, .NET and PicoGK inside. Each file is signed with minisign. macOS and Windows still warn about them, because they have no paid certificate (#64, #70).
 - `patina report` writes a saved version up as Markdown or PDF: every requirement with its result, method and voxel size, the material's values with their sources, the assumptions, and how to repeat it. Whatever isn't certain comes first (#66).
 - `patina export` writes a saved version as 3MF, VDB or STL. A 3MF states its unit, and 3MF and VDB files carry the version, its verdict and each result (#67).
+- `patina save` keeps the stress and movement of each load in a VDB file, and how it was solved in `results.json`. `check` tells agents where the stress and the movement are highest, near which region, and what changed since the version saved last (#88).
 - The errors of the stress and heat solvers on problems with an exact answer are published in the [simulation document](docs/simulation.md#validation-cases), and CI fails if they change. Simulated checks still can't pass a part (#47).
 - A first desktop app, built from source: a window that runs Patina's core beside it over standard input and output, with no network port, and starts it again if it stops. It shows the requirements with each result's method, voxel size and source, the changes waiting for review, and the versions, in Patina's colours. Edited limits wait in the review like an agent's, and approving stays in `patina review` (#50, #51, #54).
 - The desktop app shows the part in 3D, simplified so that large parts stay quick, with the standard views and a section cut. A failed or doubtful result can show where on the part its problem is (#52).
 - The desktop app can colour the part by the simulated stress under each load, on the Inferno scale, with the value under the pointer and grey where the stress can't be trusted. The range can be locked to compare versions (#57).
 - Parameter sliders in the desktop app: moving one builds the part roughly and checks it once you let go, and the values can be typed, reset and saved as a version (#55).
 - Two saved versions can be compared side by side in the desktop app: both parts, each one's verdict, each requirement's result, the parameters and the model's changed lines (#56).
+- An agent panel in the desktop app: your own Claude Code, connected to the project, or Patina's agent, each in a terminal in the window (#53).
+- Settings in the desktop app: subscriptions, then API keys, then local models, with their state, and your own defaults for new projects. Keys and sign-ins are typed into Patina's own commands, in a terminal panel (#58).
+- `patina example <folder>` makes a copy of the example bracket to try Patina without an AI model, and the desktop app offers it on a first run, with a button to build and check the part (#59).
+- `patina.yaml` can set `voxel_mm`, the voxel size that `patina check` and `patina save` start from (#58).
 - Results of the size, wall, gap, overhang, single body, trapped powder and simulation checks now say where on the part they are, and each saved version keeps its surface and simulated stress (#52, #57).
 - The terminal app opens on the Patina logo, shows the model's Markdown formatted, lists every command in a searchable Ctrl+K menu with hints for slash commands, brings back earlier messages with Up, and shows which tool is running (#171, #174, #175, #176).
 - `patina chat` with no `--model` lets you pick a local model, a cloud model for each key, or your ChatGPT plan from a list, and `/model` changes the model during a conversation. The next conversation starts with the model you picked last (#172).
@@ -103,6 +108,10 @@ Use only the headings you need, in this order:
 - `patina check` simulates requirements for a safety factor, stress, movement or stiffness, and shows the numbers and where they are. They are always inconclusive for now, because Patina hasn't shown yet how far off its simulation can be (#44).
 - Every simulation runs at two voxel sizes. The result says so if they differ by more than 10%, or if the highest stress is beside a tight inside corner or at the edge of a support, where it can't be trusted (#46).
 - A Poisson's ratio for 316L stainless steel in the material list (#44).
+
+### Changed
+
+- Stress is simulated 9 to 20 times as fast at 0.25 mm voxels, and 3 to 9 times at 0.5 mm, with the same answers. It needs about twice the memory, and works as before if that isn't there (#206).
 
 ### Fixed
 

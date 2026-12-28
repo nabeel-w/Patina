@@ -230,6 +230,7 @@ Solvers sit behind one small interface inside the geometry worker, so one can be
 
 - **Each solid voxel is one eight-node brick.** A plain brick is too stiff when it bends, so ours can also bulge (Wilson, Taylor, Doherty and Ghaboussi, *Incompatible displacement models*, 1973). With two voxels through its depth, a cantilever is within 5% of beam theory.
 - **The matrix of the whole part is never stored.** All bricks are the same, so one is enough. It solves with conjugate gradients, on every processor core, and gives the same answer for any number of them.
+- **Larger voxels save most of the steps** ([#206](https://github.com/nabeel-w/Patina/issues/206)). Each step first guesses the movement on voxels of twice the size, four times the size and so on, which is called multigrid (Briggs, Henson and McCormick, *A Multigrid Tutorial*, 2000). A guess only saves time: the same forces have to balance in the end, and tests compare the answers with those found without it. If the guesses stop helping, or there isn't enough memory for them, it goes on without. Parts with fewer than about 1,000 voxels don't need them.
 - **The part has to be held.** It checks every connected piece first, and stops if the supports let one slide or turn. Pieces that touch only along an edge count as separate, because they can turn there.
 - **The forces have to balance,** to a hundred-millionth of the load, or to a hundred-thousandth in long, thin parts where rounding allows no better. If they don't, it stops with an error, which is not a judgement on the design.
 - **Memory is estimated first,** and a run that needs more than is allowed doesn't start.
@@ -255,26 +256,26 @@ How it compares with the formulas:
 
 ### Speed and memory
 
-Measured for [#49](https://github.com/nabeel-w/Patina/issues/49), on three parts: an L-shaped bracket, the benchmark's camera arm without its fillets, and a lattice. These are the solver's own times for one load. Building the part, and solving it again with voxels twice the size, come on top.
+Measured for [#49](https://github.com/nabeel-w/Patina/issues/49) and [#206](https://github.com/nabeel-w/Patina/issues/206), on three parts: an L-shaped bracket, the benchmark's camera arm without its fillets, and a lattice. These are the solver's own times for one load. Building the part, and solving it again with voxels twice the size, come on top.
 
 | Stress | Voxels | Elements | Steps | macOS, 3 threads | Windows, 4 threads | Linux, 4 threads | Windows PC, 16 threads |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Bracket, 60 × 30 × 60 mm | 0.5 mm | 164,160 | 1,184 | 9.6 s | 6.9 s | 6.4 s | 2.8 s |
-| | 0.25 mm | 1,313,280 | 2,363 | 148 s | 117 s | 115 s | 50 s |
-| Camera arm, 70 × 30 × 30 mm | 0.5 mm | 130,336 | 1,190 | 11 s | 5.8 s | 5.5 s | 2.4 s |
-| | 0.25 mm | 1,041,888 | 2,399 | 124 s | 86 s | 89 s | 37 s |
-| Lattice, 30 mm cube | 0.5 mm | 144,648 | 1,327 | 26 s | 6.6 s | 6.9 s | 2.7 s |
-| | 0.25 mm | 1,019,808 | 2,757 | 144 s | 119 s | 109 s | 48 s |
+| Bracket, 60 × 30 × 60 mm | 0.5 mm | 164,160 | 15 | 1.4 s | 1.3 s | 1.2 s | 0.4 s |
+| | 0.25 mm | 1,313,280 | 16 | 9.1 s | 7.0 s | 6.7 s | 2.5 s |
+| Camera arm, 70 × 30 × 30 mm | 0.5 mm | 130,336 | 18 | 1.2 s | 0.9 s | 0.9 s | 0.4 s |
+| | 0.25 mm | 1,041,888 | 20 | 7.0 s | 6.5 s | 6.3 s | 2.2 s |
+| Lattice, 30 mm cube | 0.5 mm | 144,648 | 29 | 3.3 s | 1.9 s | 1.8 s | 0.7 s |
+| | 0.25 mm | 1,019,808 | 32 | 15 s | 12 s | 12 s | 4.0 s |
 
-The first three are GitHub's computers, which are slower than most people's and shared with others, so their times vary. The last has an AMD Ryzen 7 5700X. At 1 mm voxels, every part took at most 1.7 s.
+The first three are GitHub's computers, which are slower than most people's and shared with others, so their times vary. The last has an AMD Ryzen 7 5700X. At 1 mm voxels, every part took at most 0.7 s.
 
-- **Halving the voxels takes 11 to 18 times as long.** There are eight times as many elements, and twice as many steps. The lattice on macOS is the exception, because its run at 0.5 mm was unusually slow.
-- **0.25 mm is too slow, or nearly so, for the usual time limit** of 120 s on the smaller computers, and leaves little room on the faster one. A part with several loads needs that time for each.
-- **Memory is not the problem.** At 0.25 mm the parts needed 143 to 200 MB for stress. In every run it was at most 20 MB more than the estimate.
-- **More threads soon stop helping.** With 3 or 4 threads the bracket at 0.5 mm was 2.1 to 2.4 times as fast as with one, and with 16 threads 4.2 to 4.5 times.
-- **Heat is 9 to 16 times as fast.** At 0.25 mm it took 6 to 11 s on GitHub's computers and 3 to 4 s on the PC, with 82 to 121 MB.
+- **Halving the voxels takes 4 to 8 times as long.** There are eight times as many elements, but hardly more steps.
+- **Before multigrid, the parts at 0.25 mm took 9 to 20 times as long,** up to 148 s for one load, and 1,184 to 2,757 steps in all of these rows. The usual time limit for a whole check is 120 s.
+- **Stress needs more memory than it did.** At 0.25 mm it was 270 to 370 MB, about twice as much as before multigrid. In every run it was at most 13 MB more than the estimate.
+- **More threads soon stop helping.** With 3 or 4 threads the bracket at 0.5 mm was 1.5 to 1.9 times as fast as with one, and with 16 threads 2.9 times.
+- **Heat takes about as long as stress,** although it doesn't use multigrid. At 0.25 mm it took 7 to 13 s on GitHub's computers and 3 to 4 s on the PC, with 82 to 121 MB.
 
-**Decided: no GPU for now** ([decision 34](decisions.md)). A GPU makes each step faster, but takes as many. Multigrid ([#206](https://github.com/nabeel-w/Patina/issues/206)) should need far fewer, and comes first. We haven't tried it yet.
+**Decided: no GPU for now** ([decision 34](decisions.md)). A GPU makes each step faster, but takes as many.
 
 `worker/tools/Patina.SolverSpeed` measures this again, and the **Solver speed** workflow runs it on all three systems when someone starts it. Of up to three runs it shows the middle one.
 
@@ -360,42 +361,42 @@ If one fails, the run stops with an error that says what to change.
 
 ### What is stored
 
-Results join the existing [version folder](architecture.md#projects-on-disk):
+**Built** ([#88](https://github.com/nabeel-w/Patina/issues/88)). `patina save` puts results in the existing [version folder](architecture.md#projects-on-disk):
 
 ```text
 versions/0005/
   results.json         status, values, limits, locations, settings, input hash
   simulation/
-    shelf-load.vdb     geometry, stress and movement for one load case
+    load-1.vdb         the part, its stress and its movement under one load
 ```
 
-The input hash covers voxels, material, loads, supports, solver version and settings. A matching hash means a result can be reused. Fields can be large, so by default they are kept for the latest and passing versions only. They can always be recalculated.
+- **`results.json` lists each load** under `simulations`: the solver and its version, both voxel sizes, the steps, what was left unbalanced, the highest stress and the largest movement with their places, why either can't be trusted, and the name of its file. A load that couldn't be solved has an `error` instead.
+- **Each VDB file has three fields:** `part`, `von_mises_mpa` and `movement_mm`. PicoGK and other programs that read OpenVDB can open them. Temperature will join them once `requirements.yaml` can describe heat.
+- **The stress in the file is rougher than the one in the results.** It is the average of the voxels around each corner, so at the surface it can differ from the [stress that checks use](#reading-stress-and-movement).
+- **They never cost a result.** Only `patina save` writes them, after the checks of that load. Patina leaves the file out if 60% of the simulation's time or 80% of the memory is used.
+- **They are large:** 19 MB for a cube of a million voxels. Git doesn't get them, and only the latest version and those that passed keep them. The numbers stay in `results.json`.
+
+The input hash covers the model, parameters, requirements with their loads and supports, voxel size, and the versions of PicoGK and the worker, which the solver is part of. After a change to the model, its parameters or the requirements, `patina watch` and `patina chat` say that the latest results are out of date.
 
 ### What the agent sees
 
-Full fields would be millions of numbers. The agent gets a summary instead. The values here are invented to show the format:
+**Built** ([#88](https://github.com/nabeel-w/Patina/issues/88)). Full fields would be millions of numbers. With the result of each requirement, `check` gives an agent a few lines instead. The values here are invented:
 
-```json
-{
-  "load": "shelf load",
-  "status": "fail",
-  "voxel_size_mm": 0.5,
-  "checks": [
-    {
-      "check": "safety_factor", "value": 1.6, "min": 2.0, "status": "fail",
-      "peak": { "stress_mpa": 143, "at_mm": [5.0, 20.0, 5.5], "near": "inner corner of upright plate" }
-    },
-    { "check": "max_movement", "value_mm": 0.21, "max_mm": 0.5, "status": "pass" }
-  ],
-  "underused": ["base plate, far edge: below 5% of allowed stress"],
-  "since_last_version": { "safety_factor": "+0.3", "mass_g": "+4.1" }
-}
+```text
+What the simulation found on the whole part, to show where to change it. These aren't results:
+- shelf load: highest stress 143 MPa at (5.0, 20.0, 5.5) mm, 5.04 mm from region plate back; largest movement 0.21 mm at (60.0, 20.0, 6.0) mm, at region shelf top.
+- side knock: error, no answer. This needs about 9.2 GB of memory [...] This says nothing about whether the design is strong enough.
+Since version 4, saved last:
+- safety_factor under "shelf load": 1.3 → 1.6
+- volume: +4.1%
 ```
 
-- **Where** uses region and building-block names, because coordinates alone mean little to a language model.
-- **Underused areas** show where material could be removed.
-- **Change since the last version** shows whether the last edit helped.
-- Models that accept images can also ask for a stress picture.
+- **Where** names the nearest region, because coordinates alone mean little to a language model.
+- **A number that can't be trusted says why,** with the same rules as the [checks](#reading-stress-and-movement), such as a sharp inside corner or two voxel sizes that disagree. If too much of the surface can't be read, there is no stress at all.
+- **Change since the last version** shows whether the last edit helped. Only the same requirement is compared, under the same load, supports and material, so an easier one can't look like progress. The agent is told if the voxel size, or the version of PicoGK, the worker or the solver, is another one.
+- **An error isn't a judgement on the design,** and the agent is told so.
+
+Showing where material could be removed, and pictures of the stress, are planned with [#89](https://github.com/nabeel-w/Patina/issues/89).
 
 People see the same data as [overlays in the desktop app](design.md#desktop), planned for M3.
 

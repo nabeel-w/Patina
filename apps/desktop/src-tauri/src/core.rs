@@ -224,6 +224,10 @@ type Spawned = (Child, Sender<String>, std::process::ChildStdout, Errors);
 
 fn spawn(launch: &Launch) -> std::io::Result<Spawned> {
     let mut command = Command::new(&launch.program);
+    // The core looks for Claude Code for the settings, so it gets the same PATH as the panels.
+    if let Some(path) = crate::terminal::child_path() {
+        command.env("PATH", path);
+    }
     command
         .args(&launch.args)
         .stdin(Stdio::piped())

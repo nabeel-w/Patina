@@ -126,6 +126,25 @@ public sealed class PicoGKPart : IPrintablePart, ISolidPart
         }
     }
 
+    /// <summary>
+    /// The names carry the units, because PicoGK 2.4.1 can crash when it reads a text from a file's metadata. See AGENTS.md.
+    /// </summary>
+    public void SaveWithFields(string path, IEnumerable<FieldValue> values)
+    {
+        using var stress = new ScalarField(_library);
+        using var movement = new VectorField(_library);
+        foreach (var it in values)
+        {
+            stress.SetValue(it.AtMm, it.StressMPa);
+            movement.SetValue(it.AtMm, it.MovedMm);
+        }
+        using var file = new OpenVdbFile(_library);
+        file.nAdd(_voxels, "part");
+        file.nAdd(stress, "von_mises_mpa");
+        file.nAdd(movement, "movement_mm");
+        file.SaveToFile(path);
+    }
+
     public IReadOnlyList<(Vector3 MiddleMm, Vector3 AreaMm2)> FindSurface()
     {
         FindPieces(); // Refuses a surface that is inside out.
@@ -376,27 +395,16 @@ public sealed class PicoGKPart : IPrintablePart, ISolidPart
     /// </summary>
     public void SaveVdb(string path, IReadOnlyDictionary<string, string> notes)
     {
-        var metadata = _voxels.oMetaData();
-        foreach (var name in NotesIn(metadata).Where(it => !IsPicoGKs(it)))
-            metadata.RemoveValue(name);
+        var stored = new StoredText(_voxels);
+        foreach (var name in stored.Names().ToList().Where(it => !IsPicoGKs(StoredText.Read(it))))
+            stored.Remove(name);
         foreach (var (name, text) in notes)
-            metadata.SetValue(name, text);
+            stored.Set(name, text);
         _voxels.SaveToVdbFile(path);
     }
 
     /// <summary>The names of everything stored beside the voxels.</summary>
-    public IReadOnlyList<string> NoteNames => NotesIn(_voxels.oMetaData());
-
-    private static List<string> NotesIn(FieldMetadata metadata)
-    {
-        var names = new List<string>();
-        for (var i = 0; i < metadata.nCount(); i++)
-        {
-            if (metadata.bGetNameAt(i, out var name))
-                names.Add(name);
-        }
-        return names;
-    }
+    public IReadOnlyList<string> NoteNames => [.. new StoredText(_voxels).Names().Select(StoredText.Read)];
 
     /// <summary>
     /// Whether PicoGK, or OpenVDB inside it, stores this itself. PicoGK lets nobody set or remove these, by the same rule,
@@ -407,7 +415,7 @@ public sealed class PicoGKPart : IPrintablePart, ISolidPart
         || name.Equals("class", StringComparison.OrdinalIgnoreCase) || name.Equals("name", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The text saved beside the voxels under this name, or null.</summary>
-    public string? NoteOf(string name) => _voxels.oMetaData().bGetValueAt(name, out string text) ? text : null;
+    public string? NoteOf(string name) => new StoredText(_voxels).Get(name);
 
     public void Dispose()
     {

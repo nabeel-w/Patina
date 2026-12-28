@@ -33,6 +33,8 @@ type Extra = Partial<
   view?: ProjectView;
   /** As "patina watch" opens it. */
   watchOnly?: boolean;
+  /** As the desktop app opens it, with its own requirements and versions beside it. */
+  panelsHidden?: boolean;
   width?: number;
   height?: number;
   saved?: Record<number, Message[]>;
@@ -51,6 +53,7 @@ async function app(send: Send = async () => answered, extra: Extra = {}) {
     noModel,
     version,
     concerns,
+    panelsHidden,
     ...chat
   } = extra;
   screen = await createTestRenderer({ width, height, exitOnCtrlC: false });
@@ -87,6 +90,7 @@ async function app(send: Send = async () => answered, extra: Extra = {}) {
     },
     review: review ?? (async () => nothing),
     ...(version ? { version } : {}),
+    ...(panelsHidden ? { panelsHidden } : {}),
     renderer: screen.renderer,
     ...(watchOnly
       ? {}
@@ -108,7 +112,7 @@ async function app(send: Send = async () => answered, extra: Extra = {}) {
   };
   await shows(watchOnly ? "Watching" : "Ready");
   // Tests of the conversation alone hide the panels, as the person can.
-  if (!view && !watchOnly) {
+  if (!view && !watchOnly && !panelsHidden) {
     screen.mockInput.pressKey("p", { ctrl: true });
     await screen.waitForFrame((it) => !it.includes("Requirements"));
   }
@@ -935,6 +939,14 @@ describe("the panels", () => {
     await screen.waitForFrame((it) => !it.includes("Requirements"));
     keys.pressKey("p", { ctrl: true });
     await shows("Requirements");
+  });
+
+  test("start hidden in the desktop app, which shows its own, and Ctrl+P shows them", async () => {
+    const { shows, keys } = await app(undefined, { width: 140, view, panelsHidden: true });
+    const frame = await shows("Describe the part you need");
+    expect(frame).not.toContain("Requirements");
+    keys.pressKey("p", { ctrl: true });
+    await shows(/│ *Requirements/);
   });
 
   test("follow the project, and say when a change waits", async () => {

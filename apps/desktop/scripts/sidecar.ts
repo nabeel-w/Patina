@@ -20,6 +20,14 @@ export function rustTarget(platform = process.platform, arch = process.arch): st
   return `${cpu}-${system}`;
 }
 
+/** The terminal library's native parts for other systems than this one, from what the library itself names. */
+export function otherTerminalParts(platform = process.platform, arch = process.arch): string[] {
+  const all = ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-arm64-musl", "linux-x64", "linux-x64-musl"]
+    .concat(["win32-arm64", "win32-x64"])
+    .map((it) => `@opentui/core-${it}`);
+  return all.filter((it) => it !== `@opentui/core-${platform}-${arch}`);
+}
+
 if (import.meta.main) {
   const { values } = parseArgs({
     options: { release: { type: "boolean" }, version: { type: "string" }, metafile: { type: "string" } },
@@ -35,8 +43,8 @@ if (import.meta.main) {
       "--compile",
       "--minify",
       ...(values.release ? [] : ["--define", `PATINA_BUILT_FROM=${JSON.stringify(root)}`]),
-      // The terminal app's library asks for this one only on a Linux without glibc, which Patina doesn't support.
-      ...(process.platform === "linux" ? ["--external", `@opentui/core-linux-${process.arch}-musl`] : []),
+      // The terminal library loads a native part for each system. Only this one's is installed, and only it is used.
+      ...otherTerminalParts().flatMap((name) => ["--external", name]),
       ...(values.version ? ["--define", `PATINA_VERSION=${JSON.stringify(values.version)}`] : []),
       ...(values.metafile ? [`--metafile=${values.metafile}`] : []),
       join(root, "packages", "core", "src", "cli.ts"),

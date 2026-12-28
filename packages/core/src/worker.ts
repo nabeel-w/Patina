@@ -24,11 +24,6 @@ import {
 import type { z } from "zod";
 
 const root = join(import.meta.dir, "../../..");
-/**
- * Whether this is Patina as one program, made by apps/desktop/scripts/sidecar.ts. Bun keeps such a program's own files
- * in /$bunfs on macOS and Linux, and in B:\~BUN on Windows, so nothing of the checkout is beside them.
- */
-export const isCompiled = import.meta.dir.startsWith("/$bunfs") || import.meta.dir.includes("~BUN");
 const windows = process.platform === "win32";
 
 /**
@@ -36,7 +31,7 @@ const windows = process.platform === "win32";
  * programs, so then it is the whole path.
  */
 export function commandName(
-  program = isCompiled ? realpathSync(process.execPath) : undefined,
+  program = isCompiled() ? realpathSync(process.execPath) : undefined,
   found = Bun.which("patina"),
 ): string {
   if (!program || (found && existsSync(found) && realpathSync(found) === program)) return "patina";
@@ -94,6 +89,12 @@ function checkoutAt(folder: string): Installation {
   };
 }
 
+/** Whether this is Patina compiled into one program, as the desktop app's core is, rather than run from its source. */
+export function isCompiled(): boolean {
+  // Bun's own folder for a compiled program's files: /$bunfs on macOS and Linux, B:\~BUN on Windows.
+  return import.meta.dir.startsWith("/$bunfs") || import.meta.dir.includes("~BUN");
+}
+
 /** Set by "bun run sidecar" in a checkout, as the checkout's folder. A release build leaves it out. */
 declare const PATINA_BUILT_FROM: string | undefined;
 
@@ -102,7 +103,7 @@ declare const PATINA_BUILT_FROM: string | undefined;
  * found from the program instead.
  */
 function installed(): Installation {
-  if (!isCompiled) return checkout;
+  if (!isCompiled()) return checkout;
   const builtFrom = typeof PATINA_BUILT_FROM === "string" ? PATINA_BUILT_FROM : undefined;
   // A link to the program, such as one in /usr/local/bin, has nothing beside it.
   const program = realpathSync(process.execPath);

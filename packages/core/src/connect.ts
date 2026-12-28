@@ -64,7 +64,8 @@ export function findClaude(which: (name: string) => string | null = Bun.which): 
 
 /** What Claude Code runs to start Patina's tools. */
 export const serverCommand = (project: string) => [
-  ...(isCompiled ? [process.execPath] : [Bun.which("bun") ?? process.execPath, join(import.meta.dir, "cli.ts")]),
+  // The desktop app's core is one program, which runs the tools itself.
+  ...(isCompiled() ? [process.execPath] : [Bun.which("bun") ?? process.execPath, join(import.meta.dir, "cli.ts")]),
   "mcp",
   "--project",
   project,

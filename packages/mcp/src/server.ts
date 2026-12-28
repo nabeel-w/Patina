@@ -6,7 +6,7 @@ import { VERSION } from "@patina/protocol";
 import { examplesFor, format, reference, search } from "@patina/reference";
 import { FINE_VOXEL_MM, formatErrors, hashText, parseRequirements, RequirementsStore } from "@patina/requirements";
 import { z } from "zod";
-import bracket from "../../../examples/bracket/model/Bracket.cs" with { type: "text" };
+import exampleBracket from "../../../examples/bracket/model/Bracket.cs" with { type: "text" };
 import materialList from "../../../worker/src/Patina.Checks/Materials/materials.yaml";
 import { BLOCKS_GUIDE } from "./blocks-guide.ts";
 import {
@@ -72,6 +72,8 @@ export type FailureKind =
 
 /** What the tools need from the core. Passed in, so that this package doesn't start workers or read versions itself. */
 export interface Core {
+  /** What the user types in a terminal to run Patina. "patina" unless it says otherwise. */
+  command?: string;
   /** Builds the project's current model. Throws only for a mistake in Patina itself. */
   build(request: BuildRequest, onStage: (stage: Stage) => void, signal: AbortSignal): Promise<Built | BuildFailed>;
   /** Text describing what changed between two saved versions. Throws an error that says what to do if it can't. */
@@ -128,6 +130,10 @@ export type Checked = {
   notCovered: string[] | undefined;
   /** Each region that the model marks, with its measured area and position. */
   regions: string[];
+  /** What each load did to the whole part, one line each, or why it has no answer. */
+  simulations?: string[];
+  /** How the measured numbers changed since the version saved last. */
+  progress?: { since: number | undefined; lines: string[] };
   log: string;
 };
 
@@ -240,7 +246,9 @@ async function answer(work: () => Promise<CallToolResult>): Promise<CallToolResu
 }
 
 /** The example bracket, which Patina's own tests build, as a model that is known to work. */
-const exampleModel = () => bracket.replaceAll("\r\n", "\n").trimEnd();
+function exampleModel(): string {
+  return exampleBracket.replaceAll("\r\n", "\n").trimEnd();
+}
 
 /** A query about writing a model rather than about PicoGK, such as "IDesign" or "Param". */
 const ABOUT_MODELS = /\b(idesign|params?|paramattribute|maxsize(attribute)?|sdk|patina|templates?|models?)\b/i;
@@ -309,22 +317,23 @@ function partOf(text: string, fromLine: number): { text: string; last: number; t
 }
 
 /** requirements.yaml, and whether the user approved it as it is. Only `patina review` can approve it. */
-async function describeRequirements(store: RequirementsStore, mark: string): Promise<string[]> {
+async function describeRequirements(store: RequirementsStore, mark: string, command: string): Promise<string[]> {
   const link = await store.linkProblem();
   if (link) return [`The requirements can't be read. ${link.problem} ${link.fix}`];
   const text = await store.readApproved();
   const state = await store.approvalState().catch(() => undefined); // A damaged history counts as not approved.
   if (state?.state === "none") return ["There are no approved requirements yet."];
   if (!text.trim())
-    return ["requirements.yaml is empty or gone, and the user didn't approve that. Ask them to run patina review."];
+    return [`requirements.yaml is empty or gone, and the user didn't approve that. Ask them to run ${command} review.`];
   const heading =
     state?.state === "approved" && state.hash === hashText(text)
       ? "requirements.yaml, approved by the user:"
-      : "requirements.yaml, which the user has NOT approved as it is now. Ask them to run patina review, and don't rely on it:";
+      : `requirements.yaml, which the user has NOT approved as it is now. Ask them to run ${command} review, and don't rely on it:`;
   return [heading, `<<< ${mark}`, readable(text), `>>> ${mark}`];
 }
 
 export function createServer({ project, core }: ServerOptions): McpServer {
+  const command = core.command ?? "patina";
   const server = new McpServer(
     { name: "patina", version: VERSION },
     {
@@ -372,7 +381,7 @@ export function createServer({ project, core }: ServerOptions): McpServer {
             "",
             values,
             "",
-            ...(await describeRequirements(requirements, mark)),
+            ...(await describeRequirements(requirements, mark, command)),
             "",
           );
         }
@@ -525,7 +534,7 @@ export function createServer({ project, core }: ServerOptions): McpServer {
           `Proposal ${id} is waiting for the user's approval. requirements.yaml has not changed.`,
           ...(described.length ? ["Changes:", ...described] : ["It changes nothing the checks use."]),
           ...blocked,
-          `Next: tell the user what you proposed and why, and ask them to approve or reject it in their own terminal with: patina review --project "${project}". Until then, keep designing against the current requirements.`,
+          `Next: tell the user what you proposed and why, and ask them to approve or reject it in their own terminal with: ${command} review --project "${project}". Until then, keep designing against the current requirements.`,
         ]);
       }),
   );
@@ -587,7 +596,7 @@ export function createServer({ project, core }: ServerOptions): McpServer {
           const saved = await readParameters(project);
           const request = { voxelSizeMm: voxelSizeMm ?? DEFAULT_VOXEL_MM, parameters: { ...saved, ...parameters } };
           const result = await core.build(request, progress(context), context.mcpReq.signal);
-          return describeBuild(result, saved, parameters ?? {});
+          return describeBuild(result, saved, parameters ?? {}, command);
         } finally {
           building = false;
         }
@@ -620,8 +629,8 @@ export function createServer({ project, core }: ServerOptions): McpServer {
           const saved = await readParameters(project);
           const request = { voxelSizeMm: voxelSizeMm ?? DEFAULT_VOXEL_MM, parameters: parameters ?? {} };
           const result = await core.check(request, progress(context), context.mcpReq.signal);
-          if (!result.ok) return describeBuild(result, saved, parameters ?? {});
-          return describeCheck(result, request.voxelSizeMm);
+          if (!result.ok) return describeBuild(result, saved, parameters ?? {}, command);
+          return describeCheck(result, request.voxelSizeMm, command);
         } finally {
           building = false;
         }
@@ -668,7 +677,7 @@ export function createServer({ project, core }: ServerOptions): McpServer {
         ]);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        return reply([message, 'Next: the user can list saved versions with "patina versions".'], true);
+        return reply([message, `Next: the user can list saved versions with "${command} versions".`], true);
       }
     },
   );
@@ -866,10 +875,17 @@ function nextWhenInconclusive(stopped: Stopped | undefined, askedMm: number): st
   }
 }
 
-function describeCheck(result: Checked, askedMm: number): CallToolResult {
+function describeCheck(result: Checked, askedMm: number, command: string): CallToolResult {
   const lines = [result.described, "", result.summary, ...result.notes];
   if (result.regions.length)
     lines.push("Regions that the model marks, as Patina measured them:", ...result.regions.map((it) => `- ${it}`));
+  if (result.simulations?.length)
+    lines.push(
+      "What the simulation found on the whole part, to show where to change it. These aren't results:",
+      ...result.simulations.map((it) => `- ${it}`),
+    );
+  if (result.progress?.lines.length)
+    lines.push(`Since version ${result.progress.since}, saved last:`, ...result.progress.lines.map((it) => `- ${it}`));
   lines.push(`This is about the part built with ${result.voxelSizeMm} mm voxels, and no other.`);
   if (!result.notCovered)
     lines.push(
@@ -904,7 +920,7 @@ function describeCheck(result: Checked, askedMm: number): CallToolResult {
     );
   else if (passed)
     lines.push(
-      `Next: this saves nothing. Ask the user to save this version with "patina save --voxel ${result.voxelSizeMm}". Patina decides then whether the version passed.`,
+      `Next: this saves nothing. Ask the user to save this version with "${command} save --voxel ${result.voxelSizeMm}". Patina decides then whether the version passed.`,
     );
   else if (has("fail"))
     lines.push(
@@ -922,10 +938,15 @@ function describeCheck(result: Checked, askedMm: number): CallToolResult {
 }
 
 /** The next step for a failed build, which depends on why it failed. */
-function nextAfterFailure(result: BuildFailed, saved: ParameterValues, overrides: ParameterValues): string[] {
+function nextAfterFailure(
+  result: BuildFailed,
+  saved: ParameterValues,
+  overrides: ParameterValues,
+  command: string,
+): string[] {
   if (result.kind === "unapproved")
     return [
-      "Next: tell the user, and ask them to approve or undo that change with patina review, in their own terminal. Don't edit requirements.yaml yourself: only the user can change it.",
+      `Next: tell the user, and ask them to approve or undo that change with ${command} review, in their own terminal. Don't edit requirements.yaml yourself: only the user can change it.`,
     ];
   if (result.kind === "requirements")
     return [
@@ -959,8 +980,9 @@ function describeBuild(
   result: Built | BuildFailed,
   saved: ParameterValues,
   overrides: ParameterValues,
+  command: string,
 ): CallToolResult {
-  if (!result.ok) return reply([result.message, ...nextAfterFailure(result, saved, overrides)], true);
+  if (!result.ok) return reply([result.message, ...nextAfterFailure(result, saved, overrides, command)], true);
   const size = result.sizeMm.map((length) => length.toFixed(1)).join(" × ");
   const values = result.parameters.map((it) => `${it.name}=${it.value}`);
   const lines = [

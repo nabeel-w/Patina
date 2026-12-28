@@ -25,7 +25,8 @@ internal sealed record SolvedLoad(StressReader Fine, StressReader? Coarse, strin
 /// requirements that ask for it one after another. A <see cref="SolverException"/> says nothing about the design.
 /// </summary>
 /// <param name="regionsPath">The regions that the model saved, or null if it marks none.</param>
-internal sealed class Simulation(ISolidPart part, string? regionsPath, SimulationLimits? limits = null) : IDisposable
+/// <param name="folder">Where <see cref="SaveFields"/> puts the stress and the movement of each load, or null to save none.</param>
+internal sealed class Simulation(ISolidPart part, string? regionsPath, SimulationLimits? limits = null, string? folder = null) : IDisposable
 {
     // Specks that rounding leaves, as a share of the part's voxels. More than this may be a real loose piece.
     private const double MostSpecks = 0.001;
@@ -45,6 +46,7 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
     private IReadOnlyList<SurfacePatch>? _surface;
     private (string? Why, bool IsKnown) _tooFine;
     private readonly Dictionary<string, StressField> _fields = new(StringComparer.Ordinal);
+    private readonly SortedDictionary<string, SimulationRun> _runs = new(StringComparer.Ordinal);
     private readonly Stopwatch _started = Stopwatch.StartNew();
 
     // Of the time limit. After this much, the stress isn't read for showing, so that the checks keep the time left.
@@ -55,6 +57,9 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
     /// load whose stress couldn't be read.
     /// </summary>
     public IReadOnlyDictionary<string, StressField> Fields => _fields;
+
+    /// <summary>How each load was solved, or why it wasn't, by name. The paths are file names in the folder given.</summary>
+    public IReadOnlyCollection<SimulationRun> Runs => _runs.Values;
 
     /// <summary>Everything here stops with an <see cref="OperationCanceledException"/> when this does.</summary>
     public CancellationToken Deadline => _deadline.Token;
@@ -105,6 +110,7 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
     {
         if (_last?.Load != loadName)
         {
+            SaveFields();
             _last = null; // So that its memory can be freed first.
             try
             {
@@ -113,6 +119,12 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
             catch (SolverException error)
             {
                 _last = (loadName, null, error);
+                _runs[loadName] = Run(loadName) with { Error = error.Message };
+            }
+            catch (OperationCanceledException) when (Deadline.IsCancellationRequested)
+            {
+                _runs[loadName] = Run(loadName) with { Error = OutOfTime };
+                throw;
             }
         }
         return _last.Value.Solved ?? throw _last.Value.Failed!;
@@ -122,47 +134,152 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
     {
         Deadline.ThrowIfCancellationRequested();
         var (fine, coarse, origin) = _solid ??= FindSolid(Deadline);
-        var (reader, problem) = Solve(fine);
+        var (reader, problem, solution) = Solve(fine);
         var (rough, notCompared) = (default(StressReader), default(string));
         try
         {
-            (rough, _) = Solve(coarse);
+            (rough, _, _) = Solve(coarse);
         }
         catch (SolverException error)
         {
             // Such as a region that is too small for the larger voxels. The answer itself is still worth showing.
             notCompared = error.Message;
         }
-        Keep(requirements, loadName, reader, rough);
+        _runs[loadName] = Run(loadName) with
+        {
+            ComparedWithMm = rough is null ? null : coarse.SizeMm,
+            Elements = solution.Elements,
+            Steps = solution.Iterations,
+            Unbalanced = solution.Unbalanced,
+        };
+        Keep(requirements, loadName, reader, rough, notCompared);
         var total = new Vector3(
             (float)problem.Forces.Sum(it => it.XN), (float)problem.Forces.Sum(it => it.YN), (float)problem.Forces.Sum(it => it.ZN));
         return new SolvedLoad(
             reader, rough, notCompared, $"{Solver.Name} {Solver.Version}", total.Length(),
             problem.Forces.Sum(it => Math.Sqrt(it.XN * it.XN + it.YN * it.YN + it.ZN * it.ZN)));
 
-        (StressReader, StressProblem) Solve(VoxelGrid grid)
+        (StressReader, StressProblem, StressSolution) Solve(VoxelGrid grid)
         {
             var it = Create(requirements, loadName, material, grid, origin);
-            return (new StressReader(grid, origin, Solver.Solve(it, new SolverOptions(MostBytes: BytesLeft()), cancel: Deadline)), it);
+            var solved = Solver.Solve(it, new SolverOptions(MostBytes: BytesLeft()), cancel: Deadline);
+            return (new StressReader(grid, origin, solved), it, solved);
         }
     }
 
-    /// <summary>Reads the stress on the whole surface for showing. A failure here leaves only the picture out.</summary>
-    private void Keep(Requirements requirements, string loadName, StressReader fine, StressReader? coarse)
+    public const string OutOfTime = "The simulation was stopped to stay within the time limit. Use larger voxels, or raise time_seconds in patina.yaml.";
+
+    private SimulationRun Run(string loadName) => new()
     {
-        if (limits is not null && limits.Time > TimeSpan.Zero && _started.Elapsed > limits.Time * PictureTimeShare)
+        Load = loadName,
+        Solver = $"{Solver.Name} {Solver.Version}",
+        VoxelSizeMm = RequirementChecks.Rounded(part.VoxelSizeMm),
+    };
+
+    /// <summary>
+    /// Reads the stress on the whole surface for showing, and where it and the movement are highest. A failure here leaves only
+    /// that out.
+    /// </summary>
+    private void Keep(Requirements requirements, string loadName, StressReader fine, StressReader? coarse, string? notCompared)
+    {
+        if (IsLate)
             return;
         try
         {
             var sharp = Sharp(requirements);
             var surface = Surface;
-            _fields[loadName] = StressField.Of(
-                fine.Read(surface, Deadline), coarse?.Read(surface, Deadline), i => sharp.IsSharp(surface[i].MiddleMm));
+            var stress = fine.Read(surface, Deadline);
+            var rough = coarse?.Read(surface, Deadline);
+            _fields[loadName] = StressField.Of(stress, rough, i => sharp.IsSharp(surface[i].MiddleMm));
+            var moved = fine.Movement();
+            var movedMm = coarse is null
+                ? new TwoSizes(moved.Mm, null, moved.AtMm, 0, notCompared)
+                : TwoSizes.Compare(moved.Mm, coarse.Movement().Mm, moved.AtMm, [moved.Mm], [coarse.MovementAt(moved.AtMm) ?? double.NaN]);
+            var peak = RequirementChecks.Peak(surface, stress, rough, notCompared, sharp);
+            // An agent sees these numbers even when no requirement asks for them, so it gets the doubts of the checks too.
+            var on = new SimulatedLoad(loadName, _runs[loadName].VoxelSizeMm, _runs[loadName].Solver);
+            var stressDoubt = SimulationChecks.StressDoubt(on, peak, out var hasStress);
+            var movementDoubt = SimulationChecks.MovementDoubt(on, movedMm, out var hasMovement);
+            string[] doubts = [
+                .. stressDoubt is null ? [] : new[] { $"Highest stress: {stressDoubt}" },
+                .. movementDoubt is null ? [] : new[] { $"Largest movement: {movementDoubt}" }];
+            _runs[loadName] = _runs[loadName] with
+            {
+                StressMpa = hasStress ? Place(peak.MPa.Fine, peak.MPa.PositionMm) : null,
+                MovementMm = hasMovement ? Place(moved.Mm, moved.AtMm) : null,
+                Doubts = doubts.Length == 0 ? null : doubts,
+            };
         }
         catch (Exception error) when (error is not OperationCanceledException and not OutOfMemoryException)
         {
             // It is only a picture, so it never stops a check. The checks say what went wrong, and there is nothing to colour.
         }
+    }
+
+    // Extras stop here, so that the checks keep the time left.
+    private bool IsLate => limits is not null && limits.Time > TimeSpan.Zero && _started.Elapsed > limits.Time * PictureTimeShare;
+
+    // Of the memory limit. Above this, the process could be stopped, and every result lost.
+    private const double MostMemoryShare = 0.8;
+
+    // What AtCorners needs before its first value.
+    private const int BytesPerCorner = 6 * sizeof(float);
+
+    // Often enough for the time and the memory to stay close to what was last seen.
+    private const int CornersPerLook = 16_384;
+
+    /// <summary>
+    /// Saves the part with the stress and the movement of the load solved last. Call this when its checks are done: the file is
+    /// only an extra, so it is left out if the time or the memory gets short, or if anything goes wrong.
+    /// </summary>
+    public void SaveFields()
+    {
+        if (folder is null || _last is not (var loadName, { } solved, _) || _runs[loadName].VdbPath is not null || IsLate)
+            return;
+        try
+        {
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+            using var process = Process.GetCurrentProcess();
+            if (!HasRoom(process, (long)solved.Fine.Corners * BytesPerCorner))
+                return;
+            var name = $"simulation-{_runs.Values.Count(it => it.VdbPath is not null) + 1}.vdb";
+            part.SaveWithFields(Path.Combine(folder, name), Values(process));
+            _runs[loadName] = _runs[loadName] with { VdbPath = name };
+        }
+        catch (Exception)
+        {
+            // The checks have their answers already.
+        }
+
+        IEnumerable<FieldValue> Values(Process process)
+        {
+            foreach (var (index, it) in solved.Fine.AtCorners().Index())
+            {
+                if (index % CornersPerLook == 0 && (IsLate || Deadline.IsCancellationRequested || !HasRoom(process, 0)))
+                    throw new SolverException("There isn't enough time or memory left to save the stress.");
+                yield return new FieldValue(it.AtMm, it.VonMisesMPa, it.MovedMm);
+            }
+        }
+    }
+
+    private bool HasRoom(Process process, long bytes) =>
+        limits is null || ProcessMemory.Used(process) + bytes < limits.MemoryMb * 1e6 * MostMemoryShare;
+
+    /// <summary>With the nearest region, because coordinates alone mean little to a language model.</summary>
+    private SimulatedPlace Place(double value, Vector3 atMm)
+    {
+        var (nearest, best) = (default(string), float.MaxValue);
+        foreach (var region in Regions)
+            foreach (var patch in region.Patches)
+                if (Vector3.Distance(patch.MiddleMm, atMm) is var away && away < best)
+                    (nearest, best) = (region.Name, away);
+        return new SimulatedPlace
+        {
+            Value = value,
+            AtMm = new Point { X = atMm.X, Y = atMm.Y, Z = atMm.Z },
+            Region = nearest,
+            RegionMm = nearest is null ? null : best,
+        };
     }
 
     private long? BytesLeft()
