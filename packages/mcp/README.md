@@ -18,7 +18,7 @@ codex mcp remove patina
 Codex adds it for all your projects, so add it again when you move to another. It doesn't get the design instructions that `patina connect claude` adds.
 `codex exec` can't ask you to approve anything, so we ran it with `default_tools_approval_mode = "approve"` for this server.
 
-`build` runs the model, so like `patina build` it works only on macOS for now. The automated tests use the MCP SDK's own client and a stand-in for the geometry worker. `packages/core/src/mcp.e2e.ts` tests `estimate` and `render` with the real worker on every system, and `build`, `render` and `check` of the example bracket on macOS.
+`build` runs the model, so like `patina build` it works only on macOS and Windows for now. The automated tests use the MCP SDK's own client and a stand-in for the geometry worker. `packages/core/src/mcp.e2e.ts` tests `estimate` and `render` with the real worker on every system, and `build`, `render` and `check` of the example bracket where there is a sandbox.
 
 It was also tried by hand on an Apple Silicon Mac with the real worker, on 27 and 28 December 2026:
 
@@ -64,7 +64,7 @@ For small local models ([#68](https://github.com/nabeel-w/Patina/issues/68)), us
 - **Each reply lists the pieces with their corners,** and says what to correct, such as a hole that meets nothing.
 - **After a failed `check`, code says which size would help,** from the worker's numbers. That is advice, and never changes a result.
 
-`packages/core/src/guided.e2e.ts` builds every kind of block with the real worker on macOS.
+`packages/core/src/guided.e2e.ts` builds every kind of block with the real worker on macOS and Windows.
 
 ## Rules the tools enforce
 

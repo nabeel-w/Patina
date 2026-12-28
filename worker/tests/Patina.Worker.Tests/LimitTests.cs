@@ -41,6 +41,34 @@ public class LimitTests
         await AssertWorks(worker);
     }
 
+    /// <summary>Memory that a program could share with others isn't its own, so Windows counts it apart.</summary>
+    [Theory]
+    [InlineData("")]
+    [InlineData("UnmapViewOfFile(place);")] // It stays in use while the program keeps the handle.
+    public async Task Shared_memory_counts(string after)
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Uses Windows' own functions.");
+        await using var worker = await WorkerProcess.Start(unscreened: true);
+        worker.Limits = worker.Limits with { MemoryMb = 512, TimeSeconds = 30 };
+
+        var error = await worker.FailToBuild(Models.WithBuild($$"""
+            [System.Runtime.InteropServices.DllImport("kernel32")] static extern nint CreateFileMappingW(nint file, nint a, uint kind, uint high, uint low, nint name);
+            [System.Runtime.InteropServices.DllImport("kernel32")] static extern nint MapViewOfFile(nint map, uint access, uint high, uint low, nint size);
+            [System.Runtime.InteropServices.DllImport("kernel32")] static extern bool UnmapViewOfFile(nint place);
+            for (var used = 0; used < 3000; used += 50)
+            {
+                var place = MapViewOfFile(CreateFileMappingW(-1, 0, 4, 0, 50 << 20, 0), 2, 0, 0, 0);
+                for (var i = 0; i < 50 << 20; i += 4096) System.Runtime.InteropServices.Marshal.WriteByte(place, i, 1);
+                {{after}}
+                System.Threading.Thread.Sleep(20);
+            }
+            Console.WriteLine("ESCAPED");
+            return Sphere(lib);
+            """));
+
+        Assert.Equal(FailureKind.OutOfMemory, error.Data!.Kind);
+    }
+
     // The heap limit makes each of these allocations fail long before the process is large enough to be stopped.
     [Theory]
     [InlineData("var a = new byte[600_000_000]; return a[1] == 0 ? null : null;", "line 8")]
@@ -55,6 +83,21 @@ public class LimitTests
 
         Assert.Equal(FailureKind.OutOfMemory, error.Data!.Kind);
         Assert.Contains(expected, error.Data.Log ?? "");
+    }
+
+    // On Windows such a crash can wait for an answer that never comes. See Crashes.cs in Patina.Runner.
+    [Fact]
+    public async Task A_crash_on_another_thread_ends_by_the_time_limit()
+    {
+        await using var worker = await WorkerProcess.Start(unscreened: true);
+        await AssertWorks(worker);
+        worker.Limits = worker.Limits with { TimeSeconds = 5 };
+
+        var error = await worker.FailToBuild(Models.WithBuild(
+            "new System.Threading.Thread(() => Environment.FailFast(\"stop\")).Start(); System.Threading.Thread.Sleep(-1); return null;"));
+
+        Assert.Contains(error.Data!.Kind, new[] { FailureKind.Crashed, FailureKind.TimedOut });
+        await AssertWorks(worker);
     }
 
     [Fact]

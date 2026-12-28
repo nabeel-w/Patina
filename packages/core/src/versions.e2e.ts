@@ -4,6 +4,7 @@ import { cp, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { hashText, RequirementsStore } from "@patina/requirements";
+import { hasSandbox } from "./sandbox.ts";
 
 const root = join(import.meta.dir, "../../..");
 let temporary: string;
@@ -30,8 +31,8 @@ async function patina(...args: string[]) {
   return { output, errors, code };
 }
 
-// Other systems have no sandbox yet, so nothing may run there.
-const onMac = test.if(process.platform === "darwin");
+// Without a sandbox, nothing may run.
+const inSandbox = test.if(hasSandbox());
 
 /** Writes requirements.yaml and approves it, as the user would in the desktop app. */
 async function approve(project: string, text: string) {
@@ -43,7 +44,7 @@ async function approve(project: string, text: string) {
   if (!result.ok) throw new Error(result.problem);
 }
 
-test.skipIf(process.platform === "darwin")("saves nothing without a sandbox", async () => {
+test.skipIf(hasSandbox())("saves nothing without a sandbox", async () => {
   const { errors, code } = await patina("save", "--voxel", "0.5");
 
   expect(code).toBe(1);
@@ -51,7 +52,7 @@ test.skipIf(process.platform === "darwin")("saves nothing without a sandbox", as
   expect((await patina("versions")).output).toContain("no versions yet");
 });
 
-onMac(
+inSandbox(
   "saves two versions, goes back to the first and rebuilds it exactly",
   async () => {
     const model = await Bun.file(join(folder, "model/Bracket.cs")).text();
@@ -90,7 +91,7 @@ onMac(
   90_000,
 );
 
-onMac(
+inSandbox(
   "checks the part against requirements.yaml, and saves each result",
   async () => {
     const mass = "material: alsi10mg-lpbf-as-built\nrequirements:\n  - { check: mass, max: 120, unit: g }\n";
@@ -159,7 +160,7 @@ public sealed class Teardrop : IDesign
 }
 `;
 
-onMac(
+inSandbox(
   "passes a good teardrop hole without being told a voxel size",
   async () => {
     const project = join(temporary, "teardrop");
@@ -198,7 +199,7 @@ public sealed class Block : IDesign, IImplicit
 }
 `;
 
-onMac(
+inSandbox(
   "builds again with smaller voxels when a check needs them, and keeps the part that was checked",
   async () => {
     const project = join(temporary, "block");
@@ -244,7 +245,7 @@ public sealed class Bar : IDesign
 }
 `;
 
-onMac(
+inSandbox(
   "keeps the stress and movement of a simulated load with the version",
   async () => {
     const project = join(temporary, "bar");
@@ -268,7 +269,7 @@ onMac(
   90_000,
 );
 
-onMac(
+inSandbox(
   "patina build uses the project's params.json, and --param wins",
   async () => {
     await Bun.write(join(folder, "params.json"), '{ "Plate": 6, "Cell": 12 }');
@@ -283,7 +284,7 @@ onMac(
   60_000,
 );
 
-onMac(
+inSandbox(
   "a model that doesn't compile is not saved, and the error names the real file",
   async () => {
     await Bun.write(join(folder, "model/Bracket.cs"), "public class Bracket : IDesign { }");

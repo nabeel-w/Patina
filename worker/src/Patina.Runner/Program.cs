@@ -9,6 +9,7 @@ using PicoGK;
 
 StartMarker.Print();
 ProcessGroup.Create();
+Crashes.EndAtOnce();
 
 var job = Console.In.ReadLine() is { } line ? JsonSerializer.Deserialize<Job>(line) : null;
 if (job is null)

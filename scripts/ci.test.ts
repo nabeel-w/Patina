@@ -17,13 +17,13 @@ const rows = jobs("ci.yml").platform?.strategy?.matrix.include ?? [];
 test.each(["macos-arm64", "windows-x64", "linux-x64"])("CI runs every part of the tests once on %s", (target) => {
   const mine = rows.filter((it) => it.target === target);
   const parts = mine.flatMap((it) => it.parts.split(" "));
-  // The designs can only be built on macOS, where they are shared between computers.
+  // The designs need a sandbox, which Linux doesn't have yet. They are shared between computers.
   const expected = Object.keys(testParts).filter((it) => it !== "designs");
   expect(parts.filter((it) => it !== "designs").sort()).toEqual(expected.sort());
   const shares = mine.filter((it) => it.parts.split(" ").includes("designs")).map((it) => it.designs ?? "1/1");
   const all = shares.map((_, index) => `${index + 1}/${shares.length}`);
   expect(shares.sort()).toEqual(all);
-  expect(shares.length > 0).toBe(target === "macos-arm64");
+  expect(shares.length > 0).toBe(target !== "linux-x64");
   expect(mine.filter((it) => it.check)).toHaveLength(1);
   expect(mine.filter((it) => it.build)).toHaveLength(1);
 });

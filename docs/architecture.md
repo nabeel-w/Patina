@@ -1,6 +1,6 @@
 # Architecture
 
-> **Status:** mostly planned. `patina build` and the [geometry worker](#the-geometry-worker) can build a model, on macOS, and [preview images](#preview-images) can be drawn from the result. The other parts below are skeletons or not started, unless a section says otherwise. See [what works today](../README.md#what-works-today).
+> **Status:** mostly planned. `patina build` and the [geometry worker](#the-geometry-worker) can build a model, on macOS and Windows, and [preview images](#preview-images) can be drawn from the result. The other parts below are skeletons or not started, unless a section says otherwise. See [what works today](../README.md#what-works-today).
 
 ## Overview
 
@@ -100,7 +100,7 @@ public sealed class Bracket : IDesign
 
 ## The geometry worker
 
-**Built.** It only runs models on macOS, because the other systems have no [sandbox](#running-generated-code-safely) yet. For each build, the worker:
+**Built.** It doesn't run models on Linux, which has no [sandbox](#running-generated-code-safely) yet. For each build, the worker:
 
 1. **Compiles** the file. The model can use .NET, PicoGK and `Patina.Sdk`, and nothing else of ours. Reference assemblies are copied into `refs/` next to the worker. Calls that a model has no use for are [refused here](#running-generated-code-safely).
 2. **Reads the parameters** from the compiler's view of the code, and checks names and limits. Nothing has run yet, so a model can't misreport them. This is why a parameter must start with a constant.
@@ -121,8 +121,8 @@ voxel_mm: 0.4
 New projects made by Patina, such as the example in the desktop app, start from the person's own defaults, which the desktop app's settings keep in the system keychain beside the keys. A project's `patina.yaml` always wins over them.
 
 - **Time** covers the whole build, from compiling to the finished STL.
-- **Memory** is checked every 25 ms, or every 100 ms on Linux, so a fast allocation can go over the limit briefly before it is stopped. On macOS and Linux it includes programs that the model starts. On Windows it covers only the model's own process.
-- **Everything stops together.** On macOS and Linux the runner has its own process group, which is stopped whenever a build ends, for any reason. A program that moves itself to another group, and whose parent has already ended, would escape that. The macOS sandbox prevents it by not allowing new programs at all.
+- **Memory** is checked every 25 ms, or every 100 ms on Linux, so a fast allocation can go over the limit briefly before it is stopped. On macOS and Linux it includes programs that the model starts. On Windows it covers only the model's own process, which can't start others. Memory that is set up for sharing counts too. Before Windows 11 22H2, the part of it that isn't in use at that moment isn't counted.
+- **Everything stops together.** On macOS and Linux the runner has its own process group, which is stopped whenever a build ends, for any reason. A program that moves itself to another group, and whose parent has already ended, would escape that. The macOS sandbox prevents it by not allowing new programs at all. On Windows, the launcher waits beside the model and Windows stops the model whenever the launcher ends. After a stop, the launcher first takes away the permissions that it gave.
 - **Size is checked first.** Each model declares the largest box it can fill with `[MaxSize(x, y, z)]`. Before running anything, the worker works out how many voxels that box could hold. It refuses only if they could not fit even in a part that is mostly empty, at half a byte each, and suggests a voxel size with more room, at 40 bytes each. Anything else is tried, and the memory limit stops it if needed. A solid cube of 320 or 600 mm at 0.25 mm was stopped after 9 s. A finished part larger than its declared size is an error.
 
 Peak memory for each voxel in the largest box, at 0.25 mm unless it says otherwise, on one Apple Silicon Mac:
@@ -278,7 +278,7 @@ Solver options, materials, loads, result formats and PicoGK integration are in [
 Patina compiles and runs code written by an AI model, on your computer. That code could be wrong or, if a prompt was tampered with, hostile. So:
 
 1. **Separate process. Built.** Every build runs in its own process, which is stopped if it exceeds its time or memory limit.
-2. **System sandbox. Built on macOS**, with Seatbelt. No network, and write access only to one folder inside that version's folder. We plan to use Bubblewrap on Linux and AppContainer on Windows. Until then, Patina refuses to build there.
+2. **System sandbox. Built on macOS**, with Seatbelt, **and on Windows**, with AppContainer. No network, and write access only to one folder inside that version's folder. We plan to use Bubblewrap on Linux. Until then, Patina refuses to build there.
 3. **Code screening. Built.** The compiler step allows only the [namespaces a model needs](agent.md#what-a-model-can-use). A call that touches files, the network, other programs, threads, reflection or a viewer window is refused before anything runs, and the error names the call and says what to do instead. This catches mistakes early. It is **not** a security boundary: C# has many ways to hide a call, so the sandbox is what provides the safety. The sandbox tests run with screening off, to prove that it isn't needed.
 4. **No fallback.** Where the system sandbox is unavailable, Patina refuses to run the model. It never offers to run one unprotected.
 
@@ -306,6 +306,34 @@ Patina compiles and runs code written by an AI model, on your computer. That cod
 | Measure at 0.25 mm | 1.079 s | 1.075 s |
 
 Measured on one Apple Silicon Mac, so differences this small may be noise.
+
+### The Windows sandbox
+
+`patina-sandbox` starts the program in an AppContainer that is made for that one run and deleted after it. Windows then refuses everything that doesn't name this AppContainer. It is the stricter kind, "less privileged", which is also shut out of most of what Windows opens to every app, such as the registry.
+
+| A model can | A model can't |
+| --- | --- |
+| Read .NET, PicoGK, the worker's own program folder, its own compiled code, Windows' own files, **and the programs installed in `C:\Program Files`** | Read or list anything else, including your home folder, other disks, temporary folders, `C:\ProgramData` and the registry |
+| Write to its own build folder | Write anywhere else, including through a link, or load a library that it wrote |
+| Use as much time and memory as the limits allow | Use the network, look up names, start or copy programs, see or stop other programs, or read the clipboard |
+
+- **It can't be turned off.** If the launcher is missing, or Windows refuses any part of the sandbox, the build fails and nothing runs. The launcher checks that the program is in the AppContainer before its first instruction.
+- **It changes who may read some folders.** Patina's own program folders, and .NET's, get a lasting permission that lets only Patina's sandbox read them. The folder above each shows only that it exists. The build folder and the model's compiled code get one that ends with the run. No other file of yours is changed. Builds that start together take turns at this, and a first build that was stopped halfway is finished by the next. So these folders must be yours, on a disk formatted as NTFS.
+- **The registry stays shut,** because it holds your environment variables, where people keep keys. Windows then refuses to load a library with a manifest, so the build switches off the manifest in Patina's copies of PicoGK's two libraries (`worker/Directory.Build.targets`). Their code is unchanged.
+- **A model that crashes ends at once,** except when it crashes on a thread that it started itself. Windows can then wait for an answer to a message box, so the build may last until the time limit.
+- **In a Windows container,** PicoGK only loads if it may see that there is a screen. So where nobody can look at the screen, a model gets that right for the run. It gets no right to draw, or to read other windows or the clipboard.
+- **Tests try to escape** here too, with the same attacks as on macOS and ones that only Windows has, such as junctions, pipes and the registry.
+
+**What it doesn't cover:** a model can still fill the disk through its own build folder until it reaches the time limit. It can read files that Windows opens to every sandbox: its own, such as the `hosts` file, and those in `C:\Program Files`. So it can see which programs are installed for everyone, and any settings that they keep there. The macOS sandbox is stricter in this. Patina could only prevent it by changing the permissions of all those programs. With no network, a model could pass such things on only in what it prints, which goes to you and to the AI model that you chose. It can also see facts about the machine such as the Windows version and number of cores. A fault in Windows itself could also let a model out.
+
+| Example bracket, median | Sandboxed | Not sandboxed |
+| --- | --- | --- |
+| Build at 0.5 mm | 0.435 s | 0.398 s |
+| Measure at 0.5 mm | 0.360 s | 0.324 s |
+| Build at 0.25 mm | 1.092 s | 1.060 s |
+| Measure at 0.25 mm | 0.763 s | 0.703 s |
+
+Measured on one Windows 11 PC, with 21 builds at 0.5 mm and 11 at 0.25 mm. The first run after installing takes about 0.1 s longer, to set the lasting permission.
 
 API keys are stored in the system keychain and never reach the geometry worker.
 
@@ -335,7 +363,7 @@ API keys are stored in the system keychain and never reach the geometry worker.
 | `licences` | The notices of everything above. `scripts/licences.ts` collects them from what was really built in, and stops at a licence that nobody has agreed to |
 
 - **The command looks for the worker only in fixed places:** beside itself on Windows, in the app's `Resources` on macOS, and in `/usr/lib/patina-cad` on Linux. There is deliberately no setting for it, because that could be used to replace the sandbox launcher.
-- **Each installer is installed and used on CI before a release can be published.** `.github/workflows/installers.yml` installs it without questions, runs the command with none of our tools in reach, opens the window, and uninstalls it. macOS also builds the example bracket, saves it and writes its report. Windows and Linux must refuse to build.
+- **Each installer is installed and used on CI before a release can be published.** `.github/workflows/installers.yml` installs it without questions, runs the command with none of our tools in reach, opens the window, and uninstalls it. macOS and Windows also build the example bracket, save it and write its report. Linux must refuse to build.
 - **Release files are signed with [minisign](https://jedisct1.github.io/minisign/),** in a job that builds nothing. There is no Apple or Windows certificate yet ([#211](https://github.com/nabeel-w/Patina/issues/211)). On macOS the app has only an "ad hoc" signature, which Apple Silicon needs to run it at all, and Apple's hardened runtime is off.
 
 | System | Installer | Making it on CI, with nothing compiled before |
@@ -374,12 +402,12 @@ So when the package's contents change, `.github/workflows/clean-computer.yml` al
 | --- | --- |
 | Ubuntu 22.04 and AlmaLinux 9, as bare containers with no network | Builds |
 | Debian 12 slim, in the same way | Builds once `libssl3` is installed, the only thing missing |
-| Windows Server Core 2022, as a container with no network and no Visual C++ runtime | Builds with the copy of the runtime that Patina brings, three times, each from a new copy |
+| Windows Server Core 2022, as a container with no network and no Visual C++ runtime | Builds, in the sandbox, with the copy of the runtime that Patina brings, three times, each from a new copy |
 | A GitHub Mac, with Xcode, Homebrew and .NET moved away | Builds, in the sandbox |
 
 **On Windows, the runtime is beside PicoGK's own file, and Patina loads it by its full path** (`NativeFiles.cs`). Left to Windows, the first build from a new copy failed 23 times out of 24 on a computer without the runtime, and later ones mostly worked. We don't know why Windows misses the files. Loaded by path, 72 builds from 24 new copies all worked.
 
-On Linux and Windows the real worker starts and refuses to build, because there is no sandbox yet, so the test worker does the build with the same files. **Not tried:** a new Mac or a home edition of Windows.
+On Linux the real worker starts and refuses to build, because there is no sandbox yet, so the test worker does the build with the same files. **Not tried:** a new Mac or a home edition of Windows.
 
 ## Depending on PicoGK
 

@@ -21,9 +21,12 @@ Patina itself is licensed under Apache-2.0. See `LICENSE` in the folder above.
 | DejaVu fonts, for PDF reports | Bitstream Vera and Arev licences | `dejavu.txt` |
 | Microsoft Visual C++ runtime, on Windows only | [Microsoft's terms](https://learn.microsoft.com/en-us/visualstudio/releases/2022/redistribution), which allow programs to include it | The `msvcp140` and `vcruntime140` files |
 | Rust standard library, inside the sandbox launcher | MIT or Apache-2.0 | `rust/` |
+| windows-sys and windows-link, inside the sandbox launcher on Windows only | MIT or Apache-2.0. The second has the same text as Patina | [Source code](https://github.com/microsoft/windows-rs) |
 
 **Using another version of JavaScriptCore or TinyCC.** Their licence lets you change them and use the result here. `bun.md` says how to build Bun with your own. Patina's own part is public, so you can then compile the command with that Bun: get [Patina's source](https://github.com/nabeel-w/Patina) for this version, run `bun install`, then run `apps/desktop/scripts/sidecar.ts --release` with your Bun, and replace the `patina` program with the one it writes.
 
 The rows for Bun, the `patina` command, the desktop app and the fonts apply only to the installers. The folder that `bun run package` writes has none of these.
+
+**Changed files.** On Windows, Patina's copies of `picogk.26.dll` and `tbb12.dll` no longer point to the manifest inside them, so that they load in the sandbox. Their code is unchanged. `worker/Directory.Build.targets` in Patina's source does this.
 
 The PicoGK package doesn't list what its runtime includes. The rows for OpenVDB, oneTBB and GLFW come from looking inside the file, so there may be more.

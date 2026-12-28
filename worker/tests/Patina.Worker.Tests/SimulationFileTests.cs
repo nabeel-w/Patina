@@ -153,7 +153,8 @@ public sealed class SimulationFileTests
     [Fact]
     public void Nothing_is_saved_when_the_memory_is_nearly_used()
     {
-        GC.Collect();
+        // As Simulation does, or memory left by earlier tests would be measured here and be gone when it looks.
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
         using var process = System.Diagnostics.Process.GetCurrentProcess();
         // Enough for a cube of a thousand voxels, but over 80% is in use already.
         Assert.Equal((false, false), SaveCube(new SimulationLimits(TimeSpan.FromMinutes(1), ProcessMemory.Used(process) / 1e6 * 1.15)));

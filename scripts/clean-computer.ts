@@ -6,6 +6,7 @@ import { existsSync } from "node:fs";
 import { mkdtemp, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { hasSandbox } from "../packages/core/src/sandbox.ts";
 import { GeometryWorker, type Installation, packaged } from "../packages/core/src/worker.ts";
 
 const [folder, model] = process.argv.slice(2).map((path) => resolve(path));
@@ -36,7 +37,7 @@ async function build(installation: Installation) {
 }
 
 let installation = packaged(folder);
-if (process.platform !== "darwin") {
+if (!hasSandbox()) {
   // The real worker refuses to build where there is no sandbox yet, so the test worker does it, with the same files.
   const refusal = await build(installation).then(
     () => undefined,

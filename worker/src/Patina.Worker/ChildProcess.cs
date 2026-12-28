@@ -29,6 +29,9 @@ internal sealed partial class ChildProcess(ISandbox sandbox, double memoryMb)
     /// Less often on Linux, where each check has to look at every process.</summary>
     private static readonly TimeSpan MemoryCheck = TimeSpan.FromMilliseconds(OperatingSystem.IsLinux() ? 100 : 25);
 
+    // STATUS_DLL_INIT_FAILED, from ntstatus.h: Windows stopped the program before any of its own code ran.
+    private const int CouldNotStart = unchecked((int)0xC0000142);
+
     // The runtime we are using is in <root>/shared/Microsoft.NETCore.App/<version>.
     private static readonly string DotnetRoot =
         Path.GetFullPath(Path.Combine(Path.GetDirectoryName(typeof(object).Assembly.Location)!, "../../.."));
@@ -60,7 +63,8 @@ internal sealed partial class ChildProcess(ISandbox sandbox, double memoryMb)
         SetEnvironment(start.Environment, folder, memoryLimit);
 
         using var process = Start(start);
-        using var stop = cancel.Register(() => Kill(process));
+        using var launched = OperatingSystem.IsWindows() && wrapper != file ? new LaunchedProgram(process, Path.GetFileName(file)) : null;
+        using var stop = cancel.Register(() => Kill(process, launched));
         var output = new CappedText(process.StandardOutput);
         var errors = new CappedText(process.StandardError);
         try
@@ -75,12 +79,22 @@ internal sealed partial class ChildProcess(ISandbox sandbox, double memoryMb)
         }
         var outOfMemory = false;
         var ended = process.WaitForExitAsync(CancellationToken.None);
-        while (await Task.WhenAny(ended, Task.Delay(MemoryCheck, CancellationToken.None)) != ended)
+        try
         {
-            if (outOfMemory || ProcessMemory.Used(process) <= memoryLimit)
-                continue;
-            outOfMemory = true;
-            Kill(process);
+            while (await Task.WhenAny(ended, Task.Delay(MemoryCheck, CancellationToken.None)) != ended)
+            {
+                if (outOfMemory || (launched?.Memory() ?? ProcessMemory.Used(process)) <= memoryLimit)
+                    continue;
+                outOfMemory = true;
+                Kill(process, launched);
+            }
+        }
+        catch
+        {
+            // Nothing may run without a limit on its memory.
+            process.Kill(entireProcessTree: true);
+            KillGroup(process.Id);
+            throw;
         }
         KillGroup(process.Id); // Anything it left running.
         await Task.WhenAny(Task.WhenAll(output.Finished, errors.Finished), Task.Delay(LastOutput, CancellationToken.None));
@@ -90,6 +104,8 @@ internal sealed partial class ChildProcess(ISandbox sandbox, double memoryMb)
             printed = printed[StartMarker.Line.Length..];
         else if (process.ExitCode == Sandbox.Refused)
             throw Sandbox.Unavailable(errors.ToString().Replace("Refusing to run without a sandbox. ", "").Trim());
+        else if (launched is not null && process.ExitCode == CouldNotStart)
+            throw Sandbox.Unavailable("Windows stopped the program before it started. Restart the computer and try again. If that doesn't help, report it at https://github.com/nabeel-w/Patina/issues.");
         if (cancel.IsCancellationRequested)
             throw new StoppedException(printed + errors, cancel);
         return new ChildResult(process.ExitCode, printed, errors.ToString(), outOfMemory);
@@ -121,12 +137,14 @@ internal sealed partial class ChildProcess(ISandbox sandbox, double memoryMb)
         }
     }
 
-    private static void Kill(Process process)
+    private static void Kill(Process process, LaunchedProgram? launched)
     {
-        // The tree first. Once the parent has ended, nothing links it to its children any more.
         try
         {
-            process.Kill(entireProcessTree: true);
+            if (launched is not null)
+                launched.Kill();
+            else
+                process.Kill(entireProcessTree: true); // The tree first. Once the parent has ended, nothing links it to its children any more.
         }
         catch (InvalidOperationException)
         {

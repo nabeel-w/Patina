@@ -4,6 +4,8 @@ import { existsSync, readdirSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { listenToCtrlC, pressCtrlC } from "./press-ctrl-c.ts";
+import { hasSandbox } from "./sandbox.ts";
 
 const root = join(import.meta.dir, "../../..");
 const bracket = join(root, "examples/bracket/model/Bracket.cs");
@@ -19,7 +21,13 @@ function start(...args: string[]) {
   // Its own temporary folder, so we can see that nothing is left in it.
   const env = { ...process.env, TMPDIR: folder, TEMP: folder, TMP: folder };
   const cli = join(import.meta.dir, "cli.ts");
-  return Bun.spawn([process.execPath, cli, "build", ...args], { cwd: folder, env, stdout: "pipe", stderr: "pipe" });
+  return Bun.spawn([process.execPath, cli, "build", ...args], {
+    cwd: folder,
+    env,
+    stdout: "pipe",
+    stderr: "pipe",
+    windowsHide: true,
+  });
 }
 
 async function finish(command: ReturnType<typeof start>) {
@@ -65,10 +73,10 @@ async function readStl(path: string) {
   return { volume, size: max.map((value, axis) => value - (min[axis] as number)) };
 }
 
-// Other systems have no sandbox yet, so nothing may run there.
-const onMac = test.if(process.platform === "darwin");
+// Without a sandbox, nothing may run.
+const inSandbox = test.if(hasSandbox());
 
-test.skipIf(process.platform === "darwin")("refuses to build without a sandbox", async () => {
+test.skipIf(hasSandbox())("refuses to build without a sandbox", async () => {
   const { output, errors, code } = await finish(start(bracket));
 
   expect(code).toBe(1);
@@ -77,7 +85,7 @@ test.skipIf(process.platform === "darwin")("refuses to build without a sandbox",
   expect(existsSync(join(folder, "Bracket.stl"))).toBe(false);
 });
 
-onMac("builds the example bracket to an STL that matches the printed numbers", async () => {
+inSandbox("builds the example bracket to an STL that matches the printed numbers", async () => {
   const { output, code } = await finish(start(bracket, "--voxel", "0.5", "--param", "Plate=6"));
 
   expect(code).toBe(0);
@@ -89,7 +97,7 @@ onMac("builds the example bracket to an STL that matches the printed numbers", a
   expect(size.map((length) => Math.round(length))).toEqual([60, 40, 60]);
 });
 
-onMac("a broken model exits with 1, says where, and writes nothing", async () => {
+inSandbox("a broken model exits with 1, says where, and writes nothing", async () => {
   const model = join(folder, "Broken.cs");
   await Bun.write(
     model,
@@ -104,14 +112,14 @@ onMac("a broken model exits with 1, says where, and writes nothing", async () =>
   expect(existsSync(join(folder, "Broken.stl"))).toBe(false);
 });
 
-onMac("an unknown parameter exits with 1 and lists the real ones", async () => {
+inSandbox("an unknown parameter exits with 1 and lists the real ones", async () => {
   const { errors, code } = await finish(start(bracket, "--param", "Thickness=6"));
 
   expect(code).toBe(1);
   expect(errors).toContain("Plate, Hole, Cell, Wall");
 });
 
-onMac("a project's own time limit stops an endless loop with exit code 1", async () => {
+inSandbox("a project's own time limit stops an endless loop with exit code 1", async () => {
   await Bun.write(join(folder, "slow", "patina.yaml"), "limits: { time_seconds: 3 }\n");
   const model = join(folder, "slow", "model", "Endless.cs");
   await Bun.write(model, ENDLESS);
@@ -122,7 +130,7 @@ onMac("a project's own time limit stops an endless loop with exit code 1", async
   expect(errors).toContain("longer than 3 s");
 });
 
-onMac("a voxel size that is far too small is refused with one that fits", async () => {
+inSandbox("a voxel size that is far too small is refused with one that fits", async () => {
   const { errors, code } = await finish(start(bracket, "--voxel", "0.01"));
 
   expect(code).toBe(1);
@@ -130,11 +138,12 @@ onMac("a voxel size that is far too small is refused with one that fits", async 
   expect(Number(suggested)).toBeGreaterThan(0.01);
 });
 
-onMac("Ctrl+C stops the build and cleans up", async () => {
+inSandbox("Ctrl+C stops the build and cleans up", async () => {
   const model = join(folder, "Endless.cs");
   await Bun.write(model, ENDLESS);
+  if (process.platform === "win32") listenToCtrlC();
   const command = start(model);
-  setTimeout(() => command.kill("SIGINT"), 3000);
+  setTimeout(() => (process.platform === "win32" ? pressCtrlC(command.pid) : command.kill("SIGINT")), 3000);
 
   const { errors, code } = await finish(command);
 

@@ -8,6 +8,7 @@ import { type AnnotateParams, type AnnotateResult, VERSION } from "@patina/proto
 import { printable, UsageError } from "./build.ts";
 import { readLimits } from "./project.ts";
 import { describeNotCovered, describeResults, notCoveredBy, summarise, type Verdict } from "./requirements.ts";
+import { hasSandbox } from "./sandbox.ts";
 import { MAX_TRIANGLES, readStl, StlError } from "./stl.ts";
 import { write3mf } from "./three-mf.ts";
 import { type ProjectVersions, putInPlace, type SavedVersion } from "./versions.ts";
@@ -110,10 +111,10 @@ export async function exportVersion(
       const from = await write(params, signal).then(
         (it) => it.vdbPath,
         (error) => {
-          // Only the text needs the worker to open the file, and the voxels are the same without it. macOS has a sandbox,
-          // so there it is broken, and the error says how to repair it.
+          // Only the text needs the worker to open the file, and the voxels are the same without it. Where
+          // there should be a sandbox, it is broken, and the error says how to repair it.
           const isPlanned = error instanceof PatinaError && error.details?.kind === "sandbox_unavailable";
-          if (!isPlanned || platform === "darwin") throw error;
+          if (!isPlanned || hasSandbox(platform)) throw error;
           missing =
             "Adding the version and its results needs a sandbox, which this system doesn't have yet, so this is a plain " +
             "copy of the voxels. Any text in it came from the model, not from Patina.";

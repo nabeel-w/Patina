@@ -46,6 +46,7 @@ import { openModel, parseChat } from "./chat.ts";
 import { skillText } from "./connect.ts";
 import { materialIn } from "./design.ts";
 import { projectCore } from "./mcp.ts";
+import { hasSandbox, NO_SANDBOX } from "./sandbox.ts";
 import { GeometryWorker, isCompiled, PatinaError } from "./worker.ts";
 
 export const BENCH_USAGE = `       patina bench --model <name> [--url <server>] [--guided] [--thinking <level>] [options]
@@ -380,15 +381,12 @@ export type BenchDeps = {
   now?: () => Date;
 };
 
-const NO_SANDBOX =
-  "Patina can't build models on this system yet, because it has no sandbox for it, so the benchmark can't run here. It works on macOS. Nothing was started.";
-
 const real: BenchDeps = {
   write: (text) => process.stdout.write(text),
   problems: () => loadProblems(join(root, "bench", "problems")),
   runs: RUNS,
   async prepare() {
-    if (process.platform !== "darwin") throw new PatinaError({ message: NO_SANDBOX });
+    if (!hasSandbox()) throw new PatinaError({ message: `${NO_SANDBOX} Nothing was started.` });
     const worker = await GeometryWorker.start();
     const { picogkVersion, workerVersion, dotnetVersion } = worker.versions;
     await worker.close();

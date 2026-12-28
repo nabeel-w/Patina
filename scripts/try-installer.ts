@@ -6,11 +6,11 @@ import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "
 import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import { APP_PROTOCOL_VERSION } from "../packages/app-protocol/src/messages.ts";
+import { hasSandbox } from "../packages/core/src/sandbox.ts";
 
 const [program, version, model] = process.argv.slice(2);
 if (!program || !version || !model) throw new Error("Usage: try <patina program> <version> <model.cs>");
 const windows = process.platform === "win32";
-const mac = process.platform === "darwin";
 
 // Only what the system itself has, so that a tool of ours can't help.
 const system = windows
@@ -53,7 +53,7 @@ try {
   expect(about.out.startsWith(`patina ${version} (protocol `), `is version ${version}`, about.all);
 
   const built = await patina(["build", join(project, "model/Bracket.cs"), "--voxel", "0.5"]);
-  if (mac) {
+  if (hasSandbox()) {
     const volume = Number(/Volume\s+([\d.]+) mm³/.exec(built.out)?.[1]);
     expect(built.code === 0 && volume > 39_000 && volume < 40_000, "builds the example bracket", built.all);
     const saved = await patina(["save", "--project", project, "--voxel", "0.5"]);
@@ -63,7 +63,7 @@ try {
     expect(reported.code === 0 && (await stat(report)).size > 20_000, "writes a report as PDF", reported.all);
     expect((await readFile(report)).subarray(0, 5).toString() === "%PDF-", "the report is a PDF", reported.all);
   } else {
-    // The worker starts and answers, so .NET and PicoGK are complete. There is no sandbox here yet (#61, #62).
+    // The worker starts and answers, so .NET and PicoGK are complete. There is no sandbox here yet (#61).
     expect(built.code === 1 && built.all.includes("nothing was run"), "refuses to build without a sandbox", built.all);
   }
 

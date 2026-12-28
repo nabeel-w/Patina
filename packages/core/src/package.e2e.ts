@@ -4,6 +4,7 @@ import { existsSync } from "node:fs";
 import { cp, mkdir, mkdtemp, readdir, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { hasSandbox } from "./sandbox.ts";
 import { GeometryWorker, type Installation, packaged } from "./worker.ts";
 
 const root = join(import.meta.dir, "../../..");
@@ -45,7 +46,7 @@ async function unprotected(): Promise<Installation> {
   return { ...installation, program: installation.program.replace("patina-worker", name) };
 }
 
-test.if(mac)(
+test.if(hasSandbox())(
   "compiles and builds the bracket in the sandbox",
   async () => {
     const result = await build(packaged(folder), join(root, "examples/bracket/model/Bracket.cs"));
@@ -58,7 +59,7 @@ test.if(mac)(
   patience,
 );
 
-test.skipIf(mac)(
+test.skipIf(hasSandbox())(
   "refuses to build without a sandbox",
   async () => {
     const result = build(packaged(folder), join(root, "examples/bracket/model/Bracket.cs"));

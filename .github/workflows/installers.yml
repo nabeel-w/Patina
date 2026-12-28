@@ -32,6 +32,7 @@ on:
       - rust-toolchain.toml
       - worker/**/packages.lock.json
       - sandbox/Cargo.lock
+      - sandbox/src/**
 
 permissions:
   contents: read
