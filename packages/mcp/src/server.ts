@@ -8,6 +8,7 @@ import { formatErrors, RequirementsStore } from "@patina/requirements";
 import { z } from "zod";
 import manifest from "../package.json" with { type: "json" };
 import { type ParameterValues, readParameters, setParameters, ToolError, writeModel } from "./project.ts";
+import { requirementsGuide } from "./requirements-guide.ts";
 
 export type Stage = "compile" | "build" | "measure";
 
@@ -195,6 +196,12 @@ const ABOUT_MODELS = /\b(idesign|params?|paramattribute|maxsize(attribute)?|sdk|
 /** Words that also fit PicoGK, so they get only a pointer when PicoGK has answers. */
 const MAYBE_ABOUT_MODELS = /\b(designs?|parameters?)\b/i;
 
+/** A query about requirements.yaml. Names with an underscore, such as "min_wall", are ours and never PicoGK's. */
+const ABOUT_REQUIREMENTS = /\b(requirements?|[a-z]+_(body|wall|gap|angle|powder|factor|stress))\b/i;
+/** Words that also fit PicoGK, so they get only a pointer when PicoGK has answers. */
+const MAYBE_ABOUT_REQUIREMENTS =
+  /\b(checks?|limits?|materials?|loads?|supports?|mass|safety|stress|deflection|stiffness|walls?|gaps?|overhangs?|powder|single body)\b/i;
+
 /** The material ids in Patina's material list, so that requirements can't name one that doesn't exist. */
 export function materialIds(): string[] {
   const path = join(import.meta.dir, "../../../worker/src/Patina.Checks/Materials/materials.yaml");
@@ -215,7 +222,7 @@ export function createServer({ project, core }: ServerOptions): McpServer {
     {
       instructions:
         "Patina designs parts as C# models that use PicoGK. Before writing a new model, call read_docs with " +
-        '"template". Then: write_model, build, read the numbers, change the model or set_params, and build again. ' +
+        '"template", and with "requirements" before proposing any. Then: write_model, build, read the numbers, change the model or set_params, and build again. ' +
         "Requirements change only when the user approves a proposal, and only Patina's checks can pass a design.",
     },
   );
@@ -231,7 +238,7 @@ export function createServer({ project, core }: ServerOptions): McpServer {
         'Searches the PicoGK reference for types and methods by name or description, such as "offset voxels" or ' +
         '"CalculateProperties". Give an example\'s name, such as "ShellAndOffset", to read its code. Use this ' +
         'before calling a PicoGK method you aren\'t sure exists. Ask for "template" to learn how a Patina model is ' +
-        "written, with a working example.",
+        'written, with a working example, and for "requirements" to learn how requirements.yaml is written.',
       inputSchema: z.object({
         query: z.string().trim().min(1).max(200),
         limit: z.number().int().min(1).max(20).optional(),
@@ -243,6 +250,14 @@ export function createServer({ project, core }: ServerOptions): McpServer {
       if (named) return reply([`${named.name}: ${named.title}`, "", named.code.trimEnd()]);
       const fullGuide = [MODEL_GUIDE, "", "A working model:", "", example, ""];
       const hits = search(query, limit ?? 8);
+      if (ABOUT_REQUIREMENTS.test(query) || (hits.length === 0 && MAYBE_ABOUT_REQUIREMENTS.test(query)))
+        return reply([
+          // "Model requirements" could mean either.
+          ...(ABOUT_MODELS.test(query) ? fullGuide : []),
+          requirementsGuide(materialIds()),
+          "",
+          "Next: propose the requirements that the user's request needs, with propose_requirements.",
+        ]);
       const aboutModels = ABOUT_MODELS.test(query) || (MAYBE_ABOUT_MODELS.test(query) && hits.length === 0);
       if (aboutModels && hits.length === 0)
         return reply([...fullGuide, "Next: write your model with write_model, then build it."]);
@@ -260,8 +275,10 @@ export function createServer({ project, core }: ServerOptions): McpServer {
       const next = examples.length
         ? `Next: read an example's code by giving its name, such as "${examples[0]}".`
         : "Next: write the model with these exact names, then build it.";
+      const pointer = 'To learn how requirements.yaml is written, and what Patina checks, ask for "requirements".';
       return reply([
         ...guide,
+        ...(MAYBE_ABOUT_REQUIREMENTS.test(query) ? [pointer, ""] : []),
         `${reference.package} ${reference.version}, ${hits.length} found:`,
         "",
         ...hits.map(format),
@@ -277,7 +294,8 @@ export function createServer({ project, core }: ServerOptions): McpServer {
       title: "Propose a change to the requirements",
       description:
         "Proposes a new requirements.yaml. Give the whole file and say why. Nothing changes until the user approves " +
-        "it in Patina: no tool can approve it, and requirements.yaml is left as it is.",
+        "it in Patina: no tool can approve it, and requirements.yaml is left as it is. Call read_docs with " +
+        '"requirements" first for the format.',
       inputSchema: z.object({
         text: z.string().max(200_000),
         reason: z.string().trim().min(1).max(2_000),
@@ -289,7 +307,8 @@ export function createServer({ project, core }: ServerOptions): McpServer {
         const result = await requirements.propose(text, { proposedBy: "agent over MCP", reason });
         if (!result.ok) {
           const lines = [result.problem];
-          if (result.errors?.length) lines.push(formatErrors(result.errors));
+          if (result.errors?.length)
+            lines.push(formatErrors(result.errors), 'read_docs "requirements" shows the format, with an example.');
           return reply([...lines, `Next: ${result.fix}`], true);
         }
         const { id, changes } = result.proposal;

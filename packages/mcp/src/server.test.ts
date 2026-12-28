@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/client";
 import { type CallToolResult, InMemoryTransport } from "@modelcontextprotocol/server";
+import { checks } from "@patina/requirements";
 import {
   type BuildRequest,
   type Built,
@@ -18,10 +19,11 @@ import {
   type RenderRequest,
   type Stage,
 } from "./index.ts";
+import { BUILT_CHECKS, REQUIREMENTS_EXAMPLE } from "./requirements-guide.ts";
 
 const MODEL = "public class Bracket : IDesign\n{\n    float Thickness = 4;\n}\n";
 const approved = "requirements:\n  - { check: mass, max: 120, unit: g }\n";
-const looser = "requirements:\n  - { check: mass, max: 150, unit: g }\n";
+const looser = approved.replace("120", "150");
 
 const AXIAL = {
   id: "AxialStress",
@@ -221,6 +223,55 @@ describe("read_docs", () => {
     }
   });
 
+  test("explains how requirements are written, also for the words agents guess", async () => {
+    for (const query of ["requirements", "requirements.yaml material max_size mass", "min_wall", "safety_factor"]) {
+      const { text, isError } = await call("read_docs", { query });
+      expect(isError).toBe(false);
+      expect(text).toStartWith("How to write requirements.yaml.");
+      for (const name of Object.keys(checks)) expect(text).toContain(`- ${name}: `);
+      expect(text).toContain("alsi10mg-lpbf-as-built, ");
+    }
+    for (const query of ["offset voxels", "Voxels.CalculateProperties", "fSignedDistance", "voxBoolAdd"])
+      expect((await call("read_docs", { query })).text).not.toContain("How to write requirements.yaml");
+  });
+
+  test("gives both guides when the question could mean either", async () => {
+    for (const query of ["model requirements", "IDesign requirements"]) {
+      const { text } = await call("read_docs", { query });
+      expect(text).toStartWith("How to write a Patina model:");
+      expect(text).toContain("How to write requirements.yaml.");
+    }
+  });
+
+  test("everyday words lead to the requirements guide, or to a pointer when PicoGK has answers", async () => {
+    for (const query of ["safety factor", "minimum wall", "min gap", "mass", "materials"])
+      expect((await call("read_docs", { query })).text).toStartWith("How to write requirements.yaml.");
+    for (const query of ["material", "load", "check", "support", "wall thickness"]) {
+      const { text } = await call("read_docs", { query });
+      expect(text).toStartWith("To learn how requirements.yaml is written");
+      expect(text).toContain("found:");
+    }
+  });
+
+  test("the requirements guide says which limits each check takes, and where a region stops it", async () => {
+    const { text } = await call("read_docs", { query: "requirements" });
+    expect(text).toMatch(/- mass: .* Takes min, max or both, unit \(/);
+    for (const name of ["min_wall", "min_gap"]) expect(text).toMatch(new RegExp(`- ${name}: .* Don't give a region`));
+    expect(text).toMatch(/- max_stress: .* load, region \(optional\)\./);
+  });
+
+  test("the example requirements are accepted as they are", async () => {
+    const { text, isError } = await call("propose_requirements", { text: REQUIREMENTS_EXAMPLE, reason: "Example" });
+    expect(text).toContain("waiting for the user's approval");
+    expect(isError).toBe(false);
+  });
+
+  test("the guide lists as built exactly the checks that the worker runs", () => {
+    const worker = join(import.meta.dir, "../../../worker/src/Patina.Worker/RequirementChecks.cs");
+    const table = /Built = new\(\)\s*\{([\s\S]*?)\};/.exec(readFileSync(worker, "utf8"))?.[1] ?? "";
+    expect([...table.matchAll(/\["(\w+)"\]/g)].map((it) => it[1])).toEqual(BUILT_CHECKS);
+  });
+
   test("keeps PicoGK answers free of the model guide", async () => {
     for (const query of ["offset voxels", "mesh from voxels"]) {
       const { text } = await call("read_docs", { query });
@@ -321,6 +372,11 @@ describe("propose_requirements", () => {
     } finally {
       await rm(outside, { recursive: true, force: true });
     }
+  });
+
+  test("points to the format when the file has mistakes", async () => {
+    const { text } = await call("propose_requirements", { text: "requirements:\n  - max_size: 3\n", reason: "Guess" });
+    expect(text).toContain('read_docs "requirements" shows the format');
   });
 
   test("needs a reason", async () => {

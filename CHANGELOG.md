@@ -65,6 +65,7 @@ Use only the headings you need, in this order:
 - `patina connect claude` gives your own, unmodified Claude Code Patina's tools in one project, with instructions for designing a part. `patina disconnect claude` removes both. Patina never reads your Claude login (#32).
 - `patina agent` starts Gemini CLI, GitHub Copilot CLI, OpenCode or Codex, if you have one installed, over the Agent Client Protocol with Patina's tools. The agent handles its own login, and you answer every permission request it makes (#36).
 - `patina review` shows each change to the requirements that an agent proposed, and lets you approve or reject it. It works only for a person at a terminal, so an agent can't approve its own proposal by running it (#137).
+- Agents connected over MCP can ask `read_docs` how requirements are written, with an example, every check and its units (#144).
 
 ### Fixed
 

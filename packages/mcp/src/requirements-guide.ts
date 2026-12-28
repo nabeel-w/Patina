@@ -1,0 +1,60 @@
+// What read_docs tells an agent about requirements.yaml (#144). The checks and units come from the code that reads the
+// file, so they can't fall behind it.
+import { checks, unitsFor } from "@patina/requirements";
+
+/** The checks that the worker runs. A test compares this with RequirementChecks.cs. */
+export const BUILT_CHECKS = ["mass", "size", "single_body", "min_wall", "min_gap"];
+
+/** Also in packages/core/src/claude-skill.md. Tests read both with the real parser. */
+export const REQUIREMENTS_EXAMPLE = `material: alsi10mg-lpbf-as-built
+loads:
+  - name: shelf
+    region: load_face
+    force: [0, 0, -30]
+    unit: N
+    source: 3 kg shelf, from the user
+supports:
+  - region: bolt_holes
+    fixed: all
+requirements:
+  - { check: mass, max: 60, unit: g }
+  - { check: size, max: [60, 40, 40], unit: mm }
+  - { check: single_body }
+  - { check: min_wall, min: 2, unit: mm }
+  - { check: safety_factor, min: 2, load: shelf }
+`;
+
+function describeCheck(name: string): string {
+  const check = checks[name];
+  if (!check) throw new Error(`There is no check called ${name}.`);
+  const takes: string[] = [];
+  if (check.limits.length) {
+    const limits = check.limits.length > 1 ? `${check.limits.join(", ")} or both` : check.limits.join();
+    takes.push(check.shape === "vector" ? `${limits} as [x, y, z]` : limits);
+    const units = check.dimension ? unitsFor(check.dimension) : [];
+    takes.push(units.length ? `unit (${units.join(", ")})` : "no unit");
+  } else takes.push("no limit");
+  if (check.load === "required") takes.push("load");
+  const built = BUILT_CHECKS.includes(name);
+  if (check.region && !built) takes.push("region (optional)");
+  const warning = check.region && built ? " Don't give a region: Patina can't check only a part of it yet." : "";
+  return `- ${name}: ${check.description}. Takes ${takes.join(", ")}.${warning}`;
+}
+
+export function requirementsGuide(materials: string[]): string {
+  const planned = Object.keys(checks).filter((name) => !BUILT_CHECKS.includes(name));
+  return [
+    "How to write requirements.yaml. Give the whole file to propose_requirements. Only the user can approve it.",
+    "",
+    REQUIREMENTS_EXAMPLE,
+    "Checks that Patina runs:",
+    ...BUILT_CHECKS.map(describeCheck),
+    "",
+    'Accepted, but reported as "Not checked" for now. Include the ones that the user needs anyway:',
+    ...planned.map(describeCheck),
+    "",
+    `- material is one of: ${materials.join(", ")}.`,
+    "- size is along the model's own x, y and z, so model the part the same way round.",
+    "- Leave out loads and supports unless a requirement names a load. Loads always need a support.",
+  ].join("\n");
+}
