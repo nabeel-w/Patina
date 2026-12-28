@@ -3,12 +3,16 @@
 import { Button, cn, Panel } from "@patina/ui";
 import { useEffect, useRef, useState } from "react";
 import type * as Three from "three";
+import { INFERNO_GRADIENT, inferno } from "@/lib/inferno.ts";
 import {
   type Axis,
   type Box,
   cameraFor,
   centreOf,
+  colourTriangles,
   radiusOf,
+  readingAt,
+  type Stress,
   sectionPlane,
   type Vec3,
   VIEWS,
@@ -18,7 +22,16 @@ import {
 /** A place on the part to look at, in mm, as a result gives it. */
 export type Place = { atMm: Vec3; radiusMm: number; label: string };
 
-export type LoadedPart = { positions: Float32Array; box: Box; cellMm?: number; fullTriangles: number };
+export type LoadedPart = {
+  positions: Float32Array;
+  box: Box;
+  cellMm?: number;
+  fullTriangles: number;
+  stress: Stress[];
+};
+
+/** A stress range that stays put while the person compares versions, or no range to fit each part's own (#57). */
+export type LockedRange = { range?: [number, number]; lock: (range?: [number, number]) => void };
 
 /** What the viewer holds while the part is on screen. Kept outside React, because three.js changes it in place. */
 type Scene = {
@@ -45,10 +58,15 @@ export function Viewer({
   focus,
   clearFocus,
   version,
+  locked,
+  title = "Part",
 }: {
   load: () => Promise<LoadedPart | { problem: string }>;
   focus?: Place;
   clearFocus?: () => void;
+  locked?: LockedRange;
+  /** The panel's title, which also keeps the controls' ids apart when two viewers are on screen. */
+  title?: string;
   /** Changes when the part does, so that it is fetched again. */
   version: string;
 }) {
@@ -58,6 +76,12 @@ export function Viewer({
   const [problem, setProblem] = useState<string>();
   const [axis, setAxis] = useState<Axis>("z");
   const [cut, setCut] = useState(100);
+  /** Which load's stress colours the part, or -1 for its shape alone. */
+  const [colour, setColour] = useState(-1);
+  const [hover, setHover] = useState<string>();
+  const stress = part?.stress[colour];
+  const range: [number, number] | undefined = stress ? (locked?.range ?? [0, stress.highestMpa]) : undefined;
+  const id = (name: string) => `${name}-${title.replace(/\W+/g, "-").toLowerCase()}`;
 
   // Fetch the part, and build the scene around it, again whenever `version` says the part changed.
   // biome-ignore lint/correctness/useExhaustiveDependencies: `version` is only the signal to fetch the part again.
@@ -79,6 +103,7 @@ export function Viewer({
         scene.current?.stop();
         scene.current = build(three, OrbitControls, host.current, loaded);
         setPart(loaded);
+        setColour((it) => (it < loaded.stress.length ? it : -1));
       } catch (error) {
         if (current) setProblem(error instanceof Error ? error.message : String(error));
       }
@@ -89,6 +114,65 @@ export function Viewer({
   }, [load, version]);
 
   useEffect(() => () => scene.current?.stop(), []);
+
+  // The stress overlay, or the plain metal.
+  const [low, high] = range ?? [];
+  useEffect(() => {
+    const it = scene.current;
+    if (!it || !part) return;
+    const material = it.mesh.material as Three.MeshStandardMaterial;
+    if (stress && low !== undefined && high !== undefined) {
+      const colours = colourTriangles(stress, [low, high], inferno);
+      it.mesh.geometry.setAttribute("color", new it.three.BufferAttribute(colours, 3));
+      material.vertexColors = true;
+      material.color.set("#ffffff");
+      // Matt, so that the colours read as they are on the scale.
+      material.metalness = 0;
+      material.roughness = 0.85;
+    } else {
+      material.vertexColors = false;
+      material.color.set(COLOURS.part);
+      material.metalness = 0.55;
+      material.roughness = 0.45;
+    }
+    material.needsUpdate = true;
+    it.draw();
+  }, [part, stress, low, high]);
+
+  // What the stress is where the pointer is.
+  useEffect(() => {
+    const it = scene.current;
+    setHover(undefined);
+    if (!it || !stress) return;
+    const raycaster = new it.three.Raycaster();
+    const pointer = new it.three.Vector2();
+    let frame = 0;
+    const move = (event: PointerEvent) => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const box = it.renderer.domElement.getBoundingClientRect();
+        pointer.set(
+          ((event.clientX - box.left) / box.width) * 2 - 1,
+          -((event.clientY - box.top) / box.height) * 2 + 1,
+        );
+        raycaster.setFromCamera(pointer, it.camera);
+        // The first hit that the section cut leaves showing.
+        const hit = raycaster.intersectObject(it.mesh).find((found) => it.plane.distanceToPoint(found.point) >= 0);
+        setHover(hit?.faceIndex == null ? undefined : readingAt(stress, hit.faceIndex));
+      });
+    };
+    const leave = () => {
+      cancelAnimationFrame(frame);
+      setHover(undefined);
+    };
+    it.renderer.domElement.addEventListener("pointermove", move);
+    it.renderer.domElement.addEventListener("pointerleave", leave);
+    return () => {
+      cancelAnimationFrame(frame);
+      it.renderer.domElement.removeEventListener("pointermove", move);
+      it.renderer.domElement.removeEventListener("pointerleave", leave);
+    };
+  }, [stress]);
 
   // The section cut.
   useEffect(() => {
@@ -123,7 +207,7 @@ export function Viewer({
 
   return (
     <Panel
-      title="Part"
+      title={title}
       className="min-h-80"
       actions={
         <div className="flex flex-wrap gap-1" role="toolbar" aria-label="Views">
@@ -167,11 +251,63 @@ export function Viewer({
               {describe(part)}. Drag to turn it, scroll to zoom, and right-drag to move it. It shows the shape only, not
               whether it passes.
             </p>
+            {part.stress.length ? (
+              <fieldset className="flex flex-col gap-1 text-xs text-ash">
+                <legend className="sr-only">Stress</legend>
+                <div className="flex flex-wrap items-center gap-2">
+                  <label htmlFor={id("colour")}>Colour by</label>
+                  <select
+                    id={id("colour")}
+                    className="rounded-md border border-seam bg-slag px-1 py-0.5 text-bone"
+                    value={colour}
+                    onChange={(event) => setColour(Number(event.target.value))}
+                  >
+                    <option value={-1}>shape only</option>
+                    {part.stress.map((it, index) => (
+                      <option key={it.load} value={index}>
+                        stress under {it.load}
+                      </option>
+                    ))}
+                  </select>
+                  {stress && range && locked ? (
+                    <Button
+                      variant="ghost"
+                      aria-pressed={locked.range !== undefined}
+                      onClick={() => locked.lock(locked.range ? undefined : range)}
+                    >
+                      {locked.range ? "Unlock the range" : "Lock this range"}
+                    </Button>
+                  ) : null}
+                </div>
+                {stress && range ? (
+                  <>
+                    <div className="flex items-center gap-2 font-mono">
+                      <span>{range[0].toFixed(0)} MPa</span>
+                      <span
+                        aria-hidden="true"
+                        className="h-3 flex-1 rounded-sm"
+                        style={{ background: INFERNO_GRADIENT }}
+                      />
+                      <span>{range[1].toFixed(0)} MPa</span>
+                    </div>
+                    <p>
+                      Von Mises stress on the surface, from the simulation, dark to light. Grey marks where it could be
+                      the highest but can&apos;t be trusted, or couldn&apos;t be read. It shows where the part works
+                      hardest, not whether it passes.
+                      {locked?.range ? " The range is locked, so versions compare on the same scale." : ""}
+                    </p>
+                    <p role="status" className="font-mono text-bone">
+                      {hover ?? "Point at the part to read the stress there."}
+                    </p>
+                  </>
+                ) : null}
+              </fieldset>
+            ) : null}
             <fieldset className="flex flex-wrap items-center gap-2 text-xs text-ash">
               <legend className="sr-only">Section cut</legend>
-              <label htmlFor="cut-axis">Cut across</label>
+              <label htmlFor={id("cut-axis")}>Cut across</label>
               <select
-                id="cut-axis"
+                id={id("cut-axis")}
                 className="rounded-md border border-seam bg-slag px-1 py-0.5 text-bone"
                 value={axis}
                 onChange={(event) => setAxis(event.target.value as Axis)}
@@ -180,9 +316,9 @@ export function Viewer({
                 <option value="y">y</option>
                 <option value="z">z</option>
               </select>
-              <label htmlFor="cut-at">at</label>
+              <label htmlFor={id("cut-at")}>at</label>
               <input
-                id="cut-at"
+                id={id("cut-at")}
                 type="range"
                 min={0}
                 max={100}
@@ -190,7 +326,7 @@ export function Viewer({
                 onChange={(event) => setCut(Number(event.target.value))}
                 className="accent-rust"
               />
-              <output htmlFor="cut-axis cut-at" className="font-mono text-bone">
+              <output htmlFor={`${id("cut-axis")} ${id("cut-at")}`} className="font-mono text-bone">
                 {cut === 100 ? "no cut" : `${sectionPlane(part.box, axis, cut / 100).atMm.toFixed(1)} mm`}
               </output>
             </fieldset>

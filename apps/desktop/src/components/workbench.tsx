@@ -9,7 +9,7 @@ import { VersionsPanel } from "@/components/versions-panel.tsx";
 import { type LoadedPart, type Place, Viewer } from "@/components/viewer.tsx";
 import { type CoreState, Session } from "@/lib/session.ts";
 import { coreStatus, inWindow, openProject, restartCore, tauriBridge } from "@/lib/tauri.ts";
-import { decodeChunks } from "@/lib/view.ts";
+import { decodeChunks, decodeStress, type Stress } from "@/lib/view.ts";
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const CLOSED: CoreState = { status: "closed" };
@@ -18,14 +18,25 @@ const CLOSED: CoreState = { status: "closed" };
 async function fetchPart(session: Session, version?: number): Promise<LoadedPart | { problem: string }> {
   const mesh = await session.request("part.mesh", version === undefined ? {} : { version });
   if ("problem" in mesh) return mesh;
-  const chunks: string[] = [];
-  for (let index = 0; index < mesh.chunks; index++)
-    chunks.push((await session.request("part.chunk", { id: mesh.id, index })).data);
+  const pieces = async (id: string, count: number) => {
+    const chunks: string[] = [];
+    for (let index = 0; index < count; index++) chunks.push((await session.request("part.chunk", { id, index })).data);
+    return chunks;
+  };
+  const positions = decodeChunks(await pieces(mesh.id, mesh.chunks), mesh.triangles);
+  const stress: Stress[] = [];
+  for (const it of mesh.stress)
+    stress.push({
+      load: it.load,
+      highestMpa: it.highestMpa,
+      ...decodeStress(await pieces(it.id, it.chunks), mesh.triangles),
+    });
   return {
-    positions: decodeChunks(chunks, mesh.triangles),
+    positions,
     box: { min: mesh.min, max: mesh.max },
     cellMm: mesh.cellMm,
     fullTriangles: mesh.fullTriangles,
+    stress,
   };
 }
 

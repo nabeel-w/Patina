@@ -1,5 +1,15 @@
 import { expect, test } from "bun:test";
-import { cameraFor, centreOf, decodeChunks, radiusOf, sectionPlane } from "./view.ts";
+import {
+  cameraFor,
+  centreOf,
+  colourTriangles,
+  decodeChunks,
+  decodeStress,
+  radiusOf,
+  readingAt,
+  sectionPlane,
+  UNSURE_RGB,
+} from "./view.ts";
 
 const BOX = { min: [0, 0, 0] as [number, number, number], max: [60, 40, 20] as [number, number, number] };
 
@@ -51,4 +61,47 @@ test("the pieces join back into triangles, and broken ones are refused", () => {
     "isn't a number",
   );
   expect(decodeChunks([], 0)).toEqual(new Float32Array());
+});
+
+test("stress arrives as values then marks, and must fit the part", () => {
+  const bytes = new Uint8Array(10);
+  const view = new DataView(bytes.buffer);
+  view.setFloat32(0, 12.5, true);
+  view.setFloat32(4, Number.NaN, true);
+  bytes[9] = 1;
+  const stress = decodeStress([Buffer.from(bytes).toString("base64")], 2);
+  expect(stress.values[0]).toBe(12.5);
+  expect(Number.isNaN(stress.values[1])).toBe(true);
+  expect([...stress.unsure]).toEqual([0, 1]);
+  expect(() => decodeStress([Buffer.from(bytes).toString("base64")], 3)).toThrow("wrong size");
+});
+
+test("each triangle is coloured by its stress, and grey where it can't be trusted or read", () => {
+  const scale = (t: number): [number, number, number] => [t, t, t];
+  const colours = colourTriangles(
+    { values: Float32Array.from([0, 50, 100, 80, Number.NaN]), unsure: Uint8Array.from([0, 0, 0, 1, 0]) },
+    [0, 100],
+    scale,
+  );
+  const first = (triangle: number) => [...colours.slice(triangle * 9, triangle * 9 + 3)];
+  expect(first(0)).toEqual([0, 0, 0]);
+  expect(first(1)).toEqual([0.5, 0.5, 0.5]);
+  expect(first(2)).toEqual([1, 1, 1]);
+  expect(first(3)).toEqual([...UNSURE_RGB].map((it) => Math.fround(it)));
+  expect(first(4)).toEqual([...UNSURE_RGB].map((it) => Math.fround(it)));
+  // All three corners of a triangle have its colour.
+  expect([...colours.slice(9, 18)]).toEqual([0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5]);
+  // A range of nothing shows everything at the top, rather than dividing by zero.
+  expect([
+    ...colourTriangles({ values: Float32Array.from([5]), unsure: new Uint8Array(1) }, [5, 5], scale).slice(0, 3),
+  ]).toEqual([1, 1, 1]);
+});
+
+test("the reading under the pointer says when it can't be trusted or read", () => {
+  const stress = { values: Float32Array.from([12.34, 80, Number.NaN]), unsure: Uint8Array.from([0, 1, 0]) };
+  expect(readingAt(stress, 0)).toBe("12.3 MPa here.");
+  expect(readingAt(stress, 1)).toBe("? About 80.0 MPa here, but it can't be trusted.");
+  expect(readingAt(stress, 2)).toBe("? The stress here couldn't be read.");
+  expect(readingAt(stress, 3)).toBeUndefined();
+  expect(readingAt(stress, -1)).toBeUndefined();
 });
