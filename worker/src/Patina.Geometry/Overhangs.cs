@@ -29,13 +29,20 @@ internal sealed class Overhangs(DistanceField field)
     private const float StartVoxels = 0.5f;
     private const float AroundVoxels = 3;
 
+    // A walk along an underside, to find what holds it up on each side.
+    private const float StepVoxels = 0.5f;
+    private const float SteepestWalk = 4;
+    private const float InsideVoxels = 2;
+    private const int WalkDirections = 32;
+
     // The last search, because a check looks at the same surface with two limits.
     private (Mesh Surface, Vector3 Up, float Plate, Vector3[] Points, Triangle[] Triangles, float[] Angles,
         List<(int Start, List<int> Around)> Starts)? _last;
 
     /// <param name="up">Points away from the build plate, with length 1.</param>
+    /// <param name="bridgeMm">The longest bridge to leave out of <see cref="Overhang.UnbridgedMm"/>.</param>
     /// <param name="leftOut">Corners of surfaces to ignore, because they are only rounding.</param>
-    public IReadOnlyList<Overhang> Find(Mesh surface, float limitDegrees, Vector3 up, IReadOnlySet<int> leftOut)
+    public IReadOnlyList<Overhang> Find(Mesh surface, float limitDegrees, Vector3 up, float bridgeMm, IReadOnlySet<int> leftOut)
     {
         if (_last is not { } last || last.Surface != surface || last.Up != up)
             _last = last = Measure(surface, up);
@@ -107,7 +114,7 @@ internal sealed class Overhangs(DistanceField field)
             var patches = around.Where(next.ContainsKey).Select(Last).ToHashSet();
             hanging.UnionWith(patches);
             if (patches.Count == 0)
-                alone.Add(new Overhang(0, 0, float.PositiveInfinity, points[start], 0));
+                alone.Add(new Overhang(0, 0, float.PositiveInfinity, float.PositiveInfinity, points[start], 0));
         }
 
         // PicoGK sometimes leaves a few triangles squeezed into one point, with no edge and no area.
@@ -140,8 +147,31 @@ internal sealed class Overhangs(DistanceField field)
                 // A void of a voxel or two can look flat all round, so it has no edge. Use its size instead.
                 width = 2 * patch.Max(i => Vector3.Distance(Middle(triangles[i]), at));
             }
-            return new Overhang(
-                Flattest(patch, area), width, hanging.Contains(patch.Key) ? float.PositiveInfinity : reach, at, area);
+            if (hanging.Contains(patch.Key))
+                reach = float.PositiveInfinity;
+            return new Overhang(Flattest(patch, area), width, reach, Unbridged(patch, MathF.Max(width, reach)), at, area);
+        }
+
+        // Point by point, because a ledge can be joined to a bridge.
+        float Unbridged(IEnumerable<int> patch, float widest)
+        {
+            if (!(bridgeMm > 0) || !float.IsFinite(widest))
+                return widest;
+            var least = 0f;
+            foreach (var (triangle, middle, away) in patch
+                .Select(i => (Triangle: triangles[i], Middle: Middle(triangles[i])))
+                .Select(it => (it.Triangle, it.Middle, Away: MathF.Max(
+                    2 * Away(toEdge, it.Triangle, it.Middle), Away(toSupport, it.Triangle, it.Middle))))
+                .OrderByDescending(it => it.Away))
+            {
+                // Straight across a bridge, which matters at its open ends.
+                var nearest = toSupport.TryGetValue(triangle.A, out var corner) ? points[corner] - middle : Vector3.Zero;
+                if (away <= field.VoxelSizeMm || !IsBridged(middle, nearest, up, last.Plate, outwards, bridgeMm))
+                    return MathF.Max(away, least);
+                // The walk starts this far in, so a ledge as narrow as this beside a bridge isn't seen.
+                least = InsideVoxels * field.VoxelSizeMm;
+            }
+            return least;
         }
 
         // A tenth of the area is flatter than this, so that a single triangle can't decide it.
@@ -284,6 +314,97 @@ internal sealed class Overhangs(DistanceField field)
                 starts.Add((start, around));
         }
         return starts;
+    }
+
+    /// <summary>Whether something holds up the underside on two opposite sides of a point, at most this far apart.</summary>
+    /// <param name="nearest">From the point to the nearest thing that holds the underside up. Tried first.</param>
+    private bool IsBridged(Vector3 at, Vector3 nearest, Vector3 up, float plate, float outwards, float longestMm)
+    {
+        var (side, across) = Level(up);
+        // A walk along the open end of a bridge would step over the edge, so start a little way in, on the side with solid.
+        var inwards = Vector3.Zero;
+        for (var i = 0; i < Directions; i++)
+        {
+            var (sin, cos) = MathF.SinCos(2 * MathF.PI * i / Directions);
+            var beside = side * cos + across * sin;
+            if (field.Distance(at + (beside * InsideVoxels + up) * field.VoxelSizeMm) < 0)
+                inwards += beside;
+        }
+        if (Along(inwards) is { } inside)
+        {
+            for (var moved = 0f; moved < InsideVoxels; moved += StepVoxels)
+            {
+                var next = at;
+                if (Follow(ref next, inside, up, outwards) != Step.Underside)
+                    break;
+                at = next;
+            }
+        }
+        if (Along(nearest) is { } straight && IsHeldBothWays(straight))
+            return true;
+        for (var i = 0; i < WalkDirections; i++)
+        {
+            var (sin, cos) = MathF.SinCos(MathF.PI * i / WalkDirections);
+            if (IsHeldBothWays(side * cos + across * sin))
+                return true;
+        }
+        return false;
+
+        Vector3? Along(Vector3 direction)
+        {
+            direction -= up * Vector3.Dot(direction, up);
+            return direction.Length() > field.VoxelSizeMm / 100 ? Vector3.Normalize(direction) : null;
+        }
+
+        bool IsHeldBothWays(Vector3 beside)
+        {
+            var one = ToSupport(at, beside, up, plate, outwards, longestMm);
+            return one + ToSupport(at, -beside, up, plate, outwards, longestMm - one) <= longestMm;
+        }
+    }
+
+    /// <summary>
+    /// How far away, measured level, the underside meets something that holds it up. Infinite if it ends in open air first,
+    /// or goes on for longer than the limit.
+    /// </summary>
+    private float ToSupport(Vector3 at, Vector3 beside, Vector3 up, float plate, float outwards, float longestMm)
+    {
+        var step = StepVoxels * field.VoxelSizeMm;
+        for (var away = step; away <= longestMm; away += step)
+        {
+            var before = at;
+            switch (Follow(ref at, beside, up, outwards))
+            {
+                case Step.Wall:
+                    return IsHeldUp(before, up, plate, outwards) ? away : float.PositiveInfinity;
+                case Step.Air:
+                    return float.PositiveInfinity;
+            }
+        }
+        return float.PositiveInfinity;
+    }
+
+    private enum Step { Underside, Wall, Air }
+
+    /// <summary>One step along an underside, up or down with it. Anything that goes down faster than the limit is a wall.</summary>
+    private Step Follow(ref Vector3 at, Vector3 beside, Vector3 up, float outwards)
+    {
+        var step = StepVoxels * field.VoxelSizeMm;
+        var most = step * MathF.Min(1 / outwards, SteepestWalk) + step; // With room for roughness.
+        at += beside * step;
+        for (var moved = 0f; field.Distance(at) < 0; moved += step / 2)
+        {
+            if (moved > most)
+                return Step.Wall;
+            at -= up * (step / 2);
+        }
+        for (var moved = 0f; field.Distance(at + up * (step / 2)) >= 0; moved += step / 2)
+        {
+            if (moved > most)
+                return Step.Air;
+            at += up * (step / 2);
+        }
+        return Step.Underside;
     }
 
     private bool IsHeldUp(Vector3 at, Vector3 up, float plate, float outwards)

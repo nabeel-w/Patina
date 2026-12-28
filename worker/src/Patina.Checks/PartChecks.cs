@@ -30,8 +30,11 @@ public sealed record ThinPlace(
 /// The furthest any of it is from an edge that rests on something lower. Infinite if there is none, as at the tip of
 /// something that hangs down, which would start in mid-air.
 /// </param>
+/// <param name="UnbridgedMm">
+/// The larger of the width and the reach, but only of what isn't on a bridge, which is held up on two opposite sides.
+/// </param>
 /// <param name="PositionMm">A point near the middle.</param>
-public sealed record Overhang(double AngleDegrees, double WidthMm, double ReachMm, Vector3 PositionMm);
+public sealed record Overhang(double AngleDegrees, double WidthMm, double ReachMm, double UnbridgedMm, Vector3 PositionMm);
 
 /// <summary>
 /// Checks on the exported part. They apply only to that file: another voxel size gives another file, which needs its own
@@ -72,6 +75,10 @@ public static class PartChecks
     private const double NarrowVoxelsNearLimit = 4;
     private const double NearLimitDegrees = 15;
     private const double WideVoxels = 0.5;
+
+    // In 507 trials, bridges read 0 to 1.2 voxels longer than they are.
+    private const double BridgeShortVoxels = 0.5;
+    private const double BridgeLongVoxels = 1.5;
 
     // Voxels round off the peak of a teardrop hole, which leaves a strip up to this wide that the design doesn't have.
     private const double RoundedPeakVoxels = 4;
@@ -253,33 +260,41 @@ public static class PartChecks
         return $"{string.Join("; ", listed)}{(more > 0 ? $"; and {more} more" : "")}";
     }
 
-    /// <param name="find">Finds every underside flatter than an angle in degrees. It is called with two angles.</param>
+    /// <param name="find">
+    /// Finds every underside flatter than an angle in degrees, for bridges up to a length in mm. It is called twice.
+    /// </param>
     /// <param name="minDegrees">0 is a level ceiling and 90 an upright wall.</param>
     /// <param name="allowedMm">Flat strips up to this wide pass, if something holds them up. 0 allows none.</param>
+    /// <param name="bridgeMm">Bridges up to this wide pass: strips held up on two opposite sides. 0 allows none.</param>
     public static CheckResult OverhangAngle(
-        Func<double, IReadOnlyList<Overhang>> find, double voxelSizeMm, double minDegrees, double allowedMm)
+        Func<double, double, IReadOnlyList<Overhang>> find, double voxelSizeMm, double minDegrees, double allowedMm, double bridgeMm)
     {
         Limit(voxelSizeMm, nameof(voxelSizeMm));
         if (!(minDegrees is > 0 and <= 90))
             throw new ArgumentOutOfRangeException(nameof(minDegrees), minDegrees, "An overhang limit must be over 0° and at most 90°.");
         if (!double.IsFinite(allowedMm) || allowedMm < 0)
             throw new ArgumentOutOfRangeException(nameof(allowedMm), allowedMm, "The allowed width must be 0 or more.");
+        if (!double.IsFinite(bridgeMm) || bridgeMm < 0)
+            throw new ArgumentOutOfRangeException(nameof(bridgeMm), bridgeMm, "The longest bridge must be 0 or more.");
 
         var method = $"Angle between each underside and the build plate in the exported part, built with {Number(voxelSizeMm)} mm " +
-            $"voxels, without supports. Flat strips up to {Number(allowedMm)} mm wide are allowed if something holds them up. " +
+            $"voxels, without supports. Flat strips up to {Number(allowedMm)} mm wide are allowed if something holds them up" +
+            (bridgeMm > 0 ? $", and bridges held up on both sides up to {Number(bridgeMm)} mm. " : ". ") +
             "What stands on the plate is left out.";
         CheckResult Result(Outcome outcome, IReadOnlyList<Overhang> about, string explanation) => new(
             "overhang_angle", outcome, about.Count > 0 ? [about.Min(it => it.AngleDegrees)] : [], "deg", explanation, method);
 
-        var all = find(Math.Max(minDegrees - AngleRoundingDegrees, minDegrees / 2));
-        if (all.Any(it => !double.IsFinite(it.AngleDegrees + it.WidthMm) || it.WidthMm < 0 || !(it.ReachMm >= 0)))
+        var all = find(
+            Math.Max(minDegrees - AngleRoundingDegrees, minDegrees / 2), Math.Max(bridgeMm - BridgeShortVoxels * voxelSizeMm, 0));
+        if (all.Any(it => !double.IsFinite(it.AngleDegrees + it.WidthMm) || it.WidthMm < 0 || !(it.ReachMm >= 0) || !(it.UnbridgedMm >= 0)))
             return Result(Outcome.Inconclusive, [], "An overhang could not be measured. Build the part again.");
 
         var limit = $"the limit of {Number(minDegrees)}°";
         var certainMm = Math.Max(allowedMm + WideVoxels * voxelSizeMm, RoundedPeakVoxels * voxelSizeMm);
         // Nothing can be read as clearly flatter than a limit smaller than the error.
-        var steep = all.Count > 0 && minDegrees > AngleErrorDegrees ? find(minDegrees - AngleErrorDegrees) : [];
-        var too = steep.Where(it => it.WidthMm > certainMm || (it.ReachMm > certainMm && it.WidthMm > voxelSizeMm)).ToList();
+        var steep = all.Count > 0 && minDegrees > AngleErrorDegrees ? find(
+            minDegrees - AngleErrorDegrees, bridgeMm > 0 ? bridgeMm + BridgeLongVoxels * voxelSizeMm : 0) : [];
+        var too = steep.Where(it => it.UnbridgedMm > certainMm && (it.WidthMm > certainMm || (it.ReachMm > certainMm && it.WidthMm > voxelSizeMm))).ToList();
         if (too.Count > 0)
         {
             var midAir = too.Any(it => double.IsInfinity(it.ReachMm))
@@ -289,14 +304,14 @@ public static class PartChecks
                 $"{Count(too.Count, "underside")} flatter than {limit}: {List(too)}. Add a straight slope of at least " +
                 $"{Number(minDegrees)}° under {(too.Count == 1 ? "it" : "them")}, not a round fillet, or turn the part.{midAir}");
         }
-        double WidestMm(Overhang it) => Math.Max(it.WidthMm, it.ReachMm) + voxelSizeMm *
+        double WidestMm(Overhang it) => it.UnbridgedMm + voxelSizeMm *
             (it.AngleDegrees > minDegrees - NearLimitDegrees ? NarrowVoxelsNearLimit : NarrowVoxels);
         var unsure = all.Where(it => WidestMm(it) > allowedMm).ToList();
         if (unsure.Count > 0)
         {
             return Result(Outcome.Inconclusive, unsure,
-                $"{Count(unsure.Count, "underside")} too close to {limit}, or to the allowed width of {Number(allowedMm)} mm, to be " +
-                $"sure: {List(unsure)}. Use smaller voxels, or a steeper slope.");
+                $"{Count(unsure.Count, "underside")} too close to {limit}, or to the allowed width of {Number(allowedMm)} mm" +
+                $"{(bridgeMm > 0 ? $" or bridge of {Number(bridgeMm)} mm" : "")}, to be sure: {List(unsure)}. Use smaller voxels, or a steeper slope.");
         }
         var needed = (allowedMm > 0 ? allowedMm : StripToSeeMm) / NarrowestSeenVoxels;
         if (voxelSizeMm > needed * (1 + VoxelSizeRounding))

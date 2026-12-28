@@ -363,6 +363,42 @@ public sealed class GeometryTests : IDisposable
         Assert.InRange(overhang.WidthMm, 0, 0.75); // Both are sharp, so this is only rounding.
     }
 
+    // Two posts with a roof 1.6 mm wide between them, or shapes that only look like that: a roof on one post, two roofs that
+    // almost meet, and a ledge that sticks out from under the end of a bridge.
+    [Theory]
+    [InlineData("bridge", 1.9, true)]
+    [InlineData("bridge", 1.3, false)]
+    [InlineData("ledge", 5, false)]
+    [InlineData("split bridge", 1.9, false)]
+    [InlineData("bridge with a ledge", 1.9, false)]
+    public void Only_what_is_held_up_on_two_opposite_sides_is_a_bridge(string shape, double bridgeMm, bool isBridge)
+    {
+        using var part = Reopen(0.1f, library => Shape(library, 5, turned =>
+        {
+            var p = Vector3.Transform(turned, Turn);
+            var left = InBox(p - new Vector3(-1.3f, 0, 0), 1, 3, 3);
+            var right = InBox(p - new Vector3(1.3f, 0, 0), 1, 3, 3);
+            var roof = InBox(p - new Vector3(0, 0, 1), 3.6f, 3, 1);
+            return shape switch
+            {
+                "bridge" => Math.Min(Math.Min(left, right), roof),
+                "ledge" => Math.Min(left, roof),
+                "split bridge" => Math.Min(Math.Min(left, right), Math.Max(roof, Math.Max(0.2f - Math.Abs(p.X), p.Y - 1))),
+                _ => Math.Min(Math.Min(left, right), InBox(p - new Vector3(0, 0.5f, 1), 3.6f, 4, 1)),
+            };
+        }));
+
+        var up = Vector3.Transform(Vector3.UnitZ, Quaternion.Inverse(Turn));
+        var overhang = part.FindOverhangs(43, up, bridgeMm).MaxBy(it => it.WidthMm)!;
+
+        if (isBridge)
+            Assert.Equal(0.2, overhang.UnbridgedMm, 0.001); // Two voxels, the least it can be.
+        else
+            Assert.InRange(overhang.UnbridgedMm, 0.45, 3);
+        // Without bridges it is the whole strip.
+        Assert.All(part.FindOverhangs(43, up), it => Assert.Equal(Math.Max(it.WidthMm, it.ReachMm), it.UnbridgedMm));
+    }
+
     // A blade hangs from an arm. Its lower end is cut at an angle steep enough that the blade is beside its own cut.
     [Theory]
     [InlineData(42, 45)]
@@ -505,6 +541,8 @@ public sealed class GeometryTests : IDisposable
         Assert.Throws<ArgumentOutOfRangeException>(() => part.FindOverhangs(45, Vector3.Zero));
         Assert.Throws<ArgumentOutOfRangeException>(() => part.FindOverhangs(45, new Vector3(float.NaN, 0, 1)));
         Assert.Throws<ArgumentOutOfRangeException>(() => part.FindOverhangs(double.NaN, Vector3.UnitZ));
+        Assert.Throws<ArgumentOutOfRangeException>(() => part.FindOverhangs(45, Vector3.UnitZ, -1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => part.FindOverhangs(45, Vector3.UnitZ, double.NaN));
     }
 
     [Fact]

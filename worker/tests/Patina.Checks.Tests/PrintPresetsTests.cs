@@ -15,8 +15,9 @@ public class PrintPresetsTests
 
         Assert.Equal(angle, preset.OverhangAngle.Value);
         Assert.Equal(0.5, preset.OverhangWidth.Value);
+        Assert.Equal(2, preset.BridgeWidth.Value);
         Assert.Equal(1, preset.MinWall.Value);
-        Assert.All([preset.OverhangAngle, preset.OverhangWidth, preset.MinWall], value =>
+        Assert.All([preset.OverhangAngle, preset.OverhangWidth, preset.BridgeWidth, preset.MinWall], value =>
         {
             Assert.NotEmpty(value.Source);
             Assert.StartsWith("https://", value.Url);
@@ -61,6 +62,7 @@ public class PrintPresetsTests
             name: Ours
             overhang_angle: { value: {{angle}}, unit: {{unit}}, condition: test, source: "{{source}}" }
             overhang_width: { value: {{width}}, unit: mm, condition: test, source: test }
+            bridge_width: { value: 2, unit: mm, condition: test, source: test }
             min_wall: { value: 0.8, unit: mm, condition: test, source: test }
         """;
 }

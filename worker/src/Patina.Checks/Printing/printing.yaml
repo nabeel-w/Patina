@@ -7,6 +7,7 @@
 #
 # overhang_angle:  smallest angle to the build plate that prints without supports. 90 is an upright wall.
 # overhang_width:  flat strips up to this wide print without supports, if something holds them up. 0 allows none.
+# bridge_width:    flat strips held up on two opposite sides print up to this wide. 0 allows none.
 # min_wall:        thinner walls are likely to have defects.
 
 presets:
@@ -24,6 +25,12 @@ presets:
       condition: "Abrupt overhangs, general advice for metals"
       source: "Protolabs, How to Design and Manufacture Metal 3D-Printed Parts, \"Overhangs\""
       url: https://www.protolabs.com/resources/design-tips/how-to-design-and-manufacture-metal-3d-printed-parts/
+    bridge_width:
+      value: 2
+      unit: mm
+      condition: "Longest unsupported distance, general advice for metals"
+      source: "Protolabs, Designing for Metal 3D Printing, \"Bridges\" and \"Lattice Structures\""
+      url: https://www.protolabs.com/media/bn1dvyuy/pl_3dp_dmls_design_guide_en.pdf
     min_wall:
       value: 1
       unit: mm
@@ -45,6 +52,12 @@ presets:
       condition: "Abrupt overhangs, general advice for metals"
       source: "Protolabs, How to Design and Manufacture Metal 3D-Printed Parts, \"Overhangs\""
       url: https://www.protolabs.com/resources/design-tips/how-to-design-and-manufacture-metal-3d-printed-parts/
+    bridge_width:
+      value: 2
+      unit: mm
+      condition: "Longest unsupported distance, general advice for metals"
+      source: "Protolabs, Designing for Metal 3D Printing, \"Bridges\" and \"Lattice Structures\""
+      url: https://www.protolabs.com/media/bn1dvyuy/pl_3dp_dmls_design_guide_en.pdf
     min_wall:
       value: 1
       unit: mm

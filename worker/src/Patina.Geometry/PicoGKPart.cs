@@ -169,16 +169,18 @@ public sealed class PicoGKPart : IPrintablePart
         return Thin.Find(Surface, (float)limitMm, gaps);
     }
 
-    public IReadOnlyList<Overhang> FindOverhangs(double limitDegrees, Vector3 up)
+    public IReadOnlyList<Overhang> FindOverhangs(double limitDegrees, Vector3 up, double bridgeMm = 0)
     {
         if (!(limitDegrees is > 0 and <= 90))
             throw new ArgumentOutOfRangeException(nameof(limitDegrees), limitDegrees, "An angle to the build plate must be over 0° and at most 90°.");
         var length = up.Length();
         if (!float.IsFinite(length) || length == 0)
             throw new ArgumentOutOfRangeException(nameof(up), up, "The build direction needs a length and must be finite.");
+        if (!double.IsFinite(bridgeMm) || bridgeMm < 0)
+            throw new ArgumentOutOfRangeException(nameof(bridgeMm), bridgeMm, "The longest bridge must be 0 mm or more.");
         // As for thin places, this refuses a damaged surface. In an inside-out one, down would look like up.
         var rounding = Surfaces.Rounding;
-        return (_overhangs ??= new Overhangs(Field)).Find(Surface, (float)limitDegrees, up / length, rounding);
+        return (_overhangs ??= new Overhangs(Field)).Find(Surface, (float)limitDegrees, up / length, (float)bridgeMm, rounding);
     }
 
     private static bool Encloses(PartPiece piece, Vector3 min, Vector3 max) =>

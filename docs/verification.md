@@ -152,10 +152,12 @@ To find what starts in mid-air, Patina looks for the lowest point of every under
 
 **Narrow strips are allowed.** Voxels leave a small flat strip at the peak of every teardrop hole, and metal printers can bridge a short distance. A strip up to 0.5 mm wide passes by default, if it is held up. The result always says how many there were and how wide the widest was. The width is set beside the limit. With 0, no strip that is found ever passes, and a pass says how narrow a strip could have been missed. A strip that starts in mid-air never passes, however narrow.
 
+**Short bridges are allowed.** A flat strip held up on two opposite sides passes up to 2 mm wide by default, which is the longest unsupported distance that Protolabs recommends for bridges and for lattices. Patina looks at each point of the strip and walks along the surface in opposite directions. The point is on a bridge only if both walks reach something that holds it up, close enough together. Everything else keeps the 0.5 mm limit, so a ledge joined to a bridge still fails. With 0, no bridges are allowed.
+
 | Result | When |
 | --- | --- |
-| Pass | Nothing is flatter than the limit, or only strips that are narrow enough with 2.25 voxels added to their width, or 4 if their slope is within 15° of the limit |
-| Fail | A strip more than 2° flatter than the limit is over the allowed width by more than half a voxel, and is over 4 voxels wide. Or it is over a voxel wide and starts in mid-air |
+| Pass | Nothing is flatter than the limit, or only strips that are narrow enough with 2.25 voxels added to their width, or 4 if their slope is within 15° of the limit. Bridges need to be half a voxel shorter than the limit |
+| Fail | A strip more than 2° flatter than the limit is over the allowed width by more than half a voxel, and is over 4 voxels wide. For a bridge, it is over the allowed length by more than 1.5 voxels. Or it is over a voxel wide and starts in mid-air |
 | Inconclusive | Anything in between, or no strip was found but the voxels are over 0.4 times the allowed width, which is 0.2 mm for 0.5 mm. With 0 allowed it is also 0.2 mm |
 
 The voxels are added because rounded edges make strips read too narrow. In 2,097 trials it was by up to 2.2 voxels, or 3.3 near the limit. Our first margin, half a voxel, passed strips up to 0.95 mm wide.
@@ -186,6 +188,14 @@ These are cases that an earlier version got wrong, or that we thought it might. 
 | 872 blocks with the base chamfered at 45° to 60° | 0.1 to 0.2 mm | 857 | 0 | 15 |
 | 133 wide cones of 43° to 44.9° | 0.05 to 0.1 mm | 0 | 3 | 130 |
 
+Bridges read 0 to 1.2 voxels too long in 507 trials, and never too short. We then tried the whole check on 1,013 other random parts at 0.06 to 0.1 mm voxels, with a 45° limit, two thirds of them turned to an odd angle:
+
+| | Pass | Fail | Inconclusive |
+| --- | --- | --- | --- |
+| 267 bridges, arches, blind holes and tapered bridges up to 2 mm wide | 247 | 0 | 20 |
+| 240 of the same that are wider than 2 mm | 0 | 227 | 13 |
+| 506 ledges, ledges beside a bridge or in a corner, split bridges, and bridges with a post that stops short | 0 | 489 | 17 |
+
 The three barbs that passed were under 3 voxels long, and rounding had taken off most of their droop. The groove that passed was 0.04 mm deep. The check describes the exported part.
 
 **To fix an overhang,** add a straight slope of at least the limit. A round fillet doesn't work, because its top is still level.
@@ -196,7 +206,8 @@ The three barbs that passed were under 3 voxels long, and rounding had taken off
 - **Something smaller than about 3 voxels** may not be seen, even if it starts in mid-air.
 - **On a part turned to an odd angle,** a good teardrop hole can fail when rounding pinches its peak into a tube. This happened in 2 of about 1,700 holes. Try a slightly different voxel size. Also, edges can read up to about 7° too flat. A slope of up to about 52° can then be inconclusive at a 45° limit.
 - **A recess in the base** less than a third of a voxel deep counts as standing on the plate.
-- **Lattices** with walls flatter than the limit fail, even where they would print. [#121](https://github.com/nabeel-w/Patina/issues/121) covers this.
+- **Bridges need voxels of about 0.1 mm or less.** A ledge up to two voxels wide beside a bridge can't be seen, so larger voxels leave bridges inconclusive.
+- **Most gyroid lattices still fail.** Their level strips are about 0.3 of a cell wide, so only cells of about 5 mm or less can pass. Gyroids are often printed without supports, but we have no source yet for how large a cell can be. A lattice whose own shape avoids level strips is an [open question](decisions.md#open).
 - **Heat, warping and the printer's own limits** aren't considered.
 
 On the 100 mm lattice above, at 0.25 mm voxels, the check took 23 s and memory reached 3.7 GB. Measured on one Windows x64 PC.
@@ -214,14 +225,24 @@ The overhang check ignores the ceilings of both.
 
 It doesn't check whether an opening is large enough for powder to come out, or whether a long channel can be emptied. The result says so.
 
+### A lattice block that passes
+
+`GyroidBlock` in `Patina.Sdk` is a box filled with a gyroid. It stretches the gyroid slightly to line up with the faces, adds a solid rim and two drain holes on each of two opposite faces, and fills any pocket that powder couldn't leave. We tried 48 blocks with 4 to 10 mm cells, 1.2 to 3 mm walls and 0.08 to 0.25 mm voxels, on Windows x64:
+
+| | Pass | Inconclusive | Fail |
+| --- | --- | --- | --- |
+| Trapped powder | 48 | 0 | 0 |
+| Minimum wall of 1 mm | 44 | 4, for sharp edges beside a drain hole | 0 |
+| Overhang, 45° | 4, all with a 5 mm cell and 1.4 mm wall at 0.08 mm voxels | 10 | 34 |
+
 ### Default limits
 
 `worker/src/Patina.Checks/Printing/printing.yaml` has suggested limits for metal laser powder bed fusion, each with its source. They are starting points: only limits that the user approves count. Users can add their own in a file with the same format.
 
-| | Overhang | Flat strip | Minimum wall |
-| --- | --- | --- | --- |
-| Most metals | 45° | 0.5 mm | 1 mm |
-| 316L stainless steel and CuNi2SiCr copper | 55° | 0.5 mm | 1 mm |
+| | Overhang | Flat strip | Bridge | Minimum wall |
+| --- | --- | --- | --- | --- |
+| Most metals | 45° | 0.5 mm | 2 mm | 1 mm |
+| 316L stainless steel and CuNi2SiCr copper | 55° | 0.5 mm | 2 mm | 1 mm |
 
 The values are from Protolabs' [design guide](https://www.protolabs.com/media/bn1dvyuy/pl_3dp_dmls_design_guide_en.pdf) and [design tips](https://www.protolabs.com/resources/design-tips/how-to-design-and-manufacture-metal-3d-printed-parts/). Other printers and suppliers differ. No part has been printed to test them. There are no presets for plastic.
 

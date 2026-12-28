@@ -38,7 +38,8 @@ public interface IPrintablePart : IPart
     /// </summary>
     /// <param name="limitDegrees">0 is a level ceiling and 90 an upright wall.</param>
     /// <param name="up">Points away from the build plate. Any length.</param>
-    IReadOnlyList<Overhang> FindOverhangs(double limitDegrees, Vector3 up);
+    /// <param name="bridgeMm">The longest bridge to leave out of <see cref="Overhang.UnbridgedMm"/>. 0 leaves out none.</param>
+    IReadOnlyList<Overhang> FindOverhangs(double limitDegrees, Vector3 up, double bridgeMm = 0);
 
     /// <summary>
     /// Spaces that nothing connects to the outside, largest first. Powder inside can't get out. PicoGK also leaves bubbles
@@ -75,6 +76,12 @@ public sealed record ThinPlace(
 /// The furthest any of it is from an edge that rests on something lower. Infinite if there is none, as at the tip of
 /// something that hangs down, which would start in mid-air.
 /// </param>
+/// <param name="UnbridgedMm">
+/// The larger of the width and the reach, but only of what isn't on a bridge. A point is on a bridge if something holds the
+/// underside up on two opposite sides of it, no further apart than the longest bridge asked for. A ledge under two voxels wide beside a bridge isn't seen, so it is
+/// never less than that.
+/// </param>
 /// <param name="PositionMm">A point near the middle.</param>
 /// <param name="AreaMm2">Along the surface.</param>
-public sealed record Overhang(double AngleDegrees, double WidthMm, double ReachMm, Vector3 PositionMm, double AreaMm2);
+public sealed record Overhang(
+    double AngleDegrees, double WidthMm, double ReachMm, double UnbridgedMm, Vector3 PositionMm, double AreaMm2);

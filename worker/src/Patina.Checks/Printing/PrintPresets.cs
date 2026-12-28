@@ -8,9 +8,11 @@ namespace Patina.Checks.Printing;
 /// <summary>Default limits for one way of printing. Suggestions only: the user approves the limits that count.</summary>
 /// <param name="OverhangAngle">Smallest angle to the build plate that prints without supports, in degrees.</param>
 /// <param name="OverhangWidth">Flat strips up to this wide print without supports, in mm.</param>
+/// <param name="BridgeWidth">Flat strips held up on two opposite sides print up to this wide, in mm.</param>
 /// <param name="MinWall">Thinner walls are likely to have defects, in mm.</param>
 public sealed record PrintPreset(
-    string Id, string Name, SourcedValue OverhangAngle, SourcedValue OverhangWidth, SourcedValue MinWall);
+    string Id, string Name, SourcedValue OverhangAngle, SourcedValue OverhangWidth, SourcedValue BridgeWidth,
+    SourcedValue MinWall);
 
 /// <summary>A preset file has a mistake. The message says where it is and how to fix it.</summary>
 public sealed class PrintPresetException(string message, Exception? inner = null) : Exception(message, inner);
@@ -103,6 +105,7 @@ public sealed class PrintPresets
             entry.Name,
             ToValue(entry.OverhangAngle, "overhang_angle", "deg", value => value is > 0 and <= 90, "over 0 and at most 90"),
             ToValue(entry.OverhangWidth, "overhang_width", "mm", value => value >= 0, "of 0 or more"),
+            ToValue(entry.BridgeWidth, "bridge_width", "mm", value => value >= 0, "of 0 or more"),
             ToValue(entry.MinWall, "min_wall", "mm", value => value > 0, "above 0"));
 
         SourcedValue ToValue(ValueEntry? value, string limit, string unit, Func<double, bool> isAllowed, string allowed)
@@ -131,6 +134,7 @@ public sealed class PrintPresets
         public string? Name { get; set; }
         public ValueEntry? OverhangAngle { get; set; }
         public ValueEntry? OverhangWidth { get; set; }
+        public ValueEntry? BridgeWidth { get; set; }
         public ValueEntry? MinWall { get; set; }
     }
 

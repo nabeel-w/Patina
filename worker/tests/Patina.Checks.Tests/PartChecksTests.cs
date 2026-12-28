@@ -266,11 +266,32 @@ public class PartChecksTests
     }
 
     private static Overhang Strip(double widthMm, double angle = 10, double? reachMm = null) =>
-        new(angle, widthMm, reachMm ?? widthMm / 2, new(1, 2, 3));
+        new(angle, widthMm, reachMm ?? widthMm / 2, Math.Max(widthMm, reachMm ?? 0), new(1, 2, 3));
 
     // As the search does, it finds only what is flatter than the angle it is given.
     private static CheckResult Overhangs(double voxelSizeMm, params Overhang[] found) => PartChecks.OverhangAngle(
-        limit => [.. found.Where(it => it.AngleDegrees < limit)], voxelSizeMm, 45, 0.5);
+        (limit, _) => [.. found.Where(it => it.AngleDegrees < limit)], voxelSizeMm, 45, 0.5, 0);
+
+    // As the search does, it leaves a ledge of this width beside a bridge, and nothing is bridged that is longer than asked.
+    private static CheckResult Bridges(double voxelSizeMm, double spanMm, double ledgeMm = 0) => PartChecks.OverhangAngle(
+        (_, bridgeMm) => [new(5, spanMm, spanMm / 2, spanMm <= bridgeMm ? Math.Max(ledgeMm, 2 * voxelSizeMm) : spanMm, default)],
+        voxelSizeMm, 45, 0.5, 2);
+
+    [Theory]
+    [InlineData(1.94, 0.1, 0, Outcome.Pass)]
+    [InlineData(1.96, 0.1, 0, Outcome.Inconclusive)]
+    [InlineData(2.14, 0.1, 0, Outcome.Inconclusive)] // Bridges read up to 1.2 voxels too long.
+    [InlineData(2.16, 0.1, 0, Outcome.Fail)]
+    [InlineData(1.5, 0.125, 0, Outcome.Inconclusive)] // The voxels are too large to see a ledge beside it.
+    [InlineData(1.5, 0.1, 0.4, Outcome.Inconclusive)]
+    [InlineData(1.5, 0.1, 0.8, Outcome.Fail)]
+    public void Only_a_short_bridge_without_a_ledge_is_allowed(double spanMm, double voxelSizeMm, double ledgeMm, Outcome expected)
+    {
+        var result = Bridges(voxelSizeMm, spanMm, ledgeMm);
+
+        Assert.Equal(expected, result.Outcome);
+        Assert.Contains("bridges held up on both sides up to 2 mm", result.Method);
+    }
 
     [Theory]
     [InlineData(0.2, 0.1, Outcome.Pass)]
@@ -335,7 +356,7 @@ public class PartChecksTests
     public void A_limit_smaller_than_the_error_in_the_angle_never_fails_a_part(double minDegrees)
     {
         CheckResult Check(params Overhang[] all) => PartChecks.OverhangAngle(
-            limit => limit > 0 ? all : throw new ArgumentOutOfRangeException(nameof(limit)), 0.1, minDegrees, 0.5);
+            (limit, _) => limit > 0 ? all : throw new ArgumentOutOfRangeException(nameof(limit)), 0.1, minDegrees, 0.5, 2);
 
         Assert.Equal(Outcome.Pass, Check().Outcome);
         Assert.Equal(Outcome.Inconclusive, Check(Strip(5, 0)).Outcome);
@@ -344,12 +365,12 @@ public class PartChecksTests
     [Fact]
     public void Allowing_no_strips_never_passes_one()
     {
-        CheckResult Strict(params Overhang[] found) => PartChecks.OverhangAngle(_ => found, 0.1, 45, 0);
+        CheckResult Strict(params Overhang[] found) => PartChecks.OverhangAngle((_, _) => found, 0.1, 45, 0, 0);
 
         Assert.Equal(Outcome.Pass, Strict().Outcome);
         Assert.Contains("Strips under 0.25 mm wide could be missed", Strict().Explanation);
-        Assert.Equal(Outcome.Inconclusive, PartChecks.OverhangAngle(_ => [], 0.1, 45, 0.2).Outcome);
-        Assert.Equal(Outcome.Pass, PartChecks.OverhangAngle(_ => [], 0.08, 45, 0.2).Outcome);
+        Assert.Equal(Outcome.Inconclusive, PartChecks.OverhangAngle((_, _) => [], 0.1, 45, 0.2, 2).Outcome);
+        Assert.Equal(Outcome.Pass, PartChecks.OverhangAngle((_, _) => [], 0.08, 45, 0.2, 2).Outcome);
         Assert.Equal(Outcome.Inconclusive, Strict(Strip(0.02)).Outcome);
         Assert.Equal(Outcome.Fail, Strict(Strip(0.5)).Outcome);
     }
@@ -360,9 +381,12 @@ public class PartChecksTests
         Assert.Equal(Outcome.Inconclusive, Overhangs(0.1, Strip(double.NaN)).Outcome);
         Assert.Equal(Outcome.Inconclusive, Overhangs(0.1, Strip(0.1, reachMm: double.NaN)).Outcome);
         foreach (var angle in (double[])[double.NaN, 0, 91])
-            Assert.Throws<ArgumentOutOfRangeException>(() => PartChecks.OverhangAngle(_ => [], 0.1, angle, 0.5));
+            Assert.Throws<ArgumentOutOfRangeException>(() => PartChecks.OverhangAngle((_, _) => [], 0.1, angle, 0.5, 2));
         foreach (var width in (double[])[double.NaN, -1, double.PositiveInfinity])
-            Assert.Throws<ArgumentOutOfRangeException>(() => PartChecks.OverhangAngle(_ => [], 0.1, 45, width));
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(() => PartChecks.OverhangAngle((_, _) => [], 0.1, 45, width, 2));
+            Assert.Throws<ArgumentOutOfRangeException>(() => PartChecks.OverhangAngle((_, _) => [], 0.1, 45, 0.5, width));
+        }
     }
 
     [Fact]
