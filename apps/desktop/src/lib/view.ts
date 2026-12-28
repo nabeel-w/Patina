@@ -80,17 +80,67 @@ export function decodeChunks(chunks: string[], triangles: number): Float32Array 
   return positions;
 }
 
-/** A load's stress on each shown triangle, as the core sends it (#57). */
-export type Stress = { load: string; highestMpa: number; values: Float32Array; unsure: Uint8Array };
+/**
+ * What a simulation can colour the part by (#57). Only stress exists so far: temperature waits for a check that runs
+ * the heat solver, and nothing here makes one up.
+ */
+export type FieldKind = "stress";
 
-/** The grey for a triangle whose stress can't be trusted or read: Ash, which isn't on the Inferno scale. */
+/** How each kind of value is named and shown. A new kind needs its words here, and its values from a solver. */
+export const FIELD_WORDS: Record<
+  FieldKind,
+  {
+    noun: string;
+    unit: string;
+    digits: number;
+    option: (name: string) => string;
+    /** Whether the scale starts at nothing, rather than at the lowest value. */
+    fromZero: boolean;
+    /** What the colours mean, said under the scale. */
+    explain: string;
+  }
+> = {
+  stress: {
+    noun: "stress",
+    unit: "MPa",
+    digits: 1,
+    option: (name) => `stress under ${name}`,
+    fromZero: true,
+    explain:
+      "Von Mises stress on the surface, from the simulation, dark to light. Grey marks where it could be the highest " +
+      "but can't be trusted, or couldn't be read. It shows where the part works hardest, not whether it passes.",
+  },
+};
+
+/** One simulated value on each shown triangle, as the core sends it: a load's stress, for now. */
+export type Field = {
+  kind: FieldKind;
+  /** What it was simulated for, such as the load's name. */
+  name: string;
+  lowest: number;
+  highest: number;
+  values: Float32Array;
+  unsure: Uint8Array;
+};
+
+/** The range a field is coloured over, when the person hasn't locked one. Stress starts at nothing. */
+export function rangeOf(field: Pick<Field, "kind" | "lowest" | "highest">): [number, number] {
+  return [FIELD_WORDS[field.kind].fromZero ? 0 : field.lowest, field.highest];
+}
+
+/** The grey for a triangle whose value can't be trusted or read: Ash, which isn't on the Inferno scale. */
 export const UNSURE_RGB: Vec3 = [0xa8 / 255, 0x99 / 255, 0x8a / 255];
 
 /** Splits what the core sends into the values and the marks, after checking that it fits the triangles. */
-export function decodeStress(chunks: string[], triangles: number): Pick<Stress, "values" | "unsure"> {
+export function decodeField(
+  chunks: string[],
+  triangles: number,
+  kind: FieldKind = "stress",
+): Pick<Field, "values" | "unsure"> {
   const parts = chunks.map((chunk) => Uint8Array.from(atob(chunk), (it) => it.charCodeAt(0)));
   const length = parts.reduce((sum, it) => sum + it.length, 0);
-  if (length !== triangles * 5) throw new Error("The stress arrived with the wrong size for the part. Show it again.");
+  if (length !== triangles * 5)
+    throw new Error(`The ${FIELD_WORDS[kind].noun} arrived with the wrong size for the part. Show it again.`);
   const bytes = new Uint8Array(length);
   let at = 0;
   for (const part of parts) {
@@ -104,30 +154,31 @@ export function decodeStress(chunks: string[], triangles: number): Pick<Stress, 
 }
 
 /**
- * A colour for each corner of each triangle: the stress on Inferno from `range[0]` to `range[1]`, and grey where it
- * can't be trusted or read, so that a doubtful place never looks like a low stress.
+ * A colour for each corner of each triangle: the value on Inferno from `range[0]` to `range[1]`, and grey where it
+ * can't be trusted or read, so that a doubtful place never looks like a low value.
  */
 export function colourTriangles(
-  stress: Pick<Stress, "values" | "unsure">,
+  field: Pick<Field, "values" | "unsure">,
   range: [number, number],
   scale: (t: number) => Vec3,
 ): Float32Array {
-  const colours = new Float32Array(stress.values.length * 9);
+  const colours = new Float32Array(field.values.length * 9);
   const span = range[1] - range[0];
-  for (let index = 0; index < stress.values.length; index++) {
-    const value = stress.values[index] as number;
+  for (let index = 0; index < field.values.length; index++) {
+    const value = field.values[index] as number;
     const rgb =
-      stress.unsure[index] || !Number.isFinite(value) ? UNSURE_RGB : scale(span > 0 ? (value - range[0]) / span : 1);
+      field.unsure[index] || !Number.isFinite(value) ? UNSURE_RGB : scale(span > 0 ? (value - range[0]) / span : 1);
     for (let corner = 0; corner < 3; corner++) colours.set(rgb, index * 9 + corner * 3);
   }
   return colours;
 }
 
-/** The words for the stress on one shown triangle, with a doubtful one said to be doubtful. */
-export function readingAt(stress: Pick<Stress, "values" | "unsure">, triangle: number): string | undefined {
-  if (triangle < 0 || triangle >= stress.values.length) return undefined;
-  const value = stress.values[triangle] as number;
-  if (!Number.isFinite(value)) return "? The stress here couldn't be read.";
-  const reading = `${value.toFixed(1)} MPa`;
-  return stress.unsure[triangle] ? `? About ${reading} here, but it can't be trusted.` : `${reading} here.`;
+/** The words for the value on one shown triangle, with a doubtful one said to be doubtful. */
+export function readingAt(field: Pick<Field, "kind" | "values" | "unsure">, triangle: number): string | undefined {
+  if (triangle < 0 || triangle >= field.values.length) return undefined;
+  const words = FIELD_WORDS[field.kind];
+  const value = field.values[triangle] as number;
+  if (!Number.isFinite(value)) return `? The ${words.noun} here couldn't be read.`;
+  const reading = `${value.toFixed(words.digits)} ${words.unit}`;
+  return field.unsure[triangle] ? `? About ${reading} here, but it can't be trusted.` : `${reading} here.`;
 }

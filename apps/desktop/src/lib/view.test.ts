@@ -4,8 +4,10 @@ import {
   centreOf,
   colourTriangles,
   decodeChunks,
-  decodeStress,
+  decodeField,
+  FIELD_WORDS,
   radiusOf,
+  rangeOf,
   readingAt,
   sectionPlane,
   UNSURE_RGB,
@@ -69,11 +71,11 @@ test("stress arrives as values then marks, and must fit the part", () => {
   view.setFloat32(0, 12.5, true);
   view.setFloat32(4, Number.NaN, true);
   bytes[9] = 1;
-  const stress = decodeStress([Buffer.from(bytes).toString("base64")], 2);
+  const stress = decodeField([Buffer.from(bytes).toString("base64")], 2);
   expect(stress.values[0]).toBe(12.5);
   expect(Number.isNaN(stress.values[1])).toBe(true);
   expect([...stress.unsure]).toEqual([0, 1]);
-  expect(() => decodeStress([Buffer.from(bytes).toString("base64")], 3)).toThrow("wrong size");
+  expect(() => decodeField([Buffer.from(bytes).toString("base64")], 3)).toThrow("wrong size");
 });
 
 test("each triangle is coloured by its stress, and grey where it can't be trusted or read", () => {
@@ -98,10 +100,20 @@ test("each triangle is coloured by its stress, and grey where it can't be truste
 });
 
 test("the reading under the pointer says when it can't be trusted or read", () => {
-  const stress = { values: Float32Array.from([12.34, 80, Number.NaN]), unsure: Uint8Array.from([0, 1, 0]) };
+  const stress = {
+    kind: "stress" as const,
+    values: Float32Array.from([12.34, 80, Number.NaN]),
+    unsure: Uint8Array.from([0, 1, 0]),
+  };
   expect(readingAt(stress, 0)).toBe("12.3 MPa here.");
   expect(readingAt(stress, 1)).toBe("? About 80.0 MPa here, but it can't be trusted.");
   expect(readingAt(stress, 2)).toBe("? The stress here couldn't be read.");
   expect(readingAt(stress, 3)).toBeUndefined();
   expect(readingAt(stress, -1)).toBeUndefined();
+});
+
+test("each kind of value has its words, and stress is coloured from nothing up", () => {
+  expect(FIELD_WORDS.stress).toMatchObject({ noun: "stress", unit: "MPa" });
+  expect(FIELD_WORDS.stress.option("shelf")).toBe("stress under shelf");
+  expect(rangeOf({ kind: "stress", lowest: 12, highest: 80 })).toEqual([0, 80]);
 });

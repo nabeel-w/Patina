@@ -10,9 +10,12 @@ import {
   cameraFor,
   centreOf,
   colourTriangles,
+  FIELD_WORDS,
+  type Field,
+  type FieldKind,
   radiusOf,
+  rangeOf,
   readingAt,
-  type Stress,
   sectionPlane,
   type Vec3,
   VIEWS,
@@ -27,13 +30,21 @@ export type LoadedPart = {
   box: Box;
   cellMm?: number;
   fullTriangles: number;
-  stress: Stress[];
+  /** What a simulation found on each triangle, such as each load's stress. */
+  fields: Field[];
   /** For the last part, whether a check or a plain build made it. */
   madeBy?: "build" | "check";
 };
 
-/** A stress range that stays put while the person compares versions, or no range to fit each part's own (#57). */
-export type LockedRange = { range?: [number, number]; lock: (range?: [number, number]) => void };
+/**
+ * A range that stays put while the person compares versions, or no range to fit each part's own (#57). It holds only
+ * for the kind of value it was locked on, so that a stress range never colours anything else.
+ */
+export type LockedRange = {
+  range?: [number, number];
+  kind?: FieldKind;
+  lock: (range?: [number, number], kind?: FieldKind) => void;
+};
 
 /** What the viewer holds while the part is on screen. Kept outside React, because three.js changes it in place. */
 type Scene = {
@@ -79,11 +90,17 @@ export function Viewer({
   const [problem, setProblem] = useState<string>();
   const [axis, setAxis] = useState<Axis>("z");
   const [cut, setCut] = useState(100);
-  /** Which load's stress colours the part, or -1 for its shape alone. */
+  /** Which simulated value colours the part, or -1 for its shape alone. */
   const [colour, setColour] = useState(-1);
   const [hover, setHover] = useState<string>();
-  const stress = part?.stress[colour];
-  const range: [number, number] | undefined = stress ? (locked?.range ?? [0, stress.highestMpa]) : undefined;
+  const field = part?.fields[colour];
+  const lockedHere = Boolean(field && locked?.range && locked.kind === field.kind);
+  const range: [number, number] | undefined = field
+    ? lockedHere && locked?.range
+      ? locked.range
+      : rangeOf(field)
+    : undefined;
+  const words = field ? FIELD_WORDS[field.kind] : undefined;
   const id = (name: string) => `${name}-${title.replace(/\W+/g, "-").toLowerCase()}`;
 
   // Fetch the part, and build the scene around it, again whenever `version` says the part changed.
@@ -106,7 +123,7 @@ export function Viewer({
         scene.current?.stop();
         scene.current = build(three, OrbitControls, host.current, loaded);
         setPart(loaded);
-        setColour((it) => (it < loaded.stress.length ? it : -1));
+        setColour((it) => (it < loaded.fields.length ? it : -1));
       } catch (error) {
         if (current) setProblem(error instanceof Error ? error.message : String(error));
       }
@@ -118,14 +135,14 @@ export function Viewer({
 
   useEffect(() => () => scene.current?.stop(), []);
 
-  // The stress overlay, or the plain metal.
+  // The overlay, or the plain metal.
   const [low, high] = range ?? [];
   useEffect(() => {
     const it = scene.current;
     if (!it || !part) return;
     const material = it.mesh.material as Three.MeshStandardMaterial;
-    if (stress && low !== undefined && high !== undefined) {
-      const colours = colourTriangles(stress, [low, high], inferno);
+    if (field && low !== undefined && high !== undefined) {
+      const colours = colourTriangles(field, [low, high], inferno);
       it.mesh.geometry.setAttribute("color", new it.three.BufferAttribute(colours, 3));
       material.vertexColors = true;
       material.color.set("#ffffff");
@@ -140,13 +157,13 @@ export function Viewer({
     }
     material.needsUpdate = true;
     it.draw();
-  }, [part, stress, low, high]);
+  }, [part, field, low, high]);
 
-  // What the stress is where the pointer is.
+  // What the value is where the pointer is.
   useEffect(() => {
     const it = scene.current;
     setHover(undefined);
-    if (!it || !stress) return;
+    if (!it || !field) return;
     const raycaster = new it.three.Raycaster();
     const pointer = new it.three.Vector2();
     let frame = 0;
@@ -161,7 +178,7 @@ export function Viewer({
         raycaster.setFromCamera(pointer, it.camera);
         // The first hit that the section cut leaves showing.
         const hit = raycaster.intersectObject(it.mesh).find((found) => it.plane.distanceToPoint(found.point) >= 0);
-        setHover(hit?.faceIndex == null ? undefined : readingAt(stress, hit.faceIndex));
+        setHover(hit?.faceIndex == null ? undefined : readingAt(field, hit.faceIndex));
       });
     };
     const leave = () => {
@@ -175,7 +192,7 @@ export function Viewer({
       it.renderer.domElement.removeEventListener("pointermove", move);
       it.renderer.domElement.removeEventListener("pointerleave", leave);
     };
-  }, [stress]);
+  }, [field]);
 
   // The section cut.
   useEffect(() => {
@@ -257,9 +274,9 @@ export function Viewer({
               {describe(part)}. Drag to turn it, scroll to zoom, and right-drag to move it. It shows the shape only, not
               whether it passes.
             </p>
-            {part.stress.length ? (
+            {part.fields.length ? (
               <fieldset className="flex flex-col gap-1 text-xs text-ash">
-                <legend className="sr-only">Stress</legend>
+                <legend className="sr-only">Simulation</legend>
                 <div className="flex flex-wrap items-center gap-2">
                   <label htmlFor={id("colour")}>Colour by</label>
                   <select
@@ -269,44 +286,46 @@ export function Viewer({
                     onChange={(event) => setColour(Number(event.target.value))}
                   >
                     <option value={-1}>shape only</option>
-                    {part.stress.map((it, index) => (
-                      <option key={it.load} value={index}>
-                        stress under {it.load}
+                    {part.fields.map((it, index) => (
+                      <option key={`${it.kind} ${it.name}`} value={index}>
+                        {FIELD_WORDS[it.kind].option(it.name)}
                       </option>
                     ))}
                   </select>
-                  {stress && range && locked ? (
+                  {field && range && locked ? (
                     <Button
                       variant="ghost"
-                      aria-pressed={locked.range !== undefined}
-                      onClick={() => locked.lock(locked.range ? undefined : range)}
+                      aria-pressed={lockedHere}
+                      onClick={() => (lockedHere ? locked.lock(undefined) : locked.lock(range, field.kind))}
                     >
-                      {locked.range ? "Unlock the range" : "Lock this range"}
+                      {lockedHere ? "Unlock the range" : "Lock this range"}
                     </Button>
                   ) : null}
                 </div>
-                {stress && range ? (
+                {field && range && words ? (
                   <>
                     <div className="flex items-center gap-2 font-mono">
-                      <span>{range[0].toFixed(0)} MPa</span>
+                      <span>
+                        {range[0].toFixed(0)} {words.unit}
+                      </span>
                       <span
                         aria-hidden="true"
                         className="h-3 flex-1 rounded-sm"
                         style={{ background: INFERNO_GRADIENT }}
                       />
-                      <span>{range[1].toFixed(0)} MPa</span>
+                      <span>
+                        {range[1].toFixed(0)} {words.unit}
+                      </span>
                     </div>
                     <p>
                       {part.cellMm
-                        ? "Each triangle shows the highest stress of the part's own triangles that it stands for. "
+                        ? `Each triangle shows the highest ${words.noun} of the part's own triangles that it stands for. `
                         : ""}
-                      Von Mises stress on the surface, from the simulation, dark to light. Grey marks where it could be
-                      the highest but can&apos;t be trusted, or couldn&apos;t be read. It shows where the part works
-                      hardest, not whether it passes.
-                      {locked?.range ? " The range is locked, so versions compare on the same scale." : ""}
+                      {words.explain}
+                      {lockedHere ? " The range is locked, so versions compare on the same scale." : ""}
                     </p>
                     <p role="status" className="font-mono text-bone">
-                      {hover ?? "Point at the part to read the stress there."}
+                      {hover ?? `Point at the part to read the ${words.noun} there.`}
                     </p>
                   </>
                 ) : null}
