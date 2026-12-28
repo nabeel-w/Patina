@@ -22,14 +22,15 @@ requirements:
   - { check: safety_factor,   min: 2.0, load: shelf load }
   - { check: min_wall,        min: 1.5, unit: mm }
   - { check: overhang_angle,  min: 45,  unit: deg }
+  - { check: through_holes,   count: 4, min: 3.9, max: 4.3, unit: mm }
 not_covered:                      # optional
-  - Four 4 mm through holes near the corners
+  - The holes are 5 mm from the corners
 ```
 
 - A load has either `force: [x, y, z]` or `pressure: …`, and always a `unit`. A positive pressure pushes into the surface, and a negative one pulls outwards, like suction.
 - Every limit has a `unit`, except a safety factor, which is a plain number.
 - `source` is optional free text on loads, supports and requirements, saying where a value came from.
-- `not_covered` lists what the part needs that no check looks at, such as screw holes, one short line each. It never changes a result. `patina check`, `patina save` and the `check` tool repeat it, so that nobody forgets to look. An agent must give it when it proposes a file, as a list or as `[]`.
+- `not_covered` lists what the part needs that no check looks at, such as where the holes are, one short line each. It never changes a result. `patina check`, `patina save` and the `check` tool repeat it, so that nobody forgets to look. An agent must give it when it proposes a file, as a list or as `[]`.
 - Regions and materials are names only. A material is referred to by its id in the [material list](../../worker/src/Patina.Checks/Materials/materials.yaml). When the model's regions or the material ids are passed in, unknown names are errors, with the closest real names suggested.
 
 ### Checks
@@ -41,6 +42,7 @@ not_covered:                      # optional
 | `single_body` | none | | No | No |
 | `min_wall` | `min` | length | No | Yes |
 | `min_gap` | `min` | length | No | Yes |
+| `through_holes` | `count`, `min` and `max` | length | No | No |
 | `overhang_angle` | `min`, 0 to 90 | angle | No | No |
 | `trapped_powder` | none | | No | No |
 | `safety_factor` | `min`, at least 1 | none | Yes | No |
@@ -48,7 +50,9 @@ not_covered:                      # optional
 | `deflection` | `max` | length | Yes | Yes |
 | `stiffness` | `min` | stiffness | Yes | No |
 
-This is what the file accepts. **Only `mass`, `size`, `single_body`, `min_wall` and `min_gap` are built,** and only for the whole part, not one region. [`patina check`](../../docs/verification.md#checking-a-part) lists the others as "Not checked". See [verification](../../docs/verification.md) and [simulation](../../docs/simulation.md) for when each is planned.
+This is what the file accepts. `through_holes` needs all three numbers: at least `count` [round holes that go right through](../../docs/verification.md#through-holes), each between `min` and `max` wide. It can be listed again for another size, as long as the sizes don't overlap.
+
+**Only `mass`, `size`, `single_body`, `min_wall`, `min_gap` and `through_holes` are built,** and only for the whole part, not one region. [`patina check`](../../docs/verification.md#checking-a-part) lists the others as "Not checked". See [verification](../../docs/verification.md) and [simulation](../../docs/simulation.md) for when each is planned.
 
 ### Units
 

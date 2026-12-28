@@ -34,8 +34,8 @@ public class RequirementTests
         }
         """;
 
-    private static Requirement Need(string check, double[]? min = null, double[]? max = null, string? load = null, string? region = null) =>
-        new() { Check = check, Min = min, Max = max, Load = load, Region = region };
+    private static Requirement Need(string check, double[]? min = null, double[]? max = null, string? load = null, string? region = null, int? count = null) =>
+        new() { Check = check, Min = min, Max = max, Load = load, Region = region, Count = count };
 
     private static async Task<IReadOnlyList<RequirementResult>> Check(string source, params Requirement[] list)
     {
@@ -220,6 +220,45 @@ public class RequirementTests
         Assert.Contains(check, error.Message);
     }
 
+    [Theory]
+    [InlineData("through_holes", null, 3.9, 4.3)]
+    [InlineData("through_holes", 0, 3.9, 4.3)]
+    [InlineData("through_holes", 4, 3.9, 3.9)]
+    [InlineData("through_holes", 4, 4.3, 3.9)]
+    [InlineData("mass", 4, 1, 2)]
+    public void Holes_need_a_count_and_a_range_and_nothing_else_takes_a_count(string check, int? count, double min, double max) =>
+        Assert.Throws<BuildException>(() => RequirementChecks.EnsureValid(new() { List = [Need(check, [min], [max], count: count)] }));
+
+    [Fact]
+    public async Task A_part_that_lost_a_hole_fails()
+    {
+        // A plate with a 6 mm hole, made as a model makes it.
+        var source = """
+            [MaxSize(30, 30, 10)]
+            public sealed class Test : IDesign
+            {
+                public Voxels Build(Library lib) => new(lib, new Plate());
+            }
+
+            public sealed class Plate : IBoundedImplicit
+            {
+                public BBox3 oBounds => new(new Vector3(-12, -12, -4), new Vector3(12, 12, 4));
+
+                public float fSignedDistance(in Vector3 p)
+                {
+                    var plate = MathF.Max(MathF.Max(MathF.Abs(p.X), MathF.Abs(p.Y)) - 10, MathF.Abs(p.Z) - 2);
+                    return MathF.Max(plate, 3 - new Vector2(p.X, p.Y).Length());
+                }
+            }
+            """;
+
+        var checks = await Check(source, Need("through_holes", [5.8], [6.2], count: 1), Need("through_holes", [5.8], [6.2], count: 2));
+
+        Assert.Equal([Outcome.Pass, Outcome.Fail], checks.Select(it => it.Outcome));
+        Assert.All(checks, it => Assert.Equal([1], it.Values));
+        Assert.Matches(@"6 mm at \(0, 0, -?0(\.\d+)?\) mm\.$", checks[0].Explanation);
+    }
+
     /// <summary>A part whose measurements look fine, but whose surface turns out to be damaged.</summary>
     private sealed class Damaged(bool pieces) : IPart
     {
@@ -229,6 +268,7 @@ public class RequirementTests
             pieces ? throw new PartException("Part of the surface is inside out.") : [new(1000, Vector3.Zero, new(10))];
         public IReadOnlyList<ThinPlace> FindThinWalls(double limitMm) => throw new PartException("The part is too large to search.");
         public IReadOnlyList<ThinPlace> FindNarrowGaps(double limitMm) => [];
+        public IReadOnlyList<RoundHole> FindRoundHoles(double fromMm, double toMm) => [];
         public void SaveStl(string path) => throw new NotSupportedException();
         public void Dispose() { }
     }

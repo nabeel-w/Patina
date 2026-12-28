@@ -1251,7 +1251,7 @@ describe("check", () => {
     core.checkResult = async () => CHECKED;
     expect((await call("check")).text).not.toContain("o check covers");
     core.checkResult = async () => ({ ...CHECKED, outcomes: ["pass"], notCovered: undefined });
-    expect((await call("check")).text).toContain("don't say what no check covers, such as screw holes");
+    expect((await call("check")).text).toContain("don't say what no check covers, such as where the holes are");
   });
 
   test("tells the agent to propose requirements, not edit them, when there are none to check", async () => {

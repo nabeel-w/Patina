@@ -183,6 +183,34 @@ public sealed class PicoGKPart : IPrintablePart
         return (_overhangs ??= new Overhangs(Field)).Find(Surface, (float)limitDegrees, up / length, (float)bridgeMm, rounding);
     }
 
+    public IReadOnlyList<RoundHole> FindRoundHoles(double fromMm, double toMm)
+    {
+        if (!double.IsFinite(fromMm) || fromMm <= 0)
+            throw new ArgumentOutOfRangeException(nameof(fromMm), fromMm, "A diameter must be a number greater than zero.");
+        if (!double.IsFinite(toMm) || toMm < fromMm)
+            throw new ArgumentOutOfRangeException(nameof(toMm), toMm, "The largest diameter can't be less than the smallest.");
+        // As for thin places, this refuses a damaged surface. In an inside-out one, a rod would look like a hole.
+        var voids = FindSealedVoids().Where(it => it.VolumeMm3 >= Math.Pow(VoxelSizeMm, 3)).ToList(); // Smaller ones are rounding.
+        return [.. new RoundHoles(Field).Find(Surface, (float)fromMm, (float)toMm)
+            .Select(hole => hole with { IsSealed = voids.Any(it => Encloses(it, hole.CentreMm, hole.CentreMm)) && !LeadsOutside(hole) })];
+    }
+
+    /// <summary>Whether nothing is in the way from the middle of the hole to outside the part, in one direction at least.</summary>
+    private bool LeadsOutside(RoundHole hole)
+    {
+        var bounds = Surface.oBoundingBox();
+        bool Leads(Vector3 direction)
+        {
+            for (var at = hole.CentreMm; Vector3.Clamp(at, bounds.vecMin, bounds.vecMax) == at; at += direction * (VoxelSizeMm / 2))
+            {
+                if (Field.Distance(at) <= 0)
+                    return false;
+            }
+            return true;
+        }
+        return Leads(hole.Axis) || Leads(-hole.Axis);
+    }
+
     private static bool Encloses(PartPiece piece, Vector3 min, Vector3 max) =>
         Vector3.Min(piece.MinMm, min) == piece.MinMm && Vector3.Max(piece.MaxMm, max) == piece.MaxMm;
 

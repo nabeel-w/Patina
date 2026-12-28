@@ -51,7 +51,7 @@ Patina closes that loop. You state what the part must do, the agent writes a Pic
 | Preview images from any angle, with section cuts and failed areas marked | **Built**. Agents can ask for them over MCP with `render` |
 | Searchable PicoGK reference for agents, with compiled examples | **Built**. `patina build` uses it to suggest real names under compile errors |
 | Starter material list, with a source for every value | **Built**, and used by the mass check |
-| Mass, size, single body, minimum wall and minimum gap checks | **Built**, as [`patina check`](docs/verification.md#checking-a-part), which also lists the requirements that Patina can't check yet, and builds again with smaller voxels when a result needs them. macOS only for now, because it runs the model |
+| Mass, size, single body, minimum wall, minimum gap and [through hole](docs/verification.md#through-holes) checks | **Built**, as [`patina check`](docs/verification.md#checking-a-part), which also lists the requirements that Patina can't check yet, and builds again with smaller voxels when a result needs them. macOS only for now, because it runs the model |
 | Overhang and trapped powder checks, and suggested limits for metal powder bed printing | **Built**, as a library with tests. `patina check` doesn't run them yet, and lists them as not checked |
 | A gyroid block for models, with a rim and drain holes | **Built**, as `GyroidBlock` in `Patina.Sdk`. It passes the trapped powder check, and nearly always a 1 mm minimum wall. Cells over about 5 mm fail the overhang check |
 | Structural formulas, tested against published examples | **Built**. Agents can run them over MCP with `estimate`, but no check uses them yet |

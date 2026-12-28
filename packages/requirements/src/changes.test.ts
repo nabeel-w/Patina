@@ -55,6 +55,28 @@ material: alsi10mg-lpbf-as-built
     expect(diff(reordered)).toEqual([]);
   });
 
+  test("holes: fewer is looser, and one size isn't mistaken for another", () => {
+    const line = (count: number, min: number, max: number) =>
+      `  - { check: through_holes, count: ${count}, min: ${min}, max: ${max}, unit: mm }\n`;
+    const changes = (before: string, after: string) =>
+      diffRequirements(read(`requirements:\n${before}`), read(`requirements:\n${after}`)).map((it) => [
+        it.direction,
+        it.description,
+      ]);
+    const [small, large] = [line(4, 3.9, 4.3), line(2, 6, 6.4)];
+    expect(changes(small + large, large + small)).toEqual([]);
+    expect(changes(small + large, line(2, 3.9, 4.3) + large)).toEqual([
+      ["looser", "through_holes from 3.9 mm to 4.3 mm: count changed from 4 to 2"],
+    ]);
+    expect(changes(large, small + line(2, 6, 7))).toEqual([
+      ["looser", "through_holes from 6 mm to 6.4 mm: maximum changed from 6.4 mm to 7 mm"],
+      ["stricter", "Requirement added: through_holes from 3.9 mm to 4.3 mm, at least 4"],
+    ]);
+    expect(changes(small + large, large)).toEqual([
+      ["looser", "Requirement removed: through_holes from 3.9 mm to 4.3 mm, at least 4"],
+    ]);
+  });
+
   test("a loosened limit", () => {
     expect(diff(approved.replace("max: 120, unit: g", "max: 150, unit: g"))).toEqual([
       {

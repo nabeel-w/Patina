@@ -27,6 +27,7 @@
 | 21 | Suggested print limits cover metal powder bed fusion only, and users can change them | That is the focus for now. See [default limits](verification.md#default-limits) |
 | 22 | Flat strips held up on two opposite sides may be up to 2 mm wide | Protolabs gives this limit for bridges and for lattices. Strips held on one side only keep the 0.5 mm limit. See [overhangs](verification.md#overhangs) |
 | 23 | The fine voxel size is 0.25 mm. A version passes only when every approved requirement passes at that size or finer, and this is recorded in its results | Chosen by the maintainer. It is the finest size the documents measure, and the example bracket built in 1.0 s at it. Coarser sizes are for quick looks. See [passing a version](verification.md#passing-a-version) (#31) |
+| 24 | The through hole check asks for at least a number of holes within a range of diameters that the user gives | Patina doesn't assume a tolerance, because we couldn't confirm the values in the current ISO 2768. "At least" is enough to notice a lost hole. Positions aren't checked. See [through holes](verification.md#through-holes) (#145) |
 
 ## Proposed
 

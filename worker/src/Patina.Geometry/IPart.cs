@@ -26,6 +26,13 @@ public interface IPart : IDisposable
     /// <summary>Gaps, slots and holes narrower than the limit, largest first.</summary>
     IReadOnlyList<ThinPlace> FindNarrowGaps(double limitMm);
 
+    /// <summary>
+    /// Round holes about this wide, whichever way they point. Blind ones are included, and <see cref="RoundHole.ClearMm"/>
+    /// tells them apart. Slots and open notches aren't holes. Throws <see cref="PartException"/> if the part is empty,
+    /// damaged or has gaps in its surface.
+    /// </summary>
+    IReadOnlyList<RoundHole> FindRoundHoles(double fromMm, double toMm);
+
     /// <summary>Writes the surface as a binary STL in mm.</summary>
     void SaveStl(string path);
 }
@@ -85,3 +92,26 @@ public sealed record ThinPlace(
 /// <param name="AreaMm2">Along the surface.</param>
 public sealed record Overhang(
     double AngleDegrees, double WidthMm, double ReachMm, double UnbridgedMm, Vector3 PositionMm, double AreaMm2);
+
+/// <summary>A straight hole with a round wall, or with a round wall and a peak, like a teardrop.</summary>
+/// <param name="NarrowestMm">The smallest diameter along it, leaving out the rims.</param>
+/// <param name="WidestMm">The largest diameter along it, leaving out a tenth.</param>
+/// <param name="CentreMm">Halfway along its axis.</param>
+/// <param name="Axis">Its direction, of length 1. The opposite direction would be just as right.</param>
+/// <param name="LengthMm">Of the round part, without a countersink.</param>
+/// <param name="StraightShare">
+/// The share of its length where it is hardly wider than at its narrowest, and not bent. 1 for a drilled hole. The openings
+/// in a lattice widen towards both ends. 0 if a straight pin of nearly the same width doesn't fit through.
+/// </param>
+/// <param name="RoundDegrees">How far round the wall is part of the circle, where that is least. 360 is all the way.</param>
+/// <param name="OffRound">How far the wall is from a circle, as a share of the diameter. Where it is further out, a tenth is left out.</param>
+/// <param name="ClearMm">
+/// How far a pin of nearly the same width could go on past each end, whichever is less. It is measured only up to the
+/// hole's own width. About 0 for a blind hole.
+/// </param>
+/// <param name="IsOpenAtSide">Whether its wall is nowhere whole. It has no length then.</param>
+/// <param name="IsSealed">Whether it may lie inside a sealed space, where it leads nowhere.</param>
+public sealed record RoundHole(
+    double NarrowestMm, double WidestMm, Vector3 CentreMm, Vector3 Axis, double LengthMm,
+    double StraightShare, double RoundDegrees, double OffRound, double ClearMm, bool IsOpenAtSide = false,
+    bool IsSealed = false);
