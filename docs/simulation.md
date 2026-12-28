@@ -360,7 +360,14 @@ materials:
 - **Printed parts are weaker in some directions.** M2 treats materials as the same in all directions and uses the weakest published value. Direction-dependent materials would come later.
 - **Units are converted in one place.** The solver works in mm, N and MPa, which makes its matching unit of mass the tonne. A density entered in kg/m³ must be multiplied by 10⁻¹². Mistakes here are easy to make and hard to notice, so this gets its own tests.
 
-The starter list was added in [#26](https://github.com/nabeel-w/Patina/issues/26). It has no Poisson's ratio for AlSi10Mg, heat-treated Ti-6Al-4V, PLA or PETG, because we found no source we could trust and check. Until those are filled, simulating these materials is inconclusive.
+The starter list was added in [#26](https://github.com/nabeel-w/Patina/issues/26). Two of its eight materials still have no Poisson's ratio, so simulating them is always inconclusive ([#227](https://github.com/nabeel-w/Patina/issues/227)):
+
+| Material | What we found |
+| --- | --- |
+| PETG | Values assumed, calculated, or measured on half-empty prints. One study measured printed PETG with cameras ([doi](https://doi.org/10.1007/s00170-026-19121-2)), but it isn't open access and we haven't read it |
+| Ti-6Al-4V, heat treated | One open-access study measured it ([doi](https://doi.org/10.1007/s40964-026-01545-7)). Its summary gives 0.29 to 0.33 over all its conditions. We couldn't open the full text to read the value for this one |
+
+AlSi10Mg and PLA got theirs in #227. The values for AlSi10Mg are averages over all directions, and fit the source's own stiffness values. The one for PLA was measured within a layer only.
 
 ## Boundary conditions
 

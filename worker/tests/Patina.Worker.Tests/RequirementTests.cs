@@ -43,10 +43,13 @@ public class RequirementTests
 
     private static Task<IReadOnlyList<RequirementResult>> Check(string source, params Requirement[] list) => Check(source, 0.25, list);
 
-    private static async Task<IReadOnlyList<RequirementResult>> Check(string source, double voxelSizeMm, params Requirement[] list)
+    private static Task<IReadOnlyList<RequirementResult>> Check(string source, double voxelSizeMm, params Requirement[] list) =>
+        CheckIn("alsi10mg-lpbf-as-built", source, voxelSizeMm, list);
+
+    private static async Task<IReadOnlyList<RequirementResult>> CheckIn(string material, string source, double voxelSizeMm, params Requirement[] list)
     {
         await using var worker = await WorkerProcess.Start();
-        worker.Requirements = new() { Material = "alsi10mg-lpbf-as-built", List = list };
+        worker.Requirements = new() { Material = material, List = list };
         var result = await worker.Build(source, voxelSizeMm);
         Assert.Equal(list.Length, result.Checks.Count);
         Assert.All(result.Checks, it => Assert.Equal(voxelSizeMm, it.VoxelSizeMm));
@@ -167,7 +170,8 @@ public class RequirementTests
     [Fact]
     public async Task What_can_not_be_checked_yet_is_listed_and_never_passes()
     {
-        var checks = await Check(Boxes("0, 0, 0, 20, 20, 20"),
+        // The starter list has no Poisson's ratio for PETG.
+        var checks = await CheckIn("petg-fdm", Boxes("0, 0, 0, 20, 20, 20"), 0.25,
             Need("safety_factor", min: [1], load: "shelf load"), Need("deflection", max: [1], load: "shelf load"), Need("trapped_powder", region: "holes"),
             Need("no_such_check"), Need("single_body"));
 
