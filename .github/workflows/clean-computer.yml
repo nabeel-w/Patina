@@ -102,7 +102,7 @@ jobs:
         run: |
           # Docker is sometimes still starting when the job begins.
           for ($i = 0; $i -lt 30; $i++) { Start-Service docker -ErrorAction SilentlyContinue; docker info *> $null; if ($?) { break }; Start-Sleep 5 }
-          docker run --rm --network none -v "${PWD}\clean:C:\clean" mcr.microsoft.com/windows/servercore:ltsc2022 cmd /c "C:\clean\try.exe C:\clean\patina C:\clean\Bracket.cs"
+          docker run --rm --network none -v "${PWD}\clean:C:\clean" mcr.microsoft.com/windows/servercore:ltsc2022 cmd /c "for %i in (1 2 3) do (xcopy C:\clean C:\new%i /E /I /Q > nul && C:\new%i\try.exe C:\new%i\patina C:\new%i\Bracket.cs || exit 1)"
 
   macos:
     name: Try on macOS without developer tools

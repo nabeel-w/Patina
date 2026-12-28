@@ -362,8 +362,10 @@ So when the package's contents change, `.github/workflows/clean-computer.yml` al
 | --- | --- |
 | Ubuntu 22.04 and AlmaLinux 9, as bare containers with no network | Builds |
 | Debian 12 slim, in the same way | Builds once `libssl3` is installed, the only thing missing |
-| Windows Server Core 2022, as a container with no network and no Visual C++ runtime | Builds with the copy of the runtime that Patina brings |
+| Windows Server Core 2022, as a container with no network and no Visual C++ runtime | Builds with the copy of the runtime that Patina brings, three times, each from a new copy |
 | A GitHub Mac, with Xcode, Homebrew and .NET moved away | Builds, in the sandbox |
+
+**On Windows, the runtime is beside PicoGK's own file, and Patina loads it by its full path** (`NativeFiles.cs`). Left to Windows, the first build from a new copy failed 23 times out of 24 on a computer without the runtime, and later ones mostly worked. We don't know why Windows misses the files. Loaded by path, 72 builds from 24 new copies all worked.
 
 On Linux and Windows the real worker starts and refuses to build, because there is no sandbox yet, so the test worker does the build with the same files. **Not tried:** a new Mac or a home edition of Windows.
 
