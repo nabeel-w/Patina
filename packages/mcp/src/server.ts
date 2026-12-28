@@ -89,7 +89,7 @@ export interface Core {
 
 /** One requirement's result, as much of the worker's RequirementResult as code that tracks progress needs. */
 export type CheckResult = {
-  requirement: { check: string; min?: number[]; max?: number[] };
+  requirement: { check: string; count?: number; min?: number[]; max?: number[] };
   outcome: "pass" | "fail" | "inconclusive" | "not_checked";
   values: number[];
   voxelSizeMm: number;
