@@ -16,13 +16,16 @@ codex mcp remove patina
 ```
 
 Codex adds it for all your projects, so add it again when you move to another. It doesn't get the design instructions that `patina connect claude` adds.
+`codex exec` can't ask you to approve anything, so we ran it with `default_tools_approval_mode = "approve"` for this server.
 
 `build` runs the model, so like `patina build` it works only on macOS for now. The automated tests use the MCP SDK's own client and a stand-in for the geometry worker. `packages/core/src/mcp.e2e.ts` tests `estimate` and `render` with the real worker on every system, and `build`, `render` and `check` of the example bracket on macOS.
 
 It was also tried by hand on an Apple Silicon Mac with the real worker, on 27 and 28 December 2026:
 
 - **Claude Code 2.1.345** designed several parts, from the request to a passed check. Between them, the sessions used every tool except `compare`, which was called only through Codex.
-- **Codex 0.180.0-alpha.5.1** listed and called all nine tools, including a compile error, a failed check and images. The calls were made through Codex's own MCP client, without signing in, so **no OpenAI model has designed a part with Patina yet**. Progress and cancelling weren't tried with Codex.
+- **Codex 0.180.0-alpha.5.1** did the same with a ChatGPT plan and its default model. It proposed requirements, gave the user the right command to approve them, saw a plate fail on mass, made it thinner and passed at 0.5 mm. `compare`, `estimate` and `set_params` were called only through its MCP client, without a model. Progress and cancelling weren't tried.
+
+Codex also showed two weaknesses. It needed five tries to write the requirements, because no tool explains the format ([#144](https://github.com/nabeel-w/Patina/issues/144)). And when asked for a plain plate, it dropped the four screw holes without saying so, and every requirement still passed ([#145](https://github.com/nabeel-w/Patina/issues/145)). **Look at the part yourself before you rely on it.**
 
 ## Tools
 
