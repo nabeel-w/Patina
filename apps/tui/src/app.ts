@@ -310,12 +310,19 @@ class App {
     if (this.#menu) {
       // The open menu has the keys: typing filters it, the arrows move and Enter picks.
       const { list } = this.#menu;
+      const moves: Record<string, () => void> = {
+        up: () => list.moveUp(),
+        down: () => list.moveDown(),
+        pageup: () => list.moveUp(5),
+        pagedown: () => list.moveDown(5),
+        return: () => list.selectCurrent(),
+        kpenter: () => list.selectCurrent(),
+      };
       if (name === "escape" || name === "ctrl+k") act(() => {});
-      else if (name === "up") key.preventDefault(), list.moveUp();
-      else if (name === "down") key.preventDefault(), list.moveDown();
-      else if (name === "pageup") key.preventDefault(), list.moveUp(5);
-      else if (name === "pagedown") key.preventDefault(), list.moveDown(5);
-      else if (name === "return" || name === "kpenter") key.preventDefault(), list.selectCurrent();
+      else if (Object.hasOwn(moves, name)) {
+        key.preventDefault();
+        moves[name]?.();
+      }
       return;
     }
     if (name === "ctrl+k") return act(() => this.#commands());
