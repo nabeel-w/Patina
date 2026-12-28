@@ -26,6 +26,10 @@ internal sealed class ThinPlaces(DistanceField field)
     // Middles this close together, or up to twice as far, belong to the same place. Neighbouring triangles are closer.
     private const float CellVoxels = 2;
 
+    // PicoGK takes a lock for every triangle it hands out, so asking from several threads is slower than from one. Reading
+    // them all first would need about 1 GB for a 100 mm lattice.
+    private const int BatchSize = 1 << 18;
+
     private readonly float _voxel = field.VoxelSizeMm;
 
     // The last search, because a check looks at the same walls with two limits.
@@ -40,14 +44,21 @@ internal sealed class ThinPlaces(DistanceField field)
         {
             _last = null; // So that the old search can be freed first.
             last = (surface, gaps, limit, new float[count], new Vector3[count], new Facing[count]);
-            Parallel.For(0, count, i =>
+            var batch = new (Vector3 A, Vector3 B, Vector3 C)[Math.Min(count, BatchSize)];
+            for (var start = 0; start < count; start += BatchSize)
             {
-                surface.GetTriangle(i, out var a, out var b, out var c);
-                // PicoGK sometimes squeezes a triangle into a line or a point, which has no direction and no area.
-                last.Widths[i] = Vector3.Cross(b - a, c - a) == Vector3.Zero
-                    ? float.NaN
-                    : Width((a + b + c) / 3, limit, gaps ? 1 : -1, out last.Middles[i], out last.Facings[i]);
-            });
+                var (first, size) = (start, Math.Min(BatchSize, count - start));
+                for (var i = 0; i < size; i++)
+                    surface.GetTriangle(first + i, out batch[i].A, out batch[i].B, out batch[i].C);
+                Parallel.For(0, size, i =>
+                {
+                    var (a, b, c) = batch[i];
+                    // PicoGK sometimes squeezes a triangle into a line or a point, which has no direction and no area.
+                    last.Widths[first + i] = Vector3.Cross(b - a, c - a) == Vector3.Zero
+                        ? float.NaN
+                        : Width((a + b + c) / 3, limit, gaps ? 1 : -1, out last.Middles[first + i], out last.Facings[first + i]);
+                });
+            }
             _last = last;
         }
         var (widths, middles, facings) = (last.Widths, last.Middles, last.Facings);

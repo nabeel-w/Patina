@@ -10,11 +10,16 @@
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.13.0" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="../Patina.Checks/Patina.Checks.csproj" />
     <ProjectReference Include="../Patina.Geometry/Patina.Geometry.csproj" />
     <ProjectReference Include="../Patina.Protocol/Patina.Protocol.csproj" />
     <!-- Referenced so that patina-runner is copied next to the worker. The worker only ever starts it as a process. -->
     <ProjectReference Include="../Patina.Runner/Patina.Runner.csproj" />
     <ProjectReference Include="../Patina.Sdk/Patina.Sdk.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Patina.Worker.Tests" />
   </ItemGroup>
 
   <!-- Models are compiled at run time, which needs .NET's reference assemblies next to the worker. -->

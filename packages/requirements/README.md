@@ -45,7 +45,7 @@ requirements:
 | `deflection` | `max` | length | Yes | Yes |
 | `stiffness` | `min` | stiffness | Yes | No |
 
-This is what the file accepts. **None of these checks is built yet.** See [verification](../../docs/verification.md) and [simulation](../../docs/simulation.md) for when each is planned.
+This is what the file accepts. **Only `mass`, `size`, `single_body`, `min_wall` and `min_gap` are built,** and only for the whole part, not one region. [`patina check`](../../docs/verification.md#checking-a-part) lists the others as "Not checked". See [verification](../../docs/verification.md) and [simulation](../../docs/simulation.md) for when each is planned.
 
 ### Units
 

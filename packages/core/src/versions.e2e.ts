@@ -67,6 +67,35 @@ onMac(
 );
 
 onMac(
+  "checks the part against requirements.yaml, and saves each result",
+  async () => {
+    const mass = "material: alsi10mg-lpbf-as-built\nrequirements:\n  - { check: mass, max: 120, unit: g }\n";
+    await Bun.write(join(folder, "requirements.yaml"), mass);
+    const passed = await patina("check", "--voxel", "1");
+    expect(passed.output).toContain("✓ Pass          mass: at most 120 g");
+    expect(passed.output).toContain("The only requirement passed.");
+    expect(passed.code).toBe(0);
+
+    await Bun.write(
+      join(folder, "requirements.yaml"),
+      `${mass}  - { check: size, max: [60, 40, 50], unit: mm }\n  - { check: trapped_powder }\n`,
+    );
+    const mixed = await patina("check", "--voxel", "1");
+    expect(mixed.output).toContain("1 of 3 requirements passed: 1 failed, 1 not checked.");
+    expect(mixed.code).toBe(1);
+
+    const saved = await patina("save", "--voxel", "1");
+    expect(saved.output).toContain("1 of 3 requirements passed");
+    expect(saved.code).toBe(0);
+    const { checks } = await Bun.file(join(folder, "versions/0003/results.json")).json();
+    expect(checks.map((it: { outcome: string }) => it.outcome)).toEqual(["pass", "fail", "not_checked"]);
+    expect(checks[0]).toMatchObject({ unit: "kg", voxelSizeMm: 1, method: expect.stringContaining("AlSi10Mg") });
+    await rm(join(folder, "requirements.yaml"));
+  },
+  90_000,
+);
+
+onMac(
   "patina build uses the project's params.json, and --param wins",
   async () => {
     await Bun.write(join(folder, "params.json"), '{ "Plate": 6, "Cell": 12 }');
@@ -90,7 +119,7 @@ onMac(
 
     expect(code).toBe(1);
     expect(errors).toMatch(/model[\\/]Bracket\.cs:1:\d+: CS0535/);
-    expect((await patina("versions")).output.trim().split("\n")).toHaveLength(2);
+    expect((await patina("versions")).output.trim().split("\n")).toHaveLength(3);
   },
   60_000,
 );

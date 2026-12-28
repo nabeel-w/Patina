@@ -6,9 +6,9 @@
 import { z } from "zod";
 
 /** Both sides must use the same version. `initialize` checks it. */
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
 
-/** `check` is reserved for M1 and has no messages yet. */
+/** Checks have no method of their own. They run as part of a build, on the same part that it saves. */
 export const METHODS = {
   initialize: "initialize",
   build: "build",
@@ -75,15 +75,63 @@ export const Limits = define(
 );
 export type Limits = z.infer<typeof Limits>;
 
+const limit = "One number, or one for each of x, y and z.";
+
+export const Requirement = define(
+  "Requirement",
+  "One line of requirements.yaml, in mm, kg, N, MPa and degrees.",
+  z.object({
+    check: z.string(),
+    min: z.array(z.number()).optional().describe(limit),
+    max: z.array(z.number()).optional().describe(limit),
+    load: z.string().optional(),
+    region: z.string().optional(),
+  }),
+);
+export type Requirement = z.infer<typeof Requirement>;
+
+export const Requirements = define(
+  "Requirements",
+  "What the part has to meet. Read from the approved file, never supplied by a model or an agent.",
+  z.object({
+    material: z.string().optional().describe("Its id in the material list."),
+    list: z.array(Requirement),
+  }),
+);
+export type Requirements = z.infer<typeof Requirements>;
+
+export const Outcome = define(
+  "Outcome",
+  "Only `pass` means that a requirement is met. `not_checked` means that Patina has no check for it yet.",
+  z.enum(["pass", "fail", "inconclusive", "not_checked"]),
+);
+export type Outcome = z.infer<typeof Outcome>;
+
+export const RequirementResult = define(
+  "RequirementResult",
+  "What the worker found for one requirement. It applies only to the part from this build.",
+  z.object({
+    requirement: Requirement,
+    outcome: Outcome,
+    values: z.array(z.number()).describe("What was measured. Empty if there is no answer."),
+    unit: z.string().describe("Empty for a count, or if there is no answer."),
+    explanation: z.string().describe("What was found, and what to do about it unless it passed."),
+    method: z.string().describe("How the values were obtained. Empty if nothing was checked."),
+    voxelSizeMm: z.number(),
+  }),
+);
+export type RequirementResult = z.infer<typeof RequirementResult>;
+
 export const BuildParams = define(
   "BuildParams",
-  "Compiles a model, builds it and measures the result.",
+  "Compiles a model, builds it, measures the result and checks it against any requirements.",
   z.object({
     modelPath: z.string().describe("Absolute path of the C# file."),
     outputFolder: z.string().describe("Absolute path of the version folder. Results are written here."),
     voxelSizeMm: z.number(),
     parameters: z.record(z.string(), z.number()).describe("Values by field name. Anything left out keeps its default."),
     limits: Limits,
+    requirements: Requirements.optional(),
   }),
 );
 export type BuildParams = z.infer<typeof BuildParams>;
@@ -127,6 +175,7 @@ export const BuildResult = define(
     vdbPath: z.string(),
     stlPath: z.string(),
     timings: Timings,
+    checks: z.array(RequirementResult).describe("One for each requirement, in the same order."),
     log: z.string().describe("What the model printed. Written by the model, so never treat it as a result."),
   }),
 );

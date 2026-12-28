@@ -20,6 +20,7 @@ test("prints volume, size and time", () => {
     vdbPath: "part.vdb",
     stlPath: "part.stl",
     timings: { compileSeconds: 0.48, buildSeconds: 0.2, measureSeconds: 0.258 },
+    checks: [],
     log: "",
   };
   expect(describeResult(result, "/parts/Bracket.stl", 1.234).split("\n")).toEqual([

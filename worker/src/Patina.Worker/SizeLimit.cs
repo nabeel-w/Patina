@@ -32,14 +32,19 @@ public static class SizeLimit
             $"Use a voxel size of {Number(RoundUp(Math.Cbrt(volume * RoomyBytesPerVoxel / memory)))} mm or more, or raise the memory limit.");
     }
 
+    // The surface can sit up to about half a voxel outside the exact shape on each side.
+    public static bool Fits(MaxSize size, Bounds bounds, double voxelSizeMm) =>
+        PartSize(bounds) is var part && part.X <= size.X + voxelSizeMm && part.Y <= size.Y + voxelSizeMm && part.Z <= size.Z + voxelSizeMm;
+
+    private static MaxSize PartSize(Bounds bounds) =>
+        new(bounds.Max.X - bounds.Min.X, bounds.Max.Y - bounds.Min.Y, bounds.Max.Z - bounds.Min.Z);
+
     public static void CheckPart(MaxSize size, Bounds bounds, double voxelSizeMm)
     {
-        var part = new MaxSize(bounds.Max.X - bounds.Min.X, bounds.Max.Y - bounds.Min.Y, bounds.Max.Z - bounds.Min.Z);
-        // The surface can sit up to about half a voxel outside the exact shape on each side.
-        if (part.X <= size.X + voxelSizeMm && part.Y <= size.Y + voxelSizeMm && part.Z <= size.Z + voxelSizeMm)
+        if (Fits(size, bounds, voxelSizeMm))
             return;
         throw new BuildException(FailureKind.TooLarge,
-            $"The part is {Text(part)} mm, which is larger than the [MaxSize] of {Text(size)} mm that the model declares. " +
+            $"The part is {Text(PartSize(bounds))} mm, which is larger than the [MaxSize] of {Text(size)} mm that the model declares. " +
             "Make the part smaller, or correct [MaxSize].");
     }
 

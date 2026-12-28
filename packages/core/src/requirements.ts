@@ -1,0 +1,78 @@
+// Turns requirements.yaml into what the worker checks, and its results into text. See docs/verification.md.
+import { materialIds } from "@patina/mcp";
+import type { Outcome, Requirement, RequirementResult, Requirements } from "@patina/protocol";
+import { checks, formatErrors, parseRequirements, workingUnits } from "@patina/requirements";
+import { PatinaError } from "./worker.ts";
+
+/** What the worker has to check, in Patina's working units. Undefined if the file says nothing, not even a mistake. */
+export function requirementsFrom(text: string, path: string): Requirements | undefined {
+  if (text.split(/\r?\n/).every((line) => /^\s*(#.*)?$/.test(line))) return undefined;
+  const parsed = parseRequirements(text, { materials: materialIds() });
+  if (!parsed.ok) {
+    throw new PatinaError({
+      message: `The requirements have a mistake, so nothing was checked. Correct it and try again.\n${formatErrors(parsed.errors, path)}`,
+    });
+  }
+  const { material, requirements } = parsed.value;
+  const list = requirements.map(({ check, min, max, load, region }): Requirement => {
+    const limit = (it: typeof min) => (it ? [it.working].flat() : undefined);
+    return { check, min: limit(min), max: limit(max), load, region };
+  });
+  return { material, list };
+}
+
+/** Whether there is exactly one result for each requirement, so that one that was skipped can't go unnoticed. */
+export function answersAll(asked: Requirements | undefined, results: RequirementResult[]): boolean {
+  const list = asked?.list ?? [];
+  return list.length === results.length && list.every((it, index) => Bun.deepEquals(it, results[index]?.requirement));
+}
+
+// Never by colour alone. See docs/design.md.
+const LABELS: Record<Outcome, string> = {
+  pass: "✓ Pass",
+  fail: "✕ Fail",
+  inconclusive: "? Inconclusive",
+  not_checked: "– Not checked",
+};
+
+const plain = (value: number) => Number(value.toPrecision(6)).toString();
+
+function describeRequirement({ check, min, max, load, region }: Requirement): string {
+  const dimension = checks[check]?.dimension;
+  const grams = dimension === "mass";
+  const unit = grams ? "g" : dimension ? workingUnits[dimension] : "";
+  const limit = (word: string, values: number[] | undefined) =>
+    values && `${word} ${values.map((it) => plain(grams ? it * 1000 : it)).join(" × ")}${unit && ` ${unit}`}`;
+  const parts = [limit("at least", min), limit("at most", max), load && `under "${load}"`, region && `in ${region}`];
+  return [check, parts.filter(Boolean).join(", ")].filter(Boolean).join(": ");
+}
+
+const count = (results: RequirementResult[], outcome: Outcome) => results.filter((it) => it.outcome === outcome).length;
+
+/** One line that never says more than the results do. */
+export function summarise(results: RequirementResult[]): string {
+  const total = results.length;
+  if (!total) return "There are no requirements, so nothing was checked.";
+  const passed = count(results, "pass");
+  if (passed === total) return total === 1 ? "The only requirement passed." : `All ${total} requirements passed.`;
+  const rest = [
+    [count(results, "fail"), "failed"],
+    [count(results, "inconclusive"), "inconclusive"],
+    [count(results, "not_checked"), "not checked"],
+  ] as const;
+  const others = rest.filter(([number]) => number).map(([number, what]) => `${number} ${what}`);
+  return `${passed} of ${total} requirements passed: ${others.join(", ")}.`;
+}
+
+export function describeResults(results: RequirementResult[]): string {
+  return results
+    .map(
+      (it) =>
+        `${LABELS[it.outcome].padEnd(16)}${describeRequirement(it.requirement)}\n${" ".repeat(16)}${it.explanation}`,
+    )
+    .join("\n");
+}
+
+/** Only when every requirement was checked and passed. No requirements is not a pass. */
+export const allPassed = (results: RequirementResult[]) =>
+  results.length > 0 && results.every((it) => it.outcome === "pass");

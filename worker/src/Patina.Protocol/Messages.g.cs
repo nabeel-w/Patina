@@ -9,7 +9,7 @@ namespace Patina.Protocol;
 
 public static class ProtocolVersion
 {
-    public const int Current = 3;
+    public const int Current = 4;
 }
 
 public static class Methods
@@ -91,7 +91,83 @@ public sealed record Limits
     public required double MemoryMb { get; init; }
 }
 
-/// <summary>Compiles a model, builds it and measures the result.</summary>
+/// <summary>One line of requirements.yaml, in mm, kg, N, MPa and degrees.</summary>
+public sealed record Requirement
+{
+    [JsonPropertyName("check")]
+    public required string Check { get; init; }
+
+    [JsonPropertyName("min")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<double>? Min { get; init; }
+
+    [JsonPropertyName("max")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<double>? Max { get; init; }
+
+    [JsonPropertyName("load")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Load { get; init; }
+
+    [JsonPropertyName("region")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Region { get; init; }
+}
+
+/// <summary>What the part has to meet. Read from the approved file, never supplied by a model or an agent.</summary>
+public sealed record Requirements
+{
+    [JsonPropertyName("material")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Material { get; init; }
+
+    [JsonPropertyName("list")]
+    public required IReadOnlyList<Requirement> List { get; init; }
+}
+
+/// <summary>Only <c>pass</c> means that a requirement is met. <c>not_checked</c> means that Patina has no check for it yet.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<Outcome>))]
+public enum Outcome
+{
+    [JsonStringEnumMemberName("pass")]
+    Pass,
+
+    [JsonStringEnumMemberName("fail")]
+    Fail,
+
+    [JsonStringEnumMemberName("inconclusive")]
+    Inconclusive,
+
+    [JsonStringEnumMemberName("not_checked")]
+    NotChecked,
+}
+
+/// <summary>What the worker found for one requirement. It applies only to the part from this build.</summary>
+public sealed record RequirementResult
+{
+    [JsonPropertyName("requirement")]
+    public required Requirement Requirement { get; init; }
+
+    [JsonPropertyName("outcome")]
+    public required Outcome Outcome { get; init; }
+
+    [JsonPropertyName("values")]
+    public required IReadOnlyList<double> Values { get; init; }
+
+    [JsonPropertyName("unit")]
+    public required string Unit { get; init; }
+
+    [JsonPropertyName("explanation")]
+    public required string Explanation { get; init; }
+
+    [JsonPropertyName("method")]
+    public required string Method { get; init; }
+
+    [JsonPropertyName("voxelSizeMm")]
+    public required double VoxelSizeMm { get; init; }
+}
+
+/// <summary>Compiles a model, builds it, measures the result and checks it against any requirements.</summary>
 public sealed record BuildParams
 {
     [JsonPropertyName("modelPath")]
@@ -108,6 +184,10 @@ public sealed record BuildParams
 
     [JsonPropertyName("limits")]
     public required Limits Limits { get; init; }
+
+    [JsonPropertyName("requirements")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Requirements? Requirements { get; init; }
 }
 
 /// <summary>A position in mm.</summary>
@@ -197,6 +277,9 @@ public sealed record BuildResult
 
     [JsonPropertyName("timings")]
     public required Timings Timings { get; init; }
+
+    [JsonPropertyName("checks")]
+    public required IReadOnlyList<RequirementResult> Checks { get; init; }
 
     [JsonPropertyName("log")]
     public required string Log { get; init; }

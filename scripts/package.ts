@@ -70,6 +70,8 @@ for (const file of ["LICENSE.txt", "THIRD-PARTY-NOTICES.txt"]) {
 }
 const notices = "ThirdPartyNotices.rtf";
 await copy(fromPackage("Microsoft.CodeAnalysis.CSharp", notices), "licences", "roslyn", notices);
+// Its package names the licence but doesn't include the text.
+await copy(join(root, "scripts/yamldotnet-licence.txt"), "licences", "yamldotnet.txt");
 const rustc = Bun.which("rustc", { PATH: join(tools, "cargo", "bin") }) ?? "rustc";
 const rust = (
   await Bun.$`${rustc} --print sysroot`

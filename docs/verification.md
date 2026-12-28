@@ -1,6 +1,6 @@
 # Verification
 
-> **Status:** mostly planned. The [mass, size, single body, minimum wall, minimum gap, overhang and trapped powder](#level-1-geometry-and-printability) checks and the structural [formulas](#level-2-formulas) are built as libraries, but no command runs them yet. See [what works today](../README.md#what-works-today).
+> **Status:** partly built. The [mass, size, single body, minimum wall and minimum gap](#level-1-geometry-and-printability) checks run with [`patina check`](#checking-a-part). The [overhang](#overhangs) and [trapped powder](#trapped-powder) checks and the structural [formulas](#level-2-formulas) are built as libraries that nothing calls yet. See [what works today](../README.md#what-works-today).
 
 This is the part of Patina that has to be right. Every check runs as ordinary, tested code, and every result says how it was obtained.
 
@@ -13,6 +13,16 @@ This is the part of Patina that has to be right. Every check runs as ordinary, t
 | **Inconclusive** | The check ran but its answer can't be trusted, for example because it changed too much between voxel sizes |
 
 Simulated checks run at two voxel sizes. If the results differ by more than 10%, the check is inconclusive and Patina suggests a finer size. An inconclusive result never counts as a pass. The 10% figure is a starting point that we will tune against the validation cases.
+
+### Checking a part
+
+**Built**, as `patina check` and as part of `patina save`. It works on a project folder, so for now only on macOS. Patina builds the model, and the same step that writes the STL runs each requirement in `requirements.yaml` on that part. The model can't reach this step.
+
+- **A requirement that Patina can't check yet is listed as "Not checked".** So is one limited to a region. It never counts as a pass.
+- **`patina check` succeeds only if every requirement passed.** Otherwise its exit code is 1.
+- **If the surface is inside out, nothing passes,** not even mass, because the volume can't be trusted either.
+- **`patina save` keeps each result** in the version's `results.json`, with its values, method and voxel size. It doesn't record that the version as a whole passed. That will need the check at the fine voxel size described in the [agent document](agent.md#the-loop).
+- **The time and memory limits cover the checks too.** If the build runs out of either, there are no results.
 
 ## Level 1: geometry and printability
 
@@ -123,6 +133,14 @@ All of the parts in this table had at least 3 voxels across the limit. With 2 to
 - **Widths are read slightly small** on thin rods and holes: by up to 0.4 voxels near the limit, and 0.8 far below it. On flat walls the error is almost nothing.
 
 On the 100 mm lattice above, the wall check took 5 s at a limit of 1 mm and 27 s at 2.5 mm, and the gap check 3 s. Making sure that the surface is closed and faces outwards took another 5 s, once for each part. Memory reached 3.7 GB. Measured on one Windows x64 PC.
+
+On an Apple Silicon Mac with 10 cores, one `patina save` with the single body, wall and gap checks took this long in total, including compiling and building:
+
+| | 0.5 mm voxels | 0.25 mm voxels |
+| --- | --- | --- |
+| Example bracket, limits of 1 mm | 1 to 2 s | 2 s |
+| 100 mm lattice, limits of 1 mm | 4 s | 14 s |
+| 100 mm lattice, limits of 2.5 mm | 7 s | 28 s |
 
 ### Overhangs
 

@@ -71,12 +71,15 @@ export function lookupUnit(unit: string, dimension: Dimension): UnitLookup {
       fix: "Remove the unit.",
     };
   }
-  const factor = factors[dimension][unit];
+  // Not factors[dimension][unit], which would also find what every object has, such as "constructor".
+  const factorIn = (it: Exclude<Dimension, "ratio">) =>
+    Object.hasOwn(factors[it], unit) ? factors[it][unit] : undefined;
+  const factor = factorIn(dimension);
   if (factor !== undefined) return { ok: true, factor };
 
   const allowed = unitsFor(dimension);
   const otherDimension = (Object.keys(factors) as Exclude<Dimension, "ratio">[]).find(
-    (other) => factors[other][unit] !== undefined,
+    (other) => factorIn(other) !== undefined,
   );
   if (otherDimension) {
     return {

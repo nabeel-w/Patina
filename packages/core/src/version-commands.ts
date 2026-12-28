@@ -1,12 +1,15 @@
-// The commands that save, list, restore, compare and rebuild versions.
+// The commands that work on a project: checking it, and saving, listing, restoring, comparing and rebuilding versions.
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { explain, interruptible, parseNumber, parseParameters, printable, runBuild, UsageError } from "./build.ts";
+import { allPassed, describeResults, summarise } from "./requirements.ts";
 import { type Comparison, compareVersions, ProjectVersions, type SavedVersion } from "./versions.ts";
 import { PatinaError } from "./worker.ts";
 
-export const VERSION_USAGE = `       patina save [--voxel <mm>] [--param <Name=value>] [--note <text>]
+export const VERSION_USAGE = `       patina check [--voxel <mm>] [--param <Name=value>]
+                                       Build the model and check it against requirements.yaml
+       patina save [--voxel <mm>] [--param <Name=value>] [--note <text>]
        patina versions                 List the saved versions
        patina compare <from> <to>      Show what changed between two versions
        patina restore <n> [--discard]  Go back to a version. --discard gives up unsaved changes
@@ -14,7 +17,7 @@ export const VERSION_USAGE = `       patina save [--voxel <mm>] [--param <Name=v
 
   These work on the project in this folder. Use --project <folder> for another`;
 
-const COMMANDS = ["save", "versions", "compare", "restore", "rebuild"] as const;
+const COMMANDS = ["check", "save", "versions", "compare", "restore", "rebuild"] as const;
 type Command = (typeof COMMANDS)[number];
 
 export const isVersionCommand = (name: string | undefined): name is Command => COMMANDS.includes(name as Command);
@@ -82,6 +85,7 @@ function parse(args: string[]) {
 }
 
 const ALLOWED: Record<Command, { numbers: number; options: string[] }> = {
+  check: { numbers: 0, options: ["voxel", "param"] },
   save: { numbers: 0, options: ["voxel", "param", "note"] },
   versions: { numbers: 0, options: [] },
   compare: { numbers: 2, options: [] },
@@ -116,7 +120,8 @@ export function parseVersionCommand(command: Command, args: string[]) {
   };
 }
 
-/** Returns the exit code: 0 when it worked, 1 when it didn't, including a rebuild that came out differently. */
+/** Returns the exit code: 0 when it worked, 1 when it didn't, including a rebuild that came out differently
+ * and a check where any requirement didn't pass. */
 export async function runVersionCommand(command: Command, args: string[]): Promise<number> {
   const options = parseVersionCommand(command, args);
   const project = new ProjectVersions(options.project);
@@ -124,6 +129,17 @@ export async function runVersionCommand(command: Command, args: string[]): Promi
   let modelPath = "The model";
   try {
     switch (command) {
+      case "check": {
+        modelPath = (await project.currentModel()).path;
+        const { checks } = await interruptible((signal) =>
+          project.check(options, (params) => runBuild(params, signal)),
+        );
+        console.log(printable(describeResults(checks)));
+        console.log(
+          `\n${summarise(checks)} This is about the part built with ${options.voxelSizeMm} mm voxels, and no other.`,
+        );
+        return allPassed(checks) ? 0 : 1;
+      }
       case "save": {
         modelPath = (await project.currentModel()).path;
         const saved = await interruptible((signal) =>
@@ -131,7 +147,8 @@ export async function runVersionCommand(command: Command, args: string[]): Promi
         );
         console.log(`Saved   version ${saved.number} in ${saved.folder}`);
         console.log(describeVersion(saved).trim());
-        console.log("Checks  none yet, so nothing shows that it meets its requirements");
+        console.log(`Checks  ${summarise(saved.results.checks)}`);
+        if (saved.results.checks.length) console.log(printable(describeResults(saved.results.checks)));
         return 0;
       }
       case "versions": {

@@ -16,6 +16,24 @@
       "limits": {
         "timeSeconds": 120,
         "memoryMb": 4096
+      },
+      "requirements": {
+        "material": "alsi10mg-lpbf-as-built",
+        "list": [
+          {
+            "check": "mass",
+            "max": [0.12]
+          },
+          {
+            "check": "size",
+            "max": [60, 40, 60]
+          },
+          {
+            "check": "safety_factor",
+            "min": [2],
+            "load": "shelf load"
+          }
+        ]
       }
     }
   }

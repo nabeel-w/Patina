@@ -21,6 +21,8 @@ test.each([
   ["restore", ["1", "--voxel", "1"], "has no option --voxel"],
   ["save", ["--voxel", "0"], "more than 0"],
   ["save", ["--wrong"], "--wrong"],
+  ["check", ["1"], "no version numbers"],
+  ["check", ["--note", "x"], "has no option --note"],
   ["versions", ["--project", "/no/such/folder"], "There is no folder"],
 ] as const)("refuses patina %s %p", (command, args, reason) => {
   expect(() => parseVersionCommand(command, [...args])).toThrow(UsageError);

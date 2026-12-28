@@ -40,6 +40,7 @@ const fakeBuild =
         vdbPath: join(params.outputFolder, "part.vdb"),
         stlPath,
         timings: { compileSeconds: 0, buildSeconds: 0, measureSeconds: 0 },
+        checks: [],
         log: "hello",
       },
       versions: engine,
