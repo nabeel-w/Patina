@@ -32,6 +32,7 @@ public sealed class SimulationFileTests
     public async Task Each_load_is_saved_with_the_part_its_stress_and_its_movement()
     {
         await using var worker = await WorkerProcess.Start();
+        worker.KeepFields = true;
         worker.Requirements = new Requirements
         {
             Material = "ti-6al-4v-lpbf-as-built",
@@ -43,7 +44,7 @@ public sealed class SimulationFileTests
                 new Load { Name = "on the support", Region = "root", ForceN = [100, 0, 0] },
             ],
             Supports = [new Support { Region = "root", Fixed = [Axis.X, Axis.Y, Axis.Z] }],
-            List = [Need("deflection", 1, "push down"), Need("max_stress", 1000, "pull"), Need("deflection", 1, "on the support")],
+            List = [Need("deflection", 1, "push down"), Need("max_stress", 1000, "pull"), Need("deflection", 1, "on the support"), Need("max_stress", 1000, "push down")],
         };
         var result = await worker.Build(Bar, 1);
         Assert.NotNull(result.Simulations);
@@ -69,6 +70,16 @@ public sealed class SimulationFileTests
         Assert.Equal("root", push.StressMpa!.Region);
         Assert.Equal(result.Checks[1].Values[0], pull.StressMpa!.Value, 1e-9);
 
+        // An agent sees these numbers whatever was asked, so it gets the same doubts as the checks have.
+        foreach (var (run, check) in new[] { (pull, result.Checks[1]), (push, result.Checks[3]) })
+        {
+            var doubt = run.Doubts?.SingleOrDefault(it => it.StartsWith("Highest stress: "));
+            Assert.Equal(!check.Explanation.Contains("Patina can't say yet whether that is enough"), doubt is not null);
+            if (doubt is not null)
+                Assert.Contains(doubt["Highest stress: ".Length..], check.Explanation);
+        }
+        Assert.Contains(result.Simulations, it => it.Doubts is not null);
+
         using var library = new Library(1);
         using var file = new OpenVdbFile(library, pull.VdbPath!);
         Assert.Equal(["movement_mm", "part", "von_mises_mpa"], Enumerable.Range(0, file.nFieldCount()).Select(file.strFieldName).Order(StringComparer.Ordinal));
@@ -86,6 +97,66 @@ public sealed class SimulationFileTests
         }
         Assert.False(stress.bGetValue(new Vector3(30, 5, 15), out _)); // Beside the bar.
         Assert.NotEqual(pull.VdbPath, push.VdbPath);
+    }
+
+    [Fact]
+    public async Task Only_a_build_that_asks_for_the_files_writes_them()
+    {
+        await using var worker = await WorkerProcess.Start();
+        worker.Requirements = Pushed;
+        var run = Assert.Single((await worker.Build(Bar, 1)).Simulations!);
+        Assert.NotNull(run.MovementMm);
+        Assert.Null(run.VdbPath);
+        Assert.Empty(Directory.EnumerateFiles(worker.OutputFolder, "simulation-*"));
+    }
+
+    private static readonly Requirements Pushed = new()
+    {
+        Material = "ti-6al-4v-lpbf-as-built",
+        Loads = [new Load { Name = "push", Region = "tip", ForceN = [0, 0, -200] }],
+        Supports = [new Support { Region = "root", Fixed = [Axis.X, Axis.Y, Axis.Z] }],
+        List = [Need("deflection", 1, "push")],
+    };
+
+    /// <summary>The file is only an extra, so nothing about it may cost a result.</summary>
+    private static (bool Tried, bool Finished) SaveCube(SimulationLimits? limits, Action? before = null)
+    {
+        var (tried, finished) = (false, false);
+        var part = new SimulatedCheckTests.Cube(save: values =>
+        {
+            tried = true;
+            before?.Invoke();
+            Assert.Equal(11 * 11 * 11, values.Count());
+            finished = true;
+        });
+        using var simulation = new Simulation(part, "regions", limits, "folder");
+        var check = Assert.Single(RequirementChecks.Run(part, new(1000, default, new(10)), Pushed, simulation));
+        Assert.Single(check.Values);
+        var run = Assert.Single(simulation.Runs);
+        Assert.Null(run.Error);
+        Assert.Equal(finished, run.VdbPath is not null);
+        return (tried, finished);
+    }
+
+    [Fact]
+    public void A_file_that_can_not_be_saved_costs_no_result()
+    {
+        Assert.Equal((true, true), SaveCube(null));
+        Assert.Equal((true, false), SaveCube(null, () => throw new OutOfMemoryException()));
+        Assert.Equal((true, false), SaveCube(null, () => throw new IOException()));
+    }
+
+    [Fact]
+    public void Saving_stops_when_most_of_the_time_is_used() =>
+        Assert.Equal((true, false), SaveCube(new SimulationLimits(TimeSpan.FromSeconds(5), 1e6), () => Thread.Sleep(3100)));
+
+    [Fact]
+    public void Nothing_is_saved_when_the_memory_is_nearly_used()
+    {
+        GC.Collect();
+        using var process = System.Diagnostics.Process.GetCurrentProcess();
+        // Enough for a cube of a thousand voxels, but over 80% is in use already.
+        Assert.Equal((false, false), SaveCube(new SimulationLimits(TimeSpan.FromMinutes(1), ProcessMemory.Used(process) / 1e6 * 1.15)));
     }
 
     [Fact]

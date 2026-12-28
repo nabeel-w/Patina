@@ -3,14 +3,24 @@
 import type { ProjectView, VersionComparison } from "@patina/app-protocol";
 import { Button, Panel } from "@patina/ui";
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { AgentPanel } from "@/components/agent-panel.tsx";
 import { ComparePanel } from "@/components/compare-panel.tsx";
 import { type ParametersApi, ParametersPanel } from "@/components/parameters-panel.tsx";
 import { RequirementsPanel } from "@/components/requirements-panel.tsx";
 import { type ReviewApi, ReviewPanel } from "@/components/review-panel.tsx";
+import { type SettingsApi, SettingsPanel } from "@/components/settings-panel.tsx";
 import { VersionsPanel } from "@/components/versions-panel.tsx";
 import { type LoadedPart, type Place, Viewer } from "@/components/viewer.tsx";
 import { type CoreState, Session } from "@/lib/session.ts";
-import { coreStatus, inWindow, openProject, restartCore, tauriBridge } from "@/lib/tauri.ts";
+import {
+  coreStatus,
+  inWindow,
+  makeExample,
+  openProject,
+  restartCore,
+  tauriBridge,
+  terminalBridge,
+} from "@/lib/tauri.ts";
 import { decodeChunks, decodeStress, type Stress } from "@/lib/view.ts";
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -54,30 +64,37 @@ async function fetchPart(
 /** Changes whenever the core says something about the latest build or the versions, which is when the part may have. */
 const partKey = (view: ProjectView) => JSON.stringify([view.notes, view.versions[0]]);
 
-function OpenProject({ problem: shown }: { problem?: string }) {
-  const [path, setPath] = useState("");
-  const [problem, setProblem] = useState(shown);
+/** The first-run offer (#59): a copy of the example bracket, which opens and checks without any AI model. */
+function TryExample({ made }: { made: () => void }) {
+  const [path, setPath] = useState("~/Patina/Example bracket");
+  const [problem, setProblem] = useState<string>();
+  const [busy, setBusy] = useState(false);
   return (
     <form
-      className="mx-auto mt-24 flex max-w-xl flex-col gap-3 rounded-md border border-seam bg-iron p-6"
+      className="mx-auto mt-6 flex max-w-xl flex-col gap-3 rounded-md border border-seam bg-iron p-6"
       onSubmit={(event) => {
         event.preventDefault();
-        openProject(path).catch((error) => setProblem(messageOf(error)));
+        setBusy(true);
+        setProblem(undefined);
+        makeExample(path).then(made, (error) => {
+          setProblem(messageOf(error));
+          setBusy(false);
+        });
       }}
     >
-      <h1 className="text-lg font-semibold">Open a project</h1>
+      <h2 className="text-lg font-semibold">New to Patina? Try the example bracket</h2>
       <p className="text-sm text-ash">
-        A project is a folder with a model, as for "patina watch --project". Type the folder&apos;s path.
+        Patina puts a copy of its example bracket in a new folder, with requirements for you to read and approve. You
+        can then check the part without connecting any AI model.
       </p>
-      <label className="text-xs text-ash" htmlFor="project-path">
-        Project folder
+      <label className="text-xs text-ash" htmlFor="example-path">
+        New folder for the example
       </label>
       <input
-        id="project-path"
-        className="rounded-md border border-seam bg-slag px-2 py-1 font-mono text-sm text-bone placeholder:text-ash"
+        id="example-path"
+        className="rounded-md border border-seam bg-slag px-2 py-1 font-mono text-sm text-bone"
         value={path}
         onChange={(event) => setPath(event.target.value)}
-        placeholder="~/parts/bracket"
         spellCheck={false}
       />
       {problem ? (
@@ -85,10 +102,75 @@ function OpenProject({ problem: shown }: { problem?: string }) {
           {problem}
         </p>
       ) : null}
-      <Button variant="primary" type="submit" disabled={!path.trim()}>
-        Open
+      <Button variant="secondary" type="submit" disabled={busy || !path.trim()}>
+        {busy ? "Making the example…" : "Make the example and open it"}
       </Button>
     </form>
+  );
+}
+
+/** Shown once, after the example opens: how to see a checked part, and an AI to connect, which can wait. */
+function FirstSteps({ project, settings, skip }: { project: string; settings: () => void; skip: () => void }) {
+  return (
+    <section
+      aria-label="First steps"
+      className="flex flex-wrap items-center justify-between gap-3 border-b border-seam bg-iron px-4 py-2 text-sm"
+    >
+      <p>
+        To see a checked part, approve the example&apos;s requirements by running{" "}
+        <code className="font-mono">patina review --project &quot;{project}&quot;</code> in a terminal, then build and
+        check it under Parameters. To design your own part, connect an AI model in the settings, or do it later.
+      </p>
+      <span className="flex gap-2">
+        <Button variant="secondary" onClick={settings}>
+          Connect an AI model
+        </Button>
+        <Button variant="ghost" onClick={skip}>
+          Not now
+        </Button>
+      </span>
+    </section>
+  );
+}
+
+function OpenProject({ problem: shown, made }: { problem?: string; made: () => void }) {
+  const [path, setPath] = useState("");
+  const [problem, setProblem] = useState(shown);
+  return (
+    <>
+      <form
+        className="mx-auto mt-24 flex max-w-xl flex-col gap-3 rounded-md border border-seam bg-iron p-6"
+        onSubmit={(event) => {
+          event.preventDefault();
+          openProject(path).catch((error) => setProblem(messageOf(error)));
+        }}
+      >
+        <h1 className="text-lg font-semibold">Open a project</h1>
+        <p className="text-sm text-ash">
+          A project is a folder with a model, as for "patina watch --project". Type the folder&apos;s path.
+        </p>
+        <label className="text-xs text-ash" htmlFor="project-path">
+          Project folder
+        </label>
+        <input
+          id="project-path"
+          className="rounded-md border border-seam bg-slag px-2 py-1 font-mono text-sm text-bone placeholder:text-ash"
+          value={path}
+          onChange={(event) => setPath(event.target.value)}
+          placeholder="~/parts/bracket"
+          spellCheck={false}
+        />
+        {problem ? (
+          <p role="alert" className="text-sm text-crimson">
+            {problem}
+          </p>
+        ) : null}
+        <Button variant="primary" type="submit" disabled={!path.trim()}>
+          Open
+        </Button>
+      </form>
+      <TryExample made={made} />
+    </>
   );
 }
 
@@ -112,6 +194,7 @@ function CoreStatus({ state }: { state: CoreState }) {
 
 export function Workbench() {
   const session = useMemo(() => (inWindow() ? new Session(tauriBridge) : undefined), []);
+  const terminals = terminalBridge;
   const subscribe = useCallback(
     (listener: () => void) => (session ? session.subscribe(listener) : () => undefined),
     [session],
@@ -175,6 +258,19 @@ export function Workbench() {
     [session],
   );
 
+  const settingsApi: SettingsApi | undefined = useMemo(
+    () =>
+      session && {
+        read: () => session.request("settings.read", {}),
+        saveDefaults: (defaults) => session.request("settings.defaults", { defaults }),
+      },
+    [session],
+  );
+  const [showSettings, setShowSettings] = useState(false);
+  /** Set when the person made the example in this window, until they skip or open the settings. */
+  const [firstRun, setFirstRun] = useState(false);
+  const made = useCallback(() => setFirstRun(true), []);
+
   const review: ReviewApi | undefined = useMemo(
     () =>
       session && {
@@ -185,14 +281,14 @@ export function Workbench() {
     [session],
   );
 
-  if (!session || !review || !loadPart || !parameters)
+  if (!session || !review || !loadPart || !parameters || !settingsApi)
     return (
       <main className="p-6 text-sm text-ash">
         This page is Patina&apos;s desktop window. Open it with the Patina app, which starts the core beside it.
       </main>
     );
 
-  if (state.status === "closed") return <OpenProject />;
+  if (state.status === "closed") return <OpenProject made={made} />;
   if (state.status === "stopped")
     return (
       <main className="mx-auto mt-24 flex max-w-xl flex-col gap-3">
@@ -204,7 +300,7 @@ export function Workbench() {
             Start the core again
           </Button>
         ) : null}
-        <OpenProject />
+        <OpenProject made={made} />
       </main>
     );
 
@@ -215,15 +311,49 @@ export function Workbench() {
     <div className="flex h-full flex-col">
       <header className="flex items-center justify-between border-b border-seam bg-iron px-4 py-2">
         <h1 className="font-semibold">{state.status === "ready" ? state.name : state.project}</h1>
-        <CoreStatus state={state} />
+        <span className="flex items-center gap-3">
+          <CoreStatus state={state} />
+          <Button
+            variant="ghost"
+            aria-pressed={showSettings}
+            onClick={() => {
+              setFirstRun(false);
+              setShowSettings((it) => !it);
+            }}
+          >
+            Settings
+          </Button>
+        </span>
       </header>
+      {firstRun && !showSettings ? (
+        <FirstSteps
+          project={state.project}
+          settings={() => {
+            setFirstRun(false);
+            setShowSettings(true);
+          }}
+          skip={() => setFirstRun(false)}
+        />
+      ) : null}
+      {/* Kept while hidden, so that a conversation in a panel goes on behind the settings. */}
+      <div hidden={!showSettings} className="min-h-0 flex-1 overflow-y-auto">
+        {showSettings ? (
+          <SettingsPanel api={settingsApi} terminal={terminals} ready={ready} close={() => setShowSettings(false)} />
+        ) : null}
+      </div>
       {state.status === "restarting" ? (
         <p role="status" className="border-b border-seam px-4 py-1 text-sm text-amber">
           {state.reason}
         </p>
       ) : null}
       {view ? (
-        <main className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-y-auto p-3 lg:grid-cols-[2fr_1fr] lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden">
+        <main
+          hidden={showSettings}
+          className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-y-auto p-3 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,2fr)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden"
+        >
+          <div className="flex min-h-[32rem] flex-col gap-3 lg:min-h-0 [&>*]:flex-1">
+            <AgentPanel bridge={terminals} ready={ready} />
+          </div>
           <div className="flex min-h-0 flex-col gap-3 lg:overflow-y-auto [&>*]:shrink-0">
             {compared && "versions" in compared ? (
               <>

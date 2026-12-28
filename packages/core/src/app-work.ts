@@ -7,6 +7,7 @@ import { readParameters } from "@patina/mcp";
 import type { Stage } from "@patina/protocol";
 import { printable, runBuild } from "./build.ts";
 import { projectCore, readLastBuild } from "./mcp.ts";
+import { readStartVoxel } from "./project.ts";
 import { summarise } from "./requirements.ts";
 import { ProjectVersions } from "./versions.ts";
 
@@ -27,7 +28,7 @@ const STAGES: Record<Stage, string> = { compile: "Compiling the model", build: "
 /** The sliders: each [Param] field from the last build, with the value in that build and the one in params.json. */
 export async function readSliders(
   project: string,
-): Promise<{ sliders: Slider[]; voxelSizeMm: number } | { problem: string }> {
+): Promise<{ sliders: Slider[]; voxelSizeMm: number; startVoxelMm: number } | { problem: string }> {
   const record = await readLastBuild(project);
   if (!record) return { problem: "Build the part once, and its parameters will show here as sliders." };
   const saved = await readParameters(project).catch(() => ({}) as Record<string, number>);
@@ -44,7 +45,7 @@ export async function readSliders(
     value,
     saved: saved[name] ?? fallback,
   }));
-  return { sliders, voxelSizeMm: record.voxelSizeMm };
+  return { sliders, voxelSizeMm: record.voxelSizeMm, startVoxelMm: readStartVoxel(project) };
 }
 
 type Build = typeof runBuild;
@@ -76,7 +77,7 @@ export function workFor(project: string, notify: (line: string) => void, build: 
       };
     }
     if (kind === "check") {
-      const result = await core.check({ voxelSizeMm: CHECK_VOXEL_MM, parameters: values }, stage, signal);
+      const result = await core.check({ voxelSizeMm: readStartVoxel(project), parameters: values }, stage, signal);
       if (!result.ok) return { ok: false, problem: result.message };
       return {
         ok: true,
@@ -85,7 +86,13 @@ export function workFor(project: string, notify: (line: string) => void, build: 
     }
     const notes: string[] = [];
     const saved = await new ProjectVersions(project).save(
-      { voxelSizeMm: CHECK_VOXEL_MM, parameters: values, note, signal, refine: (message) => notes.push(message) },
+      {
+        voxelSizeMm: readStartVoxel(project),
+        parameters: values,
+        note,
+        signal,
+        refine: (message) => notes.push(message),
+      },
       (params) => build(params, signal, (it) => stage(it, params.voxelSizeMm)),
     );
     const verdict = saved.results.verdict;

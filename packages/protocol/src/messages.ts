@@ -6,7 +6,7 @@
 import { z } from "zod";
 
 /** Both sides must use the same version. `initialize` checks it. */
-export const PROTOCOL_VERSION = 11;
+export const PROTOCOL_VERSION = 10;
 
 /** Checks have no method of their own. They run as part of a build, on the same part that it saves. */
 export const METHODS = {
@@ -196,6 +196,10 @@ export const BuildParams = define(
     parameters: z.record(z.string(), z.number()).describe("Values by field name. Anything left out keeps its default."),
     limits: Limits,
     requirements: Requirements.optional(),
+    keepFields: z
+      .boolean()
+      .optional()
+      .describe("Whether to write each simulated load's stress and movement to a VDB file. It takes time and memory."),
   }),
 );
 export type BuildParams = z.infer<typeof BuildParams>;
@@ -284,6 +288,7 @@ export const SimulationRun = define(
     unbalanced: z.number().optional().describe("The forces left unbalanced, as a share of the load."),
     stressMpa: SimulatedPlace.optional().describe("The highest von Mises stress on the surface."),
     movementMm: SimulatedPlace.optional().describe("The largest movement."),
+    doubts: z.array(z.string()).optional().describe("Why a number here can't be trusted, or is missing."),
     vdbPath: z
       .string()
       .optional()

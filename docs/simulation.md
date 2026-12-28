@@ -369,9 +369,10 @@ versions/0005/
     load-1.vdb         the part, its stress and its movement under one load
 ```
 
-- **`results.json` lists each load** under `simulations`: the solver and its version, both voxel sizes, the steps, what was left unbalanced, the highest stress and the largest movement with their places, and the name of its file. A load that couldn't be solved has an `error` instead.
+- **`results.json` lists each load** under `simulations`: the solver and its version, both voxel sizes, the steps, what was left unbalanced, the highest stress and the largest movement with their places, why either can't be trusted, and the name of its file. A load that couldn't be solved has an `error` instead.
 - **Each VDB file has three fields:** `part`, `von_mises_mpa` and `movement_mm`. PicoGK and other programs that read OpenVDB can open them. Temperature will join them once `requirements.yaml` can describe heat.
 - **The stress in the file is rougher than the one in the results.** It is the average of the voxels around each corner, so at the surface it can differ from the [stress that checks use](#reading-stress-and-movement).
+- **They never cost a result.** Only `patina save` writes them, after the checks of that load. Patina leaves the file out if 60% of the simulation's time or 80% of the memory is used.
 - **They are large:** 19 MB for a cube of a million voxels. Git doesn't get them, and only the latest version and those that passed keep them. The numbers stay in `results.json`.
 
 The input hash covers the model, parameters, requirements with their loads and supports, voxel size, and the versions of PicoGK and the worker, which the solver is part of. After a change to the model, its parameters or the requirements, `patina watch` and `patina chat` say that the latest results are out of date.
@@ -390,7 +391,8 @@ Since version 4, saved last:
 ```
 
 - **Where** names the nearest region, because coordinates alone mean little to a language model.
-- **Change since the last version** shows whether the last edit helped. Only the same requirement is compared, so an easier limit can't look like progress.
+- **A number that can't be trusted says why,** with the same rules as the [checks](#reading-stress-and-movement), such as a sharp inside corner or two voxel sizes that disagree. If too much of the surface can't be read, there is no stress at all.
+- **Change since the last version** shows whether the last edit helped. Only the same requirement is compared, under the same load, supports and material, so an easier one can't look like progress. The agent is told if the voxel size, or the version of PicoGK, the worker or the solver, is another one.
 - **An error isn't a judgement on the design,** and the agent is told so.
 
 Showing where material could be removed, and pictures of the stress, are planned with [#89](https://github.com/nabeel-w/Patina/issues/89).

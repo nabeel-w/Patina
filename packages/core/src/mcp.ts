@@ -15,7 +15,7 @@ import { readLimits } from "./project.ts";
 import { recordChecks } from "./record-checks.ts";
 import { describeRegions } from "./regions.ts";
 import { describeResults, requirementsFrom, summarise } from "./requirements.ts";
-import { describeProgress, describeSimulations } from "./simulations.ts";
+import { describeProgress, describeSimulations, measuredIn } from "./simulations.ts";
 import { describeComparison } from "./version-commands.ts";
 import { approvalOf, compareVersions, ProjectVersions, valuesDiffer } from "./versions.ts";
 import { GeometryWorker, PatinaError } from "./worker.ts";
@@ -296,7 +296,7 @@ export function projectCore(
           simulations: describeSimulations(result.simulations ?? []),
           progress: {
             since: last?.number,
-            lines: describeProgress(last && { number: last.number, ...last.results }, result),
+            lines: describeProgress(last && measuredIn(last), result),
           },
           log: result.log,
         };

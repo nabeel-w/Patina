@@ -146,7 +146,15 @@ const simulated =
 
 test("keeps how each load was solved, and its fields out of Git", async () => {
   await write("requirements.yaml", massLimit(1));
-  const saved = await project.save({ voxelSizeMm: 0.5 }, simulated(0.5));
+  const asked: (boolean | undefined)[] = [];
+  const watched: RunBuild = (params) => {
+    asked.push(params.keepFields);
+    return simulated(0.5)(params);
+  };
+  await project.check({ voxelSizeMm: 0.5 }, watched);
+  const saved = await project.save({ voxelSizeMm: 0.5 }, watched);
+  // Only saving needs the files, and they take time to write.
+  expect(asked).toEqual([undefined, true]);
   expect(saved.results.simulations).toEqual([
     { load: "pull", solver: "Patina voxel solver 2", voxelSizeMm: 0.5, error: "The supports don't hold the part." },
     {
@@ -163,6 +171,13 @@ test("keeps how each load was solved, and its fields out of Git", async () => {
   // A path on this computer means nothing on another one.
   expect(read("versions/0001/results.json")).not.toContain("vdbPath");
   expect((await project.latest())?.number).toBe(1);
+});
+
+test("there is no latest version when the folder can't be read", async () => {
+  expect(await project.latest()).toBeUndefined();
+  // Fails for another reason than a missing folder.
+  await write("versions", "not a folder");
+  expect(await project.latest()).toBeUndefined();
 });
 
 test("keeps the fields of the latest version and of those that passed, and every number", async () => {

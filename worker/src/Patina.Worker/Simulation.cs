@@ -25,7 +25,7 @@ internal sealed record SolvedLoad(StressReader Fine, StressReader? Coarse, strin
 /// requirements that ask for it one after another. A <see cref="SolverException"/> says nothing about the design.
 /// </summary>
 /// <param name="regionsPath">The regions that the model saved, or null if it marks none.</param>
-/// <param name="folder">Where to save the stress and the movement of each load, or null to save none.</param>
+/// <param name="folder">Where <see cref="SaveFields"/> puts the stress and the movement of each load, or null to save none.</param>
 internal sealed class Simulation(ISolidPart part, string? regionsPath, SimulationLimits? limits = null, string? folder = null) : IDisposable
 {
     // Specks that rounding leaves, as a share of the part's voxels. More than this may be a real loose piece.
@@ -110,6 +110,7 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
     {
         if (_last?.Load != loadName)
         {
+            SaveFields();
             _last = null; // So that its memory can be freed first.
             try
             {
@@ -151,7 +152,7 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
             Steps = solution.Iterations,
             Unbalanced = solution.Unbalanced,
         };
-        Keep(requirements, loadName, reader, rough);
+        Keep(requirements, loadName, reader, rough, notCompared);
         var total = new Vector3(
             (float)problem.Forces.Sum(it => it.XN), (float)problem.Forces.Sum(it => it.YN), (float)problem.Forces.Sum(it => it.ZN));
         return new SolvedLoad(
@@ -176,36 +177,93 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
     };
 
     /// <summary>
-    /// Reads the stress on the whole surface for showing, and saves it with the movement. A failure here leaves only that out.
+    /// Reads the stress on the whole surface for showing, and where it and the movement are highest. A failure here leaves only
+    /// that out.
     /// </summary>
-    private void Keep(Requirements requirements, string loadName, StressReader fine, StressReader? coarse)
+    private void Keep(Requirements requirements, string loadName, StressReader fine, StressReader? coarse, string? notCompared)
     {
-        if (limits is not null && limits.Time > TimeSpan.Zero && _started.Elapsed > limits.Time * PictureTimeShare)
+        if (IsLate)
             return;
         try
         {
             var sharp = Sharp(requirements);
             var surface = Surface;
             var stress = fine.Read(surface, Deadline);
-            _fields[loadName] = StressField.Of(stress, coarse?.Read(surface, Deadline), i => sharp.IsSharp(surface[i].MiddleMm));
+            var rough = coarse?.Read(surface, Deadline);
+            _fields[loadName] = StressField.Of(stress, rough, i => sharp.IsSharp(surface[i].MiddleMm));
             var moved = fine.Movement();
+            var movedMm = coarse is null
+                ? new TwoSizes(moved.Mm, null, moved.AtMm, 0, notCompared)
+                : TwoSizes.Compare(moved.Mm, coarse.Movement().Mm, moved.AtMm, [moved.Mm], [coarse.MovementAt(moved.AtMm) ?? double.NaN]);
+            var peak = RequirementChecks.Peak(surface, stress, rough, notCompared, sharp);
+            // An agent sees these numbers even when no requirement asks for them, so it gets the doubts of the checks too.
+            var on = new SimulatedLoad(loadName, _runs[loadName].VoxelSizeMm, _runs[loadName].Solver);
+            var stressDoubt = SimulationChecks.StressDoubt(on, peak, out var hasStress);
+            var movementDoubt = SimulationChecks.MovementDoubt(on, movedMm, out var hasMovement);
+            string[] doubts = [
+                .. stressDoubt is null ? [] : new[] { $"Highest stress: {stressDoubt}" },
+                .. movementDoubt is null ? [] : new[] { $"Largest movement: {movementDoubt}" }];
             _runs[loadName] = _runs[loadName] with
             {
-                StressMpa = StressReader.Peak(surface, stress) is { } peak ? Place(peak.VonMisesMPa, peak.AtMm) : null,
-                MovementMm = Place(moved.Mm, moved.AtMm),
+                StressMpa = hasStress ? Place(peak.MPa.Fine, peak.MPa.PositionMm) : null,
+                MovementMm = hasMovement ? Place(moved.Mm, moved.AtMm) : null,
+                Doubts = doubts.Length == 0 ? null : doubts,
             };
-            if (folder is null)
-                return;
-            Deadline.ThrowIfCancellationRequested();
-            var name = $"simulation-{_runs.Values.Count(it => it.VdbPath is not null) + 1}.vdb";
-            part.SaveWithFields(Path.Combine(folder, name), fine.AtCorners().Select(it => new FieldValue(it.AtMm, it.VonMisesMPa, it.MovedMm)));
-            _runs[loadName] = _runs[loadName] with { VdbPath = name };
         }
         catch (Exception error) when (error is not OperationCanceledException and not OutOfMemoryException)
         {
             // It is only a picture, so it never stops a check. The checks say what went wrong, and there is nothing to colour.
         }
     }
+
+    // Extras stop here, so that the checks keep the time left.
+    private bool IsLate => limits is not null && limits.Time > TimeSpan.Zero && _started.Elapsed > limits.Time * PictureTimeShare;
+
+    // Of the memory limit. Above this, the process could be stopped, and every result lost.
+    private const double MostMemoryShare = 0.8;
+
+    // What AtCorners needs before its first value.
+    private const int BytesPerCorner = 6 * sizeof(float);
+
+    // Often enough for the time and the memory to stay close to what was last seen.
+    private const int CornersPerLook = 16_384;
+
+    /// <summary>
+    /// Saves the part with the stress and the movement of the load solved last. Call this when its checks are done: the file is
+    /// only an extra, so it is left out if the time or the memory gets short, or if anything goes wrong.
+    /// </summary>
+    public void SaveFields()
+    {
+        if (folder is null || _last is not (var loadName, { } solved, _) || _runs[loadName].VdbPath is not null || IsLate)
+            return;
+        try
+        {
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+            using var process = Process.GetCurrentProcess();
+            if (!HasRoom(process, (long)solved.Fine.Corners * BytesPerCorner))
+                return;
+            var name = $"simulation-{_runs.Values.Count(it => it.VdbPath is not null) + 1}.vdb";
+            part.SaveWithFields(Path.Combine(folder, name), Values(process));
+            _runs[loadName] = _runs[loadName] with { VdbPath = name };
+        }
+        catch (Exception)
+        {
+            // The checks have their answers already.
+        }
+
+        IEnumerable<FieldValue> Values(Process process)
+        {
+            foreach (var (index, it) in solved.Fine.AtCorners().Index())
+            {
+                if (index % CornersPerLook == 0 && (IsLate || Deadline.IsCancellationRequested || !HasRoom(process, 0)))
+                    throw new SolverException("There isn't enough time or memory left to save the stress.");
+                yield return new FieldValue(it.AtMm, it.VonMisesMPa, it.MovedMm);
+            }
+        }
+    }
+
+    private bool HasRoom(Process process, long bytes) =>
+        limits is null || ProcessMemory.Used(process) + bytes < limits.MemoryMb * 1e6 * MostMemoryShare;
 
     /// <summary>With the nearest region, because coordinates alone mean little to a language model.</summary>
     private SimulatedPlace Place(double value, Vector3 atMm)

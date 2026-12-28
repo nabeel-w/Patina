@@ -126,6 +126,9 @@ public sealed class StressReader
         return new Stress(value[0] / by, value[1] / by, value[2] / by, value[3] / by, value[4] / by, value[5] / by);
     }
 
+    /// <summary>How many places <see cref="AtCorners"/> gives.</summary>
+    public int Corners => _solution.Mesh.Nodes;
+
     /// <summary>
     /// The stress and the movement at every corner of a solid voxel, for saving and showing. The stress is the average of the
     /// voxels around it, by how full they are, so at the surface it is rougher than what <see cref="Read"/> gives. No requirement

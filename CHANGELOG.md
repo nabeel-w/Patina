@@ -34,6 +34,10 @@ Use only the headings you need, in this order:
 - The desktop app can colour the part by the simulated stress under each load, on the Inferno scale, with the value under the pointer and grey where the stress can't be trusted. The range can be locked to compare versions (#57).
 - Parameter sliders in the desktop app: moving one builds the part roughly and checks it once you let go, and the values can be typed, reset and saved as a version (#55).
 - Two saved versions can be compared side by side in the desktop app: both parts, each one's verdict, each requirement's result, the parameters and the model's changed lines (#56).
+- An agent panel in the desktop app: your own Claude Code, connected to the project, or Patina's agent, each in a terminal in the window (#53).
+- Settings in the desktop app: subscriptions, then API keys, then local models, with their state, and your own defaults for new projects. Keys and sign-ins are typed into Patina's own commands, in a terminal panel (#58).
+- `patina example <folder>` makes a copy of the example bracket to try Patina without an AI model, and the desktop app offers it on a first run, with a button to build and check the part (#59).
+- `patina.yaml` can set `voxel_mm`, the voxel size that `patina check` and `patina save` start from (#58).
 - Results of the size, wall, gap, overhang, single body, trapped powder and simulation checks now say where on the part they are, and each saved version keeps its surface and simulated stress (#52, #57).
 - The terminal app opens on the Patina logo, shows the model's Markdown formatted, lists every command in a searchable Ctrl+K menu with hints for slash commands, brings back earlier messages with Up, and shows which tool is running (#171, #174, #175, #176).
 - `patina chat` with no `--model` lets you pick a local model, a cloud model for each key, or your ChatGPT plan from a list, and `/model` changes the model during a conversation. The next conversation starts with the model you picked last (#172).

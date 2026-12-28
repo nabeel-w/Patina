@@ -118,6 +118,11 @@ describe("patina chat", () => {
     await rm(elsewhere, { recursive: true });
   });
 
+  test("the desktop app can hide the requirements and versions, which it shows itself", () => {
+    expect(parseChat(["--model", "qwen3", "--project", project]).panels).toBe(true);
+    expect(parseChat(["--model", "qwen3", "--no-panels", "--project", project]).panels).toBe(false);
+  });
+
   test("needs a model, a real folder and a web address for the server", () => {
     expect(() => parseChat(["--project", project])).toThrow("Name the model to use");
     expect(() => parseChat(["--model", "qwen3", "--url", "localhost:11434"])).toThrow("must start with http");

@@ -289,13 +289,20 @@ export class ProjectVersions {
     },
     build: RunBuild,
   ): Promise<
-    Omit<BuildResult, "stlPath" | "vdbPath"> & { notCovered: string[] | undefined; requirementsSha256: string }
+    Omit<BuildResult, "stlPath" | "vdbPath"> & {
+      notCovered: string[] | undefined;
+      requirementsSha256: string;
+      requirements: Requirements;
+      picogkVersion: string;
+      workerVersion: string;
+    }
   > {
     await this.#refuseLinks();
     const model = await this.currentModel();
     const chosen = { ...(await this.currentParameters()), ...options.parameters };
     const requirements = await this.#requirements();
-    if (!requirements?.toCheck) {
+    const toCheck = requirements?.toCheck;
+    if (!toCheck) {
       throw failed(
         `There are no requirements in ${this.folder}, so there is nothing to check. Write them in requirements.yaml. ` +
           "packages/requirements/README.md describes the format.",
@@ -306,7 +313,7 @@ export class ProjectVersions {
       chosen,
       options.voxelSizeMm,
       build,
-      async ({ result }) => {
+      async ({ result, versions }) => {
         await options.keep?.(result, model.text);
         if (!options.signal?.aborted) await this.#keepLastCheck(result, model.text, requirements.text);
         const { stlPath: _, vdbPath: __, ...rest } = result;
@@ -314,9 +321,12 @@ export class ProjectVersions {
           ...rest,
           notCovered: notCoveredBy(requirements.text.toString("utf8")),
           requirementsSha256: sha256(requirements.text),
+          requirements: toCheck,
+          picogkVersion: versions.picogkVersion,
+          workerVersion: versions.workerVersion,
         };
       },
-      requirements.toCheck,
+      toCheck,
       { say: options.refine, signal: options.signal },
     );
   }
@@ -412,6 +422,7 @@ export class ProjectVersions {
       const number = await this.#buildCopy(model, chosen, options.voxelSizeMm, build, keep, approved?.toCheck, {
         say: options.refine,
         signal: options.signal,
+        keepFields: true,
       });
       return await this.read(number);
     } finally {
@@ -442,10 +453,14 @@ export class ProjectVersions {
     }
   }
 
-  /** The version saved last, or undefined if there is none or it can't be read. */
+  /** The version saved last, or undefined if there is none or it can't be read for any reason. */
   async latest(): Promise<SavedVersion | undefined> {
-    const number = (await this.#numbers()).at(-1);
-    return number === undefined ? undefined : this.read(number).catch(() => undefined);
+    try {
+      const number = (await this.#numbers()).at(-1);
+      return number === undefined ? undefined : await this.read(number);
+    } catch {
+      return undefined;
+    }
   }
 
   /** Showing the results later is an extra, so a failure here must not make the check look failed. */
@@ -670,7 +685,10 @@ export class ProjectVersions {
     build: RunBuild,
     use: (built: Awaited<ReturnType<RunBuild>>) => Promise<T>,
     requirements?: Requirements,
-    refine?: { say: Refine | undefined; signal: AbortSignal | undefined },
+    {
+      keepFields,
+      ...refine
+    }: { say?: Refine | undefined; signal?: AbortSignal | undefined; keepFields?: boolean } = {},
   ): Promise<T> {
     // Read from the project, because its patina.yaml can't be found from the temporary folder.
     const limits = readLimits(join(this.folder, "model", model.file));
@@ -688,6 +706,7 @@ export class ProjectVersions {
           parameters,
           limits: { ...limits, timeSeconds },
           requirements,
+          ...(keepFields ? { keepFields } : {}),
         });
         if (!answersAll(requirements, built.result.checks))
           throw new Untrusted({

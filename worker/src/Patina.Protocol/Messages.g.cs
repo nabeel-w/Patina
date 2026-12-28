@@ -9,7 +9,7 @@ namespace Patina.Protocol;
 
 public static class ProtocolVersion
 {
-    public const int Current = 11;
+    public const int Current = 10;
 }
 
 public static class Methods
@@ -287,6 +287,10 @@ public sealed record BuildParams
     [JsonPropertyName("requirements")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Requirements? Requirements { get; init; }
+
+    [JsonPropertyName("keepFields")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? KeepFields { get; init; }
 }
 
 /// <summary>The box around a part, in mm.</summary>
@@ -426,6 +430,10 @@ public sealed record SimulationRun
     [JsonPropertyName("movementMm")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SimulatedPlace? MovementMm { get; init; }
+
+    [JsonPropertyName("doubts")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? Doubts { get; init; }
 
     [JsonPropertyName("vdbPath")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

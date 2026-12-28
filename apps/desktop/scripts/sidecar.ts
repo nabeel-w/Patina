@@ -16,6 +16,14 @@ export function rustTarget(platform = process.platform, arch = process.arch): st
   return `${cpu}-${system}`;
 }
 
+/** The terminal library's native parts for other systems than this one, from what the library itself names. */
+export function otherTerminalParts(platform = process.platform, arch = process.arch): string[] {
+  const all = ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-arm64-musl", "linux-x64", "linux-x64-musl"]
+    .concat(["win32-arm64", "win32-x64"])
+    .map((it) => `@opentui/core-${it}`);
+  return all.filter((it) => it !== `@opentui/core-${platform}-${arch}`);
+}
+
 if (import.meta.main) {
   const target = rustTarget();
   const folder = join(here, "src-tauri", "binaries");
@@ -28,6 +36,8 @@ if (import.meta.main) {
       "--compile",
       "--minify",
       ...(process.argv.includes("--release") ? [] : ["--define", `PATINA_BUILT_FROM=${JSON.stringify(root)}`]),
+      // The terminal library loads a native part for each system. Only this one's is installed, and only it is used.
+      ...otherTerminalParts().flatMap((name) => ["--external", name]),
       join(root, "packages", "core", "src", "serve-cli.ts"),
       "--outfile",
       outfile,
