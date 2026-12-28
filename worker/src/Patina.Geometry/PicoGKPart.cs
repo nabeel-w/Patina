@@ -84,6 +84,10 @@ public sealed class PicoGKPart : IPrintablePart, ISolidPart
         InRegions(regions, (r, a, b, c) =>
         {
             found[r].Add(((a + b + c) / 3, Vector3.Cross(b - a, c - a) / 2));
+            // Where a round shape just touches the voxel grid, some triangles have two corners at the same place. They join the same
+            // two points several times, which would look like an edge.
+            if (a == b || b == c || c == a)
+                return;
             foreach (var (from, to) in new[] { (a, b), (b, c), (c, a) })
                 if (!edges[r].Remove((to, from)))
                     edges[r].Add((from, to));

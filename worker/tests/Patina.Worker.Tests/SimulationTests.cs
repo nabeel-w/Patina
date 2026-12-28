@@ -36,6 +36,17 @@ public sealed class SimulationTests : IDisposable
         Assert.Equal(middle, problem.Forces.Sum(it => it.ZN * it.Node.X * voxel) / -500, voxel);
     }
 
+    // Four places of this hole just touch the voxel grid, except at 0.3 mm. PicoGK puts triangles without an area there.
+    [Theory]
+    [MemberData(nameof(Sizes))]
+    public void A_hole_has_two_round_edges_and_none_along_it(float voxel)
+    {
+        using var part = Plate(voxel);
+        var hole = part.FindRegionSurfaces(Path.Combine(_folder, "regions.vdb")).Single(it => it.Name == "hole");
+        // They zigzag a little between the triangles.
+        Assert.InRange(hole.RimMm, 2 * Math.PI * 6 * 0.9, 2 * Math.PI * 6 * 1.25);
+    }
+
     [Theory]
     [MemberData(nameof(Sizes))]
     public void A_pressure_has_the_force_of_the_real_surface(float voxel)
@@ -47,11 +58,17 @@ public sealed class SimulationTests : IDisposable
         var down = -Problem(part, "press").Forces.Sum(it => it.ZN);
         Assert.InRange(down, 2 * top * 0.99, 2 * top * 1.02);
 
+        // The hole is 5 mm deep, which is too few of the larger voxels to know the force well.
+        if (voxel >= 0.5f)
+        {
+            Assert.Contains("only a few voxels wide or deep", Assert.Throws<SolverException>(() => Problem(part, "burst")).Message);
+            return;
+        }
+
         // All around the hole it cancels out, although the stairs of the voxels don't look the same on every side.
         var around = Problem(part, "burst");
         var pushed = around.Forces.Sum(it => Math.Sqrt((it.XN * it.XN) + (it.YN * it.YN)));
-        // The mark covers only 3 mm of its 5 mm depth at 1 mm voxels, so most of the difference is the strip that is added.
-        Assert.InRange(pushed, 2 * Math.PI * 6 * 5 * 0.95, 2 * Math.PI * 6 * 5 * 1.2);
+        Assert.InRange(pushed, 2 * Math.PI * 6 * 5 * 0.95, 2 * Math.PI * 6 * 5 * 1.1);
         Assert.InRange(Math.Abs(around.Forces.Sum(it => it.XN)), 0, pushed * 0.01);
         Assert.InRange(Math.Abs(around.Forces.Sum(it => it.YN)), 0, pushed * 0.01);
         // Outwards from the middle of the hole at (10, 15), into the plate.
