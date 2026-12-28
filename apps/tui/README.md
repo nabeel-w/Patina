@@ -1,8 +1,8 @@
 # @patina/tui
 
-The terminal app ([#38](https://github.com/nabeel-w/Patina/issues/38), [#39](https://github.com/nabeel-w/Patina/issues/39)). `patina chat` opens it when a person is at a terminal: a conversation with Patina's own agent, beside the requirements and versions. `patina watch` opens it without a conversation, to follow the work of another agent.
+The terminal app ([#38](https://github.com/nabeel-w/Patina/issues/38), [#39](https://github.com/nabeel-w/Patina/issues/39), and [#171](https://github.com/nabeel-w/Patina/issues/171) to [#177](https://github.com/nabeel-w/Patina/issues/177)). `patina chat` opens it when a person is at a terminal: a conversation with Patina's own agent, beside the requirements and versions. `patina watch` opens it without a conversation, to follow the work of another agent.
 
-**Status:** built. Preview images come later. Tried by hand on Windows only, in Windows Terminal: the conversation with `qwen3:4b` in Ollama, and the panels with made-up results, because Patina can't build a part on Windows yet. On macOS and Linux, only the automatic tests have run.
+**Status:** built. Tried by hand on Windows only, in Windows Terminal: the conversation with `qwen3:4b` in Ollama, and the panels with made-up results, because Patina can't build a part on Windows yet. On macOS and Linux, only the automatic tests have run. The landing screen, Markdown, commands, history, the list of models, the part preview and opening versions have only been tested on a screen in memory and in the automatic terminal tests, not by hand. Images of the part have not been seen in a real Kitty or Sixel terminal yet.
 
 ## How it works
 
@@ -12,6 +12,13 @@ The terminal app ([#38](https://github.com/nabeel-w/Patina/issues/38), [#39](htt
 - **Replies appear as the model writes them.** Those words are a preview: the whole reply replaces them when it is finished. A reply that was stopped is marked, and isn't saved.
 - **The model can't pass for Patina.** A line runs down the side of everything the model says, on every row. Control characters are replaced, and tool names that aren't plain names show as "an unknown tool". The details of a tool step have such a line too, because a model can print into them.
 - **Tool steps** are one line each, with an icon and a word: … running, ✓ done, ✗ failed, ■ stopped. "Done" means that the tool ran, not that the part passed, so it isn't in the colour for a pass.
+- **A new conversation opens on the logo,** drawn from [logo.svg](../../docs/assets/logo.svg) in half-block characters in its own three colours, with the model and the first keys. The core's notes on where messages go follow it, unchanged. Without colours, or in a small window, only the words are shown.
+- **The model's Markdown is drawn by Patina,** not by OpenTUI's Markdown view, so that a link stays text that nothing can open, no colour of a result is used, and every row keeps the line down the side.
+- **Commands:** Ctrl+K lists every command with its key and slash command, and typing filters the list. Typing `/` shows the matching commands, and Tab completes. A message that starts with `/` and isn't a command isn't sent, and `//` sends one that starts with `/`.
+- **Up** in the message box brings back earlier messages of the conversation, and the status line shows the tool that is running, with a mark that moves.
+- **Picking the model:** without `--model`, `patina chat` opens on a list of models from the core, and Ctrl+O or `/model` opens it again. A model that can't be used says why, and picking another carries the conversation on.
+- **The part:** Ctrl+G or `/view` shows the last part built, beside the conversation in a wide window, and draws it again after a build. The arrows change the view while the message box is empty. The core draws it with the worker and gives the app the PNG data. OpenTUI shows it with the Kitty graphics protocol or Sixel where the terminal says it can, and in half blocks elsewhere, including inside tmux.
+- **Versions:** Ctrl+Y or `/versions` lists the saved versions, and Enter opens one, with its results and what changed from the one before. It only shows them.
 - **The message box** grows with what you type, up to five lines, and keeps the lines of anything you paste. Enter sends, and Alt+Enter starts a new line.
 
 `Ctrl+K` lists every key and command.

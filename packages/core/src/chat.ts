@@ -40,8 +40,9 @@ import { projectCore } from "./mcp.ts";
 import { review } from "./review.ts";
 import { appFor, parseColours } from "./watch.ts";
 
-export const CHAT_USAGE = `       patina chat --model <name> [--url <server>] [--project <folder>] [--resume [<session>]]
-                                       Design a part with Patina's own agent, using a local model such as one from Ollama
+export const CHAT_USAGE = `       patina chat [--model <name>] [--url <server>] [--project <folder>] [--resume [<session>]]
+                                       Design a part with Patina's own agent, using a local model such as one from Ollama.
+                                       Without --model, the full-screen app lists the models to pick from
        patina chat --provider <provider> --model <name> [--max-cost <dollars>] [--project <folder>] [--resume [<session>]]
                                        The same with a cloud model and your own key, kept with "patina keys set"
                                        At a terminal this fills the screen. Add --plain for lines of text only, or
