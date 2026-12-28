@@ -1,15 +1,36 @@
 "use client";
 
+import type { ProjectView } from "@patina/app-protocol";
 import { Button } from "@patina/ui";
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { RequirementsPanel } from "@/components/requirements-panel.tsx";
 import { type ReviewApi, ReviewPanel } from "@/components/review-panel.tsx";
 import { VersionsPanel } from "@/components/versions-panel.tsx";
+import { type LoadedPart, Viewer } from "@/components/viewer.tsx";
 import { type CoreState, Session } from "@/lib/session.ts";
 import { coreStatus, inWindow, openProject, restartCore, tauriBridge } from "@/lib/tauri.ts";
+import { decodeChunks } from "@/lib/view.ts";
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const CLOSED: CoreState = { status: "closed" };
+
+/** The last part built, fetched in pieces from the core. */
+async function fetchPart(session: Session, version?: number): Promise<LoadedPart | { problem: string }> {
+  const mesh = await session.request("part.mesh", version === undefined ? {} : { version });
+  if ("problem" in mesh) return mesh;
+  const chunks: string[] = [];
+  for (let index = 0; index < mesh.chunks; index++)
+    chunks.push((await session.request("part.chunk", { id: mesh.id, index })).data);
+  return {
+    positions: decodeChunks(chunks, mesh.triangles),
+    box: { min: mesh.min, max: mesh.max },
+    cellMm: mesh.cellMm,
+    fullTriangles: mesh.fullTriangles,
+  };
+}
+
+/** Changes whenever the core says something about the latest build or the versions, which is when the part may have. */
+const partKey = (view: ProjectView) => JSON.stringify([view.notes, view.versions[0]]);
 
 function OpenProject({ problem: shown }: { problem?: string }) {
   const [path, setPath] = useState("");
@@ -93,6 +114,8 @@ export function Workbench() {
     };
   }, [session]);
 
+  const loadPart = useMemo(() => session && (() => fetchPart(session)), [session]);
+
   const review: ReviewApi | undefined = useMemo(
     () =>
       session && {
@@ -103,7 +126,7 @@ export function Workbench() {
     [session],
   );
 
-  if (!session || !review)
+  if (!session || !review || !loadPart)
     return (
       <main className="p-6 text-sm text-ash">
         This page is Patina&apos;s desktop window. Open it with the Patina app, which starts the core beside it.
@@ -141,8 +164,11 @@ export function Workbench() {
         </p>
       ) : null}
       {view ? (
-        <main className="grid min-h-0 flex-1 grid-cols-1 gap-3 p-3 lg:grid-cols-[2fr_3fr]">
-          <div className="flex min-h-0 flex-col gap-3">
+        <main className="grid min-h-0 flex-1 grid-cols-1 gap-3 p-3 lg:grid-cols-[1fr_2fr_1fr]">
+          <div className="flex min-h-0 flex-col gap-3 lg:order-2">
+            <Viewer load={loadPart} version={partKey(view)} />
+          </div>
+          <div className="flex min-h-0 flex-col gap-3 lg:order-1">
             <RequirementsPanel
               ready={ready}
               view={view}
@@ -150,7 +176,7 @@ export function Workbench() {
               propose={(text, reason) => session.request("requirements.propose", { text, reason })}
             />
           </div>
-          <div className="flex min-h-0 flex-col gap-3">
+          <div className="flex min-h-0 flex-col gap-3 lg:order-3">
             <ReviewPanel ready={ready} waiting={view.waiting} api={review} />
             <VersionsPanel versions={view.versions} open={(number) => session.request("version.detail", { number })} />
           </div>
