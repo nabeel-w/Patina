@@ -3,12 +3,14 @@ import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  bracketPieces,
   codeFor,
   describePieces,
   extentOf,
   GUIDED_EXAMPLE,
   type Piece,
   piecesIn,
+  putBracket,
   putPiece,
   readPieces,
   removePiece,
@@ -133,6 +135,40 @@ test("a step that changes nothing, or adds nothing, is said so", async () => {
   expect(same).toContain("- block: plate, size 60 × 30 × 60");
 });
 
-test("the example has nothing to correct", () => {
-  expect(describePieces(GUIDED_EXAMPLE, ["load", "screws"]).join("\n")).not.toContain("To correct first");
+test("a bracket becomes pieces, with the screws where there is room", async () => {
+  const { pieces, notes } = bracketPieces(GUIDED_EXAMPLE);
+  expect(notes).toEqual([]);
+  expect(describePieces(pieces, ["load", "screws"]).join("\n")).not.toContain("To correct first");
+  expect(pieces.filter((it) => it.block === "hole")).toHaveLength(4);
+  // The screws are beside the arm, which is in the middle.
+  for (const piece of pieces)
+    if (piece.block === "hole") expect(Math.abs(piece.at[1] - 25)).toBeGreaterThanOrEqual(13 + 2.5);
+});
+
+test("a bracket with a narrow wall plate has its screws above and below the arm", () => {
+  const narrow = { ...GUIDED_EXAMPLE, reach: 24, width: 20, armWidth: 20, armTop: 55, screws: 2 as const };
+  const holes = bracketPieces(narrow).pieces.flatMap((it) => (it.block === "hole" ? [it.at] : []));
+  expect(holes).toEqual([
+    [0, 10, 7.5],
+    [0, 10, 71.25],
+  ]);
+});
+
+test("a bracket that can't work is refused with sizes that would", () => {
+  expect(() => bracketPieces({ ...GUIDED_EXAMPLE, armWidth: 50 })).toThrow("Make armWidth at most 34");
+  expect(() => bracketPieces({ ...GUIDED_EXAMPLE, reach: 5 })).toThrow("The arm needs room");
+  expect(() => bracketPieces({ ...GUIDED_EXAMPLE, armWidth: 60 })).toThrow("can't be more than width");
+  // 41 mm out from the wall plate, and only 36 mm of it under the arm.
+  expect(bracketPieces({ ...GUIDED_EXAMPLE, height: 40 }).notes.join()).toContain("only 41.28° to the ground");
+  expect(bracketPieces({ ...GUIDED_EXAMPLE, slope: false }).notes.join()).toContain("hangs in the air");
+});
+
+test("a new bracket replaces the old one, and keeps what was added to it", async () => {
+  const project = await newProject();
+  await putBracket(project, GUIDED_EXAMPLE);
+  const lip: Piece = { block: "plate", name: "lip", from: [42, 12, 78], to: [45, 38, 88] };
+  await putPiece(project, lip);
+  const { pieces } = await putBracket(project, { ...GUIDED_EXAMPLE, screws: 2, slope: false });
+  expect(pieces.map((it) => it.name)).toEqual(["wall", "arm", "screw_1", "screw_2", "lip"]);
+  expect(putBracket(project, { ...GUIDED_EXAMPLE, screws: 2, slope: false })).rejects.toThrow("Nothing changed");
 });

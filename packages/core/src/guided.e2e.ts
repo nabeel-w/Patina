@@ -99,19 +99,16 @@ test.if(process.platform === "darwin")(
   "the example that a small model is shown builds, and prints without supports",
   async () => {
     const requirements = `requirements:
-  - { check: size, max: [44, 50, 80], unit: mm }
+  - { check: size, max: [45, 50, 80], unit: mm }
   - { check: single_body }
   - { check: overhang_angle, min: 45, unit: deg }
   - { check: min_wall, min: 2, unit: mm }
+  - { check: through_holes, count: 4, min: 4.8, max: 5.2, unit: mm }
 not_covered: []
 `;
-    const example = GUIDED_EXAMPLE.map(({ block, ...given }): [string, Record<string, unknown>] => [
-      `put_${block}`,
-      given,
-    ]);
     const { stop, last } = await run(await newProject("example", requirements), [
-      ...example,
-      ["check", { voxelSizeMm: 0.25 }],
+      ["put_bracket", GUIDED_EXAMPLE],
+      ["check", { voxelSizeMm: 0.2 }],
     ]);
     expect(stop, last).toMatchObject({ kind: "passed" });
   },

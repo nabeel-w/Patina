@@ -1519,6 +1519,7 @@ test("the guided mode offers blocks instead of C#, and the same rules", async ()
   expect(tools.map((it) => it.name).sort()).toEqual([
     "check",
     "propose_requirements",
+    "put_bracket",
     "put_cut",
     "put_gyroid",
     "put_hole",

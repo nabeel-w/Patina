@@ -387,32 +387,147 @@ export function describePieces(pieces: Piece[], needed: string[]): string[] {
   return lines;
 }
 
-/** The worked example is a part of its own, so its sizes aren't those of any problem in the benchmark. A test builds it. */
-export const GUIDED_EXAMPLE: Piece[] = [
-  { block: "plate", name: "wall", from: [0, 0, 0], to: [4, 50, 80] },
-  { block: "plate", name: "arm", from: [3, 0, 76], to: [44, 50, 80], region: "load", face: "+z" },
-  {
-    block: "rib",
-    name: "stiffener",
-    at: [4, 25, 76],
-    first: "+x",
-    firstLength: 40,
-    second: "-z",
-    secondLength: 40,
-    thickness: 50,
-  },
-  { block: "hole", name: "low_screw", at: [0, 25, 10], along: "+x", diameter: 5, length: 4, region: "screws" },
-];
+/**
+ * A whole bracket from a few plain sizes, because a small model can judge a thickness but hardly ever a position. It
+ * becomes ordinary pieces, which can then be changed one by one.
+ */
+export const BRACKET = {
+  about:
+    "A whole bracket on a wall: a wall plate, an arm that reaches out from it, a slope under the arm, and screw holes. " +
+    "You give only sizes, and Patina places everything. Start with this if the part is held on one side and loaded on " +
+    "an arm. Call it again with other sizes to change it.",
+  input: z.strictObject({
+    reach: size.describe("How far it comes out from the wall, wall plate included. The size limit's first number"),
+    width: size.describe("Of the wall plate, sideways. The size limit's second number"),
+    height: size.describe("Of the wall plate, upwards. The size limit's third number"),
+    wallThickness: size.describe("Of the wall plate, such as 5"),
+    armThickness: size.describe("Of the arm, such as 5. Thicker is stronger"),
+    armWidth: size.describe("Sideways. Leave room for the screws beside it: about width minus 4 screw diameters"),
+    slope: z.boolean().optional().describe("The slope under the arm. true unless you say false"),
+    armTop: size.optional().describe("Height of the arm's top. At the top of the wall plate unless you say otherwise"),
+    screwDiameter: size.describe("Of the holes, such as 4.5"),
+    screws: z.union([z.literal(2), z.literal(4)]),
+    loadRegion: word.optional().describe("The region that carries the load. It becomes the top of the arm"),
+    screwRegion: word.optional().describe("The region that is held. It becomes the walls of the screw holes"),
+  }),
+};
+export type Bracket = z.infer<typeof BRACKET.input>;
+const BRACKET_NAMES = ["wall", "arm", "slope", "screw_1", "screw_2", "screw_3", "screw_4"];
 
-const exampleLines = GUIDED_EXAMPLE.map(({ block, ...given }) => `put_${block} ${JSON.stringify(given)}`).join("\n");
+/** The bracket's pieces, and what the model should know about them. */
+export function bracketPieces(it: Bracket): { pieces: Piece[]; notes: string[] } {
+  const refuse = (what: string) => {
+    throw new ToolError(`Nothing was changed. ${what}`);
+  };
+  const { reach, width, height, wallThickness: wall, armThickness: arm, armWidth, screwDiameter: hole } = it;
+  const top = it.armTop ?? height;
+  if (reach <= wall + arm)
+    refuse(`The arm needs room: reach (${reach}) has to be more than wallThickness + armThickness.`);
+  if (armWidth > width) refuse(`armWidth (${armWidth}) can't be more than width (${width}).`);
+  if (top > height) refuse(`armTop (${top}) can't be higher than height (${height}).`);
+  if (top <= arm) refuse(`armTop (${top}) has to be more than armThickness (${arm}).`);
+  const middle = width / 2;
+  const pieces: Piece[] = [
+    { block: "plate", name: "wall", from: [0, 0, 0], to: [wall, width, height] },
+    {
+      block: "plate",
+      name: "arm",
+      from: [wall - Math.min(1, wall / 2), middle - armWidth / 2, top - arm],
+      to: [reach, middle + armWidth / 2, top],
+      ...(it.loadRegion ? { region: it.loadRegion, face: "+z" } : {}),
+    },
+  ];
+  const notes: string[] = [];
+  // As steep as the wall plate has room for, and 45° or a little more if it can be.
+  const out = reach - wall;
+  const down = it.slope === false ? 0 : Math.min(out * 1.02, top - arm);
+  if (down > 0) {
+    pieces.push({
+      block: "rib",
+      name: "slope",
+      at: [wall, middle, top - arm],
+      first: "+x",
+      firstLength: out,
+      second: "-z",
+      secondLength: down,
+      thickness: armWidth,
+    });
+    const degrees = (Math.atan2(down, out) * 180) / Math.PI;
+    if (degrees < 45)
+      notes.push(
+        `The slope under the arm is only ${tidy(degrees)}° to the ground. An overhang limit of 45° needs reach at most ${tidy(top - arm + wall - 1)} with this height.`,
+      );
+  } else notes.push("Without a slope, the arm hangs in the air when it is printed. It fails an overhang limit.");
 
-export const GUIDED_INSTRUCTIONS = `Patina designs parts from building blocks. x, y and z are in mm, and z is up. Start with read_project. If there are no approved requirements, call requirements_format, then propose_requirements. Then put the pieces: solid ones first, then cuts and holes. Then call check, read the numbers, put the pieces that must change again with new sizes, and check again. Requirements change only when the user approves a proposal, and only Patina's checks can pass a design.
+  // Beside the arm if there is room, because a screwdriver has to get there. Otherwise above and below it.
+  const beside = (width - armWidth) / 2;
+  const free = top - arm - down;
+  const spots: [number, number][] = [];
+  if (beside >= hole + 3 && height >= 5 * hole) {
+    const [low, high] = [1.5 * hole, height - 2 * hole];
+    const [left, right] = [beside / 2, width - beside / 2];
+    spots.push([left, low], [right, high]);
+    if (it.screws === 4) spots.push([right, low], [left, high]);
+  } else if (it.screws === 2 && width >= hole + 3 && free >= 3 * hole && height - top >= 3 * hole)
+    spots.push([middle, 1.5 * hole], [middle, height - 1.75 * hole]);
+  else
+    refuse(
+      `There is no room for ${it.screws} screws. Make armWidth at most ${tidy(width - 2 * (hole + 3))}, so that they fit beside the arm.${
+        it.screws === 2
+          ? ` Or make room above and below it: armTop at most ${tidy(height - 3 * hole)}, and a shorter reach.`
+          : ""
+      }`,
+    );
+  spots.forEach(([y, z], index) => {
+    pieces.push({
+      block: "hole",
+      name: `screw_${index + 1}`,
+      at: [0, y, z],
+      along: "+x",
+      diameter: hole,
+      length: wall,
+      ...(it.screwRegion ? { region: it.screwRegion } : {}),
+    });
+  });
+  return { pieces, notes };
+}
 
-An example: a bracket on a wall. The wall is at x = 0, and the part reaches out along x, 44 mm. Its sizes belong to another part, not to this one:
-${exampleLines}
+/** Puts the bracket in place of an earlier one, and keeps the pieces that the model added itself. */
+export async function putBracket(project: string, bracket: Bracket): Promise<{ pieces: Piece[]; notes: string[] }> {
+  const made = bracketPieces(bracket);
+  for (const piece of made.pieces) {
+    const problem = problemWith(piece);
+    if (problem) throw new ToolError(`Nothing was changed. ${problem}`);
+  }
+  const { pieces, text } = await readPieces(project);
+  const next = [...made.pieces, ...pieces.filter((it) => !BRACKET_NAMES.includes(it.name))];
+  if (text !== undefined && codeFor(next) === text)
+    throw new ToolError("Nothing changed: the bracket already has exactly these sizes.\nNext: change a size.");
+  await writePieces(project, next, text);
+  return { pieces: next, notes: made.notes };
+}
 
-What it shows:
-- Every plate is thin in one direction: the wall plate is 4 mm in x, the arm 4 mm in z. A plate that is thick in every direction is a heavy block.
-- Pieces overlap by 1 mm to join: the arm starts at x = 3, inside the wall plate.
-- The holes go through the thin side of the wall plate, along x, and carry the region that is held.
-- The rib is as wide as the arm, so that nothing hangs in the air when it is printed. That matters only if there is an overhang limit. Otherwise a thin rib is lighter.`;
+/** What the instructions show. Its sizes aren't those of any problem in the benchmark, and a test builds it. */
+export const GUIDED_EXAMPLE: Bracket = {
+  reach: 45,
+  width: 50,
+  height: 80,
+  wallThickness: 4,
+  armThickness: 4,
+  armWidth: 26,
+  screwDiameter: 5,
+  screws: 4,
+  loadRegion: "load",
+  screwRegion: "screws",
+};
+
+export const GUIDED_INSTRUCTIONS = `Patina designs parts from building blocks. All sizes are in mm.
+
+1. Call read_project. It shows the requirements. If they are approved, don't propose others.
+2. Put the part. If it is held on one side and carries a load on an arm, call put_bracket. For example, for a part that may be 45 out from the wall, 50 wide and 80 tall: put_bracket ${JSON.stringify(GUIDED_EXAMPLE)}. Use your own sizes, and the region names from the requirements.
+3. Call check. It says what failed, and by how much.
+4. Change what failed. Too heavy: make wallThickness, armThickness or armWidth smaller. Too weak, or it bends too much: make them larger. Too large: make reach, width or height smaller. Then check again.
+
+For anything else, put pieces yourself. x points out from the wall, y sideways and z up. A plate should be thin in one direction. Solid pieces overlap by 1 mm to join. Holes and cuts come last.
+
+Only the user can approve requirements, and only Patina's checks can pass a design.`;

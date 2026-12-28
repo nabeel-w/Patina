@@ -224,6 +224,23 @@ describe("the loop", () => {
     await agent.close();
   });
 
+  test("stops when the model makes the same mistake four times in a row", async () => {
+    const wrong = () => reply("", [call("no_such_tool")]);
+    const model = scripted([
+      wrong(),
+      wrong(),
+      wrong(),
+      reply("", [call("build")]),
+      ...Array.from({ length: 9 }, wrong),
+    ]);
+    const { agent } = await start(model, fakeCore([200]));
+    const stop = await agent.send("Go", live());
+    expect(stop.kind).toBe("no_improvement");
+    expect("message" in stop && stop.message).toContain("same mistake 4 times in a row");
+    // Three, one that worked, four more, and one to explain.
+    expect(model.requests).toHaveLength(9);
+  });
+
   test("stops after three checks in a row with no improvement, and asks the model to explain", async () => {
     const model = scripted([
       reply("First.", [check()]),

@@ -20,9 +20,12 @@ import { BLOCKS_GUIDE } from "./blocks-guide.ts";
 import {
   BLOCKS,
   type Block,
+  BRACKET,
+  type Bracket,
   describePieces,
   GUIDED_INSTRUCTIONS,
   type Piece,
+  putBracket,
   putPiece,
   readPieces,
   removePiece,
@@ -434,7 +437,9 @@ export function createServer({ project, core, guided = false }: ServerOptions): 
           lines.push(
             "There is no model yet.",
             guided
-              ? "Next: propose requirements if there are none, then put the first piece."
+              ? (await requirements.approvalState().catch(() => undefined))?.state === "approved"
+                ? "Next: the requirements are approved, so don't propose others. Put the part now, with put_bracket if it is held on one side."
+                : "Next: propose requirements with propose_requirements, then put the part."
               : 'Next: propose requirements if there are none, then call read_docs with "template" and write the model.',
           );
           return reply(lines);
@@ -1171,7 +1176,7 @@ function registerGuided(
   server: McpServer,
   project: string,
   requirements: RequirementsStore,
-  oneAtATime: (work: () => Promise<Piece[]>) => Promise<Piece[]>,
+  oneAtATime: <T>(work: () => Promise<T>) => Promise<T>,
 ) {
   const described = async (what: string, pieces: Piece[]) => {
     const lines = describePieces(pieces, await regionsNeeded(requirements));
@@ -1180,6 +1185,20 @@ function registerGuided(
       : "Next: put the other pieces that the part needs, or check it if it is complete.";
     return reply([what, ...lines, "Nothing is checked yet, so this is not a pass.", next]);
   };
+  server.registerTool(
+    "put_bracket",
+    {
+      title: "Put a bracket",
+      description: BRACKET.about,
+      inputSchema: BRACKET.input,
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    },
+    (given: Bracket) =>
+      answer(async () => {
+        const { pieces, notes } = await oneAtATime(() => putBracket(project, given));
+        return described(["Put the bracket.", ...notes].join("\n"), pieces);
+      }),
+  );
   for (const block of Object.keys(BLOCKS) as Block[]) {
     const { about, input } = BLOCKS[block];
     server.registerTool(

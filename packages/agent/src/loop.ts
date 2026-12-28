@@ -63,7 +63,7 @@ ${RULES}`;
 /** Shorter, because a small model has little room and follows few instructions at once. */
 const GUIDED_PROMPT = `You are Patina's built-in design agent. You design a part for the user from building blocks, using only Patina's tools. Always act by calling a tool. Don't describe a piece in words: put it.
 
-Work in this loop: read the project; put the pieces; check at 0.5 mm voxels; change the pieces from the numbers the check gives; and finally check at ${FINE_VOXEL_MM} mm voxels.
+Work in this loop: read the project; put the part; check it; change its sizes from the numbers the check gives; and at the end check at ${FINE_VOXEL_MM} mm voxels.
 
 ${RULES}`;
 
@@ -92,6 +92,9 @@ export type AgentOptions = {
   design?: () => Promise<Design>;
   onEvent?: (event: AgentEvent) => void;
 };
+
+/** A step that got exactly the same error this often in a row won't get further by itself. */
+const SAME_MISTAKE = 4;
 
 /** Tools that change nothing a check depends on. Any other call after a passing check makes that pass stale. */
 const LOOKS_ONLY = new Set(["read_docs", "compare", "estimate", "render", "requirements_format"]);
@@ -301,6 +304,8 @@ export class Agent {
     let best: { score: Score; requirements: string | undefined } | undefined;
     // Whether the last check was of a worse design than one before it, which Patina kept.
     let isWorse = false;
+    // The same mistake again and again, which a small model doesn't notice. Told by the answer, not by the call.
+    let mistake = { text: "", times: 0 };
     const goBack = () =>
       isWorse ? " A design before this one did better. Patina kept it, so ask me to go back to it." : "";
     try {
@@ -338,6 +343,10 @@ export class Agent {
               );
           add({ role: "tool", callId: call.id, name: call.name, ...result });
           emit({ type: "result", name: call.name, text: result.text, isError: result.isError });
+          const again = result.isError && result.text === mistake.text;
+          mistake = result.isError
+            ? { text: result.text, times: again ? mistake.times + 1 : 1 }
+            : { text: "", times: 0 };
           const checked = this.#checked as Checked | BuildFailed | undefined;
           if (!checked) {
             if (!LOOKS_ONLY.has(call.name)) passed = false;
@@ -377,6 +386,11 @@ export class Agent {
               `Every requirement passed at ${passedAtMm} mm voxels. To keep this design, save it with "patina save --voxel ${passedAtMm}".` +
               (notCovered.length ? ` No check covers: ${notCovered.join("; ")}. Confirm those another way.` : ""),
           };
+        if (mistake.times >= SAME_MISTAKE)
+          return await explain({
+            kind: "no_improvement",
+            message: `The model made the same mistake ${mistake.times} times in a row: ${mistake.text.split("\n")[0]}${goBack()}`,
+          });
         if (withoutImprovement >= this.limits.withoutImprovement)
           return await explain({
             kind: "no_improvement",
