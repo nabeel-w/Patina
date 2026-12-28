@@ -121,6 +121,18 @@ public sealed class VoxelHeatSolverTests
         Assert.Equal(one.Iterations, kelvin.Iterations);
     }
 
+    [Theory]
+    [InlineData(1e5)]
+    [InlineData(1e11)]
+    public void A_very_strong_fluid_does_not_hide_that_the_inside_is_still_wrong(double coefficient)
+    {
+        // The fluid all but sets the temperature of the right side.
+        var solution = Solve(Wall(1, 0.2, new RegionHeat("left", Celsius: 20), new RegionHeat("right", Convection: new Convection(coefficient, 100))));
+        var watts = 80 / ((0.020 / (0.2 * 32e-6)) + (1 / (coefficient * 32e-6)));
+        Near(20 + (watts * 0.010 / (0.2 * 32e-6)), solution.Celsius(new Node(10, 4, 2)), 1e-5);
+        Near(-watts, solution.FixedW, 1e-5);
+    }
+
     [Fact]
     public void A_part_at_one_temperature_needs_no_steps()
     {
@@ -145,9 +157,14 @@ public sealed class VoxelHeatSolverTests
         Assert.Contains("GB of memory", Refused(() => Solve(Wall(1, 15, left), new SolverOptions(MostBytes: 100))));
         Assert.Contains("of the heat not balanced", Refused(() =>
             Solve(Wall(0.5, 15, left, new RegionHeat("right", Convection: new Convection(500, 20))), new SolverOptions(MostIterations: 2))));
-        // Two blocks that touch only along an edge.
-        var blocks = Parts.Part(8, 8, 4, 1, (x, y, _) => x < 4 == y < 4);
-        Assert.Contains("1 of the 2 pieces", Refused(() => Solve(new HeatProblem(blocks, 15, [new NodeTemperature(new Node(0, 0, 0), 20)], [], []))));
+        // Two blocks that touch only along an edge, each with a temperature of its own.
+        var touching = Parts.Part(8, 8, 4, 1, (x, y, _) => x < 4 == y < 4);
+        Assert.Contains("touch only along an edge", Refused(() => Solve(new HeatProblem(
+            touching, 15, [new NodeTemperature(new Node(0, 0, 0), 20), new NodeTemperature(new Node(8, 8, 4), 90)], [], []))));
+        var apart = Parts.Part(9, 8, 4, 1, (x, _, _) => x != 4);
+        Assert.Contains("1 of the 2 pieces", Refused(() => Solve(new HeatProblem(apart, 15, [new NodeTemperature(new Node(0, 0, 0), 20)], [], []))));
+        Assert.Equal(90, Solve(new HeatProblem(
+            apart, 15, [new NodeTemperature(new Node(0, 0, 0), 20), new NodeTemperature(new Node(9, 8, 4), 90)], [], [])).Celsius(new Node(5, 0, 0))!.Value, 1e-6);
     }
 
     [Fact]

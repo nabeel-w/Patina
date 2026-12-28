@@ -73,6 +73,10 @@ internal abstract class ConjugateGradients
 
     protected abstract void AddLoads(double[] sum);
 
+    /// <summary>The squares of what comes in from outside, added up, to compare what isn't balanced with.</summary>
+    /// <param name="given">The same for <see cref="AddLoads"/>, which doesn't change during a run.</param>
+    protected virtual double LoadSquares(double given) => given;
+
     /// <summary>Adds the matrix of each element in a row, times the numbers at its nodes.</summary>
     protected abstract void MultiplyRow(int row, double[] numbers, double[] product);
 
@@ -163,7 +167,7 @@ internal abstract class ConjugateGradients
                 Residual[i] -= _product[i];
             return Squares(from, to);
         });
-        return new State(Math.Sqrt(size), energy, Math.Sqrt(_applied + support));
+        return new State(Math.Sqrt(size), energy, Math.Sqrt(LoadSquares(_applied) + support));
     }
 
     private (double Free, double Scaled, double Held) Squares(int from, int to)
@@ -242,7 +246,7 @@ internal abstract class ConjugateGradients
             }
             return Squares(from, to);
         });
-        return new State(Math.Sqrt(size), energy, Math.Sqrt(_applied + support));
+        return new State(Math.Sqrt(size), energy, Math.Sqrt(LoadSquares(_applied) + support));
     }
 
     private (double, double, double) InBlocks(Func<int, int, (double, double, double)> work)

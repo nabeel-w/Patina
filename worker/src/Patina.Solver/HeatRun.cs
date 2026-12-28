@@ -15,6 +15,7 @@ internal sealed class HeatRun : ConjugateGradients
     private readonly HeatProblem _problem;
     private readonly double _scale; // A twelfth of the conductivity × the side, in W/K.
     private readonly double[] _exchange; // With the fluid, in W/K, for each node.
+    private readonly (int Node, double Watts, double WattsPerKelvin)[] _outside; // What comes in at a node at the zero below.
     private readonly double _zero; // Temperatures count from here, so that a run doesn't depend on where a scale starts.
 
     public HeatRun(HeatProblem problem, ElementMesh mesh, SolverOptions options, CancellationToken cancel)
@@ -40,6 +41,21 @@ internal sealed class HeatRun : ConjugateGradients
                 throw new SolverException(Invariant($"An exchange with a fluid isn't usable, at node {node}. It has to be 0 or more."));
             _exchange[Find(node, "exchange with a fluid")] += wattsPerKelvin;
         }
+        var outside = new SortedDictionary<int, (double Watts, double WattsPerKelvin)>();
+        foreach (var (node, watts) in problem.Flows)
+        {
+            if (!double.IsFinite(watts))
+                throw new SolverException(Invariant($"A heat flow isn't a usable number, at node {node}."));
+            var found = Find(node, "heat flow");
+            outside[found] = (outside.GetValueOrDefault(found).Watts + watts, 0);
+        }
+        foreach (var (node, wattsPerKelvin, celsius) in problem.Exchanges)
+        {
+            var found = mesh.Find(node);
+            var so = outside.GetValueOrDefault(found);
+            outside[found] = (so.Watts + (wattsPerKelvin * (celsius - _zero)), so.WattsPerKelvin + wattsPerKelvin);
+        }
+        _outside = [.. outside.Select(it => (it.Key, it.Value.Watts, it.Value.WattsPerKelvin))];
         CheckPieces(cancel);
     }
 
@@ -69,14 +85,23 @@ internal sealed class HeatRun : ConjugateGradients
 
     protected override void AddLoads(double[] sum)
     {
-        foreach (var (node, watts) in _problem.Flows)
+        foreach (var (node, watts, _) in _outside)
+            sum[node] += watts;
+    }
+
+    /// <summary>
+    /// What a fluid really exchanges depends on the temperature so far. Without that, a strong exchange would look like a huge
+    /// load, and hide that the inside of the part is still wrong.
+    /// </summary>
+    protected override double LoadSquares(double given)
+    {
+        var sum = 0.0;
+        foreach (var (node, watts, wattsPerKelvin) in _outside)
         {
-            if (!double.IsFinite(watts))
-                throw new SolverException(Invariant($"A heat flow isn't a usable number, at node {node}."));
-            sum[Find(node, "heat flow")] += watts;
+            var net = watts - (wattsPerKelvin * Answer[node]);
+            sum += net * net;
         }
-        foreach (var (node, wattsPerKelvin, celsius) in _problem.Exchanges)
-            sum[Mesh.Find(node)] += wattsPerKelvin * (celsius - _zero);
+        return sum;
     }
 
     protected override void Multiply(double[] numbers, double[] product)
@@ -109,17 +134,24 @@ internal sealed class HeatRun : ConjugateGradients
     }
 
     /// <summary>
-    /// A piece that nothing gives a temperature has no single answer. One that touches the rest only along an edge or at a
-    /// corner is refused as well: the heat through such a joint depends on the size of the voxels, not on the part.
+    /// A piece that nothing gives a temperature has no single answer. Pieces that touch only along an edge or at a corner are
+    /// refused as well: the heat through such a joint depends on the size of the voxels, not on the part.
     /// </summary>
     private void CheckPieces(CancellationToken cancel)
     {
         var pieceOf = Holding.Pieces(Mesh, cancel);
         var known = new HashSet<int>();
+        var pieceAt = new int[Mesh.Nodes];
+        Array.Fill(pieceAt, -1);
         for (var element = 0; element < Mesh.Elements; element++)
             for (var corner = 0; corner < 8; corner++)
             {
                 var node = Mesh.FirstNodes[element * ElementMesh.Edges + (corner >> 1)] + (corner & 1);
+                if (pieceAt[node] >= 0 && pieceAt[node] != pieceOf[element])
+                    throw new SolverException(Invariant(
+                        $"Two pieces of the part touch only along an edge or at a corner, at node {Mesh.Place(node)}. ") +
+                        "How much heat passes there can't be worked out. Join them by a face, or move them apart.");
+                pieceAt[node] = pieceOf[element];
                 if (Held[node] != 0 || _exchange[node] > 0)
                     known.Add(pieceOf[element]);
             }
@@ -129,6 +161,6 @@ internal sealed class HeatRun : ConjugateGradients
         throw new SolverException(known.Count == 0
             ? "Nothing sets the temperature of the part, so it has no single answer. Give a surface a temperature, or let it exchange heat with a fluid."
             : Invariant($"Nothing sets the temperature of {loose} of the {loose + known.Count} pieces of the part. ") +
-              "Make sure that every piece is joined to the rest by more than an edge.");
+              "Join every piece to the rest, or give each of them a temperature or a fluid.");
     }
 }

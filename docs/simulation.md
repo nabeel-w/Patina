@@ -141,7 +141,7 @@ These are single runs, and the memory is the estimate for the solver alone. [#49
 
 - **It shares the voxels, the steps and the refusals of the stress solver.** Each voxel is a plain eight-node brick, which is enough here.
 - **Three things can happen at a region:** it is kept at a temperature, heat flows into it, or a fluid flows past it (convection). Surfaces that aren't named let no heat through.
-- **Something has to set the temperature** of every connected piece: a given temperature, or a fluid. Pieces that touch only along an edge count as separate, because the heat through such a joint would depend on the size of the voxels.
+- **Something has to set the temperature** of every connected piece: a given temperature, or a fluid. Pieces that touch only along an edge are refused, because the heat through such a joint would depend on the size of the voxels.
 - **It leaves out** radiation, air inside the part, a conductivity that changes with temperature or direction, and the time it takes to warm up.
 
 How it compares with the formulas:
