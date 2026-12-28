@@ -17,7 +17,7 @@ Simulation joins this loop in M2. The proposed [simulation-driven design](simula
 
 The loop stops when everything passes, when it reaches your attempt or cost limit, or when three attempts in a row bring no improvement. In the last two cases it explains what is blocking it and offers choices, such as a thicker plate or a different material.
 
-For the built-in agent this is **built** as a library, [packages/agent](../packages/agent/README.md), and tested only with a stand-in model. Code decides when to stop, from the worker's results. No command uses it yet.
+For the built-in agent this is **built** as a library, [packages/agent](../packages/agent/README.md), and [tried on Windows with a small local model](#patinas-own-agent). Code decides when to stop, from the worker's results. `patina chat` uses it.
 
 ## Who decides what
 
@@ -107,7 +107,7 @@ An external agent also has its own tools, such as a shell, which run under that 
 
 ### Approving requirements
 
-**Built**, as a command. A panel for it comes with the terminal app.
+**Built**, as a command, and as a screen in the [terminal app](#watching-a-project).
 
 ```sh
 bun run patina review --project /path/to/project
@@ -119,6 +119,19 @@ It shows each waiting proposal: the reason, the whole file, and every change. Th
 - **You approve what you saw.** If a proposal changed after it was shown, or `requirements.yaml` changed after it was made, approving it is refused.
 - **A change made outside Patina waits for you too.** If `requirements.yaml` isn't the file you last approved, because you or an agent edited it, `patina review` shows it first, and you approve it or undo it yourself. Until then the `check` tool refuses to check against it, no version can pass with it, and no proposal can be approved on top of it.
 - **This stops accidents, not every trick.** An agent that you let run any command could imitate a terminal, or edit `requirements-history.jsonl` to fake an approval. Patina can't tell that apart from your own approval. `patina connect claude` tells Claude to do neither, and you should not allow it to.
+
+### Watching a project
+
+**Built.** Keep it open in a second terminal while Claude Code or any other agent works:
+
+```sh
+bun run patina watch --project /path/to/project
+```
+
+It shows the requirements with the latest results, and the saved versions, and looks for changes every second. `patina chat` shows the same beside the conversation. When an agent proposes a change, the bottom line says so. Ctrl+R opens it, and you type `approve`, `reject` or `skip`. The rules are the same as for `patina review`. The screen never opens by itself, so what you type for an agent can't answer it.
+
+- **Results belong to one part.** If the model, a parameter or the requirements changed since the latest check, the panel says "Out of date" and shows no pass.
+- **The latest check is not a saved version.** Its results are kept in `.patina/last-check.json`, only to be shown. An agent that can edit files could fake that file. Saving a version never reads it: `patina save` builds the part and checks it again.
 
 ### Connecting your own Claude Code
 
@@ -188,7 +201,7 @@ bun run patina keys remove anthropic
 
 - **The same tools as other agents.** It uses Patina's own MCP server, in the same process, so every rule that the tools enforce holds.
 - **Code decides when to stop**, as [the loop](#the-loop) describes. The limits are in [packages/agent](../packages/agent/README.md).
-- **You approve requirements** by typing `/review`, which runs `patina review` in the same terminal. The model can't type it.
+- **You approve requirements** by typing `/review`, or with Ctrl+R in the app. The model can't do either.
 - **Conversations are saved** in `.patina/session.db`, which Git ignores, and can be resumed.
 - **Before it starts, it says where the model runs.** With a server on this computer, nothing leaves it. With any other address, your messages, the model code, results and requirements go there.
 - **Keys stay in the system keychain:** Keychain on macOS, Credential Manager on Windows and the Secret Service on Linux. Patina never takes a key on the command line or from an environment variable, never keeps one in a file, and never sends one anywhere but its provider's own address, whatever the environment variables say. Where Linux has no keychain, `patina keys set` says so and keeps nothing.

@@ -4,7 +4,8 @@ import { resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
 import { materialIds } from "@patina/mcp";
-import { type Change, hashText, type Proposal, RequirementsStore } from "@patina/requirements";
+import { type Change, hashText, type Proposal, RequirementsStore, type UnreadableProposal } from "@patina/requirements";
+import type { Choice, Decided, ReviewStep } from "@patina/tui";
 import { printable, UsageError } from "./build.ts";
 
 export const REVIEW_USAGE = `       patina review [--project <folder>]
@@ -79,7 +80,7 @@ export function describeProposal(proposal: Proposal, columns: number): string {
   ].join("\n");
 }
 
-const ANSWERS: Record<string, "approve" | "reject" | "skip"> = {
+const ANSWERS: Record<string, Choice> = {
   a: "approve",
   approve: "approve",
   r: "reject",
@@ -88,7 +89,7 @@ const ANSWERS: Record<string, "approve" | "reject" | "skip"> = {
   skip: "skip",
 };
 
-async function decide(ask: Ask, question: string, allowed: string[], print: (text: string) => void) {
+async function decide(ask: Ask, question: string, allowed: Choice[], print: (text: string) => void) {
   for (;;) {
     const answer = await ask(question);
     if (answer === undefined) return "stop";
@@ -100,66 +101,145 @@ async function decide(ask: Ask, question: string, allowed: string[], print: (tex
 
 type Print = (text: string) => void;
 
-/** Goes through the waiting proposals. Without `ask`, it only shows them. Returns the exit code. */
-export async function review(project: string, ask: Ask | undefined, print: Print, columns = 80): Promise<number> {
+/**
+ * One thing for the person to decide on. "patina review" and the terminal app both go through these, so that approving
+ * means the same in each. `decide` approves only the text that `look` last returned.
+ */
+async function reviewSteps(project: string, by: string): Promise<{ steps: ReviewStep[] } | { problem: string }> {
   const store = new RequirementsStore(project, { materials: materialIds() });
   const link = await store.linkProblem();
-  if (link) {
-    print(`${link.problem} ${link.fix}`);
-    return 1;
-  }
+  if (link) return { problem: `${link.problem} ${link.fix}` };
   let state: Awaited<ReturnType<RequirementsStore["approvalState"]>>;
   try {
     state = await store.approvalState();
   } catch (error) {
-    print(`${error instanceof Error ? error.message : error}`);
-    return 1;
+    return { problem: `${error instanceof Error ? error.message : error}` };
   }
   const { proposals, unreadable } = await store.waiting();
-  const edited = state.state === "unapproved" ? 1 : 0;
-  const total = edited + proposals.length + unreadable.length;
-  if (!total) {
+  const steps = [
+    ...(state.state === "unapproved" ? [editStep(store, state, by)] : []),
+    ...proposals.map((it) => proposalStep(store, it, by)),
+    ...unreadable.map((it) => unreadableStep(store, it, by)),
+  ];
+  return { steps: steps.map((it, index) => ({ ...it, title: `${it.title} ${index + 1} of ${steps.length}` })) };
+}
+
+const refused = (what: string, { problem, fix }: { problem: string; fix: string }): Decided => ({
+  message: `${what} ${oneLine(problem)} ${fix}`,
+  failed: true,
+  approved: false,
+});
+const skipped = (message: string): Decided => ({ message, failed: false, approved: false });
+
+/** A change made outside Patina. There is nothing to reject: undoing it means editing the file back. */
+function editStep(store: RequirementsStore, state: { text: string; lastApprovedHash: string | undefined }, by: string) {
+  return {
+    title: "Change",
+    look: async () => ({
+      text: (columns: number) => `${describeEdit(state, columns)}\n`,
+      choices: ["approve", "skip"] as Choice[],
+    }),
+    async decide(choice: Choice): Promise<Decided> {
+      if (choice !== "approve") return skipped("Skipped. It still isn't approved.");
+      const result = await store.approveAsIs({ approvedBy: by, shownTextHash: hashText(state.text) });
+      if (!result.ok) return refused("Nothing was approved.", result);
+      return { message: "✓ Approved. requirements.yaml is now the approved file.", failed: false, approved: true };
+    },
+  };
+}
+
+async function reject(store: RequirementsStore, id: string, by: string): Promise<Decided> {
+  const result = await store.reject(id, { rejectedBy: by });
+  if (!result.ok) return refused("Nothing was changed.", result);
+  return { message: "✕ Rejected. requirements.yaml was not changed.", failed: false, approved: false };
+}
+
+function proposalStep(store: RequirementsStore, proposal: Proposal, by: string) {
+  return {
+    title: "Proposal",
+    async look() {
+      // Looked at now, because approving the one before may have changed the file.
+      const outdated = proposal.baseHash !== hashText(await store.readApproved());
+      const note = outdated
+        ? "\nrequirements.yaml has changed since this was proposed, so it can't be approved. Ask for a new one."
+        : "";
+      return {
+        text: (columns: number) => `${describeProposal(proposal, columns)}\n${note}`,
+        choices: (outdated ? ["reject", "skip"] : ["approve", "reject", "skip"]) as Choice[],
+      };
+    },
+    async decide(choice: Choice): Promise<Decided> {
+      if (choice === "skip") return skipped("Skipped. It is still waiting.");
+      if (choice === "reject") return reject(store, proposal.id, by);
+      // Of the text that was shown, so that a file changed in the meantime isn't approved unseen.
+      const result = await store.approve(proposal.id, { approvedBy: by, shownTextHash: hashText(proposal.text) });
+      if (!result.ok) return refused("Nothing was changed.", result);
+      return { message: "✓ Approved. requirements.yaml was updated.", failed: false, approved: true };
+    },
+  };
+}
+
+/** A proposal whose file can't be read, so it can't be approved. */
+function unreadableStep(store: RequirementsStore, { id, problem, isLink }: UnreadableProposal, by: string) {
+  return {
+    title: "Proposal",
+    look: async () => ({
+      text: () => oneLine(problem) + (isLink ? `\nDelete the link yourself: ${id}.json in .patina/proposals.` : ""),
+      // Rejecting would delete it, and Patina never touches what a link leads to.
+      choices: (isLink ? [] : ["reject", "skip"]) as Choice[],
+    }),
+    decide: async (choice: Choice): Promise<Decided> =>
+      choice === "reject" && !isLink ? reject(store, id, by) : skipped("Skipped. It is still waiting."),
+  };
+}
+
+const CHECK_AGAIN = "Earlier results may no longer apply.";
+
+/** The same review for the terminal app, where the person types each answer. */
+export async function reviewInApp(project: string) {
+  const found = await reviewSteps(project, "the user, in Patina's terminal app");
+  if ("problem" in found) return { problem: printable(found.problem) };
+  return { steps: found.steps, afterApproval: `${CHECK_AGAIN} The part has to be checked again.` };
+}
+
+/** Goes through the waiting proposals. Without `ask`, it only shows them. Returns the exit code. */
+export async function review(project: string, ask: Ask | undefined, print: Print, columns = 80): Promise<number> {
+  const found = await reviewSteps(project, USER);
+  if ("problem" in found) {
+    print(found.problem);
+    return 1;
+  }
+  const { steps } = found;
+  if (!steps.length) {
     print(`No proposals are waiting in ${project}.`);
     return 0;
   }
-
-  const outcome = { failed: false, approved: false };
-  const finished = await (async () => {
-    let shown = 0;
-    const heading = (what = "Proposal") => print(`${shown ? "\n" : ""}${what} ${++shown} of ${total}`);
-    if (state.state === "unapproved") {
-      heading("Change");
-      print(`${describeEdit(state, columns)}\n`);
-      if (ask && !(await settleEdit(store, ask, print, state.text, outcome))) return false;
+  let [failed, approved, finished] = [false, false, true];
+  for (const [index, step] of steps.entries()) {
+    print(`${index ? "\n" : ""}${step.title}`);
+    const { text, choices } = await step.look();
+    print(text(columns));
+    if (!choices.length) failed = true;
+    if (!ask || !choices.length) continue;
+    const question = `${choices.join(", ").replace(/^./, (it) => it.toUpperCase())}? `;
+    const choice = await decide(ask, question, choices, print);
+    if (choice === "stop") {
+      finished = false;
+      break;
     }
-    for (const proposal of proposals) {
-      heading();
-      print(`${describeProposal(proposal, columns)}\n`);
-      const outdated = proposal.baseHash !== hashText(await store.readApproved());
-      if (outdated)
-        print("requirements.yaml has changed since this was proposed, so it can't be approved. Ask for a new one.");
-      if (ask && !(await settle(store, ask, print, proposal.id, outdated ? undefined : proposal.text, outcome)))
-        return false;
-    }
-    for (const { id, problem, isLink } of unreadable) {
-      heading();
-      print(oneLine(problem));
-      if (isLink) {
-        outcome.failed = true;
-        print(`Delete the link yourself: ${id}.json in .patina/proposals.`);
-      } else if (ask && !(await settle(store, ask, print, id, undefined, outcome))) return false;
-    }
-    return true;
-  })();
+    const decided = await step.decide(choice);
+    print(decided.message);
+    failed ||= decided.failed;
+    approved ||= decided.approved;
+  }
 
   if (!ask) {
     print("\nNothing was decided, because this isn't an interactive terminal. Run it in your own terminal to answer.");
     return 1;
   }
   if (!finished) print("\nStopped. The proposals that you didn't decide on are still waiting.");
-  if (outcome.approved)
-    print('\nEarlier results may no longer apply. Run "patina check" to check the part against the new requirements.');
-  return finished && !outcome.failed ? 0 : 1;
+  if (approved) print(`\n${CHECK_AGAIN} Run "patina check" to check the part against the new requirements.`);
+  return finished && !failed ? 0 : 1;
 }
 
 /** A requirements file that changed outside Patina, as the user sees it. */
@@ -174,62 +254,6 @@ export function describeEdit(state: { text: string; lastApprovedHash: string | u
     state.text.trim() ? "The whole file is now:" : "The file is now empty, or missing.",
     ...(state.text.trim() ? marked(tidy(state.text), "  | ", "  | ", columns) : []),
   ].join("\n");
-}
-
-/** Asks about a change made outside Patina. There is nothing to reject: undoing it means editing the file back. */
-async function settleEdit(
-  store: RequirementsStore,
-  ask: Ask,
-  print: Print,
-  text: string,
-  outcome: { failed: boolean; approved: boolean },
-): Promise<boolean> {
-  const choice = await decide(ask, "Approve, skip? ", ["approve", "skip"], print);
-  if (choice === "stop") return false;
-  if (choice === "skip") {
-    print("Skipped. It still isn't approved.");
-    return true;
-  }
-  const result = await store.approveAsIs({ approvedBy: USER, shownTextHash: hashText(text) });
-  if (!result.ok) {
-    outcome.failed = true;
-    print(`Nothing was approved. ${oneLine(result.problem)} ${result.fix}`);
-    return true;
-  }
-  outcome.approved = true;
-  print("✓ Approved. requirements.yaml is now the approved file.");
-  return true;
-}
-
-/** Asks about one proposal and does it. `text` is what the user was shown, or undefined if it can't be approved. */
-async function settle(
-  store: RequirementsStore,
-  ask: Ask,
-  print: Print,
-  id: string,
-  text: string | undefined,
-  outcome: { failed: boolean; approved: boolean },
-): Promise<boolean> {
-  const allowed = text === undefined ? ["reject", "skip"] : ["approve", "reject", "skip"];
-  const choice = await decide(ask, `${allowed.join(", ").replace(/^./, (it) => it.toUpperCase())}? `, allowed, print);
-  if (choice === "stop") return false;
-  if (choice === "skip") {
-    print("Skipped. It is still waiting.");
-    return true;
-  }
-  const result =
-    choice === "approve" && text !== undefined
-      ? // Of the text that was shown, so that a file changed in the meantime isn't approved unseen.
-        await store.approve(id, { approvedBy: USER, shownTextHash: hashText(text) })
-      : await store.reject(id, { rejectedBy: USER });
-  if (!result.ok) {
-    outcome.failed = true;
-    print(`Nothing was changed. ${oneLine(result.problem)} ${result.fix}`);
-  } else if (choice === "approve") {
-    outcome.approved = true;
-    print("✓ Approved. requirements.yaml was updated.");
-  } else print("✕ Rejected. requirements.yaml was not changed.");
-  return true;
 }
 
 /** Returns the exit code. */
