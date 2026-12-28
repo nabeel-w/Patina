@@ -87,6 +87,7 @@ internal static class RequirementChecks
         var results = new RequirementResult[requirements.List.Count];
         foreach (var (index, it) in requirements.List.Index().OrderBy(it => it.Item.Load is not null).ThenBy(it => it.Item.Load, StringComparer.Ordinal))
             results[index] = Result(it);
+        simulation?.SaveFields();
         return results;
 
         // Then the part is built again, and that needs the time more. The core doesn't do it if something failed.
@@ -232,25 +233,30 @@ internal static class RequirementChecks
         }
         catch (OperationCanceledException) when (simulation.Deadline.IsCancellationRequested)
         {
-            return SimulationChecks.NoAnswer(it.Check, "The simulation was stopped to stay within the time limit. Use larger voxels, or raise time_seconds in patina.yaml.");
+            return SimulationChecks.NoAnswer(it.Check, Simulation.OutOfTime);
         }
     }
 
     private static PeakStress Peak(SolvedLoad solved, IReadOnlyList<SurfacePatch> patches, Simulation simulation, Requirements requirements)
     {
-        var fine = solved.Fine.Read(patches, simulation.Deadline);
+        return Peak(patches, solved.Fine.Read(patches, simulation.Deadline), solved.Coarse?.Read(patches, simulation.Deadline), solved.NotCompared, simulation.Sharp(requirements));
+    }
+
+    /// <param name="fine">The stress on each patch.</param>
+    /// <param name="coarse">The same with the larger voxels, or null if they gave no answer.</param>
+    internal static PeakStress Peak(IReadOnlyList<SurfacePatch> patches, double[] fine, double[]? coarse, string? notCompared, SharpPlaces places)
+    {
         if (StressReader.Peak(patches, fine) is not { } peak)
             return new PeakStress(new TwoSizes(0, 0, default, 0), 1);
-        var sharp = simulation.Sharp(requirements).Find(patches, fine);
+        var sharp = places.Find(patches, fine);
         return new PeakStress(
             Compare(), peak.UnreadShare, sharp?.Why == Sharp.Corner ? sharp.Value.AtMm : null, sharp?.Why == Sharp.Support ? sharp.Value.AtMm : null);
 
         TwoSizes Compare()
         {
             TwoSizes No(string? why) => new(peak.VonMisesMPa, null, peak.AtMm, 0, why);
-            if (solved.Coarse is null)
-                return No(solved.NotCompared);
-            var coarse = solved.Coarse.Read(patches, simulation.Deadline);
+            if (coarse is null)
+                return No(notCompared);
             if (StressReader.Peak(patches, coarse) is not { } rough || rough.UnreadShare > SimulationChecks.MostUnread)
                 return No("The part is too thin for them to read its stress everywhere.");
             return TwoSizes.Compare(peak.VonMisesMPa, rough.VonMisesMPa, peak.AtMm, fine, coarse);
@@ -263,5 +269,5 @@ internal static class RequirementChecks
         it.TypicalMm, it.NarrowMm, it.WideMm, it.PositionMm, it.MinMm, it.MaxMm, it.AreaMm2, it.IsParallel))];
 
     // PicoGK keeps the size in single precision, where 0.2 is 0.200000003.
-    private static double Rounded(float voxelSizeMm) => double.Parse(voxelSizeMm.ToString("R", System.Globalization.CultureInfo.InvariantCulture), System.Globalization.CultureInfo.InvariantCulture);
+    internal static double Rounded(float voxelSizeMm) => double.Parse(voxelSizeMm.ToString("R", System.Globalization.CultureInfo.InvariantCulture), System.Globalization.CultureInfo.InvariantCulture);
 }

@@ -190,6 +190,7 @@ bracket/
       part.vdb           voxels (not committed)
       part.stl           the surface, for the desktop app (not committed)
       stress-1.bin       each load's stress on every surface triangle, for the desktop app (not committed)
+      simulation/        the part with each load's stress and movement, as load-1.vdb and so on (not committed)
       stress.json        which load each stress file is for
       preview.png        planned
   .patina/session.db     chat and tool history (not committed)

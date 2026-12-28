@@ -14,6 +14,32 @@ public sealed class SimulationChecksTests
 
     private static SimulatedLoad On() => new("shelf load", 0.5, "Test solver 1");
 
+    [Fact]
+    public void A_number_shown_without_a_requirement_has_the_doubts_of_the_checks()
+    {
+        var agrees = new TwoSizes(100, 95, default, 0.05);
+        Assert.Null(SimulationChecks.StressDoubt(On(), new PeakStress(agrees, 0), out var usable));
+        Assert.True(usable);
+        Assert.Null(SimulationChecks.MovementDoubt(On(), agrees, out _));
+
+        PeakStress[] doubtful = [
+            new(agrees, 0, CornerMm: new(1, 2, 3)), new(agrees, 0, SupportMm: new(1, 2, 3)),
+            new(new TwoSizes(100, 80, default, 0.2), 0), new(new TwoSizes(100, null, default, 0, "Too thin."), 0)];
+        foreach (var peak in doubtful)
+        {
+            var doubt = SimulationChecks.StressDoubt(On(), peak, out usable);
+            Assert.True(usable);
+            Assert.Contains($" {doubt} ", SimulationChecks.MaxStress(On(), peak, 1000).Explanation);
+        }
+
+        // Too much unread, or no number at all. Then the check has no value either.
+        foreach (var peak in new PeakStress[] { new(agrees, 0.05), new(new TwoSizes(double.NaN, 95, default, 0), 0) })
+        {
+            Assert.Equal(SimulationChecks.MaxStress(On(), peak, 1000).Explanation, SimulationChecks.StressDoubt(On(), peak, out usable));
+            Assert.False(usable);
+        }
+    }
+
     private static ThinPlace Wall(double mm, bool isParallel = true) =>
         new(mm, mm, mm, new Vector3(1, 2, 3), Vector3.Zero, Vector3.One, 100, isParallel);
 
