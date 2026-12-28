@@ -7,6 +7,7 @@ import { type CallToolResult, McpServer, type ServerContext } from "@modelcontex
 import { examplesFor, format, reference, search } from "@patina/reference";
 import { FINE_VOXEL_MM, formatErrors, hashText, parseRequirements, RequirementsStore } from "@patina/requirements";
 import { z } from "zod";
+import materialList from "../../../worker/src/Patina.Checks/Materials/materials.yaml";
 import manifest from "../package.json" with { type: "json" };
 import { BLOCKS_GUIDE } from "./blocks-guide.ts";
 import {
@@ -262,16 +263,16 @@ const ABOUT_REQUIREMENTS = /\b(requirements?|not_covered|[a-z]+_(body|wall|gap|a
 const MAYBE_ABOUT_REQUIREMENTS =
   /\b(checks?|limits?|materials?|loads?|supports?|mass|safety|stress|deflection|stiffness|walls?|gaps?|overhangs?|powder|single body)\b/i;
 
-const MATERIALS = join(import.meta.dir, "../../../worker/src/Patina.Checks/Materials/materials.yaml");
 type Material = { id?: unknown; name?: string; properties?: Record<string, { value: number; unit: string }> };
-const materials = () => (Bun.YAML.parse(readFileSync(MATERIALS, "utf8")) as { materials?: Material[] }).materials ?? [];
+// Imported, not read from disk, so that the core compiled for the desktop app (#50) carries the list with it.
+const materials = () => ((materialList as { materials?: Material[] } | null)?.materials ?? []) as Material[];
 
 /** The material ids in Patina's material list, so that requirements can't name one that doesn't exist. */
 export function materialIds(): string[] {
   const ids = materials()
     .map((material) => material.id)
     .filter((id) => typeof id === "string");
-  if (ids.length === 0) throw new Error(`${MATERIALS} lists no materials.`);
+  if (ids.length === 0) throw new Error("worker/src/Patina.Checks/Materials/materials.yaml lists no materials.");
   return ids as string[];
 }
 

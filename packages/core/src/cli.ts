@@ -9,6 +9,7 @@ import { versions } from "./index.ts";
 import { isKeysCommand, KEYS_USAGE, runKeys } from "./keys.ts";
 import { MCP_USAGE, serveMcp } from "./mcp.ts";
 import { REVIEW_USAGE, runReview } from "./review.ts";
+import { runServe, SERVE_USAGE } from "./serve.ts";
 import { isVersionCommand, runVersionCommand, VERSION_USAGE } from "./version-commands.ts";
 import { runWatch, WATCH_USAGE } from "./watch.ts";
 
@@ -19,6 +20,8 @@ ${VERSION_USAGE}
 ${REVIEW_USAGE}
 
 ${WATCH_USAGE}
+
+${SERVE_USAGE}
 
 ${CONNECT_USAGE}
 
@@ -52,6 +55,7 @@ export async function run([command, ...rest]: string[]): Promise<number> {
     if (command === "review") return await runReview(rest);
     if (command === "watch") return await runWatch(rest);
     if (command === "mcp") return await serveMcp(rest);
+    if (command === "serve") return await runServe(rest);
     if (command === "--version" && !rest.length) {
       console.log(`patina ${versions.patina} (protocol ${versions.protocol})`);
       return 0;

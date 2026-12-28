@@ -33,6 +33,9 @@ jobs:
         with:
           path: .tools
           key: tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('global.json', 'rust-toolchain.toml', '**/packages.lock.json', '**/Cargo.lock') }}
+      - name: Install WebKitGTK for the desktop app's window
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev
       - run: bun run setup
       - run: bun run check
       - run: bun run test

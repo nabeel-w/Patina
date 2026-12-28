@@ -33,6 +33,12 @@ export function requirementsFrom(text: string, path: string): Requirements | und
   };
 }
 
+/** Where each requirement's limit came from, as the file says, in its order. Empty if it can't be read. */
+export function sourcesOf(text: string): (string | undefined)[] {
+  const parsed = parseRequirements(text, { materials: materialIds() });
+  return parsed.ok ? parsed.value.requirements.map((it) => it.source) : [];
+}
+
 /** What the file says the part needs that no check looks at. Undefined when it doesn't say, or can't be read. */
 export function notCoveredBy(text: string): string[] | undefined {
   const parsed = parseRequirements(text, { materials: materialIds() });

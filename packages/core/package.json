@@ -10,6 +10,7 @@
   "dependencies": {
     "@patina/acp": "workspace:*",
     "@patina/agent": "workspace:*",
+    "@patina/app-protocol": "workspace:*",
     "@patina/bench": "workspace:*",
     "@patina/mcp": "workspace:*",
     "@patina/protocol": "workspace:*",
