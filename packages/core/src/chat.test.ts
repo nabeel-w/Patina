@@ -75,7 +75,7 @@ async function chat(lines: string[], args: string[], replies: Reply[] = [], inte
     write: (text) => {
       shown += text;
     },
-    model: async () => scripted(replies),
+    model: async () => ({ model: scripted(replies) }),
     core: () => fakeCore(),
     interactive,
   };
@@ -141,7 +141,7 @@ describe("patina chat", () => {
       options,
       memorySecrets({ "key:openrouter": JSON.stringify({ apiKey: "sk-or-0123456789" }) }),
     );
-    expect(model.name).toBe("openrouter/a/b");
+    expect(model.model.name).toBe("openrouter/a/b");
   });
 
   test("says where a cloud model's messages go, and what it costs", () => {
@@ -243,7 +243,7 @@ describe("patina chat", () => {
       write: (text) => {
         shown += text;
       },
-      model: async () => ({ name: "another", generate: async () => reply("") }),
+      model: async () => ({ model: { name: "another", generate: async () => reply("") } }),
       core: () => fakeCore(),
       interactive: false,
     });

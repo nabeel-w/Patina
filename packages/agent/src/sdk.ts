@@ -2,6 +2,8 @@
 import { jsonSchema, type LanguageModel, type ModelMessage, streamText, tool } from "ai";
 import type { Message, Model, Reply, ToolSpec, Usage } from "./model.ts";
 
+type ProviderOptions = NonNullable<Parameters<typeof streamText>[0]["providerOptions"]>;
+
 /** What a provider adds to a reply, such as the cost that OpenRouter reports. */
 export type ProviderMetadata = Record<string, Record<string, unknown>>;
 
@@ -63,8 +65,8 @@ export type SdkModelOptions = {
   describeError: (error: unknown) => string;
   /** What one reply cost in US dollars, or undefined when Patina can't tell. */
   costOf?: (usage: Usage, metadata: ProviderMetadata | undefined) => number | undefined;
-  /** Options for the provider, such as asking OpenRouter for the cost. */
-  providerOptions?: Parameters<typeof streamText>[0]["providerOptions"];
+  /** Options for the provider, such as asking OpenRouter for the cost. A function gets the system prompt. */
+  providerOptions?: ProviderOptions | ((system: string) => ProviderOptions);
 };
 
 /** A model through the AI SDK. Each reply is streamed, so that its words can be shown as they arrive. */
@@ -80,7 +82,14 @@ export function sdkModel(options: SdkModelOptions): Model {
           tools: toTools(tools),
           abortSignal: signal,
           maxRetries: 1,
-          ...(options.providerOptions ? { providerOptions: options.providerOptions } : {}),
+          ...(options.providerOptions
+            ? {
+                providerOptions:
+                  typeof options.providerOptions === "function"
+                    ? options.providerOptions(system)
+                    : options.providerOptions,
+              }
+            : {}),
           // Errors come through the stream below. Without this, the SDK also prints them over the screen.
           onError: () => {},
         });
