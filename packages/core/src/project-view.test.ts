@@ -437,3 +437,23 @@ test("a requirement whose limit changed shows as two, so that a result never see
     "requirements.yaml is different in each, so their results answer different questions.",
   );
 });
+
+test("a model that only changed its line endings says so, and its text is shown printable", async () => {
+  await approve(FILE);
+  const versions = new ProjectVersions(folder);
+  await writeFile(at("model", "Part.cs"), "// part\u202e\n");
+  await versions.save({ voxelSizeMm: 0.25 }, build());
+  await writeFile(at("model", "Part.cs"), "// part\u202e\r\n");
+  await versions.save({ voxelSizeMm: 0.25 }, build());
+  await writeFile(at("model", "Part.cs"), "// part\u202e\r\n// more\r\n");
+  await versions.save({ voxelSizeMm: 0.25 }, build());
+  const endings = await compareInApp(folder, 1, 2);
+  if ("problem" in endings) throw new Error(endings.problem);
+  expect(endings.notes).toContain("Only the model's line endings, or its last line break, changed.");
+  const more = await compareInApp(folder, 2, 3);
+  if ("problem" in more) throw new Error(more.problem);
+  expect(more.code.lines).toEqual([
+    { kind: "same", text: "// part�" },
+    { kind: "added", text: "// more" },
+  ]);
+});

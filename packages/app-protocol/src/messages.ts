@@ -89,6 +89,8 @@ export const PartMesh = z.union([
     cellMm: z.number().positive().optional(),
     /** The triangles in the part's own file, before it was simplified. */
     fullTriangles: z.number().int().nonnegative(),
+    /** For the last part, whether a check or a plain build made it, so the window knows if a result's places fit it. */
+    madeBy: z.enum(["build", "check"]).optional(),
     /**
      * Each simulated load's stress on the triangles shown (#57), fetched like the mesh: for each triangle a little-endian
      * 32-bit float in MPa, NaN where it couldn't be read, then for each a byte, 1 where it can't be trusted. Only a picture.
@@ -194,7 +196,7 @@ export const REQUESTS = {
   },
   /** The last part built, or a saved version's, ready to be fetched in pieces. Nothing in it is a result. */
   "part.mesh": {
-    params: z.object({ version: z.number().int().positive().optional(), full: z.boolean().optional() }),
+    params: z.object({ version: z.number().int().positive().optional() }),
     result: PartMesh,
   },
   /** One piece of a mesh that "part.mesh" made ready. Only the latest few are kept. */

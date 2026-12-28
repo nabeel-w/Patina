@@ -17,12 +17,20 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
 const CLOSED: CoreState = { status: "closed" };
 
 /** The last part built, fetched in pieces from the core. */
-async function fetchPart(session: Session, version?: number): Promise<LoadedPart | { problem: string }> {
+async function fetchPart(
+  session: Session,
+  version?: number,
+  stopped: () => boolean = () => false,
+): Promise<LoadedPart | { problem: string }> {
   const mesh = await session.request("part.mesh", version === undefined ? {} : { version });
   if ("problem" in mesh) return mesh;
   const pieces = async (id: string, count: number) => {
     const chunks: string[] = [];
-    for (let index = 0; index < count; index++) chunks.push((await session.request("part.chunk", { id, index })).data);
+    for (let index = 0; index < count; index++) {
+      // A part that is no longer wanted isn't fetched further, so that it can't push out the one that is.
+      if (stopped()) throw new Error("The part is no longer wanted.");
+      chunks.push((await session.request("part.chunk", { id, index })).data);
+    }
     return chunks;
   };
   const positions = decodeChunks(await pieces(mesh.id, mesh.chunks), mesh.triangles);
@@ -39,6 +47,7 @@ async function fetchPart(session: Session, version?: number): Promise<LoadedPart
     cellMm: mesh.cellMm,
     fullTriangles: mesh.fullTriangles,
     stress,
+    ...(mesh.madeBy ? { madeBy: mesh.madeBy } : {}),
   };
 }
 
@@ -140,7 +149,9 @@ export function Workbench() {
       new Map(
         session && compared && "versions" in compared
           ? compared.versions.flatMap((row) =>
-              row.version ? [[row.version, () => fetchPart(session, row.version)] as const] : [],
+              row.version
+                ? [[row.version, (stopped: () => boolean) => fetchPart(session, row.version, stopped)] as const]
+                : [],
             )
           : [],
       ),
@@ -149,7 +160,10 @@ export function Workbench() {
   /** Counts the work that ended, each of which may have built the part again. */
   const [builds, setBuilds] = useState(0);
   const built = useCallback(() => setBuilds((it) => it + 1), []);
-  const loadPart = useMemo(() => session && (() => fetchPart(session)), [session]);
+  const loadPart = useMemo(
+    () => session && ((stopped: () => boolean) => fetchPart(session, undefined, stopped)),
+    [session],
+  );
   const parameters: ParametersApi | undefined = useMemo(
     () =>
       session && {

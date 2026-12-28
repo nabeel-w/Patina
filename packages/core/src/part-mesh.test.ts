@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CHUNK_BYTES, chunksOf, PartMeshError, readPart, readStress, simplify } from "./part-mesh.ts";
+import { CHUNK_BYTES, chunksOf, PartMeshError, readPart, readStress, shownStress, simplify } from "./part-mesh.ts";
 import { boundsOf, type Mesh } from "./stl.ts";
 
 let folder: string;
@@ -95,13 +95,36 @@ test("says what to do when there is no part, and never follows a link", async ()
   await expect(readPart(folder)).rejects.toThrow("No part has been built yet.");
   await expect(readPart(folder, 3)).rejects.toThrow("There is no version 3.");
   await mkdir(join(folder, "versions", "0003"), { recursive: true });
-  await expect(readPart(folder, 3)).rejects.toThrow("Version 3 was saved before");
+  await expect(readPart(folder, 3)).rejects.toThrow("Version 3 has no surface to show.");
   const elsewhere = join(folder, "elsewhere.stl");
   await writeFile(elsewhere, stl(sphere(3, 4, 4)));
   await mkdir(join(folder, ".patina"));
   await symlink(elsewhere, join(folder, ".patina", "last-build.stl")).catch(() => undefined);
   if (await Bun.file(join(folder, ".patina", "last-build.stl")).exists())
     await expect(readPart(folder)).rejects.toThrow("isn't a plain file");
+});
+
+test("never reads a part, or its stress, through a linked folder", async () => {
+  const elsewhere = join(folder, "elsewhere");
+  await mkdir(elsewhere);
+  await writeFile(join(elsewhere, "part.stl"), stl(sphere(3, 4, 4)));
+  await writeFile(join(elsewhere, "stress-1.bin"), stressFile([1, 2], [0, 0]));
+  await writeFile(
+    join(elsewhere, "stress.json"),
+    JSON.stringify([{ load: "a", file: "stress-1.bin", triangles: 2, highestMpa: 2 }]),
+  );
+  await mkdir(join(folder, "versions"));
+  const linked = await symlink(elsewhere, join(folder, "versions", "0001"), "dir").then(
+    () => true,
+    () => false,
+  );
+  // Windows lets only some accounts make links.
+  if (!linked) return;
+  await expect(readPart(folder, 1)).rejects.toThrow("is a link");
+  expect(await readStress(folder, 1, { mesh: { positions: new Float32Array(18), triangles: 2 } }, 2)).toEqual([]);
+
+  await symlink(elsewhere, join(folder, ".patina"), "dir");
+  await expect(readPart(folder)).rejects.toThrow("is a link");
 });
 
 test("a part file that isn't an STL is refused with what to do", async () => {
@@ -144,13 +167,35 @@ test("the last build's stress comes with it, for the triangles shown", async () 
     join(folder, ".patina", "last-build-stress-2.bin"),
     stressFile([1, 2, 3, 4, 5, 6, 7], [0, 0, 0, 0, 0, 0, 0]),
   );
-  // As if simplified to two triangles, from the part's 8th and 2nd.
-  const shown = { mesh: { positions: new Float32Array(18), triangles: 2 }, kept: Int32Array.from([7, 1]) };
+  // Shown as the part is: its own 8 triangles.
+  const shown = { mesh: { positions: new Float32Array(72), triangles: 8 } };
   const [stress, ...others] = await readStress(folder, undefined, shown, 8);
   expect(others).toEqual([]);
   expect(stress?.load).toBe("shelf");
   const bytes = Buffer.concat((stress?.chunks ?? []).map((it) => Buffer.from(it, "base64")));
-  expect([bytes.readFloatLE(0), bytes.readFloatLE(4), bytes[8], bytes[9]]).toEqual([8, 2, 1, 0]);
+  expect([bytes.readFloatLE(4), bytes.readFloatLE(28), bytes[32 + 1], bytes[32 + 7]]).toEqual([2, 8, 0, 1]);
+});
+
+test("a simplified part never loses a peak or a doubtful place, however its triangles were merged", () => {
+  const part = sphere(10, 120, 240);
+  const shown = simplify(part, 2_000);
+  expect(shown.cells).toBeDefined();
+  // A low stress everywhere, but for one triangle with a high stress that can't be trusted, and one that wasn't read.
+  const values = new Array<number>(part.triangles).fill(1);
+  const unsure = new Array<number>(part.triangles).fill(0);
+  const [peak, unread] = [Math.floor(part.triangles / 3), Math.floor((part.triangles * 2) / 3)];
+  values[peak] = 100;
+  unsure[peak] = 1;
+  values[unread] = Number.NaN;
+  const shownStressOf = shownStress(stressFile(values, unsure), part.triangles, shown);
+  expect(Math.max(...shownStressOf.values)).toBe(100);
+  const peakAt = shownStressOf.values.indexOf(100);
+  expect(shownStressOf.unsure[peakAt]).toBe(1);
+  // The unread one shows as unsure too, and doubt never spreads to the whole part.
+  const doubtful = shownStressOf.unsure.reduce((sum, it) => sum + it, 0);
+  expect(doubtful).toBeGreaterThan(1);
+  expect(doubtful).toBeLessThan(shown.mesh.triangles / 20);
+  expect(shownStressOf.values.every((it) => it === 1 || it === 100)).toBe(true);
 });
 
 test("a version's stress is listed in its stress.json, and a broken list shows none", async () => {

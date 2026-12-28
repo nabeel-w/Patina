@@ -361,7 +361,8 @@ export class ProjectVersions {
         await writeFile(join(saving, "params.json"), json(parameters));
         if (requirements) await writeFile(join(saving, "requirements.yaml"), requirements);
         await copyFile(result.vdbPath, join(saving, "part.vdb"));
-        // For showing the version in the desktop app (#52, #57). They are measured from part.vdb, so they can be rebuilt.
+        // For showing the version in the desktop app (#52, #57). They aren't committed to Git, and "patina rebuild"
+        // doesn't make them again, so a copy of the project may come without them. The app then says so.
         await copyFile(result.stlPath, join(saving, "part.stl"));
         const stress = (result.stressFields ?? []).map((it, index) => ({
           load: it.load,

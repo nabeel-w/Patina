@@ -18,14 +18,15 @@ import { formatErrors, RequirementsStore } from "@patina/requirements";
 import type { ReviewStep } from "@patina/tui";
 import { readSliders, workFor } from "./app-work.ts";
 import { runBuild, UsageError } from "./build.ts";
+import { readLastBuild } from "./mcp.ts";
 import { chunksOf, PartMeshError, readPart, readStress, simplify } from "./part-mesh.ts";
 import { compareInApp, readProject, versionDetail, watchProject } from "./project-view.ts";
 import { parseReview, reviewInApp } from "./review.ts";
 import { boundsOf, type Mesh } from "./stl.ts";
 import { approvalOf } from "./versions.ts";
 
-/** How many meshes are kept for the window to fetch: the part, and one more while the next replaces it. */
-const KEPT_MESHES = 2;
+/** Parts kept for the window to fetch: the latest, and room for two versions side by side and one more. */
+const KEPT_MESHES = 4;
 
 /** An empty part has no box, so it is shown as a point at the origin. */
 const finite = (it: [number, number, number]) => it.map((value) => (Number.isFinite(value) ? value : 0)) as typeof it;
@@ -124,7 +125,7 @@ export function handlersFor(project: string, notify: (line: string) => void, bui
       versionDetail(project, number).catch((error) => {
         throw new RequestFailed(messageOf(error));
       }),
-    "part.mesh": async ({ version, full }) => {
+    "part.mesh": async ({ version }) => {
       let mesh: Mesh;
       try {
         mesh = await readPart(project, version);
@@ -132,7 +133,8 @@ export function handlersFor(project: string, notify: (line: string) => void, bui
         if (error instanceof PartMeshError) return { problem: error.message };
         throw error;
       }
-      const shown = full ? { mesh } : simplify(mesh);
+      const shown = simplify(mesh);
+      const madeBy = version === undefined ? (await readLastBuild(project))?.from : undefined;
       const id = String(++meshCount);
       meshes.set(id, chunksOf(shown.mesh));
       const stress = (await readStress(project, version, shown, mesh.triangles)).map((it) => {
@@ -152,6 +154,7 @@ export function handlersFor(project: string, notify: (line: string) => void, bui
         max: finite(max),
         ...(shown.cellMm ? { cellMm: shown.cellMm } : {}),
         fullTriangles: mesh.triangles,
+        ...(madeBy ? { madeBy } : {}),
         stress,
       };
     },

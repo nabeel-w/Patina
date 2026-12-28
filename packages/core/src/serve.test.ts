@@ -324,14 +324,15 @@ test("only the latest meshes are kept", async () => {
   await writeFile(join(folder, ".patina", "last-build.stl"), sphereStl(4, 4));
   const { answers } = await serve(
     HELLO,
-    request(1, "part.mesh"),
-    request(2, "part.mesh"),
-    request(3, "part.mesh"),
-    request(4, "part.chunk", { id: "1", index: 0 }),
-    request(5, "part.chunk", { id: "3", index: 0 }),
+    ...[1, 2, 3, 4, 5].map((id) => request(id, "part.mesh")),
+    request(6, "part.chunk", { id: "1", index: 0 }),
+    request(7, "part.chunk", { id: "2", index: 0 }),
+    request(8, "part.chunk", { id: "5", index: 0 }),
   );
-  expect(answers[4].error).toBeDefined();
-  expect(answers[5].result.data.length).toBeGreaterThan(0);
+  // Four are kept: the oldest of five is gone.
+  expect(answers[6].error).toBeDefined();
+  expect(answers[7].result.data.length).toBeGreaterThan(0);
+  expect(answers[8].result.data.length).toBeGreaterThan(0);
 });
 
 test("shows no sliders before the first build, and stopping work that isn't running does nothing", async () => {

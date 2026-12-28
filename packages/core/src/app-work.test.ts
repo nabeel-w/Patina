@@ -4,9 +4,10 @@ import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Slider } from "@patina/app-protocol";
 import type { BuildResult, Parameter, Stage } from "@patina/protocol";
 import { hashText, RequirementsStore } from "@patina/requirements";
-import { coarseVoxelMm, readSliders, workFor } from "./app-work.ts";
+import { coarseVoxelMm, MOST_SLIDERS, readSliders, workFor } from "./app-work.ts";
 import type { runBuild } from "./build.ts";
 import { PatinaError } from "./worker.ts";
 
@@ -171,4 +172,27 @@ test("saving keeps a version with the slider's values, and says whether it passe
   expect(result).toMatchObject({ ok: true, text: expect.stringContaining("Saved version 1.") });
   expect(existsSync(join(folder, "versions", "0001"))).toBe(true);
   expect(calls.every((it) => it.parameters.Thickness === 7)).toBe(true);
+});
+
+test("a slider's words from the model are made printable and short, and too many are cut to what can be shown", async () => {
+  const many = Array.from({ length: MOST_SLIDERS + 5 }, (_, index) => ({
+    name: `P${index}`,
+    label: index === 0 ? `Plate\u001b[2J\n${"x".repeat(900)}` : `P${index}`,
+    unit: index === 0 ? "m\u202em" : undefined,
+    default: 1,
+    value: 1,
+  }));
+  await mkdir(join(folder, ".patina"));
+  await writeFile(
+    join(folder, ".patina", "last-build.json"),
+    JSON.stringify({ from: "build", voxelSizeMm: 1, sizeMm: [1, 1, 1], parameters: many, modelSha256: "x" }),
+  );
+  const read = await readSliders(folder);
+  if ("problem" in read) throw new Error(read.problem);
+  expect(read.sliders).toHaveLength(MOST_SLIDERS);
+  expect(read.sliders[0]?.label).toHaveLength(500);
+  expect(read.sliders[0]?.label.startsWith("Plate�[2J x")).toBe(true);
+  expect(read.sliders[0]?.unit).toBe("m�m");
+  // What the window is sent fits the message.
+  expect(Slider.array().max(500).safeParse(read.sliders).success).toBe(true);
 });

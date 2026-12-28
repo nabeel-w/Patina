@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { BuildResult } from "@patina/protocol";
 import { describe as describeResult, explain, parseBuild, printable } from "./build.ts";
-import { installationNear, PatinaError, workerEnvironment } from "./worker.ts";
+import { installationFor, PatinaError, workerEnvironment } from "./worker.ts";
 
 test("reads options and fills in defaults", () => {
   const model = import.meta.path;
@@ -118,33 +118,46 @@ test("the worker gets no keys or tokens", () => {
   expect(Object.keys(environment).sort()).toEqual(["DOTNET_ROOT", "TMPDIR"]);
 });
 
-test("the compiled core finds the checkout or packaged folder it is in, looking up from itself", () => {
+test("the compiled core looks for the worker only in fixed places, never up through folders", () => {
   const exe = process.platform === "win32" ? ".exe" : "";
   const folder = mkdtempSync(join(tmpdir(), "patina-installation-"));
+  const touch = (...names: string[]) => {
+    mkdirSync(join(folder, ...names.slice(0, -1)), { recursive: true });
+    writeFileSync(join(folder, ...names), "");
+  };
   try {
-    const deep = join(folder, "apps/desktop/src-tauri/target/debug");
-    mkdirSync(deep, { recursive: true });
-    expect(installationNear(deep, 3)).toBeUndefined();
-
-    // A packaged folder needs its own .NET as well as the worker.
-    mkdirSync(join(folder, "worker"));
-    writeFileSync(join(folder, "worker", `patina-worker${exe}`), "");
-    expect(installationNear(deep)).toBeUndefined();
+    const app = join(folder, "app", "bin");
+    const program = join(app, `patina-core${exe}`);
+    // A worker left in a folder above the program is never used.
+    touch("worker", `patina-worker${exe}`);
+    touch(`patina-sandbox${exe}`);
     mkdirSync(join(folder, "dotnet"));
-    expect(installationNear(deep)?.program).toBe(join(folder, "worker", `patina-worker${exe}`));
+    touch("worker/src/Patina.Worker/bin/Release/net10.0", `patina-worker${exe}`);
+    expect(installationFor(program)).toBeUndefined();
 
-    // A checkout, with the built worker in it, is found first.
-    const built = join(folder, "worker/src/Patina.Worker/bin/Release/net10.0");
-    mkdirSync(built, { recursive: true });
-    writeFileSync(join(built, `patina-worker${exe}`), "");
-    expect(installationNear(deep)).toEqual({
-      program: join(built, `patina-worker${exe}`),
+    // A package beside the program needs the worker, .NET and the sandbox launcher.
+    touch("app", "bin", "worker", `patina-worker${exe}`);
+    mkdirSync(join(app, "dotnet"));
+    expect(installationFor(program)).toBeUndefined();
+    touch("app", "bin", `patina-sandbox${exe}`);
+    expect(installationFor(program)?.program).toBe(join(app, "worker", `patina-worker${exe}`));
+
+    // So does one in the app's Resources, as on macOS.
+    const mac = join(folder, "Patina.app", "Contents");
+    touch("Patina.app", "Contents", "Resources", "worker", `patina-worker${exe}`);
+    touch("Patina.app", "Contents", "Resources", `patina-sandbox${exe}`);
+    mkdirSync(join(mac, "Resources", "dotnet"));
+    expect(installationFor(join(mac, "MacOS", "patina-core"))?.sandbox).toBe(
+      join(mac, "MacOS", "..", "Resources", `patina-sandbox${exe}`),
+    );
+
+    // A development build uses the checkout it was compiled from.
+    expect(installationFor(program, folder)).toEqual({
+      program: join(folder, "worker/src/Patina.Worker/bin/Release/net10.0", `patina-worker${exe}`),
       sandbox: join(folder, "sandbox/target/release", `patina-sandbox${exe}`),
       dotnet: join(folder, ".tools/dotnet"),
       repair: 'Run "bun run setup", then "bun run build".',
     });
-    // Too far up to look.
-    expect(installationNear(deep, 2)).toBeUndefined();
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }

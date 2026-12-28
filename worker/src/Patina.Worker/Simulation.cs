@@ -43,6 +43,10 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
     private IReadOnlyList<SurfacePatch>? _surface;
     private (string? Why, bool IsKnown) _tooFine;
     private readonly Dictionary<string, StressField> _fields = new(StringComparer.Ordinal);
+    private readonly Stopwatch _started = Stopwatch.StartNew();
+
+    // Of the time limit. After this much, the stress isn't read for showing, so that the checks keep the time left.
+    private const double PictureTimeShare = 0.6;
 
     /// <summary>
     /// The stress on every triangle of the surface, for each load that was solved, for an interface to colour. Missing for a
@@ -134,6 +138,8 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
     /// <summary>Reads the stress on the whole surface for showing. A failure here leaves only the picture out.</summary>
     private void Keep(Requirements requirements, string loadName, StressReader fine, StressReader? coarse)
     {
+        if (limits is not null && limits.Time > TimeSpan.Zero && _started.Elapsed > limits.Time * PictureTimeShare)
+            return;
         try
         {
             var sharp = Sharp(requirements);

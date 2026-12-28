@@ -28,6 +28,8 @@ export type LoadedPart = {
   cellMm?: number;
   fullTriangles: number;
   stress: Stress[];
+  /** For the last part, whether a check or a plain build made it. */
+  madeBy?: "build" | "check";
 };
 
 /** A stress range that stays put while the person compares versions, or no range to fit each part's own (#57). */
@@ -61,7 +63,8 @@ export function Viewer({
   locked,
   title = "Part",
 }: {
-  load: () => Promise<LoadedPart | { problem: string }>;
+  /** Fetches the part. `stopped` says when it is no longer wanted, so that it can stop fetching. */
+  load: (stopped: () => boolean) => Promise<LoadedPart | { problem: string }>;
   focus?: Place;
   clearFocus?: () => void;
   locked?: LockedRange;
@@ -90,7 +93,7 @@ export function Viewer({
     setProblem(undefined);
     void (async () => {
       try {
-        const loaded = await load();
+        const loaded = await load(() => !current);
         if (!current) return;
         if ("problem" in loaded) {
           setProblem(loaded.problem);
@@ -239,6 +242,9 @@ export function Viewer({
                 <span>
                   Showing {focus.label}, marked with a red ring, about {focus.radiusMm.toFixed(1)} mm across from its
                   middle.
+                  {part.madeBy === "build"
+                    ? " The place is from the latest check, but this part was built since, maybe with other values, so the ring may not sit on the same spot."
+                    : ""}
                 </span>
                 {clearFocus ? (
                   <Button variant="ghost" onClick={clearFocus}>
@@ -291,6 +297,9 @@ export function Viewer({
                       <span>{range[1].toFixed(0)} MPa</span>
                     </div>
                     <p>
+                      {part.cellMm
+                        ? "Each triangle shows the highest stress of the part's own triangles that it stands for. "
+                        : ""}
                       Von Mises stress on the surface, from the simulation, dark to light. Grey marks where it could be
                       the highest but can&apos;t be trusted, or couldn&apos;t be read. It shows where the part works
                       hardest, not whether it passes.

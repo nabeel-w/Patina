@@ -5,10 +5,13 @@
 import { notificationLine, type Slider, type WorkKind } from "@patina/app-protocol";
 import { readParameters } from "@patina/mcp";
 import type { Stage } from "@patina/protocol";
-import { runBuild } from "./build.ts";
+import { printable, runBuild } from "./build.ts";
 import { projectCore, readLastBuild } from "./mcp.ts";
 import { summarise } from "./requirements.ts";
 import { ProjectVersions } from "./versions.ts";
+
+/** The most sliders shown. A model with more is unusual, and the rest keep the values in params.json. */
+export const MOST_SLIDERS = 500;
 
 /** The voxel size that checks and saves start from, as "patina check" and "patina save" do. */
 export const CHECK_VOXEL_MM = 0.5;
@@ -28,10 +31,13 @@ export async function readSliders(
   const record = await readLastBuild(project);
   if (!record) return { problem: "Build the part once, and its parameters will show here as sliders." };
   const saved = await readParameters(project).catch(() => ({}) as Record<string, number>);
-  const sliders = record.parameters.map(({ name, label, unit, min, max, value, default: fallback }) => ({
+  // Words from the model, which may say anything, so they are made printable and kept to what a slider can show.
+  const words = (text: string, most: number) => printable(text).replace(/\s+/g, " ").trim().slice(0, most);
+  const usable = record.parameters.filter((it) => it.name.length <= 200).slice(0, MOST_SLIDERS);
+  const sliders = usable.map(({ name, label, unit, min, max, value, default: fallback }) => ({
     name,
-    label: label ?? name,
-    ...(unit === undefined ? {} : { unit }),
+    label: words(label ?? name, 500) || name,
+    ...(unit === undefined ? {} : { unit: words(unit, 50) }),
     ...(min === undefined ? {} : { min }),
     ...(max === undefined ? {} : { max }),
     default: fallback,
@@ -48,6 +54,7 @@ export function workFor(project: string, notify: (line: string) => void, build: 
   const core = projectCore(project, build);
   let count = 0;
   let running: { id: number; controller: AbortController } | undefined;
+  let tail = Promise.resolve();
 
   const run = async (
     kind: WorkKind,
@@ -100,14 +107,19 @@ export function workFor(project: string, notify: (line: string) => void, build: 
         if (!controller.signal.aborted)
           notify(notificationLine("work.stage", { id, kind, text: `${STAGES[it]}, with ${voxelSizeMm} mm voxels…` }));
       };
-      void (async () => {
+      // One piece of work at a time: this starts only once the work it stopped has ended, so that two builds never
+      // keep their parts in the project at the same time.
+      const before = tail;
+      tail = (async () => {
+        await before;
         let done: { ok: true; text: string } | { ok: false; problem: string };
         try {
           done = await run(kind, parameters, note, controller.signal, stage);
         } catch (error) {
           done = { ok: false, problem: error instanceof Error ? error.message : String(error) };
         }
-        if (controller.signal.aborted) done = { ok: false, problem: String(controller.signal.reason) };
+        // Work that finished is reported as it is, even when it was stopped as it ended: a version that was saved was.
+        if (!done.ok && controller.signal.aborted) done = { ok: false, problem: String(controller.signal.reason) };
         if (running?.id === id) running = undefined;
         notify(notificationLine("work.done", { id, kind, ...done }));
       })();

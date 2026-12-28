@@ -181,6 +181,8 @@ export async function versionDetail(folder: string, number: number): Promise<Ver
 
 /** Most lines of a model's changes that the window is sent. Beyond that, it is only said to have changed. */
 const MOST_DIFF_LINES = 5_000;
+/** About as many bytes of them, so that the comparison fits in one message, under 4 MB. */
+const MOST_DIFF_BYTES = 1_500_000;
 
 /** Two saved versions side by side, for the desktop app (#56). */
 export async function compareInApp(folder: string, from: number, to: number): Promise<VersionComparison> {
@@ -209,9 +211,16 @@ export async function compareInApp(folder: string, from: number, to: number): Pr
     }
   const names = [...new Set([...Object.keys(a.parameters), ...Object.keys(b.parameters)])];
   const changed = !comparison.modelChanged ? undefined : diffLines(a.model.toString("utf8"), b.model.toString("utf8"));
-  const lines = changed?.map((line) =>
-    line.kind === "skipped" ? line : { ...line, text: line.text.slice(0, 10_000) },
-  );
+  // The model's text is shown as text, with control characters made visible, and kept to what one message can hold.
+  let bytes = 0;
+  const lines = changed
+    ?.map((line) => (line.kind === "skipped" ? line : { ...line, text: printable(line.text.slice(0, 2_000)) }))
+    .filter((line) => {
+      bytes += line.kind === "skipped" ? 20 : line.text.length * 3 + 30;
+      return bytes <= MOST_DIFF_BYTES;
+    });
+  const cut = Boolean(changed && lines && lines.length < Math.min(changed.length, MOST_DIFF_LINES));
+  const onlyEndings = Boolean(lines?.every((line) => line.kind === "same" || line.kind === "skipped"));
   const [sizeFrom, sizeTo] = [comparison.sizeMm.from, comparison.sizeMm.to].map((it) =>
     it.map((mm) => mm.toFixed(1)).join(" × "),
   );
@@ -225,9 +234,11 @@ export async function compareInApp(folder: string, from: number, to: number): Pr
       ? [
           'The model changed, but it is too large to compare line by line here. "patina compare" says what else changed.',
         ]
-      : comparison.modelChanged && lines && lines.length > MOST_DIFF_LINES
-        ? [`The model changed in more lines than are shown here. The first ${MOST_DIFF_LINES} are.`]
-        : []),
+      : comparison.modelChanged && onlyEndings
+        ? ["Only the model's line endings, or its last line break, changed."]
+        : comparison.modelChanged && lines && (cut || lines.length > MOST_DIFF_LINES)
+          ? ["The model changed in more lines than are shown here. Only the first are."]
+          : []),
     ...comparison.notComparable.map((it) => `Not comparable: ${oneLine(it)}`),
   ];
   return {
