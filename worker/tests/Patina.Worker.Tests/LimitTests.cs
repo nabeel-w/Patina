@@ -13,6 +13,7 @@ public class LimitTests
     public async Task An_endless_loop_is_stopped_and_the_next_build_works()
     {
         await using var worker = await WorkerProcess.Start();
+        await AssertWorks(worker); // The first compile is slow. On a busy computer it used up the 3 s before the model started.
         worker.Limits = worker.Limits with { TimeSeconds = 3 };
 
         var error = await worker.FailToBuild(Models.WithBuild("Console.WriteLine(\"step 1\"); while (true) { }"));
