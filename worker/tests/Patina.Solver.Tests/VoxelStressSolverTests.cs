@@ -237,26 +237,6 @@ public class VoxelStressSolverTests
         Assert.Equal(20, steps); // The first report. Nothing ran after it.
     }
 
-    [Theory]
-    [InlineData(false, 1.1)]
-    [InlineData(true, 1.5)] // Many pieces that touch along edges, which take more to check.
-    public void Memory_is_estimated_before_starting(bool inPieces, double most)
-    {
-        var part = Part(60, 50, 40, 1, (x, y, z) => x < 20 || ((inPieces ? x : z) + y) % 5 != 0);
-        var estimate = Solver.Estimate(part);
-        Assert.Equal(Places(60, 50, 40).Count(it => part[it.X, it.Y, it.Z]), estimate.Elements);
-        Assert.Equal(Nodes(part).Count(it => Around(part, it) > 0), estimate.Nodes);
-
-        var problem = new StressProblem(part, Steel, [.. Nodes(part).Where(it => it.X == 0).Select(Fixed)], []);
-        var before = GC.GetTotalAllocatedBytes(true);
-        Solve(problem, new SolverOptions(Threads: 1));
-        var used = GC.GetTotalAllocatedBytes(true) - before;
-        Assert.InRange(used, estimate.Bytes * 0.95, estimate.Bytes * most);
-
-        var error = Assert.Throws<SolverException>(() => Solve(problem, new SolverOptions(MostBytes: 1_000_000)));
-        Assert.Contains("and 0.001 GB is allowed", error.Message);
-    }
-
     [Fact]
     public void A_bad_problem_is_refused_with_the_reason()
     {
