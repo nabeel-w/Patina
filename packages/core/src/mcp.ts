@@ -234,6 +234,7 @@ export function projectCore(
           notes,
           stopped,
           outcomes: result.checks.map((it) => it.outcome),
+          notCovered: result.notCovered,
           log: result.log,
         };
       } catch (error) {

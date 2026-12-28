@@ -110,11 +110,11 @@ test("without requirements, nothing is checked and nothing says that it passed",
 });
 
 test("checks the current model with its parameters and requirements, and keeps nothing", async () => {
-  await write("requirements.yaml", massLimit(1));
+  await write("requirements.yaml", `${massLimit(1)}not_covered: [Two screw holes]\n`);
   await write("params.json", '{ "Plate": 6 }');
   let asked: Parameters<RunBuild>[0] | undefined;
 
-  const { checks } = await project.check({ voxelSizeMm: 0.25, parameters: { Wall: 2 } }, (params) => {
+  const { checks, notCovered } = await project.check({ voxelSizeMm: 0.25, parameters: { Wall: 2 } }, (params) => {
     asked = params;
     return build(params);
   });
@@ -125,6 +125,7 @@ test("checks the current model with its parameters and requirements, and keeps n
     requirements: { material: "pla-fdm", list: [{ check: "mass", max: [1] }] },
   });
   expect(checks.map((it) => it.outcome)).toEqual(["pass"]);
+  expect(notCovered).toEqual(["Two screw holes"]);
   expect(readdirSync(folder).sort()).toEqual(["model", "params.json", "requirements.yaml"]);
 });
 

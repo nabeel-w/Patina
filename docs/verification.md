@@ -24,6 +24,8 @@ Simulated checks run at two voxel sizes. If the results differ by more than 10%,
 - **`patina save` keeps each result** in the version's `results.json`, with its values, method and voxel size, and [whether the version passed](#passing-a-version).
 - **The time and memory limits cover the checks too.** If the build runs out of either, there are no results.
 
+**A pass covers only what was checked.** No check notices whether a part still has its screw holes. So `requirements.yaml` can list such needs under `not_covered`. Every check repeats that list and asks you to look for yourself. It never changes a result. A check for holes is proposed in [#145](https://github.com/nabeel-w/Patina/issues/145).
+
 #### When the voxels are too large
 
 **Built.** A wall can be too close to its limit to measure with 0.5 mm voxels, or too thin for them to show. The check then says which voxel size to try next, and `patina check`, `patina save` and the agent's `check` tool build the whole part again with it.

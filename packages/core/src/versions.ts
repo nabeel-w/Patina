@@ -18,7 +18,7 @@ import { RequirementsStore } from "@patina/requirements";
 import { z } from "zod";
 import { readLimits } from "./project.ts";
 import { buildUntilSure, type Refine, Untrusted } from "./refine.ts";
-import { answersAll, requirementsFrom, verdictOf } from "./requirements.ts";
+import { answersAll, notCoveredBy, requirementsFrom, verdictOf } from "./requirements.ts";
 import { PatinaError } from "./worker.ts";
 
 /** Runs one build. Passed in, so that this file doesn't depend on how a build is started or shown. */
@@ -249,7 +249,9 @@ export class ProjectVersions {
       keep?: (result: BuildResult, model: Buffer) => Promise<void>;
     },
     build: RunBuild,
-  ): Promise<Omit<BuildResult, "stlPath" | "vdbPath"> & { requirementsSha256: string }> {
+  ): Promise<
+    Omit<BuildResult, "stlPath" | "vdbPath"> & { notCovered: string[] | undefined; requirementsSha256: string }
+  > {
     await this.#refuseLinks();
     const model = await this.currentModel();
     const chosen = { ...(await this.currentParameters()), ...options.parameters };
@@ -268,7 +270,11 @@ export class ProjectVersions {
       async ({ result }) => {
         await options.keep?.(result, model.text);
         const { stlPath: _, vdbPath: __, ...rest } = result;
-        return { ...rest, requirementsSha256: sha256(requirements.text) };
+        return {
+          ...rest,
+          notCovered: notCoveredBy(requirements.text.toString("utf8")),
+          requirementsSha256: sha256(requirements.text),
+        };
       },
       requirements.toCheck,
       { say: options.refine, signal: options.signal },

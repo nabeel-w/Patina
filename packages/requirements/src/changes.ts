@@ -17,7 +17,7 @@ import {
 
 export interface Change {
   kind: "added" | "removed" | "changed";
-  section: "material" | "loads" | "supports" | "requirements";
+  section: "material" | "loads" | "supports" | "requirements" | "not_covered";
   /** The load, support or requirement affected, in words. */
   item: string;
   /** One line a person can read before approving. */
@@ -358,6 +358,29 @@ export function diffRequirements(before: Requirements, after: Requirements): Cha
       description: `Requirement added: ${label(current)}${describeLimits(current)}`,
       direction: "stricter",
     });
+  }
+
+  const listed = new Set(before.notCovered);
+  const listedNow = new Set(after.notCovered);
+  for (const need of listed) {
+    if (listedNow.has(need)) continue;
+    // A check may cover it now, or it may just have been forgotten.
+    const description = `No longer listed as a need that no check covers: ${need}`;
+    changes.push({ kind: "removed", section: "not_covered", item: need, description, direction: "unclear" });
+  }
+  for (const need of listedNow) {
+    if (listed.has(need)) continue;
+    const description = `Listed as a need that no check covers: ${need}`;
+    changes.push({ kind: "added", section: "not_covered", item: need, description });
+  }
+  // An empty list is a claim that the user should see. A file without the list claims nothing.
+  const claimsNothing = (it: Requirements) => it.notCovered?.length === 0;
+  if (claimsNothing(after) && !claimsNothing(before)) {
+    const description = "Says that the checks cover everything the part needs";
+    changes.push({ kind: "added", section: "not_covered", item: "nothing", description, direction: "unclear" });
+  } else if (claimsNothing(before) && after.notCovered === undefined) {
+    const description = "No longer says whether the checks cover everything the part needs";
+    changes.push({ kind: "removed", section: "not_covered", item: "nothing", description, direction: "unclear" });
   }
   return changes;
 }

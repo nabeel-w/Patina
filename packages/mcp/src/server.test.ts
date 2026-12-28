@@ -22,7 +22,7 @@ import {
 import { BUILT_CHECKS, REQUIREMENTS_EXAMPLE } from "./requirements-guide.ts";
 
 const MODEL = "public class Bracket : IDesign\n{\n    float Thickness = 4;\n}\n";
-const approved = "requirements:\n  - { check: mass, max: 120, unit: g }\n";
+const approved = "not_covered: [One 4 mm hole]\nrequirements:\n  - { check: mass, max: 120, unit: g }\n";
 const looser = approved.replace("120", "150");
 
 const AXIAL = {
@@ -42,6 +42,7 @@ const CHECKED: Checked = {
   summary: "0 of 1 requirements passed: 1 failed.",
   notes: [],
   outcomes: ["fail"],
+  notCovered: [],
   log: "",
 };
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
@@ -378,6 +379,22 @@ describe("propose_requirements", () => {
     } finally {
       await rm(outside, { recursive: true, force: true });
     }
+  });
+
+  test("refuses a file that doesn't say what no check covers, and takes an empty list", async () => {
+    const silent = "requirements:\n  - { check: mass, max: 150, unit: g }\n";
+    const { text, isError } = await call("propose_requirements", { text: silent, reason: "More" });
+    expect(isError).toBe(true);
+    expect(text).toContain('add "not_covered:"');
+    expect(existsSync(join(project, ".patina", "proposals"))).toBe(false);
+
+    const blank = await call("propose_requirements", { text: `${silent}not_covered:\n`, reason: "More" });
+    expect(blank.isError).toBe(true);
+    expect(blank.text).toContain('"not_covered" is blank');
+
+    const nothing = await call("propose_requirements", { text: `${silent}not_covered: []\n`, reason: "More" });
+    expect(nothing.isError).toBe(false);
+    expect(nothing.text).toContain("Says that the checks cover everything the part needs");
   });
 
   test("points to the format when the file has mistakes", async () => {
@@ -1035,6 +1052,17 @@ describe("check", () => {
   test("suggests saving at the voxel size that passed", async () => {
     core.checkResult = async () => ({ ...CHECKED, voxelSizeMm: 0.125, outcomes: ["pass"] });
     expect((await call("check")).text).toContain("patina save --voxel 0.125");
+  });
+
+  test("repeats what no check covers, also when everything passed", async () => {
+    core.checkResult = async () => ({ ...CHECKED, outcomes: ["pass"], notCovered: ["Four 4 mm screw holes"] });
+    const { text } = await call("check");
+    expect(text).toContain("No check covers these, whatever the results above say.");
+    expect(text).toContain("- Four 4 mm screw holes");
+    core.checkResult = async () => CHECKED;
+    expect((await call("check")).text).not.toContain("o check covers");
+    core.checkResult = async () => ({ ...CHECKED, outcomes: ["pass"], notCovered: undefined });
+    expect((await call("check")).text).toContain("don't say what no check covers, such as screw holes");
   });
 
   test("tells the agent to propose requirements, not edit them, when there are none to check", async () => {

@@ -12,8 +12,8 @@ import { projectCore } from "./mcp.ts";
 import { ProjectVersions, type RunBuild } from "./versions.ts";
 
 const MODEL = "// a part\n";
-const strict = "material: pla-fdm\nrequirements:\n  - { check: mass, max: 100, unit: g }\n";
-const loose = "material: pla-fdm\nrequirements:\n  - { check: mass, max: 1000, unit: g }\n";
+const strict = "not_covered: []\nmaterial: pla-fdm\nrequirements:\n  - { check: mass, max: 100, unit: g }\n";
+const loose = "not_covered: []\nmaterial: pla-fdm\nrequirements:\n  - { check: mass, max: 1000, unit: g }\n";
 
 let folder: string;
 let agent: Client;

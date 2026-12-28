@@ -432,3 +432,29 @@ describe("review follow-ups", () => {
     ).toBeCloseTo(0.8, 12);
   });
 });
+
+describe("what no check covers", () => {
+  const list = "requirements:\n  - { check: single_body }\n";
+  const needs = (text: string) => {
+    const result = parseRequirements(`${list}${text}`);
+    return result.ok ? result.value.notCovered : result.errors.map((it) => `${it.line}: ${it.problem}`);
+  };
+
+  test("is kept in order and once, and an empty list differs from none", () => {
+    expect(needs("not_covered:\n  - Two holes\n  - Flat back\n  - Two holes\n")).toEqual(["Two holes", "Flat back"]);
+    expect(needs("not_covered: []\n")).toEqual([]);
+    expect(needs("")).toBeUndefined();
+  });
+
+  test("must be a list of short texts", () => {
+    expect(needs("not_covered: Two holes\n")).toEqual(['3: "not_covered" must be a list of needs.']);
+    expect(needs("not_covered:\n  - { holes: 2 }\n")).toEqual(["4: Each need must be one line of text."]);
+    expect(needs("not_covered:\n")).toEqual(['3: "not_covered" is blank.']);
+    expect(needs("not_covered:\n  - Flat back\n  -\n")).toEqual([expect.stringContaining("This need is blank.")]);
+    // YAML reads an unquoted colon as a key, so the advice must work when followed.
+    const colon = parseRequirements(`${list}not_covered:\n  - Screw holes: two M4\n`);
+    expect(!colon.ok && colon.errors[0]?.fix).toContain("in quotes");
+    expect(needs('not_covered:\n  - "Screw holes: two M4"\n')).toEqual(["Screw holes: two M4"]);
+    expect(needs('not_covered: ["a\\nWhat changes:"]\n')?.[0]).toContain("line breaks");
+  });
+});

@@ -16,7 +16,7 @@ import {
   SKILL_FILE,
   skillText,
 } from "./connect.ts";
-import { requirementsFrom } from "./requirements.ts";
+import { notCoveredBy, requirementsFrom } from "./requirements.ts";
 
 let folder: string;
 const at = (...names: string[]) => join(folder, ...names);
@@ -107,6 +107,7 @@ test("the instructions show requirements that Patina accepts, and name every che
   const example = /```yaml\n([\s\S]*?)```/.exec(skillText())?.[1] ?? "";
 
   expect(requirementsFrom(example, "example")?.list.length).toBe(6);
+  expect(notCoveredBy(example)).toHaveLength(1); // Without it, the tool refuses the file.
   for (const name of Object.keys(checks)) expect(skillText()).toContain(`\`${name}\``);
 });
 

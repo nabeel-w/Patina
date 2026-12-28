@@ -77,6 +77,11 @@ export interface Requirements {
   loads: Load[];
   supports: Support[];
   requirements: Requirement[];
+  /**
+   * What the part needs that no check looks at, such as screw holes. It never affects a result. Undefined when the file
+   * doesn't say, which is different from an empty list.
+   */
+  notCovered?: string[];
 }
 
 export interface ParseOptions {
@@ -88,7 +93,7 @@ export interface ParseOptions {
 
 export type ParseResult = { ok: true; value: Requirements } | { ok: false; errors: RequirementsError[] };
 
-const topLevelKeys = ["material", "loads", "supports", "requirements"];
+const topLevelKeys = ["material", "loads", "supports", "requirements", "not_covered"];
 const loadKeys = ["name", "region", "force", "pressure", "unit", "source"];
 const supportKeys = ["region", "fixed", "source"];
 const requirementKeys = ["check", "min", "max", "unit", "load", "region", "source"];
@@ -368,7 +373,36 @@ export function parseRequirements(text: string, options: ParseOptions = {}): Par
     result.requirements = readRequirements(reader, top.get("requirements"), root, result.loads, declaredLoads, regions);
   }
 
+  if (top.has("not_covered")) {
+    result.notCovered = readNotCovered(reader, top.get("not_covered"), root);
+  }
+
   return reader.errors.length > 0 ? { ok: false, errors: sorted(reader.errors) } : { ok: true, value: result };
+}
+
+/** Each need once, in order. Says "[]" outright when there are none, so that a blank key can't pass for an answer. */
+function readNotCovered(reader: Reader, node: Node | null | undefined, root: Node): string[] {
+  const path = "not_covered";
+  if (node == null || (isScalar(node) && node.value === null)) {
+    const fix =
+      'List what no check covers, one per line starting with "- ", or write "not_covered: []" if there is nothing.';
+    reader.error(node, root, path, '"not_covered" is blank.', fix);
+    return [];
+  }
+  const needs = new Set<string>();
+  reader.list(node, root, path, "need")?.forEach((item, index) => {
+    const at = `${path}[${index}]`;
+    if (isScalar(item) && typeof item.value === "string" && item.value.trim() !== "") {
+      const need = reader.text(item, root, at, "need");
+      if (need !== undefined) needs.add(need);
+    } else if (item == null || (isScalar(item) && (item.value === null || item.value === ""))) {
+      reader.error(item, node, at, "This need is blank.", 'Write it after the "- ", or remove the line.');
+    } else {
+      const fix = 'Put it in quotes, such as - "Screw holes: two, 4.5 mm". Text with a colon needs them.';
+      reader.error(item, node, at, "Each need must be one line of text.", fix);
+    }
+  });
+  return [...needs];
 }
 
 function readLoads(
