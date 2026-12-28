@@ -184,7 +184,7 @@ Claude Code keeps one connection for a whole Git repository. If a repository hol
 
 ### Connecting other agents
 
-**Built**, as a terminal command, and tried on Windows with OpenCode and Codex. The desktop app and the terminal app will use the same code, in [packages/acp](../packages/acp/README.md).
+**Built**, as a terminal command. On macOS, Codex and GitHub Copilot CLI have each taken a bracket from a request to a checked part. OpenCode has been tried with a real model only on Windows, and Gemini CLI only up to its sign-in. The desktop app and the terminal app will use the same code, in [packages/acp](../packages/acp/README.md).
 
 ```sh
 bun run patina agent --project /path/to/project          # which agents are installed
@@ -195,7 +195,8 @@ Patina starts an agent you have installed, over the [Agent Client Protocol](http
 
 - **Patina's tools are passed when the session starts,** as its MCP server. Patina offers the agent no file system or terminal of its own.
 - **Each agent handles its own login.** Patina never signs in for it. If the agent asks for a sign-in, Patina names the agent's own command for it and stops.
-- **You answer every permission request.** Patina shows what the agent wants to do and its choices, and anything but one of them refuses. If the agent gives no details, Patina says so. The agent's own settings decide when it asks: in the trial below, Codex used Patina's tools without asking.
+- **You answer every permission request.** Patina shows what the agent wants to do and its choices, and anything but one of them refuses. If the agent gives no details, Patina says so. The agent's own settings decide when it asks: in the trials below, Codex used Patina's tools without asking.
+- **Codex can change your project without asking.** With its default settings on macOS, it ran a shell command that wrote to the project folder, and Patina had no question to show ([#188](https://github.com/nabeel-w/Patina/issues/188)). Set Codex to read-only first if you don't want that.
 - **The agent's own shell and file tools run outside Patina's sandbox,** under that agent's permissions, as with Claude Code. Patina says so before the conversation starts.
 
 Tried by hand on Windows 11 x64 in December 2026, on a copy of the example bracket:
@@ -211,7 +212,27 @@ Tried by hand on Windows 11 x64 in December 2026, on a copy of the example brack
 
 The stops were sent by a script, not with Ctrl-C in a terminal.
 
-Not tested yet: a design from a request to a checked part with either agent, which needs macOS, and Gemini CLI and Copilot CLI at all. The sign-in commands that Patina names come from each agent's documentation, and have not been checked against the programs themselves.
+Tried on macOS on Apple Silicon in December 2026, on copies of the example bracket. A script did the typing in a real terminal session, but the maintainer read and approved the requirements with `patina review`:
+
+| | Codex 0.180.0, with `codex-acp` 2.18.0 | GitHub Copilot CLI 1.0.129 | OpenCode 1.19.6 and 2.6.7 | Gemini CLI 0.74.1 |
+| --- | --- | --- | --- | --- |
+| Account | ChatGPT plan, default settings | GitHub account | None, with a pretend model | None |
+| Proposes requirements from a plain request | ✓ Works | ✓ Works | – Not tried | – Not tried |
+| Designs, builds and checks the part after approval | ✓ Works, in about 85 seconds | ✓ Works, in about 4 minutes | – Not tried | – Not tried |
+| Its own shell command | ✕ Ran without asking | ✓ Asked, and didn't run when refused | ✓ Asked, as it was set to | – Not tried |
+| Ctrl-C during an answer | ✓ Stops the turn | ✓ Stops the turn | ✓ Stops the turn | – Not tried |
+| Ctrl-C while a question is open | – It asked nothing | ✓ Stops the turn | ✓ Stops the turn | – Not tried |
+| Not signed in | ✓ Patina names the command | ✓ Patina names the command | Needs no sign-in to start | ✓ Patina names the command |
+| Left running after the conversation | ✓ Nothing | ✓ Nothing | ✓ Nothing | ✓ Nothing |
+
+- **What the two brackets passed:** mass, size, single body, minimum wall, through holes and overhang, at 0.0625 mm voxels. Patina checked both again afterwards, with the same results. The safety factor was not confirmed for either, so neither meets every requirement.
+- **A second Ctrl-C** ended the conversation while OpenCode 1.19.6 was running a command, and closing the terminal window left nothing behind. No agent refused to stop, so that case is covered only by a test with a stand-in.
+- **After `kill`,** OpenCode was once left running, which couldn't be repeated ([#189](https://github.com/nabeel-w/Patina/issues/189)).
+- **OpenCode 2** reaches Patina's tools through its own `execute` tool. It connected to all ten, but no model has used them that way yet.
+- **Copilot** also uses a GitHub CLI login if there is one, without `/login`. If your plan or organisation doesn't allow Copilot CLI, Patina shows only "not authorized to use this Copilot feature".
+- **The sign-in commands** that Patina names exist in each program. Nobody signed in with them during the trial.
+
+Not tested yet: a design with OpenCode or Gemini CLI on macOS.
 
 ### Patina's own agent
 
