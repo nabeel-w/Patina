@@ -61,7 +61,8 @@ Patina closes that loop. You state what the part must do, the agent writes a Pic
 | Connecting your own Claude Code | **Built**, as [`patina connect claude`](docs/agent.md#connecting-your-own-claude-code). It never sees your login |
 | Connecting Gemini CLI, Copilot CLI, OpenCode or Codex over ACP | **Built**, as [`patina agent`](docs/agent.md#connecting-other-agents) in the terminal. [Tried on Windows with OpenCode and Codex](docs/agent.md#connecting-other-agents), where Patina can't build a part yet. Gemini CLI and Copilot CLI haven't been tried |
 | Patina's own agent, with a local model or your own API key | **Built**, as [`patina chat`](docs/agent.md#patinas-own-agent) in the terminal, with Ollama, Anthropic, OpenAI, Amazon Bedrock, OpenRouter or Vercel AI Gateway. It [fills the screen](apps/tui/README.md) at a terminal. Keys stay in the system keychain, and each reply shows tokens and an estimated cost, with a limit. Code decides when it stops, and conversations can be resumed. [Tried on Windows with a small local model](docs/agent.md#patinas-own-agent), which can't build the parts it writes there. API keys are tested only with stand-in providers |
-| The other checks, and ChatGPT plans for the built-in agent | Planned, [M1](docs/roadmap.md#m1-design-loop) |
+| ChatGPT plans for the built-in agent | **Built**, as [`patina chatgpt sign-in`](docs/agent.md#chatgpt), following OpenAI's flow for open-source apps. Tested only against a stand-in, and OpenAI may limit it to selected partners |
+| The other checks | Planned, [M1](docs/roadmap.md#m1-design-loop) |
 | FEA, and refining designs from its results | Proposed, [M2](docs/roadmap.md#m2-simulation) |
 | Desktop app | Planned, [M3](docs/roadmap.md#m3-desktop-app) |
 
