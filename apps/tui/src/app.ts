@@ -15,7 +15,7 @@ import {
   TextareaRenderable,
   TextRenderable,
 } from "@opentui/core";
-import type { AgentEvent, Message, SessionInfo, Stop, Usage } from "@patina/agent";
+import type { AgentEvent, Message, Opinion, SessionInfo, Stop, Usage } from "@patina/agent";
 import { Banner } from "./banner.ts";
 import { Conversation, clean, toolName } from "./conversation.ts";
 import { Panels, WIDE } from "./panels.ts";
@@ -33,6 +33,8 @@ export type AppAgent = {
   /** True when some reply's cost couldn't be told. */
   readonly costUnknown?: boolean;
   send(text: string, signal: AbortSignal): Promise<Stop>;
+  /** A second look at the design by the model. Only an opinion. */
+  concerns(signal: AbortSignal): Promise<Opinion>;
   close(): Promise<void>;
 };
 
@@ -345,6 +347,7 @@ class App {
     { name: "Stop the agent, or leave when it isn't working", key: "Ctrl+C", run: () => this.#interrupt() },
     { name: "List every command", key: "Ctrl+K", slash: "/help", run: () => this.#commands() },
     { name: "Review the changes that wait for you", key: "Ctrl+R", slash: "/review", run: () => this.#startReview() },
+    { name: "Ask the model to look for gaps in the design", slash: "/concerns", run: () => this.#concerns() },
     { name: "Hide or show the requirements and versions", key: "Ctrl+P", run: () => this.#togglePanels() },
     { name: "Scroll the requirements and versions up", key: "Alt+Up", run: () => this.#panels.scroll(-0.5) },
     { name: "Scroll the requirements and versions down", key: "Alt+Down", run: () => this.#panels.scroll(0.5) },
@@ -525,23 +528,41 @@ class App {
   #send(text: string, typed = text) {
     const agent = this.#agent;
     if (!agent) return;
-    this.#conversation.unselect();
-    this.#dropBanner();
     this.#history.push(typed);
     this.#recall = undefined;
+    this.#dropBanner();
     this.#conversation.you(text);
+    this.#work(agent, async (signal) => {
+      const ended = await agent.send(text, signal);
+      if (this.renderer.isDestroyed) return;
+      this.#conversation.ended();
+      if (ended.kind !== "answered") this.#conversation.patina(ended.message);
+    });
+  }
+
+  #concerns() {
+    const agent = this.#agent;
+    if (!agent) return this.#drawStatus("Choose a model first, with Ctrl+O or /model.");
+    if (!this.#isFree()) return;
+    this.#dropBanner();
+    this.#conversation.you("/concerns");
+    this.#work(agent, async (signal) => {
+      const { words, note } = await agent.concerns(signal);
+      if (this.renderer.isDestroyed) return;
+      if (words) this.#conversation.reviewer(words);
+      this.#conversation.patina(note);
+    });
+  }
+
+  /** Something that the model does, which Ctrl-C stops. */
+  #work(agent: AppAgent, run: (signal: AbortSignal) => Promise<void>) {
+    this.#conversation.unselect();
     this.#conversation.view.scrollTo(this.#conversation.view.scrollHeight);
     const stop = new AbortController();
-    // Set before the agent starts, because its first events can come before send returns.
+    // Set before the agent starts, because its first events can come before it returns.
     const working: Working = { stop, since: Date.now(), done: Promise.resolve() };
     this.#working = working;
-    working.done = agent
-      .send(text, stop.signal)
-      .then((ended) => {
-        if (this.renderer.isDestroyed) return;
-        this.#conversation.ended();
-        if (ended.kind !== "answered") this.#conversation.patina(ended.message);
-      })
+    working.done = run(stop.signal)
       .catch((error) => {
         if (this.renderer.isDestroyed) return;
         this.#conversation.ended();

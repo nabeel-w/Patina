@@ -13,6 +13,16 @@ export {
 } from "./record.ts";
 export { compareRuns, differences, money, report } from "./report.ts";
 export {
+  countConcerns,
+  GAPS,
+  plantGaps,
+  type ReviewCase,
+  type ReviewerAnswer,
+  type ReviewerRun,
+  reviewerReport,
+  runReviewer,
+} from "./reviewer.ts";
+export {
   type BenchAgent,
   type EndedEarly,
   INSTRUCTIONS,

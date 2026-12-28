@@ -24,12 +24,25 @@ For the built-in agent this is **built** as a library, [packages/agent](../packa
 | Decision | Made by |
 | --- | --- |
 | Shape and parameters | Agent |
-| Which extra checks might matter | Agent proposes, you approve |
+| Which extra checks might matter | Agent proposes, [reviewer](#a-second-look-at-the-design) raises concerns, you approve |
 | Requirement limits | You |
 | Measured values, pass or fail | Code |
 | Whether a result can be trusted | Code, using the [resolution test](verification.md#three-possible-results) |
 
-A second **reviewer** prompt reads each finished design and looks for gaps: a missing load case, an unlikely material value, a requirement with no check. It can raise concerns, but it cannot turn a fail into a pass.
+### A second look at the design
+
+A **reviewer** looks for gaps: a missing load, a material that doesn't fit, or something you asked for that no requirement covers. **Built** for Patina's own agent: type `/concerns` in `patina chat`.
+
+- **Only when you ask.** Every review costs tokens, and small models miss much. The [benchmark](../bench/README.md#measuring-the-reviewer) measures how much.
+- **It is the same model in a conversation of its own.** It gets your messages, the requirements, the material's values from Patina's list, the latest results and the model code. It doesn't see what the design agent said.
+- **It has no tools,** so it can't change a requirement, a limit, a result or a file, whatever it writes. It can't turn a fail into a pass.
+- **Every concern needs a reason.** Code leaves out one without, and says how many it left out. An answer that can't be read is reported as that, never as "no concerns".
+- **You decide.** The design agent doesn't see the concerns. Tell it which ones to act on. It still has to propose a changed requirement for you to approve.
+- Its tokens and cost count towards the conversation, and your limits apply. The concerns themselves aren't saved.
+
+Tried once in a real conversation, on Windows 11 in December 2026 with `qwen3:4b`: it named the load and the safety factor that we had left out of the requirements, and nothing else. No cloud model has been tried.
+
+Other agents, such as your own Claude Code, have no `/concerns`, because Patina can't ask their model for a separate opinion.
 
 ## Tools
 
@@ -222,6 +235,7 @@ bun run patina keys remove anthropic
 - **The same tools as other agents.** It uses Patina's own MCP server, in the same process, so every rule that the tools enforce holds.
 - **Code decides when to stop**, as [the loop](#the-loop) describes. The limits are in [packages/agent](../packages/agent/README.md).
 - **You approve requirements** by typing `/review`, or with Ctrl+R in the app. The model can't do either.
+- **Type `/concerns`** for a [second look at the design](#a-second-look-at-the-design). It is only the model's opinion.
 - **Conversations are saved** in `.patina/session.db`, which Git ignores, and can be resumed.
 - **Before it starts, it says where the model runs.** With a server on this computer, nothing leaves it. With any other address, your messages, the model code, results and requirements go there.
 - **Keys stay in the system keychain:** Keychain on macOS, Credential Manager on Windows and the Secret Service on Linux. Patina never takes a key on the command line or from an environment variable, never keeps one in a file, and never sends one anywhere but its provider's own address, whatever the environment variables say. Where Linux has no keychain, `patina keys set` says so and keeps nothing.

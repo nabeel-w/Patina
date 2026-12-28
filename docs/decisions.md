@@ -32,6 +32,7 @@
 | 26 | Flat strips up to 0.5 mm wide, and bridges up to 2 mm, are allowed unless `requirements.yaml` says otherwise. An agent can only propose other widths, and wider is shown as looser. The part is built along z | Chosen by the maintainer. The default widths are advice for metal, and are used for every material because we have no source for plastic. The model can be turned instead of the build direction. See [overhangs](verification.md#overhangs) (#135) |
 | 27 | The benchmark runs only what a provider allows without a person there: local models, API keys with a cost limit, and Codex | Chosen by the maintainer (#40). A Claude plan waits for Anthropic's answer. See [the benchmark](../bench/README.md#which-agents-it-runs) |
 | 28 | A region is the part's surface inside a shape that the model marks. Patina measures it and shows its area every time. A region that `requirements.yaml` names but the model doesn't mark stops `patina check` and `patina save` | Chosen by the maintainer. A load on a place that doesn't exist would mean nothing, and an agent could shrink a load face unseen. It also stops older projects whose model marks nothing. See [named regions](architecture.md#named-regions) (#20) |
+| 29 | The reviewer runs only when the user asks for it, and code measures it with gaps that code plants | Chosen by the maintainer (#37). Every review costs tokens, and a model can't be trusted to mark another. See [a second look](agent.md#a-second-look-at-the-design) |
 
 ## Proposed
 

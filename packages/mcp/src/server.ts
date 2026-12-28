@@ -260,13 +260,25 @@ const ABOUT_REQUIREMENTS = /\b(requirements?|not_covered|[a-z]+_(body|wall|gap|a
 const MAYBE_ABOUT_REQUIREMENTS =
   /\b(checks?|limits?|materials?|loads?|supports?|mass|safety|stress|deflection|stiffness|walls?|gaps?|overhangs?|powder|single body)\b/i;
 
+const MATERIALS = join(import.meta.dir, "../../../worker/src/Patina.Checks/Materials/materials.yaml");
+type Material = { id?: unknown; name?: string; properties?: Record<string, { value: number; unit: string }> };
+const materials = () => (Bun.YAML.parse(readFileSync(MATERIALS, "utf8")) as { materials?: Material[] }).materials ?? [];
+
 /** The material ids in Patina's material list, so that requirements can't name one that doesn't exist. */
 export function materialIds(): string[] {
-  const path = join(import.meta.dir, "../../../worker/src/Patina.Checks/Materials/materials.yaml");
-  const content = Bun.YAML.parse(readFileSync(path, "utf8")) as { materials?: { id?: unknown }[] };
-  const ids = (content.materials ?? []).map((material) => material.id).filter((id) => typeof id === "string");
-  if (ids.length === 0) throw new Error(`${path} lists no materials.`);
+  const ids = materials()
+    .map((material) => material.id)
+    .filter((id) => typeof id === "string");
+  if (ids.length === 0) throw new Error(`${MATERIALS} lists no materials.`);
   return ids as string[];
+}
+
+/** One material's values with their units, for an agent to read. Empty for a material that isn't in the list. */
+export function materialValues(id: string): string {
+  const found = materials().find((it) => it.id === id);
+  if (!found) return "";
+  const values = Object.entries(found.properties ?? {}).map(([name, it]) => `${name}: ${it.value} ${it.unit}`);
+  return [`${id}: ${found.name}`, ...values].join("\n");
 }
 
 const valuesText = (values: ParameterValues) => {

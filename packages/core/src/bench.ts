@@ -1,9 +1,11 @@
 // The "patina bench" command (#40): runs an agent on the problems in bench/problems with nobody at the keyboard, and
 // reports what Patina measured. See bench/README.md.
+import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { type FoundAgent, findAgents } from "@patina/acp";
 import {
+  askReviewer,
   canEstimateCost,
   DEFAULT_LIMITS,
   isProvider,
@@ -11,6 +13,7 @@ import {
   type Model,
   PROVIDERS,
   type ProviderName,
+  REVIEWER_PROMPT,
 } from "@patina/agent";
 import {
   type BenchAgent,
@@ -23,10 +26,14 @@ import {
   money,
   type Problem,
   pickProblems,
+  plantGaps,
+  type ReviewerRun,
   type Run,
   RunStore,
   report,
+  reviewerReport,
   runBench,
+  runReviewer,
   spentOn,
 } from "@patina/bench";
 import { hashText } from "@patina/requirements";
@@ -35,6 +42,7 @@ import { judgeWith } from "./bench-judge.ts";
 import { interruptible, parseNumber, printable, UsageError } from "./build.ts";
 import { openModel, parseChat } from "./chat.ts";
 import { skillText } from "./connect.ts";
+import { materialIn } from "./design.ts";
 import { GeometryWorker, PatinaError } from "./worker.ts";
 
 export const BENCH_USAGE = `       patina bench --model <name> [--url <server>] [options]
@@ -56,7 +64,11 @@ export const BENCH_USAGE = `       patina bench --model <name> [--url <server>] 
                                        Carry on with a run that stopped
        patina bench report <run>       Show a run again
        patina bench compare <run> <run>
-                                       Show two runs side by side`;
+                                       Show two runs side by side
+       patina bench reviewer --model <name> [--provider <provider> --max-cost <dollars>] [options]
+                                       Measure how many planted gaps the model notices as a reviewer. It builds
+                                       nothing, so it runs on every system. Takes --url, --problem, --repeat and --out,
+                                       and --minutes for one answer. Default 10`;
 
 const root = resolve(import.meta.dir, "../../..");
 const RUNS = join(root, "bench", "runs");
@@ -74,6 +86,7 @@ export type BenchCommand =
   | ({ kind: "start" } & Start)
   | { kind: "resume"; run: string; maxCostUsd: number | undefined }
   | { kind: "report"; run: string }
+  | { kind: "reviewer"; start: Start }
   | { kind: "compare"; runs: [string, string] };
 
 const parse = (args: string[]) =>
@@ -179,6 +192,11 @@ export function parseBench(args: string[]): BenchCommand {
     .filter(([, value]) => (Array.isArray(value) ? value.length : value !== undefined))
     .map(([name]) => name);
   const [action, ...runs] = positionals;
+  if (action === "reviewer" && !runs.length) {
+    const other = given.find((name) => ["agent", "note", "resume"].includes(name));
+    if (other) throw new UsageError(`"patina bench reviewer" takes no --${other}.`);
+    return { kind: "reviewer", start: startFrom({ ...values, minutes: values.minutes ?? "10" }) };
+  }
   if (action !== undefined) {
     if (given.length) throw new UsageError(`"patina bench ${action}" takes no --${given[0]}.`);
     const [first, second] = runs;
@@ -188,27 +206,98 @@ export function parseBench(args: string[]): BenchCommand {
       throw new UsageError(`"patina bench ${action}" needs ${action === "report" ? "one run" : "two runs"}.`);
     throw new UsageError(`There is no "patina bench ${positionals.join(" ")}".`);
   }
-  const maxCostUsd = amount(values["max-cost"]);
   if (values.resume !== undefined) {
     const other = given.find((name) => name !== "resume" && name !== "max-cost");
     if (other) throw new UsageError(`A run is carried on with its own settings, so --resume takes no --${other}.`);
-    return { kind: "resume", run: values.resume, maxCostUsd };
+    return { kind: "resume", run: values.resume, maxCostUsd: amount(values["max-cost"]) };
   }
+  return { kind: "start", ...startFrom(values) };
+}
+
+function startFrom(values: Values): Start {
   const repeats = parseNumber(values.repeat ?? "1", "--repeat");
   if (!Number.isInteger(repeats) || repeats < 1 || repeats > 50)
     throw new UsageError("--repeat is a whole number from 1 to 50.");
   const minutes = parseNumber(values.minutes ?? "30", "--minutes");
   if (!(minutes > 0 && minutes <= 24 * 60)) throw new UsageError("--minutes must be more than 0, and at most a day.");
   return {
-    kind: "start",
     connection: connectionFrom(values),
     problems: values.problem ?? [],
     repeats,
     minutes,
     note: values.note ?? "",
     out: values.out,
-    maxCostUsd,
+    maxCostUsd: amount(values["max-cost"]),
   };
+}
+
+async function reviewer(command: Start, deps: BenchDeps, signal: AbortSignal): Promise<number> {
+  const { connection, repeats, minutes, maxCostUsd } = command;
+  const all = await deps.problems();
+  // Planted for all of them first, so that a problem gets the same gaps however many are picked.
+  const planted = plantGaps(all);
+  const wanted = new Set(picked(all, command.problems).map((it) => it.id));
+  const cases = Array.from({ length: repeats }, () => planted.filter((it) => wanted.has(it.problem))).flat();
+  const { provider = "local", model: name = "", url = "" } = connection.options;
+  const model = await deps.model({ provider: isProvider(provider) ? provider : "local", model: name, url });
+  const now = deps.now?.() ?? new Date();
+  const folder = command.out ? resolve(command.out) : join(deps.runs, `reviewer-${runName(connection, now)}`);
+  await mkdir(join(folder, ".."), { recursive: true });
+  await mkdir(folder).catch((error) => {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    throw new PatinaError({ message: `There is already a run at ${folder}. Choose another folder with --out.` });
+  });
+  const say = (line: string) => deps.write(`${printable(line)}\n`);
+  say(
+    [
+      `${connection.name} reviews ${cases.length} sets of requirements, most with a gap that Patina planted. Nothing is built.`,
+      connection.kind === "local"
+        ? `The model is at ${url}. The problems go there.`
+        : `The problems go to the provider, under your own key. Patina stops when it has cost about ${money(maxCostUsd ?? 0)}, estimated from list prices.`,
+      `Stop with Ctrl-C. The results are kept in ${folder}\n`,
+    ].join("\n"),
+  );
+  const run: ReviewerRun = {
+    format: 1,
+    startedAt: now.toISOString(),
+    name: connection.name,
+    setup: {
+      "Patina commit": await deps.source(),
+      Instructions: hashText(REVIEWER_PROMPT).slice(0, 12),
+      Problems: hashText(JSON.stringify(cases)).slice(0, 12),
+      "Most time for one answer": `${minutes} minutes`,
+    },
+    cases: cases.length,
+    results: [],
+  };
+  const save = async (results: ReviewerRun["results"]) => {
+    run.results = results;
+    await writeFile(join(folder, "reviewer.json"), `${JSON.stringify(run, null, 2)}\n`);
+    await writeFile(join(folder, "report.md"), reviewerReport(run));
+  };
+  const { early } = await runReviewer({
+    cases,
+    ask: ({ request, requirements }, stop) => {
+      const design = { requirements, material: materialIn(requirements), results: "", parameters: "", model: "" };
+      return askReviewer(model, request, design, stop);
+    },
+    signal,
+    seconds: minutes * 60,
+    maxCostUsd,
+    say,
+    save,
+  });
+  deps.write(`\n${printable(reviewerReport(run))}`);
+  if (early) say(`\n${early}`);
+  return early ? 1 : 0;
+}
+
+function picked(all: Problem[], names: string[]): Problem[] {
+  try {
+    return pickProblems(all, names);
+  } catch (error) {
+    throw new UsageError(error instanceof Error ? error.message : String(error));
+  }
 }
 
 /** What the user reads before anything starts. */
@@ -246,6 +335,8 @@ export type BenchDeps = {
   runs: string;
   /** What can change a result apart from the agent. Throws if Patina can't build here. */
   prepare: () => Promise<Record<string, string>>;
+  /** The commit, and whether it has changes that aren't in it. */
+  source: () => Promise<string>;
   model: (options: { provider: "local" | ProviderName; model: string; url: string }) => Promise<Model>;
   findAgents: () => FoundAgent[];
   findClaude: () => string | null;
@@ -276,6 +367,7 @@ const real: BenchDeps = {
       System: `${process.platform}-${process.arch}`,
     };
   },
+  source: () => sourceOf(root),
   model: async (options) => (await openModel(options, keychain())).model,
   findAgents: () => findAgents(),
   findClaude: () => Bun.which("claude"),
@@ -332,13 +424,7 @@ function runName({ options, name }: Run["connection"], now: Date): string {
 
 async function start(command: Start, deps: BenchDeps, signal: AbortSignal): Promise<number> {
   const { connection, repeats, minutes, note, maxCostUsd } = command;
-  let problems: Problem[];
-  const all = await deps.problems();
-  try {
-    problems = pickProblems(all, command.problems);
-  } catch (error) {
-    throw new UsageError(error instanceof Error ? error.message : String(error));
-  }
+  const problems = picked(await deps.problems(), command.problems);
   const setup = { ...(await deps.prepare()), Instructions: instructionsOf(connection) };
   const agent = await (deps.agent ?? ((it) => agentFor(it, deps)))(connection);
   const now = deps.now?.() ?? new Date();
@@ -438,6 +524,8 @@ export async function runBenchCommand(args: string[], deps: BenchDeps = real): P
         if (a && b) deps.write(printable(compareRuns(a, b)));
         return 0;
       }
+      case "reviewer":
+        return await interruptible((signal) => reviewer(command.start, deps, signal));
       case "start":
         return await interruptible((signal) => start(command, deps, signal));
       case "resume":

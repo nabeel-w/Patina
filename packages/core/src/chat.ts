@@ -36,6 +36,7 @@ import {
 } from "@patina/agent";
 import type { AppOptions, Colours, ModelChoice } from "@patina/tui";
 import { printable, UsageError } from "./build.ts";
+import { designNow } from "./design.ts";
 import { projectCore } from "./mcp.ts";
 import { review } from "./review.ts";
 import { appFor, parseColours } from "./watch.ts";
@@ -215,8 +216,9 @@ export function beforeYouStart(model: string, where: Where, project: string, inA
     "- The model works only through Patina's tools. Code decides whether a requirement passes and when to stop.",
     inApp
       ? "- The words beside a line, under Agent, are the model's. The ones under Patina are Patina's own."
-      : '- Lines starting "agent>" are the model\'s words. Lines starting "[Patina]" are Patina\'s own.',
+      : '- Lines starting "agent>" or "reviewer>" are the model\'s words. Lines starting "[Patina]" are Patina\'s own.',
     "- Only you approve requirements. Type /review to see what the agent proposed.",
+    "- Type /concerns to have the model look for gaps in the design. That is only its opinion, and changes nothing.",
     "",
     inApp
       ? "Describe the part you need. Ctrl-C stops the agent's current work, or leaves when there is none. Ctrl+K lists every command."
@@ -263,11 +265,11 @@ export function lineReader(lines: Interface) {
 const toolName = (name: string) => (/^[A-Za-z0-9_.-]{1,64}$/.test(name) ? name : "an unknown tool");
 
 /** Marks every line, so that the model's words can't pass for Patina's. */
-const said = (text: string) =>
+const said = (text: string, who = "agent") =>
   `${printable(text)
     .trimEnd()
     .split("\n")
-    .map((line) => `agent> ${line}`)
+    .map((line) => `${who}> ${line}`)
     .join("\n")}\n`;
 
 /** Shows the agent's work in words, never by colour alone. */
@@ -528,6 +530,7 @@ async function runInApp(
           core: deps.core(options.project),
           model: using.opened.model,
           store,
+          design: () => designNow(options.project),
           onEvent,
           ...limits,
           ...(id === undefined ? {} : { sessionId: id }),
@@ -588,6 +591,7 @@ export async function runChat(args: string[], deps: ChatDeps = terminal): Promis
         core: deps.core(options.project),
         model,
         store,
+        design: () => designNow(options.project),
         onEvent: show(deps.write),
         ...limits,
         ...(sessionId === undefined ? {} : { sessionId }),
@@ -641,9 +645,15 @@ export async function runChat(args: string[], deps: ChatDeps = terminal): Promis
           continue;
         }
         running = new AbortController();
-        const stop = await agent.send(text, running.signal);
+        if (text.trim() === "/concerns") {
+          deps.write("  … asking the reviewer, which can take minutes with a small model\n");
+          const { words, note } = await agent.concerns(running.signal);
+          deps.write(`${words ? said(words, "reviewer") : ""}\n[Patina] ${printable(note)}\n`);
+        } else {
+          const stop = await agent.send(text, running.signal);
+          if (stop.kind !== "answered") deps.write(`\n[Patina] ${printable(stop.message)}\n`);
+        }
         running = undefined;
-        if (stop.kind !== "answered") deps.write(`\n[Patina] ${printable(stop.message)}\n`);
         deps.write(
           `  (${spentSoFar(agent.usage, options.provider, agent.costUnknown)} in this conversation, number ${agent.sessionId})\n`,
         );

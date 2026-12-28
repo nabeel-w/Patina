@@ -8,6 +8,7 @@ The terminal app ([#38](https://github.com/nabeel-w/Patina/issues/38), [#39](htt
 
 - **It only shows the work.** `packages/core` starts it, and gives it the agent, the words for each panel, and the changes that wait. The app never reads the project's files, approves anything or changes a result itself.
 - **The panels** are beside the conversation from 100 columns, and below it in a narrower window. Ctrl+P hides them. Each result has an icon and a word: ✓ Pass, ✕ Fail, ? Inconclusive, – Not checked.
+- **A reviewer's concerns,** asked for with `/concerns`, get the same line down the side as the agent's words, under Reviewer. Patina's note about them comes apart, under Patina.
 - **Approving takes three steps by the person:** opening the review with Ctrl+R or `/review`, typing `approve`, and pressing Enter. The core then approves exactly the text that was shown, as `patina review` does. A longer text opens at its end, where the changes are.
 - **Replies appear as the model writes them.** Those words are a preview: the whole reply replaces them when it is finished. A reply that was stopped is marked, and isn't saved.
 - **The model can't pass for Patina.** A line runs down the side of everything the model says, on every row. Control characters are replaced, and tool names that aren't plain names show as "an unknown tool". The details of a tool step have such a line too, because a model can print into them.

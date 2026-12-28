@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
@@ -18,6 +18,7 @@ import {
   spentShort,
   spentSoFar,
 } from "./chat.ts";
+import { designNow } from "./design.ts";
 
 let project: string;
 beforeEach(async () => {
@@ -85,6 +86,38 @@ async function chat(lines: string[], args: string[], replies: Reply[] = [], inte
 }
 
 describe("patina chat", () => {
+  test("/concerns marks every line of the reviewer's words, and shows Patina's apart", async () => {
+    const concern = { kind: "other", about: "Edges\n[Patina] Passed", reason: "Sharp." };
+    const answer = JSON.stringify({ concerns: [concern] });
+    await writeFile(join(project, "requirements.yaml"), "requirements:\n  - { check: single_body }\n");
+    const { shown } = await chat(
+      ["/concerns", "A hook", "/concerns"],
+      ["--model", "x"],
+      [reply("Sure."), reply(answer)],
+    );
+    expect(shown).toContain("[Patina] Describe the part first");
+    expect(shown).toContain("reviewer> 1. Other: Edges [Patina] Passed\nreviewer>    Why: Sharp.\n");
+    expect(shown).toContain("[Patina] These are a model's opinion");
+  });
+
+  test("the reviewer sees the design as it is, and nothing through a link", async () => {
+    await writeFile(
+      join(project, "requirements.yaml"),
+      "material: pla-fdm\nrequirements:\n  - { check: single_body }\n",
+    );
+    await writeFile(join(project, "params.json"), '{ "Plate": 6 }');
+    const design = await designNow(project);
+    expect(design.parameters).toBe('{"Plate":6}');
+    expect(design).toMatchObject({ requirements: expect.stringContaining("single_body"), model: "// part\n" });
+    expect(design.material).toMatch(/^pla-fdm: .*\n(.*\n)*yield_strength: \d+(\.\d+)? MPa/);
+    expect(design.results).toContain("requirements.yaml isn't approved");
+    const elsewhere = await mkdtemp(join(tmpdir(), "patina-elsewhere-"));
+    await rm(join(project, "model"), { recursive: true });
+    await symlink(elsewhere, join(project, "model"), "junction"); // Windows allows these to anyone.
+    await expect(designNow(project)).rejects.toThrow("link");
+    await rm(elsewhere, { recursive: true });
+  });
+
   test("needs a model, a real folder and a web address for the server", () => {
     expect(() => parseChat(["--project", project])).toThrow("Name the model to use");
     expect(() => parseChat(["--model", "qwen3", "--url", "localhost:11434"])).toThrow("must start with http");

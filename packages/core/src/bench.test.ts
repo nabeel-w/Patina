@@ -546,6 +546,7 @@ describe("a whole run", () => {
     problems: async () => real,
     runs: join(folder, "runs"),
     prepare: async () => ({ PicoGK: "2.4.1" }),
+    source: async () => "abc",
     model: async () => model,
     findAgents: () => [],
     findClaude: () => null,
@@ -553,6 +554,36 @@ describe("a whole run", () => {
     judge: judgeWith(standInBuild()),
     now: () => new Date("2026-12-28T15:30:00Z"),
     ...more,
+  });
+
+  test("measures the reviewer without building anything, and keeps the answers", async () => {
+    const asked: Parameters<Model["generate"]>[0][] = [];
+    const observant: Model = {
+      name: "stand-in",
+      generate: async (request) => {
+        asked.push(request);
+        const text = JSON.stringify({ concerns: [{ kind: "material", about: "PETG", reason: "Not PLA." }] });
+        return { text, toolCalls: [], usage: { inputTokens: 1, outputTokens: 1 } };
+      },
+    };
+    const out = join(folder, "reviewer");
+    const noBuilds = () => Promise.reject(new Error("built"));
+    const args = ["reviewer", "--model", "x", "--problem", "01", "--out", out];
+    const with01 = deps({ model: async () => observant, prepare: noBuilds, judge: noBuilds });
+    expect(await runBenchCommand(args, with01)).toBe(0);
+    expect(asked).toHaveLength(4);
+    expect(asked[2]?.messages[0]).toMatchObject({
+      text: expect.stringMatching(/petg-fdm: .*\n.*density: 1\.\d+ g\/cm3/),
+    });
+    expect(shown).toMatch(/Another material +\| 1 of 1/);
+    expect(await readFile(join(out, "report.md"), "utf8")).toMatch(/All of them +\| 1 of 3/);
+    expect(JSON.parse(await readFile(join(out, "reviewer.json"), "utf8")).results).toHaveLength(4);
+    expect(await runBenchCommand(args, with01)).toBe(1);
+    expect(() => parseBench(["reviewer", "--agent", "codex"])).toThrow("takes no --agent");
+    expect(() => parseBench(["reviewer", "--provider", "chatgpt", "--model", "x"])).toThrow();
+    expect(() => parseBench(["reviewer", "--provider", "anthropic", "--model", "claude-sonnet-5-6"])).toThrow(
+      "Give the most that this run may spend",
+    );
   });
 
   test("runs, reports, and compares with itself", async () => {

@@ -5,6 +5,7 @@ import { FINE_VOXEL_MM } from "@patina/requirements";
 import type { Message, Model, Usage } from "./model.ts";
 import { dollars } from "./prices.ts";
 import { improves, passesFinely, type Score, scoreOf } from "./progress.ts";
+import { askReviewer, type Design, describeConcerns, type Opinion } from "./reviewer.ts";
 import type { SessionState, SessionStore } from "./sessions.ts";
 import { openTools, type Tools } from "./tools.ts";
 
@@ -62,6 +63,7 @@ const sum = (a: Usage, b: Usage): Usage => ({
   outputTokens: a.outputTokens + b.outputTokens,
   ...(a.costUsd === undefined && b.costUsd === undefined ? {} : { costUsd: (a.costUsd ?? 0) + (b.costUsd ?? 0) }),
 });
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const tokensOf = (usage: Usage) => usage.inputTokens + usage.outputTokens;
 
 export type AgentOptions = {
@@ -72,6 +74,8 @@ export type AgentOptions = {
   /** A session to resume. A new one is started without it. */
   sessionId?: number;
   limits?: Partial<Limits>;
+  /** The design as it is now, for the reviewer to look at. */
+  design?: () => Promise<Design>;
   onEvent?: (event: AgentEvent) => void;
 };
 
@@ -146,13 +150,81 @@ export class Agent {
     }
   }
 
-  async #run(text: string, signal: AbortSignal): Promise<Stop> {
-    const emit = (event: AgentEvent) => {
-      // Whatever shows the events, a mistake there must not leave the conversation half written.
+  /** Why the model can't be asked again, if it can't. */
+  #limitReached(lastCostUsd = this.#state.lastCostUsd ?? 0): Exclude<Stop, { kind: "answered" }> | undefined {
+    if (tokensOf(this.#state.usage) >= this.limits.tokens)
+      return {
+        kind: "tokens",
+        message: `The session reached its limit of ${this.limits.tokens} tokens. Raise the limit to go on.`,
+      };
+    const max = this.limits.costUsd;
+    if (max === undefined) return undefined;
+    const goOn = `End the conversation with /exit, then carry on with a higher limit: patina chat --resume ${this.sessionId} --max-cost <dollars>, with the same --provider and --model.`;
+    if (this.#state.costUnknown)
+      return {
+        kind: "cost",
+        message: `Patina couldn't tell what a reply in this conversation cost, so it can't keep to your limit of ${dollars(max)}. Carry on without --max-cost, or start a new conversation with it.`,
+      };
+    // The next reply costs at least about as much as the last, because the conversation only grows.
+    const spent = this.#state.usage.costUsd ?? 0;
+    if (spent + lastCostUsd > max)
+      return {
+        kind: "cost",
+        message: `Another reply would likely take this conversation past its limit of ${dollars(max)}. It has cost about ${dollars(spent)} so far. ${goOn}`,
+      };
+    return undefined;
+  }
+
+  #emit(event: AgentEvent) {
+    // Whatever shows the events, a mistake there must not leave the conversation half written.
+    try {
+      this.options.onEvent?.(event);
+    } catch {}
+  }
+
+  /**
+   * Asks the same model for a second look at the design, in a conversation of its own and without tools (#37). It
+   * counts towards the session's limits. Nothing else changes: not the conversation, a result, or a requirement.
+   */
+  async concerns(signal: AbortSignal): Promise<Opinion> {
+    if (this.#running) throw new Error("The agent is still working on the last message. Wait for it, or stop it.");
+    this.#running = true;
+    try {
+      const request = this.#messages.flatMap((it) => (it.role === "user" && !it.fromPatina ? [it.text] : []));
+      if (!request.length) return { note: "Describe the part first, so that there is something to compare it with." };
+      const design = await this.options.design?.();
+      if (!design?.requirements.trim())
+        return {
+          note: "There are no requirements to review yet. Ask the agent to propose them, and approve them with /review.",
+        };
+      const { lastCostUsd = 0, lastReviewCostUsd = 0 } = this.#state;
+      const limited = this.#limitReached(Math.max(lastCostUsd, lastReviewCostUsd));
+      if (limited) return { note: limited.message };
+      const { usage, reviewed } = await askReviewer(this.options.model, request.join("\n\n"), design, signal);
+      this.#state = {
+        ...this.#state,
+        usage: sum(this.#state.usage, usage),
+        ...(usage.costUsd === undefined ? { costUnknown: true } : { lastReviewCostUsd: usage.costUsd }),
+      };
+      this.#emit({ type: "usage", total: this.#state.usage });
+      const opinion = describeConcerns(reviewed);
       try {
-        this.options.onEvent?.(event);
-      } catch {}
-    };
+        this.options.store.append(this.sessionId, [], this.#state);
+      } catch (error) {
+        // The answer is there and paid for, so it is shown all the same.
+        opinion.note += ` Its tokens couldn't be saved with the conversation: ${messageOf(error)}`;
+      }
+      return opinion;
+    } catch (error) {
+      if (signal.aborted) return { note: "Stopped, as you asked." };
+      return { note: `The reviewer gave no answer: ${messageOf(error)}` };
+    } finally {
+      this.#running = false;
+    }
+  }
+
+  async #run(text: string, signal: AbortSignal): Promise<Stop> {
+    const emit = (event: AgentEvent) => this.#emit(event);
     const added: Message[] = [];
     const add = (message: Message) => {
       this.#messages.push(message);
@@ -162,34 +234,9 @@ export class Agent {
     const save = () => this.options.store.append(this.sessionId, added.splice(0), this.#state);
     const system = [LOOP_PROMPT, this.#tools.instructions].filter(Boolean).join("\n\n");
 
-    // Why the model can't be asked again, if it can't.
-    const limitReached = (): Exclude<Stop, { kind: "answered" }> | undefined => {
-      if (tokensOf(this.#state.usage) >= this.limits.tokens)
-        return {
-          kind: "tokens",
-          message: `The session reached its limit of ${this.limits.tokens} tokens. Raise the limit to go on.`,
-        };
-      const max = this.limits.costUsd;
-      if (max === undefined) return undefined;
-      const goOn = `End the conversation with /exit, then carry on with a higher limit: patina chat --resume ${this.sessionId} --max-cost <dollars>, with the same --provider and --model.`;
-      if (this.#state.costUnknown)
-        return {
-          kind: "cost",
-          message: `Patina couldn't tell what a reply in this conversation cost, so it can't keep to your limit of ${dollars(max)}. Carry on without --max-cost, or start a new conversation with it.`,
-        };
-      // The next reply costs at least about as much as the last, because the conversation only grows.
-      const spent = this.#state.usage.costUsd ?? 0;
-      if (spent + (this.#state.lastCostUsd ?? 0) > max)
-        return {
-          kind: "cost",
-          message: `Another reply would likely take this conversation past its limit of ${dollars(max)}. It has cost about ${dollars(spent)} so far. ${goOn}`,
-        };
-      return undefined;
-    };
-
     // Asks the model once. Undefined when a limit is already reached.
     const ask = async (withTools: boolean) => {
-      if (limitReached()) return undefined;
+      if (this.#limitReached()) return undefined;
       // The tools are always described, because some providers refuse a history of tool calls without them.
       const reply = await this.options.model.generate({
         system,
@@ -238,10 +285,10 @@ export class Agent {
     try {
       for (let step = 0; step < this.limits.steps; step++) {
         if (signal.aborted) return { kind: "cancelled", message: "Stopped, as you asked." };
-        const limited = limitReached();
+        const limited = this.#limitReached();
         if (limited) return limited;
         const reply = await ask(true);
-        if (!reply) return limitReached() ?? { kind: "failed", message: "The model couldn't be asked." };
+        if (!reply) return this.#limitReached() ?? { kind: "failed", message: "The model couldn't be asked." };
         if (!reply.toolCalls.length) return { kind: "answered" };
         // Whether the part as it now stands passed finely. Set by a check, and cleared by anything that changes it.
         let passed = false;

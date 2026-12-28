@@ -67,6 +67,7 @@ async function app(
               sessionId: 1,
               messages: [],
               usage: { inputTokens: 0, outputTokens: 0 },
+              concerns: async () => ({ note: "" }),
               send: async () => (send ? send(emit) : { kind: "answered" }),
               close: async () => {},
             }),
