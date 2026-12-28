@@ -18,6 +18,16 @@ import exampleBracket from "../../../examples/bracket/model/Bracket.cs" with { t
 import materialList from "../../../worker/src/Patina.Checks/Materials/materials.yaml";
 import { BLOCKS_GUIDE } from "./blocks-guide.ts";
 import {
+  BLOCKS,
+  type Block,
+  describePieces,
+  GUIDED_INSTRUCTIONS,
+  type Piece,
+  putPiece,
+  readPieces,
+  removePiece,
+} from "./guided.ts";
+import {
   type ParameterValues,
   readModel,
   readParameters,
@@ -211,6 +221,8 @@ export type ServerOptions = {
   /** The project folder. The tools never read or write outside it, apart from Patina's own reference files. */
   project: string;
   core: Core;
+  /** For small models: tools that put building blocks together, instead of the ones for writing C# (#68). */
+  guided?: boolean;
 };
 
 const STAGES: Record<Stage, string> = { compile: "Compiling", build: "Building", measure: "Measuring" };
@@ -344,16 +356,17 @@ async function describeRequirements(store: RequirementsStore, mark: string, comm
   return [heading, `<<< ${mark}`, readable(text), `>>> ${mark}`];
 }
 
-export function createServer({ project, core }: ServerOptions): McpServer {
+export function createServer({ project, core, guided = false }: ServerOptions): McpServer {
   const command = core.command ?? "patina";
   const server = new McpServer(
     { name: "patina", version: VERSION },
     {
-      instructions:
-        "Patina designs parts as C# models that use PicoGK. Start with read_project, which shows the model and the " +
-        "requirements the project already has. Before writing a new model, call read_docs with " +
-        '"template", and with "requirements" before proposing any. Then: write_model, build, read the numbers, change the model or set_params, and build again. ' +
-        "Requirements change only when the user approves a proposal, and only Patina's checks can pass a design.",
+      instructions: guided
+        ? GUIDED_INSTRUCTIONS
+        : "Patina designs parts as C# models that use PicoGK. Start with read_project, which shows the model and the " +
+          "requirements the project already has. Before writing a new model, call read_docs with " +
+          '"template", and with "requirements" before proposing any. Then: write_model, build, read the numbers, change the model or set_params, and build again. ' +
+          "Requirements change only when the user approves a proposal, and only Patina's checks can pass a design.",
     },
   );
   const example = exampleModel();
@@ -362,7 +375,7 @@ export function createServer({ project, core }: ServerOptions): McpServer {
   /** Agents may call tools side by side. Two edits at once would both start from the same text, and one would be lost. */
   let writing: Promise<unknown> = Promise.resolve();
 
-  server.registerTool(
+  const readProjectTool = server.registerTool(
     "read_project",
     {
       title: "Read the project",
@@ -400,7 +413,17 @@ export function createServer({ project, core }: ServerOptions): McpServer {
         if (!model) {
           lines.push(
             "There is no model yet.",
-            'Next: propose requirements if there are none, then call read_docs with "template" and write the model.',
+            guided
+              ? "Next: propose requirements if there are none, then put the first piece."
+              : 'Next: propose requirements if there are none, then call read_docs with "template" and write the model.',
+          );
+          return reply(lines);
+        }
+        if (guided) {
+          const { pieces } = await readPieces(project);
+          lines.push(
+            ...describePieces(pieces, await regionsNeeded(requirements)),
+            "Next: keep what the user hasn't asked you to change. Put a piece again to change it, then check.",
           );
           return reply(lines);
         }
@@ -430,7 +453,7 @@ export function createServer({ project, core }: ServerOptions): McpServer {
       }),
   );
 
-  server.registerTool(
+  const readDocsTool = server.registerTool(
     "read_docs",
     {
       title: "Search the PicoGK reference",
@@ -500,7 +523,7 @@ export function createServer({ project, core }: ServerOptions): McpServer {
     },
   );
 
-  server.registerTool(
+  const proposeTool = server.registerTool(
     "propose_requirements",
     {
       title: "Propose a change to the requirements",
@@ -526,7 +549,10 @@ export function createServer({ project, core }: ServerOptions): McpServer {
         if (!result.ok) {
           const lines = [result.problem];
           if (result.errors?.length)
-            lines.push(formatErrors(result.errors), 'read_docs "requirements" shows the format, with an example.');
+            lines.push(
+              formatErrors(result.errors),
+              `${guided ? "requirements_format" : 'read_docs "requirements"'} shows the format, with an example.`,
+            );
           return reply([...lines, `Next: ${result.fix}`], true);
         }
         const { id, changes } = result.proposal;
@@ -551,7 +577,7 @@ export function createServer({ project, core }: ServerOptions): McpServer {
       }),
   );
 
-  server.registerTool(
+  const writeModelTool = server.registerTool(
     "write_model",
     {
       title: "Write the model",
@@ -585,7 +611,7 @@ export function createServer({ project, core }: ServerOptions): McpServer {
       }),
   );
 
-  server.registerTool(
+  const buildTool = server.registerTool(
     "build",
     {
       title: "Build the model",
@@ -615,7 +641,7 @@ export function createServer({ project, core }: ServerOptions): McpServer {
       }),
   );
 
-  server.registerTool(
+  const checkTool = server.registerTool(
     "check",
     {
       title: "Check against the requirements",
@@ -641,15 +667,16 @@ export function createServer({ project, core }: ServerOptions): McpServer {
           const saved = await readParameters(project);
           const request = { voxelSizeMm: voxelSizeMm ?? DEFAULT_VOXEL_MM, parameters: parameters ?? {} };
           const result = await core.check(request, progress(context), context.mcpReq.signal);
+          if (!result.ok && guided) return reply([result.message, ...nextForPieces(result)], true);
           if (!result.ok) return describeBuild(result, saved, parameters ?? {});
-          return describeCheck(result, request.voxelSizeMm, command);
+          return describeCheck(result, request.voxelSizeMm, command, guided);
         } finally {
           building = false;
         }
       }),
   );
 
-  server.registerTool(
+  const setParamsTool = server.registerTool(
     "set_params",
     {
       title: "Set parameters",
@@ -669,7 +696,7 @@ export function createServer({ project, core }: ServerOptions): McpServer {
       }),
   );
 
-  server.registerTool(
+  const compareTool = server.registerTool(
     "compare",
     {
       title: "Compare two versions",
@@ -694,7 +721,7 @@ export function createServer({ project, core }: ServerOptions): McpServer {
     },
   );
 
-  server.registerTool(
+  const estimateTool = server.registerTool(
     "estimate",
     {
       title: "Estimate with a formula",
@@ -745,7 +772,7 @@ export function createServer({ project, core }: ServerOptions): McpServer {
     },
   );
 
-  server.registerTool(
+  const renderTool = server.registerTool(
     "render",
     {
       title: "Draw the part",
@@ -800,6 +827,33 @@ export function createServer({ project, core }: ServerOptions): McpServer {
       return { content };
     },
   );
+
+  if (guided) {
+    // The same server, so that every rule above still holds. It goes without the tools that need C#, and without some
+    // that only help: a small model has little room for their descriptions, and chooses better from fewer.
+    for (const tool of [readDocsTool, writeModelTool, buildTool, setParamsTool, compareTool, estimateTool, renderTool])
+      tool.remove();
+    readProjectTool.update({
+      description:
+        "Shows the part's pieces, and requirements.yaml with whether the user approved it. Call this first, and again if the user may have changed something.",
+      paramsSchema: z.object({}),
+    });
+    proposeTool.update({
+      description:
+        "Proposes a new requirements.yaml. Give the whole file as text, and say why as reason. Call requirements_format first. Nothing changes until the user approves it in Patina: no tool can approve it.",
+    });
+    // Without the parameters, which only a model in C# has.
+    checkTool.update({
+      description:
+        "Builds the part and checks it against the approved requirements. Patina's code decides every result. Leave voxelSizeMm out at first. At the end, check with 0.25. It saves nothing.",
+      paramsSchema: z.object({ voxelSizeMm: z.number().positive().max(100).optional() }),
+    });
+    registerGuided(server, project, requirements, (work) => {
+      const mine = writing.then(work);
+      writing = mine.catch(() => {});
+      return mine;
+    });
+  }
 
   return server;
 }
@@ -906,7 +960,7 @@ function simulatedAmong({ results = [] }: Checked): "none" | "some" | "all" {
   return !unsure.includes(true) ? "none" : unsure.includes(false) ? "some" : "all";
 }
 
-function describeCheck(result: Checked, askedMm: number, command: string): CallToolResult {
+function describeCheck(result: Checked, askedMm: number, command: string, guided = false): CallToolResult {
   const lines = [result.described, "", result.summary, ...result.notes];
   if (result.regions.length)
     lines.push("Regions that the model marks, as Patina measured them:", ...result.regions.map((it) => `- ${it}`));
@@ -925,7 +979,9 @@ function describeCheck(result: Checked, askedMm: number, command: string): CallT
   else if (result.notCovered.length)
     lines.push(
       "",
-      "No check covers these, whatever the results above say. Look for each one with render, and tell the user if any is missing or has changed:",
+      guided
+        ? "No check covers these, whatever the results above say. Make sure that the pieces meet each one, and tell the user to look at them:"
+        : "No check covers these, whatever the results above say. Look for each one with render, and tell the user if any is missing or has changed:",
       ...result.notCovered.map((need) => `- ${need}`),
       "",
     );
@@ -955,7 +1011,7 @@ function describeCheck(result: Checked, askedMm: number, command: string): CallT
     );
   else if (has("fail"))
     lines.push(
-      `Next: change the model or parameters to fix what failed, using the numbers above, then check again.${unchecked}`,
+      `Next: ${guided ? "put the pieces that must change again, with new sizes," : "change the model or parameters"} to fix what failed, using the numbers above, then check again.${unchecked}`,
     );
   else if (unsure) lines.push(`${nextWhenInconclusive(result.stopped, askedMm, simulatedAmong(result))}${unchecked}`);
   else if (unconfirmed)
@@ -966,6 +1022,14 @@ function describeCheck(result: Checked, askedMm: number, command: string): CallT
     lines.push("Next: tell the user which requirements Patina can't check yet. They need another way to confirm them.");
   else lines.push("Next: there was nothing to check. Ask the user what the part has to meet.");
   return reply(lines);
+}
+
+/** The next step in the guided mode, where the model never sees the code. */
+function nextForPieces(result: BuildFailed): string[] {
+  if (result.kind === "unapproved" || result.kind === "requirements") return nextAfterFailure(result, {}, {});
+  if (result.kind === "missing_region")
+    return ['Next: put the piece that has this surface again, with "region" set to that name. Then check again.'];
+  return ["Next: put the piece that this is about again, with sizes that fit. Then check again."];
 }
 
 /** The next step for a failed build, which depends on why it failed. */
@@ -1024,4 +1088,74 @@ function describeBuild(
     "Next: check it against the requirements with check, or change the model or parameters and build again.",
   );
   return reply(lines);
+}
+
+/** The regions that the approved requirements name, so that a missing one is noticed before a build. */
+async function regionsNeeded(store: RequirementsStore): Promise<string[]> {
+  const text = await store.readApproved().catch(() => "");
+  const parsed = parseRequirements(text, store.options);
+  if (!parsed.ok) return [];
+  const { loads, supports, heat, requirements } = parsed.value;
+  const named = [...loads, ...supports, ...(heat ?? []), ...requirements].flatMap((it) =>
+    it.region ? [it.region] : [],
+  );
+  return [...new Set(named)];
+}
+
+function registerGuided(
+  server: McpServer,
+  project: string,
+  requirements: RequirementsStore,
+  oneAtATime: (work: () => Promise<Piece[]>) => Promise<Piece[]>,
+) {
+  const described = async (what: string, pieces: Piece[]) => {
+    const lines = describePieces(pieces, await regionsNeeded(requirements));
+    const next = lines.some((it) => it.startsWith("To correct first"))
+      ? "Next: correct that, then check."
+      : "Next: put the other pieces that the part needs, or check it if it is complete.";
+    return reply([what, ...lines, "Nothing is checked yet, so this is not a pass.", next]);
+  };
+  for (const block of Object.keys(BLOCKS) as Block[]) {
+    const { about, input } = BLOCKS[block];
+    server.registerTool(
+      `put_${block}`,
+      {
+        title: `Put a ${block}`,
+        description: about,
+        inputSchema: input as z.ZodObject,
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      },
+      (given: Record<string, unknown>) =>
+        answer(async () => {
+          const piece = { block, ...given } as Piece;
+          return described(`Put ${piece.name}.`, await oneAtATime(() => putPiece(project, piece)));
+        }),
+    );
+  }
+  server.registerTool(
+    "remove_piece",
+    {
+      title: "Remove a piece",
+      description: "Takes one piece out of the part, by its name.",
+      inputSchema: z.object({ name: z.string().max(100) }),
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    },
+    ({ name }) => answer(async () => described(`Removed ${name}.`, await oneAtATime(() => removePiece(project, name)))),
+  );
+  server.registerTool(
+    "requirements_format",
+    {
+      title: "How requirements are written",
+      description:
+        "Shows how requirements.yaml is written, with an example and every check. Call it before propose_requirements.",
+      inputSchema: z.object({}),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async () =>
+      reply([
+        requirementsGuide(materialIds()),
+        "",
+        "Next: propose the requirements that the user's request needs, with propose_requirements.",
+      ]),
+  );
 }

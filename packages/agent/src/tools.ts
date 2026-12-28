@@ -28,12 +28,14 @@ const LONGEST_MS = 60 * 60_000;
 
 /**
  * Starts Patina's MCP server on `core` and connects to it. `onChecked` sees each finished check, or a check that
- * couldn't build, as the core gave it, so that code, not the model's words, follows the progress.
+ * couldn't build, as the core gave it, so that code, not the model's words, follows the progress. `guided` gives the
+ * tools for small models instead, which put building blocks together (#68).
  */
 export async function openTools(
   project: string,
   core: Core,
   onChecked: (checked: Checked | BuildFailed) => void,
+  guided = false,
 ): Promise<Tools> {
   const observed: Core = {
     command: core.command,
@@ -48,7 +50,7 @@ export async function openTools(
     },
   };
   const [ours, theirs] = InMemoryTransport.createLinkedPair();
-  const server = createServer({ project, core: observed });
+  const server = createServer({ project, core: observed, guided });
   await server.connect(theirs);
   const client = new Client({ name: "patina-agent", version: "0.0.0" });
   await client.connect(ours);

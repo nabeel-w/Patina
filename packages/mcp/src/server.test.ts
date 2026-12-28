@@ -1452,3 +1452,47 @@ describe("check", () => {
     await first;
   });
 });
+
+test("the guided mode offers blocks instead of C#, and the same rules", async () => {
+  const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+  await createServer({ project, core, guided: true }).connect(serverSide);
+  const guided = new Client({ name: "test", version: "1" });
+  await guided.connect(clientSide);
+  const put = async (name: string, args: Record<string, unknown> = {}) => {
+    const result = (await guided.callTool({ name, arguments: args })) as CallToolResult;
+    return {
+      text: result.content.map((it) => (it.type === "text" ? it.text : "")).join("\n"),
+      isError: result.isError,
+    };
+  };
+  const { tools } = await guided.listTools();
+  expect(tools.map((it) => it.name).sort()).toEqual([
+    "check",
+    "propose_requirements",
+    "put_cut",
+    "put_gyroid",
+    "put_hole",
+    "put_lattice",
+    "put_plate",
+    "put_post",
+    "put_rib",
+    "read_project",
+    "remove_piece",
+    "requirements_format",
+  ]);
+  // Nothing it reads may send it to a tool that isn't there.
+  const missing = /write_model|set_params|read_docs|render|compare|estimate/;
+  expect(guided.getInstructions()).not.toMatch(missing);
+  expect(JSON.stringify(tools)).not.toMatch(missing);
+  expect((await put("read_project")).text).not.toMatch(missing);
+  expect((await put("requirements_format")).text).not.toMatch(missing);
+  const plate = await put("put_plate", { name: "base", from: [0, 0, 0], to: [40, 20, 5] });
+  expect(plate.isError).toBeFalsy();
+  expect(plate.text).toContain("base: plate");
+  expect((await put("read_project")).text).toContain("Its size is about 40 × 20 × 5 mm.");
+  core.checkResult = async () => ({ ...CHECKED, notCovered: ["The holes are 24 mm apart"] });
+  const checked = await put("check");
+  expect(core.checks).toHaveLength(1);
+  expect(checked.text).not.toMatch(missing);
+  await guided.close();
+});

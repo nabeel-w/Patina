@@ -51,7 +51,7 @@ const ENDED: Record<Stop["kind"], Ended["kind"]> = {
 };
 
 /** Patina's own agent, with the same tools, loop and limits as "patina chat". */
-export const builtInAgent = (model: Model, core: typeof projectCore = projectCore): BenchAgent => ({
+export const builtInAgent = (model: Model, core: typeof projectCore = projectCore, guided = false): BenchAgent => ({
   async work({ project, prompt, checksFolder, signal, budgetUsd, log }): Promise<Worked> {
     const store = new SessionStore(project);
     let agent: Agent | undefined;
@@ -61,6 +61,7 @@ export const builtInAgent = (model: Model, core: typeof projectCore = projectCor
         core: recordChecks(core(project), project, checksFolder),
         model,
         store,
+        guided,
         ...(budgetUsd === undefined ? {} : { limits: { costUsd: budgetUsd } }),
         onEvent: (event) => {
           // The words come again as a whole reply, and the total is in the result.

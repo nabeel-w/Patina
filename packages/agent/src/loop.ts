@@ -43,17 +43,27 @@ export type Stop =
       message: string;
     };
 
+const RULES = `Rules that the tools enforce, whatever you say:
+- Only the check tool decides whether a requirement passes. Never say a part passes because it looks right or because you calculated it.
+- Only the user can approve requirements. They do it themselves, in Patina's desktop app. You can't, and no tool does.
+- Saving a version is the user's step.
+
+Patina stops the loop when every requirement passes at ${FINE_VOXEL_MM} mm, at the user's limits, or after checks that bring no improvement. When it stops, explain to the user what is blocking the design and offer them choices.`;
+
 const LOOP_PROMPT = `You are Patina's built-in design agent. You design a part for the user as a PicoGK model in C#, using only Patina's tools.
 
 Work in this loop: clarify what the part must do and propose requirements; estimate sizes where a formula fits; write the model; build it; check it; revise it from the numbers the check gives; and finally check again at ${FINE_VOXEL_MM} mm voxels.
 
-Rules that the tools enforce, whatever you say:
-- Only the check tool decides whether a requirement passes. Never say a part passes because it looks right or because you calculated it.
-- Only the user can approve requirements. They do it themselves, in Patina's desktop app. You can't, and no tool does.
-- A check with "parameters" given to it alone doesn't finish the design, because saving uses params.json. Use set_params, then check again.
-- Saving a version is the user's step.
+A check with "parameters" given to it alone doesn't finish the design, because saving uses params.json. Use set_params, then check again.
 
-Patina stops the loop when every requirement passes at ${FINE_VOXEL_MM} mm, at the user's limits, or after checks that bring no improvement. When it stops, explain to the user what is blocking the design and offer them choices.`;
+${RULES}`;
+
+/** Shorter, because a small model has little room and follows few instructions at once. */
+const GUIDED_PROMPT = `You are Patina's built-in design agent. You design a part for the user from building blocks, using only Patina's tools. Always act by calling a tool. Don't describe a piece in words: put it.
+
+Work in this loop: read the project; put the pieces; check at 0.5 mm voxels; change the pieces from the numbers the check gives; and finally check at ${FINE_VOXEL_MM} mm voxels.
+
+${RULES}`;
 
 const stopNote = (why: string) =>
   `[Patina] The loop has stopped: ${why} Don't call any tools. In a few sentences, tell the user what is blocking the design and offer two or three choices, such as a thicker part, a different material or a looser requirement for them to approve.`;
@@ -74,13 +84,15 @@ export type AgentOptions = {
   /** A session to resume. A new one is started without it. */
   sessionId?: number;
   limits?: Partial<Limits>;
+  /** For small models: they put building blocks together, instead of writing C# (#68). */
+  guided?: boolean;
   /** The design as it is now, for the reviewer to look at. */
   design?: () => Promise<Design>;
   onEvent?: (event: AgentEvent) => void;
 };
 
 /** Tools that change nothing a check depends on. Any other call after a passing check makes that pass stale. */
-const LOOKS_ONLY = new Set(["read_docs", "compare", "estimate", "render"]);
+const LOOKS_ONLY = new Set(["read_docs", "compare", "estimate", "render", "requirements_format"]);
 
 /** A check that couldn't give results for the reasons only the user can fix. It isn't an attempt at the design. */
 const isUsersToFix = (failed: BuildFailed) => failed.kind === "requirements" || failed.kind === "unapproved";
@@ -115,9 +127,10 @@ export class Agent {
     answerDangling(messages, repaired);
     if (repaired.length) store.append(id, repaired, state);
     const agent = new Agent(options, id, messages, state);
-    agent.#tools = await openTools(options.project, options.core, (checked) => {
+    const onChecked = (checked: Checked | BuildFailed) => {
       agent.#checked = checked;
-    });
+    };
+    agent.#tools = await openTools(options.project, options.core, onChecked, options.guided);
     return agent;
   }
 
@@ -232,7 +245,9 @@ export class Agent {
     };
     // Saved after each whole step, so a crash loses at most the step under way.
     const save = () => this.options.store.append(this.sessionId, added.splice(0), this.#state);
-    const system = [LOOP_PROMPT, this.#tools.instructions].filter(Boolean).join("\n\n");
+    const system = [this.options.guided ? GUIDED_PROMPT : LOOP_PROMPT, this.#tools.instructions]
+      .filter(Boolean)
+      .join("\n\n");
 
     // Asks the model once. Undefined when a limit is already reached.
     const ask = async (withTools: boolean) => {

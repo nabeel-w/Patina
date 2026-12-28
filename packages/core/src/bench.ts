@@ -43,10 +43,12 @@ import { interruptible, parseNumber, printable, UsageError } from "./build.ts";
 import { openModel, parseChat } from "./chat.ts";
 import { skillText } from "./connect.ts";
 import { materialIn } from "./design.ts";
+import { projectCore } from "./mcp.ts";
 import { GeometryWorker, isCompiled, PatinaError } from "./worker.ts";
 
-export const BENCH_USAGE = `       patina bench --model <name> [--url <server>] [options]
-                                       Run Patina's own agent on the design problems, with a local model
+export const BENCH_USAGE = `       patina bench --model <name> [--url <server>] [--guided] [options]
+                                       Run Patina's own agent on the design problems, with a local model.
+                                       With --guided, it puts building blocks together instead of writing C#
        patina bench --provider <provider> --model <name> --max-cost <dollars> [options]
                                        The same with a cloud model and your own key, kept with "patina keys set"
        patina bench --agent codex [options]
@@ -96,6 +98,7 @@ const parse = (args: string[]) =>
     options: {
       model: { type: "string" },
       url: { type: "string" },
+      guided: { type: "boolean" },
       provider: { type: "string" },
       agent: { type: "string" },
       "max-cost": { type: "string" },
@@ -123,7 +126,10 @@ function amount(text: string | undefined): number | undefined {
 function connectionFrom(values: Values): Run["connection"] {
   const { agent, provider = "local", model } = values;
   const cost = values["max-cost"];
+  const guided: Record<string, string> = values.guided ? { guided: "yes" } : {};
+  const mode = values.guided ? ", guided" : "";
   if (agent !== undefined) {
+    if (values.guided) throw new UsageError("--guided is for Patina's own agent, so it can't go with --agent.");
     const other = (["provider", "url"] as const).find((name) => values[name] !== undefined);
     if (other) throw new UsageError(`--${other} is for Patina's own agent, so it can't go with --agent.`);
     if (NOT_UNATTENDED.includes(agent))
@@ -166,14 +172,14 @@ function connectionFrom(values: Values): Run["connection"] {
   if (chosen.provider === "local")
     return {
       kind: "local",
-      name: `Patina's agent with ${chosen.model}`,
-      options: { model: model ?? "", url: chosen.url },
+      name: `Patina's agent with ${chosen.model}${mode}`,
+      options: { model: model ?? "", url: chosen.url, ...guided },
     };
   if (!isProvider(chosen.provider)) throw new UsageError(`The benchmark can't use the provider "${chosen.provider}".`);
   return {
     kind: "key",
-    name: `Patina's agent with ${chosen.model} at ${PROVIDERS[chosen.provider].label}`,
-    options: { provider, model: model ?? "" },
+    name: `Patina's agent with ${chosen.model} at ${PROVIDERS[chosen.provider].label}${mode}`,
+    options: { provider, model: model ?? "", ...guided },
   };
 }
 
@@ -193,7 +199,7 @@ export function parseBench(args: string[]): BenchCommand {
     .map(([name]) => name);
   const [action, ...runs] = positionals;
   if (action === "reviewer" && !runs.length) {
-    const other = given.find((name) => ["agent", "note", "resume"].includes(name));
+    const other = given.find((name) => ["agent", "note", "resume", "guided"].includes(name));
     if (other) throw new UsageError(`"patina bench reviewer" takes no --${other}.`);
     return { kind: "reviewer", start: startFrom({ ...values, minutes: values.minutes ?? "10" }) };
   }
@@ -402,7 +408,8 @@ async function agentFor({ options }: Run["connection"], deps: BenchDeps): Promis
   const provider = options.provider ?? "local";
   if (provider !== "local" && !isProvider(provider))
     throw new PatinaError({ message: `run.json names a provider that Patina doesn't know: ${provider}.` });
-  return builtInAgent(await deps.model({ provider, model: options.model ?? "", url: options.url ?? "" }));
+  const model = await deps.model({ provider, model: options.model ?? "", url: options.url ?? "" });
+  return builtInAgent(model, projectCore, options.guided === "yes");
 }
 
 const isBuiltIn = ({ options }: Run["connection"]) => options.agent === undefined;

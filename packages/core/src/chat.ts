@@ -41,9 +41,11 @@ import { projectCore } from "./mcp.ts";
 import { review } from "./review.ts";
 import { appFor, parseColours } from "./watch.ts";
 
-export const CHAT_USAGE = `       patina chat [--model <name>] [--url <server>] [--project <folder>] [--resume [<session>]]
+export const CHAT_USAGE = `       patina chat [--model <name>] [--url <server>] [--guided] [--project <folder>] [--resume [<session>]]
                                        Design a part with Patina's own agent, using a local model such as one from Ollama.
-                                       Without --model, the full-screen app lists the models to pick from
+                                       Without --model, the full-screen app lists the models to pick from.
+                                       With --guided, the model puts building blocks together instead of writing C#,
+                                       which suits small models
        patina chat --provider <provider> --model <name> [--max-cost <dollars>] [--project <folder>] [--resume [<session>]]
                                        The same with a cloud model and your own key, kept with "patina keys set"
                                        At a terminal this fills the screen. Add --plain for lines of text only, or
@@ -71,6 +73,8 @@ export type ChatOptions = {
   colours: Colours | undefined;
   /** Whether the requirements and versions show beside the conversation. The desktop app shows its own. */
   panels?: boolean;
+  /** Whether the model puts building blocks together, instead of writing C# (#68). */
+  guided?: boolean;
 };
 
 /** What to say when no model is named and there is no list to pick one from. */
@@ -102,6 +106,7 @@ export function parseChat(args: string[], { modelOptional = false } = {}): ChatO
         plain: { type: "boolean", default: false },
         colours: { type: "string" },
         "no-panels": { type: "boolean", default: false },
+        guided: { type: "boolean", default: false },
       },
     });
   try {
@@ -170,6 +175,7 @@ export function parseChat(args: string[], { modelOptional = false } = {}): ChatO
     plain: values.plain,
     colours: parseColours(values.colours),
     panels: !values["no-panels"],
+    guided: values.guided,
   };
 }
 
@@ -537,6 +543,7 @@ async function runInApp(
           model: using.opened.model,
           store,
           design: () => designNow(options.project),
+          guided: options.guided ?? false,
           onEvent,
           ...limits,
           ...(id === undefined ? {} : { sessionId: id }),
@@ -598,6 +605,7 @@ export async function runChat(args: string[], deps: ChatDeps = terminal): Promis
         model,
         store,
         design: () => designNow(options.project),
+        guided: options.guided ?? false,
         onEvent: show(deps.write),
         ...limits,
         ...(sessionId === undefined ? {} : { sessionId }),
