@@ -7,7 +7,8 @@ namespace Patina.Worker.Tests;
 /// <summary>A real worker, spoken to the way the core does.</summary>
 public sealed class WorkerProcess : IAsyncDisposable
 {
-    private static readonly TimeSpan Patience = TimeSpan.FromMinutes(2);
+    // Longer than the worker's own limit, so that the worker is the one to stop. Some tests send a limit that makes no sense.
+    private TimeSpan Patience => TimeSpan.FromSeconds(Math.Clamp(Limits.TimeSeconds + 60, 120, 900));
 
     private readonly Process _process;
     private readonly string _folder = Directory.CreateTempSubdirectory("patina-test-").FullName;

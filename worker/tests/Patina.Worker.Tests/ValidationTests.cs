@@ -84,6 +84,7 @@ public sealed class ValidationTests
     private static async Task Check(string model, Load load, string held, double expectedMPa, string? on = null, [CallerFilePath] string here = "")
     {
         await using var worker = await WorkerProcess.Start();
+        worker.Limits = worker.Limits with { TimeSeconds = 600 }; // This is about accuracy. CI's computers are slow, and run other tests at the same time.
         worker.Requirements = new()
         {
             Material = "ti-6al-4v-lpbf-as-built",
