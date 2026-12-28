@@ -274,6 +274,8 @@ The first three are GitHub's computers, which are slower than most people's and 
 - **More threads soon stop helping.** With 3 or 4 threads the bracket at 0.5 mm was 2.1 to 2.4 times as fast as with one, and with 16 threads 4.2 to 4.5 times.
 - **Heat is 9 to 16 times as fast.** At 0.25 mm it took 6 to 11 s on GitHub's computers and 3 to 4 s on the PC, with 82 to 121 MB.
 
+**Decided: no GPU for now** ([decision 34](decisions.md)). A GPU makes each step faster, but takes as many. Multigrid ([#206](https://github.com/nabeel-w/Patina/issues/206)) should need far fewer, and comes first. We haven't tried it yet.
+
 `worker/tools/Patina.SolverSpeed` measures this again, and the **Solver speed** workflow runs it on all three systems when someone starts it. Of up to three runs it shows the middle one.
 
 ## Material properties
