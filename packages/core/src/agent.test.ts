@@ -110,6 +110,16 @@ describe("patina agent", () => {
     expect(shown).toContain("chose no");
   });
 
+  test("shows the values a step would use, or says that the agent didn't give them", async () => {
+    const late = (await typing(["ask late", "1"])).shown;
+    expect(late).toContain(
+      'The agent asks to: patina_set_params (other)\n    {\n      "values": {\n        "Plate": 7',
+    );
+    const silent = (await typing(["ask silent", "1"])).shown;
+    expect(silent).toContain("patina_set_params (other)\n    The agent gave no details.");
+    expect(silent).not.toContain("{}");
+  });
+
   test("shows tool steps and plans as words, not colour", async () => {
     const { code, shown } = await typing(["tools"]);
     // The input ended, as with Ctrl-D, which ends the conversation cleanly.

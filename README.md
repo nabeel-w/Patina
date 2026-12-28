@@ -59,7 +59,7 @@ Patina closes that loop. You state what the part must do, the agent writes a Pic
 | Agent tools over MCP, for Claude Code and other agents | **Built**. `patina mcp` offers all ten tools in the agent document. Tried by hand on macOS with [Claude Code and with the client in Codex](packages/mcp/README.md) |
 | A folder with the geometry worker and .NET, so that .NET need not be installed | **Built**, but the `patina` command is not in it yet and there is nothing to download |
 | Connecting your own Claude Code | **Built**, as [`patina connect claude`](docs/agent.md#connecting-your-own-claude-code). It never sees your login |
-| Connecting Gemini CLI, Copilot CLI, OpenCode or Codex over ACP | **Built**, as [`patina agent`](docs/agent.md#connecting-other-agents) in the terminal. Tested only with a stand-in agent so far |
+| Connecting Gemini CLI, Copilot CLI, OpenCode or Codex over ACP | **Built**, as [`patina agent`](docs/agent.md#connecting-other-agents) in the terminal. [Tried on Windows with OpenCode and Codex](docs/agent.md#connecting-other-agents), where Patina can't build a part yet. Gemini CLI and Copilot CLI haven't been tried |
 | Design loop, the other checks and the other AI connections | Planned, [M1](docs/roadmap.md#m1-design-loop) |
 | FEA, and refining designs from its results | Proposed, [M2](docs/roadmap.md#m2-simulation) |
 | Desktop app | Planned, [M3](docs/roadmap.md#m3-desktop-app) |

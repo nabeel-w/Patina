@@ -140,7 +140,7 @@ Claude Code keeps one connection for a whole Git repository. If a repository hol
 
 ### Connecting other agents
 
-**Built**, as a terminal command, and tested only with a stand-in agent so far. The desktop app and the terminal app will use the same code, in [packages/acp](../packages/acp/README.md).
+**Built**, as a terminal command, and tried on Windows with OpenCode and Codex. The desktop app and the terminal app will use the same code, in [packages/acp](../packages/acp/README.md).
 
 ```sh
 bun run patina agent --project /path/to/project          # which agents are installed
@@ -151,10 +151,23 @@ Patina starts an agent you have installed, over the [Agent Client Protocol](http
 
 - **Patina's tools are passed when the session starts,** as its MCP server. Patina offers the agent no file system or terminal of its own.
 - **Each agent handles its own login.** Patina never signs in for it. If the agent asks for a sign-in, Patina names the agent's own command for it and stops.
-- **You answer every permission request.** Patina shows what the agent wants to do and its choices, and anything but one of them refuses.
+- **You answer every permission request.** Patina shows what the agent wants to do and its choices, and anything but one of them refuses. If the agent gives no details, Patina says so. The agent's own settings decide when it asks: in the trial below, Codex used Patina's tools without asking.
 - **The agent's own shell and file tools run outside Patina's sandbox,** under that agent's permissions, as with Claude Code. Patina says so before the conversation starts.
 
-Not tested yet: any real agent. The sign-in commands that Patina names come from each agent's documentation, and have not been checked against the programs themselves.
+Tried by hand on Windows 11 x64 in December 2026, on a copy of the example bracket:
+
+| | OpenCode 1.19.6, with a Gemini model | Codex 0.179.0, with `codex-acp` 2.18.0 |
+| --- | --- | --- |
+| Settings used | Asks before every step | Read-only, asks when it needs more |
+| Lists Patina's tools, reads the project and the documents | ✓ Works | ✓ Works |
+| Proposes requirements and sets a parameter | ✓ Works | ✓ Works |
+| Its own shell command, refused at the question | ✓ Didn't run | ✓ Didn't run |
+| Stopping a turn, during an answer and during a question | ✓ Works | ✓ Works |
+| Building | ✓ Refused, because Windows has no sandbox yet | ✓ Refused, for the same reason |
+
+The stops were sent by a script, not with Ctrl-C in a terminal.
+
+Not tested yet: a design from a request to a checked part with either agent, which needs macOS, and Gemini CLI and Copilot CLI at all. The sign-in commands that Patina names come from each agent's documentation, and have not been checked against the programs themselves.
 
 ### Local models
 

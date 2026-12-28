@@ -10,6 +10,7 @@ import {
   type SessionUpdate,
   type StopReason,
   type ToolCallStatus,
+  type ToolCallUpdate,
   type ToolKind,
 } from "@agentclientprotocol/sdk";
 
@@ -26,7 +27,7 @@ export type AgentEvent =
 export type Permission = {
   title: string;
   kind?: ToolKind;
-  /** What the step would run or change, as the agent describes it, if it says. */
+  /** What the step would run or change, as the agent describes it. Missing if it doesn't say. */
   input?: string;
   options: { id: string; name: string; kind: PermissionOptionKind }[];
 };
@@ -61,11 +62,55 @@ export type Talked = { ok: true } | { ok: false; message: string };
 const AUTH_REQUIRED = -32000;
 const STDERR_LINES = 20;
 const INPUT_CHARACTERS = 2000;
+/** How long a question waits for the agent to say what the step would do. OpenCode says it just after asking. */
+const DETAILS_MS = 500;
+
+const isEmpty = (input: unknown) =>
+  input === undefined || input === null || input === "" || (typeof input === "object" && !Object.keys(input).length);
+
+/** What the agent has said about each step of the turn, because a question alone may leave it out. */
+class Steps {
+  readonly #said = new Map<string, Step>();
+  readonly #waiting = new Map<string, () => void>();
+
+  note({ toolCallId, rawInput, content }: Pick<ToolCallUpdate, "toolCallId" | "rawInput" | "content">) {
+    const step = this.#said.get(toolCallId) ?? {};
+    // An empty value never replaces one that says something.
+    if (!isEmpty(rawInput)) step.rawInput = rawInput;
+    if (!isEmpty(content)) step.content = content;
+    this.#said.set(toolCallId, step);
+    if (describeInput(step)) this.#waiting.get(toolCallId)?.();
+  }
+
+  /** What the step would do, as text. Undefined if the agent hasn't said so in time, or the turn was stopped. */
+  async details(id: string, stopped: AbortSignal): Promise<string | undefined> {
+    const now = () => describeInput(this.#said.get(id) ?? {});
+    if (now() || stopped.aborted) return now();
+    await new Promise<void>((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        this.#waiting.delete(id);
+        stopped.removeEventListener("abort", done);
+        resolve();
+      };
+      const timer = setTimeout(done, DETAILS_MS);
+      this.#waiting.set(id, done);
+      stopped.addEventListener("abort", done, { once: true });
+    });
+    return now();
+  }
+
+  clear() {
+    this.#said.clear();
+  }
+}
+
+type Step = Pick<RequestPermissionRequest["toolCall"], "rawInput" | "content">;
 
 /** What a step would do, as text, from the agent's own description of it. */
-function describeInput(toolCall: RequestPermissionRequest["toolCall"]): string | undefined {
+function describeInput(toolCall: Step): string | undefined {
   const parts: string[] = [];
-  if (toolCall.rawInput !== undefined && toolCall.rawInput !== null)
+  if (!isEmpty(toolCall.rawInput))
     parts.push(typeof toolCall.rawInput === "string" ? toolCall.rawInput : JSON.stringify(toolCall.rawInput, null, 2));
   for (const item of toolCall.content ?? []) {
     if (item.type === "content" && item.content.type === "text") parts.push(item.content.text);
@@ -111,18 +156,20 @@ export async function talk({ agent, project, tools, conversation, signal }: Talk
   });
   // The turn under way, so that stopping it also ends any question it asked.
   const turn: { signal?: AbortSignal } = {};
+  const steps = new Steps();
   const app = client({ name: "patina" })
     .onRequest(methods.client.session.requestPermission, async ({ params, signal: asked }) => {
       const options = params.options.map(({ optionId, name, kind }) => ({ id: optionId, name, kind }));
       const { kind } = params.toolCall;
-      const input = describeInput(params.toolCall);
+      const stopped = AbortSignal.any([asked, ...(turn.signal ? [turn.signal] : [])]);
+      steps.note(params.toolCall);
+      const input = await steps.details(params.toolCall.toolCallId, stopped);
       const permission: Permission = {
         title: params.toolCall.title ?? "An unnamed step",
         options,
         ...(kind ? { kind } : {}),
         ...(input ? { input } : {}),
       };
-      const stopped = AbortSignal.any([asked, ...(turn.signal ? [turn.signal] : [])]);
       const chosen = stopped.aborted ? undefined : await conversation.choose(permission, stopped);
       // After a stop, ACP says every open question is answered "cancelled", whatever the person typed.
       if (stopped.aborted) return { outcome: { outcome: "cancelled" } };
@@ -134,14 +181,16 @@ export async function talk({ agent, project, tools, conversation, signal }: Talk
       return refuse ? { outcome: { outcome: "selected", optionId: refuse.id } } : { outcome: { outcome: "cancelled" } };
     })
     .onNotification(methods.client.session.update, ({ params }) => {
-      const event = describe(params.update);
+      const { update } = params;
+      if (update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update") steps.note(update);
+      const event = describe(update);
       if (event) conversation.show(event);
     });
   const end = () => running.kill();
   signal?.addEventListener("abort", end, { once: true });
   try {
     const work = app.connectWith(ndJsonStream(input, running.stdout), (agentSide) =>
-      converse(agentSide, { agent, project, command, args, conversation, turn }),
+      converse(agentSide, { agent, project, command, args, conversation, turn, steps }),
     );
     // An agent that exits mid-request would otherwise leave the request waiting.
     const exited = running.exited.then(() => {
@@ -180,10 +229,12 @@ async function converse(
     args,
     conversation,
     turn: current,
+    steps,
   }: Pick<TalkOptions, "agent" | "project" | "conversation"> & {
     command: string;
     args: string[];
     turn: { signal?: AbortSignal };
+    steps: Steps;
   },
 ): Promise<Talked> {
   const initialized = await agentSide.request(methods.agent.initialize, {
@@ -214,19 +265,20 @@ async function converse(
         const failed = prompting.then(() => new Promise<never>(() => {}));
         failed.catch(() => {});
         for (;;) {
-          const message = await Promise.race([session.nextUpdate(), failed]);
-          if (message.kind === "stop") {
-            conversation.show({ type: "stopped", reason: message.stopReason });
+          const update = await Promise.race([session.nextUpdate(), failed]);
+          if (update.kind === "stop") {
+            conversation.show({ type: "stopped", reason: update.stopReason });
             break;
           }
         }
       } catch (error) {
         // One failed turn doesn't end the conversation, unless it needs a sign-in or the connection has gone.
         if (!(error instanceof RequestError) || error.code === AUTH_REQUIRED) throw error;
-        conversation.show({ type: "failed", message: `${agent.name} gave an error: ${error.message}` });
+        conversation.show({ type: "failed", message: `${agent.name} gave an error: ${message(error)}` });
       } finally {
         turn.removeEventListener("abort", cancel);
         current.signal = undefined;
+        steps.clear();
       }
     }
     return { ok: true as const };
@@ -271,4 +323,12 @@ async function readLines(stream: ReadableStream<Uint8Array>, onLine: (line: stri
   if (rest.trim()) onLine(rest);
 }
 
-const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+/** With the details, which some agents, such as Codex, keep apart from a message that says only "Internal error". */
+function message(error: unknown): string {
+  if (!(error instanceof Error)) return String(error);
+  const data = error instanceof RequestError ? error.data : undefined;
+  const details = typeof data === "object" && data !== null && "details" in data ? data.details : data;
+  return typeof details === "string" && details.trim() && !error.message.includes(details)
+    ? `${error.message}: ${details}`
+    : error.message;
+}

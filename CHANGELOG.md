@@ -74,6 +74,8 @@ Use only the headings you need, in this order:
 
 ### Fixed
 
+- `patina agent` shows the values a step would use when it asks for permission, also with OpenCode, which showed only `{}`. If the agent gives no details, the question says so (#157).
+- When an agent such as Codex fails with only "Internal error", `patina agent` now also shows the reason it gave (#36).
 - Large parts that are rounded or mostly empty are no longer refused although they fit in memory, such as a 200 mm sphere with 0.25 mm voxels. A solid that is too large is now stopped a few seconds into its build, and the error suggests a voxel size to try (#130).
 - Saving or restoring a version while something else reads `params.json` no longer fails at random with "is not valid JSON", which happened mostly on Windows (#120).
 - Solid parts that fit in the memory limit are no longer refused before they are built. With the usual 4 GB and 0.25 mm voxels, the largest cube is now about 194 mm instead of 177 mm (#109).

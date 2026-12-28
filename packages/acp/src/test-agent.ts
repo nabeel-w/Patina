@@ -1,8 +1,9 @@
 #!/usr/bin/env bun
 /**
  * A stand-in for an ACP agent, for tests only. What it does depends on the message it gets:
- * "servers" sends back what Patina offered it, "ask" asks for permission, "wait" runs until it is cancelled,
- * "fail" fails that turn, "crash" exits, "tools" reports a tool call and a plan, and "patina" calls Patina's tools over MCP.
+ * "servers" sends back what Patina offered it, "ask" asks for permission, "ask late" says what the
+ * step would do only just after asking, as OpenCode does, "ask silent" never says, "wait" runs until it is cancelled,
+ * "fail" fails that turn, "fail with details" says why apart from the message, "crash" exits, "tools" reports a tool call and a plan, and "patina" calls Patina's tools over MCP.
  * Anything else is echoed. "--auth" makes it ask for a sign-in, and "--protocol N" sets its ACP version.
  */
 import { agent, methods, ndJsonStream, RequestError } from "@agentclientprotocol/sdk";
@@ -50,8 +51,27 @@ const app = agent({ name: "test-agent" })
         ],
       });
       await say(answer.outcome.outcome === "selected" ? `chose ${answer.outcome.optionId}` : "chose nothing");
+    } else if (text === "ask late" || text === "ask silent") {
+      const step = { toolCallId: "call-2", title: "patina_set_params", kind: "other" as const };
+      const update = (value: object) =>
+        client.notify(methods.client.session.update, {
+          sessionId: params.sessionId,
+          update: { ...step, ...value } as never,
+        });
+      await update({ sessionUpdate: "tool_call", status: "pending", rawInput: {} });
+      const asking = client.request(methods.client.session.requestPermission, {
+        sessionId: params.sessionId,
+        toolCall: { ...step, status: "pending", rawInput: {} },
+        options: [{ optionId: "yes", name: "Allow", kind: "allow_once" }],
+      });
+      const rawInput = text === "ask late" ? { values: { Plate: 7 } } : {};
+      await update({ sessionUpdate: "tool_call_update", status: "in_progress", rawInput });
+      const { outcome } = await asking;
+      await say(outcome.outcome === "selected" ? `chose ${outcome.optionId}` : "chose nothing");
     } else if (text === "fail") {
       throw new Error("The model is overloaded.");
+    } else if (text === "fail with details") {
+      throw new RequestError(-32603, "Internal error", { details: "The setting is no longer supported." });
     } else if (text === "wait") {
       await say("waiting");
       await new Promise<void>((resolve) => waiting.set(params.sessionId, resolve));

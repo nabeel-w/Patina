@@ -135,6 +135,33 @@ describe("talking to an agent", () => {
     expect(yes.text()).toBe("chose yes");
   });
 
+  test("shows what a step would do when the agent says so only after asking, as OpenCode does", async () => {
+    const late = person(["ask late"], () => "yes");
+    await run(late.conversation);
+    expect(late.asked.map((it) => it.input)).toEqual(['{\n  "values": {\n    "Plate": 7\n  }\n}']);
+    expect(late.text()).toBe("chose yes");
+  });
+
+  test("still asks when the agent never says what a step would do, or said it about an earlier step", async () => {
+    // Both have the same id, so this also shows that the details of one turn never appear in the next.
+    const silent = person(["ask late", "ask silent"], () => "yes");
+    await run(silent.conversation);
+    expect(silent.asked).toHaveLength(2);
+    expect(silent.asked[1]).not.toHaveProperty("input");
+    expect(silent.text()).toBe("chose yeschose yes");
+  });
+
+  test("a turn stopped while a question waits for its details approves nothing", async () => {
+    const it = person(["ask silent"], () => "yes");
+    const show = it.conversation.show;
+    it.conversation.show = (event) => {
+      show(event);
+      if (event.type === "tool" && event.status === "in_progress") it.turns.at(-1)?.abort();
+    };
+    await run(it.conversation);
+    expect(it.text()).toBe("chose nothing");
+  });
+
   test("refuses with the agent's own reject option when the person gives no answer, or one it didn't offer", async () => {
     const none = person(["ask"], () => undefined);
     await run(none.conversation);
@@ -168,6 +195,15 @@ describe("talking to an agent", () => {
       message: expect.stringContaining("Test Agent gave an error"),
     });
     expect(it.text()).toBe("echo: after");
+  });
+
+  test("says why a turn failed when the agent keeps the reason apart from its message, as Codex does", async () => {
+    const it = person(["fail with details"]);
+    await run(it.conversation);
+    expect(it.events).toContainEqual({
+      type: "failed",
+      message: "Test Agent gave an error: Internal error: The setting is no longer supported.",
+    });
   });
 
   test("stops the current turn when the person asks, and carries on", async () => {

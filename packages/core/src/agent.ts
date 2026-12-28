@@ -167,7 +167,7 @@ export function terminalConversation(lines: Interface, write: (text: string) => 
         ? printable(permission.input)
             .split("\n")
             .map((line) => `    ${line}`)
-        : [];
+        : ["    The agent gave no details. Go by the name above, or refuse it."];
       say(
         [
           `The agent asks to: ${printable(permission.title)}${permission.kind ? ` (${permission.kind})` : ""}`,
