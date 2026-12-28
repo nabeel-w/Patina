@@ -8,7 +8,7 @@ import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { type Core, createServer, type DrawnPart, type Stopped, serveStdio } from "@patina/mcp";
 import type { BuildResult } from "@patina/protocol";
-import { RequirementsStore } from "@patina/requirements";
+import { isSimulated, RequirementsStore } from "@patina/requirements";
 import { z } from "zod";
 import { explain, runBuild, UsageError } from "./build.ts";
 import { readLimits } from "./project.ts";
@@ -238,6 +238,9 @@ export function projectCore(
           notes,
           stopped,
           outcomes: result.checks.map((it) => it.outcome),
+          unconfirmed: result.checks
+            .filter((it) => it.outcome === "inconclusive" && isSimulated(it.requirement.check))
+            .map((it) => it.requirement.check),
           results: result.checks,
           requirementsSha256: result.requirementsSha256,
           notCovered: result.notCovered,

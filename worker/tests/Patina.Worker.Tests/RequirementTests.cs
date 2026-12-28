@@ -334,8 +334,8 @@ public class RequirementTests
         public PartSize Measure() => throw new NotSupportedException();
         public IReadOnlyList<PartPiece> FindPieces() =>
             pieces ? throw new PartException("Part of the surface is inside out.") : [new(1000, Vector3.Zero, new(10))];
-        public IReadOnlyList<ThinPlace> FindThinWalls(double limitMm) => throw new PartException("The part is too large to search.");
-        public IReadOnlyList<ThinPlace> FindNarrowGaps(double limitMm) => [];
+        public IReadOnlyList<ThinPlace> FindThinWalls(double limitMm, CancellationToken cancel = default) => throw new PartException("The part is too large to search.");
+        public IReadOnlyList<ThinPlace> FindNarrowGaps(double limitMm, CancellationToken cancel = default) => [];
         public IReadOnlyList<RoundHole> FindRoundHoles(double fromMm, double toMm) => [];
         public IReadOnlyList<Geometry.Overhang> FindOverhangs(double limitDegrees, Vector3 up, double bridgeMm = 0) => throw new PartException("The part is too large to search.");
         public IReadOnlyList<PartPiece> FindSealedVoids() => throw new PartException("The part is too large to search.");

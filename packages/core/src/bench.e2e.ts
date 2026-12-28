@@ -78,7 +78,8 @@ test.if(process.platform === "darwin")(
       single_body: "pass",
     });
     expect(judged.passed).toBe(false);
-    expect(judged.passedChecked).toBe(false);
+    const others = judged.checks.filter((it) => it.requirement.check !== "safety_factor");
+    expect(judged.passedChecked).toBe(others.every((it) => it.outcome === "pass"));
     expect(judged.confirmation !== undefined).toBe(judged.passedChecked);
     expect(shown).toMatch(/\| Solved +\| 0 of 1 /);
   },

@@ -124,7 +124,7 @@ public sealed class PicoGKPart : IPrintablePart, ISolidPart
         return length;
     }
 
-    public SolidCubes FindSolid()
+    public SolidCubes FindSolid(long mostBytes = long.MaxValue, CancellationToken cancel = default)
     {
         var size = Measure();
         var voxel = VoxelSizeMm;
@@ -135,10 +135,10 @@ public sealed class PicoGKPart : IPrintablePart, ISolidPart
         var (x, y, z) = (Down(low.X), Down(low.Y), Down(low.Z));
         var (countX, countY, countZ) = (Math.Max(1, Up(high.X) - x), Math.Max(1, Up(high.Y) - y), Math.Max(1, Up(high.Z) - z));
         var count = (long)countX * countY * countZ;
-        if (count > Array.MaxLength)
+        if (count > Math.Min(mostBytes, Array.MaxLength))
             throw new PartException("The part is too large to simulate. Use a larger voxel size.");
         var (field, fill) = (Field, new byte[count]);
-        Parallel.For(0, countZ, k =>
+        Parallel.For(0, countZ, new ParallelOptions { CancellationToken = cancel }, k =>
         {
             for (var j = 0; j < countY; j++)
                 for (var i = 0; i < countX; i++)
@@ -292,18 +292,18 @@ public sealed class PicoGKPart : IPrintablePart, ISolidPart
         return (pieces, voids, rounding);
     }
 
-    public IReadOnlyList<ThinPlace> FindThinWalls(double limitMm) => FindThinPlaces(limitMm, gaps: false);
+    public IReadOnlyList<ThinPlace> FindThinWalls(double limitMm, CancellationToken cancel = default) => FindThinPlaces(limitMm, gaps: false, cancel);
 
-    public IReadOnlyList<ThinPlace> FindNarrowGaps(double limitMm) => FindThinPlaces(limitMm, gaps: true);
+    public IReadOnlyList<ThinPlace> FindNarrowGaps(double limitMm, CancellationToken cancel = default) => FindThinPlaces(limitMm, gaps: true, cancel);
 
-    private IReadOnlyList<ThinPlace> FindThinPlaces(double limitMm, bool gaps)
+    private IReadOnlyList<ThinPlace> FindThinPlaces(double limitMm, bool gaps, CancellationToken cancel)
     {
         if (!double.IsFinite(limitMm) || limitMm <= 0)
             throw new ArgumentOutOfRangeException(nameof(limitMm), limitMm, "A limit must be a number greater than zero.");
         // Finding nothing must mean that there is nothing thin. This refuses a surface that is empty, has holes or is inside
         // out, where a wall would look like a gap.
         FindPieces();
-        return Thin.Find(Surface, (float)limitMm, gaps);
+        return Thin.Find(Surface, (float)limitMm, gaps, cancel);
     }
 
     public IReadOnlyList<Overhang> FindOverhangs(double limitDegrees, Vector3 up, double bridgeMm = 0)

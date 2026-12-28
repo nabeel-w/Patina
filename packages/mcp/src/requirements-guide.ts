@@ -1,6 +1,6 @@
 // What read_docs tells an agent about requirements.yaml (#144). The checks and units come from the code that reads the
 // file, so they can't fall behind it.
-import { checks, FLAT_STRIP_DEFAULTS, unitsFor } from "@patina/requirements";
+import { checks, FLAT_STRIP_DEFAULTS, isSimulated, unitsFor } from "@patina/requirements";
 
 /** The checks that the worker runs. A test compares this with RequirementChecks.cs. */
 export const BUILT_CHECKS = [
@@ -17,9 +17,6 @@ export const BUILT_CHECKS = [
   "deflection",
   "stiffness",
 ];
-
-/** These are simulated. Their results are always inconclusive for now, and only they can be limited to a region. */
-const SIMULATED = ["safety_factor", "max_stress", "deflection", "stiffness"];
 
 /** Also in packages/core/src/claude-skill.md. Tests read both with the real parser. */
 export const REQUIREMENTS_EXAMPLE = `material: alsi10mg-lpbf-as-built
@@ -62,7 +59,7 @@ function describeCheck(name: string): string {
   } else takes.push("no limit");
   if (check.flatStrips) takes.push("strip_mm (optional)", "bridge_mm (optional)");
   if (check.load === "required") takes.push("load");
-  const simulated = SIMULATED.includes(name);
+  const simulated = isSimulated(name);
   if (check.region && simulated) takes.push("region (optional)");
   const warning = check.region && !simulated ? " Don't give a region: Patina can't check only a part of it yet." : "";
   return `- ${name}: ${check.description}. Takes ${takes.join(", ")}.${warning}`;
@@ -76,11 +73,11 @@ export function requirementsGuide(materials: string[]): string {
     "",
     REQUIREMENTS_EXAMPLE,
     "Checks that Patina runs:",
-    ...BUILT_CHECKS.filter((name) => !SIMULATED.includes(name)).map(describeCheck),
+    ...BUILT_CHECKS.filter((name) => !isSimulated(name)).map(describeCheck),
     "",
     'Checks that Patina simulates. They give a number, but are always "Inconclusive" for now, because Patina hasn\'t yet',
     "shown how far off its simulation can be. Include the ones that the user needs anyway:",
-    ...SIMULATED.map(describeCheck),
+    ...BUILT_CHECKS.filter(isSimulated).map(describeCheck),
     "",
     `- material is one of: ${materials.join(", ")}.`,
     "- size is along the model's own x, y and z, so model the part the same way round.",

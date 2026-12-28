@@ -23,11 +23,25 @@ public static class SimulationChecks
     /// <summary>With fewer voxels through a wall, its stress can't be trusted. From docs/verification.md.</summary>
     public const double LeastVoxelsAcross = 4;
 
+    /// <summary>
+    /// Two sides of a gap with fewer voxels between them could share a node, or be read together: a fit for the stress reaches 2.5
+    /// voxels, and to the middle of a voxel is another half.
+    /// </summary>
+    public const double LeastVoxelsApart = 3;
+
+    // PicoGK's surface lies a little inside the shape: a plate of 2 mm measures 1.92 mm at 0.5 mm voxels. A gap measures a little
+    // wider for the same reason, so it gets no allowance.
+    private const double WallErrorVoxels = 0.25;
+
     // An edge or two may be too sharp to read. More than this could hide the peak.
     private const double MostUnread = 0.01;
 
     private const string NotTrusted =
         " Patina can't say yet whether that is enough, because it hasn't yet shown how far off its simulation can be. Don't rely on this number.";
+
+    public static double WallsToFind(double voxelSizeMm) => (LeastVoxelsAcross - WallErrorVoxels) * voxelSizeMm;
+
+    public static double GapsToFind(double voxelSizeMm) => LeastVoxelsApart * voxelSizeMm;
 
     public static CheckResult SafetyFactor(SimulatedLoad on, PeakStress peak, Material material, double min)
     {
@@ -99,21 +113,24 @@ public static class SimulationChecks
         double.IsFinite(value) && value >= 0 ? null : "The simulation gave no usable number. Build the part again.";
 
     /// <summary>
-    /// Why a part is too thin to simulate, or null if it isn't. Ask this first: a simulation can take minutes.
+    /// Why the voxels are too large to simulate a part, or null if they aren't. Ask this first: a simulation can take minutes.
     /// </summary>
-    /// <param name="walls">Every wall thinner than <see cref="LeastVoxelsAcross"/> voxels.</param>
-    public static string? TooThin(IReadOnlyList<ThinPlace> walls)
-    {
-        // A sharp edge isn't a wall, but one that can't be measured might be.
-        var thin = walls.Where(it => it.IsParallel || !double.IsFinite(it.TypicalMm)).ToList();
-        if (thin.Count == 0)
-            return null;
-        if (thin.FirstOrDefault(it => !(it.TypicalMm > 0) || !double.IsFinite(it.TypicalMm)) is { } unknown)
-            return $"The part may have a wall of less than {Number(LeastVoxelsAcross)} voxels at {At(unknown.PositionMm)}, too thin for the simulation. It needs smaller voxels, or a thicker wall.";
-        var worst = thin.MinBy(it => it.TypicalMm)!;
-        return $"The part has a wall about {Number(worst.TypicalMm)} mm thick at {At(worst.PositionMm)}, which is less than {Number(LeastVoxelsAcross)} voxels. " +
-            $"The simulation can't be trusted there. It needs voxels of {Number(worst.TypicalMm / LeastVoxelsAcross)} mm or less, or a thicker wall.";
-    }
+    /// <param name="walls">Every wall thinner than <see cref="WallsToFind"/>.</param>
+    /// <param name="gaps">Every gap narrower than <see cref="GapsToFind"/>.</param>
+    public static string? TooFine(IReadOnlyList<ThinPlace> walls, IReadOnlyList<ThinPlace> gaps) =>
+        walls.Concat(gaps).Any(it => !double.IsFinite(it.TypicalMm + it.AreaMm2))
+            ? "A wall or a gap of the part could not be measured. Build the part again."
+            : Finest(walls) is { } wall
+            ? $"The part has a wall about {Number(wall.TypicalMm)} mm thick at {At(wall.PositionMm)}, which is less than {Number(LeastVoxelsAcross)} voxels. " +
+                $"The simulation can't be trusted there. It needs voxels of {Number(wall.TypicalMm / LeastVoxelsAcross)} mm or less, or a thicker wall."
+            : Finest(gaps) is { } gap
+                ? $"The part has a gap or hole about {Number(gap.TypicalMm)} mm wide at {At(gap.PositionMm)}, which is less than {Number(LeastVoxelsApart)} voxels. " +
+                    $"The simulation could join its two sides. It needs voxels of {Number(gap.TypicalMm / LeastVoxelsApart)} mm or less, or a wider gap."
+                : null;
+
+    // Two faces that aren't parallel are an edge or a corner. A place smaller than it is wide is a sliver that the surface left.
+    private static ThinPlace? Finest(IReadOnlyList<ThinPlace> places) =>
+        places.Where(it => it.IsParallel && it.AreaMm2 >= it.TypicalMm * it.TypicalMm).MinBy(it => it.TypicalMm);
 
     private static string Method(SimulatedLoad on) =>
         $"Linear elastic simulation on {Number(on.VoxelSizeMm)} mm voxels ({on.Solver}).";

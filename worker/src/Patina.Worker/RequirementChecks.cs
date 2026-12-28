@@ -82,11 +82,19 @@ internal static class RequirementChecks
             damaged = $"{error.Message} Nothing measured on this part can be trusted. Change the model or its parameters and build again.";
         }
 
-        // Simulations go last. They stop when most of the time is used, so the other checks still get theirs.
+        // Simulations go last. They stop when most of the time is used, so the other checks still get theirs. Those of one load
+        // follow each other, so that only one has to be kept.
         var results = new RequirementResult[requirements.List.Count];
-        foreach (var (index, it) in requirements.List.Index().OrderBy(it => it.Item.Load is not null))
+        foreach (var (index, it) in requirements.List.Index().OrderBy(it => it.Item.Load is not null).ThenBy(it => it.Item.Load, StringComparer.Ordinal))
             results[index] = Result(it);
         return results;
+
+        // Then the part is built again, and that needs the time more. The core doesn't do it if something failed.
+        string? FinerFirst()
+        {
+            var others = results.Where(it => it is not null && it.Requirement.Load is null).ToList();
+            return others.Any(it => it.Outcome == Outcome.Fail) ? null : others.FirstOrDefault(it => it.FinerVoxelSizeMm is not null)?.Requirement.Check;
+        }
 
         RequirementResult Result(Requirement it)
         {
@@ -98,6 +106,8 @@ internal static class RequirementChecks
                 return Unanswered(it, Outcome.Inconclusive, damaged);
             if (it.Check == "mass" && requirements.Material is null)
                 return Unanswered(it, Outcome.Inconclusive, "requirements.yaml names no material, so the density isn't known. Add one, such as \"material: alsi10mg-lpbf-as-built\".");
+            if (limits.Load && FinerFirst() is { } other)
+                return Unanswered(it, Outcome.Inconclusive, $"Not simulated, because {other} needs smaller voxels first.");
             try
             {
                 return Answer(it, limits.Load
@@ -172,16 +182,15 @@ internal static class RequirementChecks
             return SimulationChecks.NoAnswer(it.Check, $"{material.Name} has no Young's modulus with a source. Add one to a material file.");
         if (material.PoissonsRatio is not { } ratio)
             return SimulationChecks.NoAnswer(it.Check, $"{material.Name} has no Poisson's ratio with a source, and Patina doesn't guess one. Ask the user whether another material would do.");
-        var walls = simulation.ThinWalls(SimulationChecks.LeastVoxelsAcross * part.VoxelSizeMm, part.FindThinWalls);
-        if (SimulationChecks.TooThin(Places(walls)) is { } tooThin)
-            return SimulationChecks.NoAnswer(it.Check, tooThin);
         try
         {
+            if (simulation.TooFine is { } tooFine)
+                return SimulationChecks.NoAnswer(it.Check, tooFine);
             var solved = simulation.Solve(requirements, it.Load!, new ElasticMaterial(modulus, ratio.Value));
             var on = new SimulatedLoad(it.Load!, Rounded(part.VoxelSizeMm), $"{solved.Solution.Solver} {solved.Solution.Version}");
             if (it.Check is "safety_factor" or "max_stress")
             {
-                var peak = solved.Reader.Peak(it.Region is null ? simulation.Surface : simulation.Region(it.Region).Patches);
+                var peak = solved.Reader.Peak(it.Region is null ? simulation.Surface : simulation.Region(it.Region).Patches, simulation.Deadline);
                 var found = peak is { } at ? new PeakStress(at.VonMisesMPa, at.AtMm, at.UnreadShare) : new PeakStress(0, default, 1);
                 return it.Check == "safety_factor"
                     ? SimulationChecks.SafetyFactor(on, found, material, it.Min![0])
@@ -197,11 +206,15 @@ internal static class RequirementChecks
         {
             return SimulationChecks.NoAnswer(it.Check, error.Message);
         }
+        catch (OperationCanceledException) when (simulation.Deadline.IsCancellationRequested)
+        {
+            return SimulationChecks.NoAnswer(it.Check, "The simulation was stopped to stay within the time limit. Use larger voxels, or raise time_seconds in patina.yaml.");
+        }
     }
 
     private static Piece Piece(PartPiece it) => new(it.VolumeMm3, it.MinMm, it.MaxMm);
 
-    private static List<Checks.ThinPlace> Places(IReadOnlyList<Geometry.ThinPlace> places) => [.. places.Select(it => new Checks.ThinPlace(
+    internal static List<Checks.ThinPlace> Places(IReadOnlyList<Geometry.ThinPlace> places) => [.. places.Select(it => new Checks.ThinPlace(
         it.TypicalMm, it.NarrowMm, it.WideMm, it.PositionMm, it.MinMm, it.MaxMm, it.AreaMm2, it.IsParallel))];
 
     // PicoGK keeps the size in single precision, where 0.2 is 0.200000003.

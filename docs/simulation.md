@@ -67,7 +67,8 @@ Mass, wall thickness and printability come from [level 1 checks](verification.md
 There is no number at all if:
 
 - the material has no Young's modulus, Poisson's ratio or, for a safety factor, yield strength with a source
-- a wall is thinner than four voxels
+- a wall is thinner than four voxels, with a quarter of a voxel allowed because the surface measures a little thin, or a gap or hole narrower than three. The two sides of a narrower gap could stick together, which makes the part look stronger than it is
+- another check needs smaller voxels first, because the part is then built again
 - a load pushes against itself, as a pressure all around does, and a stiffness is asked for
 - the solver stops with an error, needs too much memory, or takes more than 80% of the time that is left. The other checks keep their results
 
@@ -246,7 +247,7 @@ Checks before every run:
 
 If one fails, the run stops with an error that says what to change.
 
-**Not covered yet:** a wall or a gap thinner than a voxel or so can disappear from the voxels, and the part is then stiffer or weaker than it should be. [#46](https://github.com/nabeel-w/Patina/issues/46) has to report such a part as inconclusive before a simulated check can pass.
+**Not covered yet:** a wall or a gap thinner than a voxel or so may already be missing from the voxels that the model saves, so nothing can find it. [#46](https://github.com/nabeel-w/Patina/issues/46) has to deal with that before a simulated check can pass.
 
 ## Handling results
 

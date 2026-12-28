@@ -1,7 +1,7 @@
 export type { ApprovalRecord, ApproveResult, Change, Proposal, ProposeResult } from "./changes.ts";
 export { approveProposal, diffRequirements, hashText, proposeChange, rejectProposal } from "./changes.ts";
 export type { CheckDefinition } from "./checks.ts";
-export { checks, FLAT_STRIP_DEFAULTS } from "./checks.ts";
+export { checks, FLAT_STRIP_DEFAULTS, isSimulated } from "./checks.ts";
 export type {
   Axis,
   ForceLoad,

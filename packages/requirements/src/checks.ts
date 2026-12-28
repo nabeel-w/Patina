@@ -47,6 +47,12 @@ export interface CheckDefinition {
  */
 export const FLAT_STRIP_DEFAULTS = { stripMm: 0.5, bridgeMm: 2 };
 
+/**
+ * Whether the worker simulates this check. For now such a result is always inconclusive, whatever the part is like, until
+ * the simulation has been compared with known answers (#46, #47).
+ */
+export const isSimulated = (check: string): boolean => checks[check]?.load === "required";
+
 const positive: Bound = { lowest: 0, lowestAllowed: false, reason: "it must be greater than zero" };
 
 export const checks: Record<string, CheckDefinition> = {

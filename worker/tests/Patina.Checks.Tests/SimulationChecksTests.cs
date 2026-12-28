@@ -79,14 +79,22 @@ public sealed class SimulationChecksTests
     }
 
     [Fact]
-    public void A_part_with_a_thin_wall_is_too_thin_to_simulate()
+    public void A_part_too_fine_for_the_voxels_is_not_simulated()
     {
         Assert.Equal(4, SimulationChecks.LeastVoxelsAcross); // From docs/verification.md.
-        var thin = SimulationChecks.TooThin([Wall(1.5), Wall(1)]);
-        Assert.Contains("a wall about 1 mm thick at (1, 2, 3) mm, which is less than 4 voxels", thin);
-        Assert.Contains("It needs voxels of 0.25 mm or less", thin);
-        Assert.StartsWith("The part may have a wall of less than 4 voxels at (1, 2, 3) mm", SimulationChecks.TooThin([Wall(1), Wall(double.NaN, isParallel: false)]));
-        Assert.Null(SimulationChecks.TooThin([]));
-        Assert.Null(SimulationChecks.TooThin([Wall(1, isParallel: false)])); // A blade is the edge of something thicker.
+        var wall = SimulationChecks.TooFine([Wall(1.5), Wall(1)], []);
+        Assert.Contains("a wall about 1 mm thick at (1, 2, 3) mm, which is less than 4 voxels", wall);
+        Assert.Contains("It needs voxels of 0.25 mm or less", wall);
+        var gap = SimulationChecks.TooFine([], [Wall(0.6)]);
+        Assert.Contains("a gap or hole about 0.6 mm wide at (1, 2, 3) mm, which is less than 3 voxels", gap);
+        Assert.Contains("It needs voxels of 0.2 mm or less", gap);
+        Assert.Contains("could not be measured", SimulationChecks.TooFine([Wall(double.NaN, isParallel: false)], []));
+
+        Assert.Null(SimulationChecks.TooFine([], []));
+        Assert.Null(SimulationChecks.TooFine([Wall(1, isParallel: false)], [Wall(1, isParallel: false)])); // An edge and a corner.
+        Assert.Null(SimulationChecks.TooFine([Wall(11)], [])); // 100 mm², so a sliver.
+        // A plate of 2 mm measures 1.92 mm at this size.
+        Assert.InRange(SimulationChecks.WallsToFind(0.5), 1.85, 1.91);
+        Assert.Equal(1.5, SimulationChecks.GapsToFind(0.5));
     }
 }

@@ -35,7 +35,7 @@ internal sealed class ThinPlaces(DistanceField field)
     // The last search, because a check looks at the same walls with two limits.
     private (Mesh Surface, bool Gaps, float Limit, float[] Widths, Vector3[] Middles, Facing[] Facings)? _last;
 
-    public IReadOnlyList<ThinPlace> Find(Mesh surface, float limit, bool gaps)
+    public IReadOnlyList<ThinPlace> Find(Mesh surface, float limit, bool gaps, CancellationToken cancel = default)
     {
         // Nothing in the part is wider than the box around it, however large the limit is.
         limit = MathF.Min(limit, field.LongestMm);
@@ -50,7 +50,7 @@ internal sealed class ThinPlaces(DistanceField field)
                 var (first, size) = (start, Math.Min(BatchSize, count - start));
                 for (var i = 0; i < size; i++)
                     surface.GetTriangle(first + i, out batch[i].A, out batch[i].B, out batch[i].C);
-                Parallel.For(0, size, i =>
+                Parallel.For(0, size, new ParallelOptions { CancellationToken = cancel }, i =>
                 {
                     var (a, b, c) = batch[i];
                     // PicoGK sometimes squeezes a triangle into a line or a point, which has no direction and no area.

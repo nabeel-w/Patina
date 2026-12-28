@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Numerics;
+using Patina.Checks;
 using Patina.Geometry;
 using Patina.Protocol;
 using Patina.Solver;
@@ -17,11 +18,11 @@ internal sealed record SimulationLimits(TimeSpan Time, double MemoryMb);
 internal sealed record SolvedLoad(StressReader Reader, StressSolution Solution, double ForceN, double PushesN);
 
 /// <summary>
-/// Solves the loads of requirements.yaml on a part. It cuts the part into voxels once, and solves each load once, for as many
-/// requirements as ask for it. Every error is a <see cref="SolverException"/>, which says nothing about the design.
+/// Solves the loads of requirements.yaml on a part. It cuts the part into voxels once, and solves a load once for all the
+/// requirements that ask for it one after another. A <see cref="SolverException"/> says nothing about the design.
 /// </summary>
 /// <param name="regionsPath">The regions that the model saved, or null if it marks none.</param>
-internal sealed class Simulation(ISolidPart part, string? regionsPath, SimulationLimits? limits = null)
+internal sealed class Simulation(ISolidPart part, string? regionsPath, SimulationLimits? limits = null) : IDisposable
 {
     // Specks that rounding leaves, as a share of the part's voxels. More than this may be a real loose piece.
     private const double MostSpecks = 0.001;
@@ -29,19 +30,31 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
     // Of the memory that is left. The rest is for reading the results.
     private const double MemoryShare = 0.7;
 
-    private readonly Stopwatch _clock = Stopwatch.StartNew();
-    private readonly Dictionary<string, SolvedLoad> _solved = [];
-    private readonly Dictionary<string, SolverException> _failed = [];
-    private IReadOnlyList<ThinPlace>? _thin;
+    private readonly CancellationTokenSource _deadline = limits is null ? new() : new(limits.Time > TimeSpan.Zero ? limits.Time : TimeSpan.Zero);
+    private (string Load, SolvedLoad? Solved, SolverException? Failed)? _last;
     private (VoxelGrid Grid, Vector3 OriginMm)? _solid;
     private IReadOnlyList<SurfaceRegion>? _regions;
     private IReadOnlyList<SurfacePatch>? _surface;
+    private (string? Why, bool IsKnown) _tooFine;
+
+    /// <summary>Everything here stops with an <see cref="OperationCanceledException"/> when this does.</summary>
+    public CancellationToken Deadline => _deadline.Token;
+
+    /// <summary>Why the voxels are too large for this part, or null if they aren't.</summary>
+    public string? TooFine
+    {
+        get
+        {
+            if (!_tooFine.IsKnown)
+                _tooFine = (SimulationChecks.TooFine(
+                    RequirementChecks.Places(part.FindThinWalls(SimulationChecks.WallsToFind(part.VoxelSizeMm), Deadline)),
+                    RequirementChecks.Places(part.FindNarrowGaps(SimulationChecks.GapsToFind(part.VoxelSizeMm), Deadline))), true);
+            return _tooFine.Why;
+        }
+    }
 
     /// <summary>The whole surface of the part.</summary>
     public IReadOnlyList<SurfacePatch> Surface => _surface ??= Patches(part.FindSurface());
-
-    /// <summary>Every load needs the same walls, so they are looked for once.</summary>
-    public IReadOnlyList<ThinPlace> ThinWalls(double limitMm, Func<double, IReadOnlyList<ThinPlace>> find) => _thin ??= find(limitMm);
 
     public SurfaceRegion Region(string name) => Regions.FirstOrDefault(it => it.Name == name)
         ?? throw new SolverException($"The model doesn't mark the region {name}.");
@@ -50,55 +63,46 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
         ? []
         : [.. part.FindRegionSurfaces(regionsPath).Select(region => new SurfaceRegion(region.Name, Patches(region.Patches), region.RimMm))];
 
+    public void Dispose() => _deadline.Dispose();
+
     public SolvedLoad Solve(Requirements requirements, string loadName, ElasticMaterial material)
     {
-        if (_solved.TryGetValue(loadName, out var before))
-            return before;
-        if (_failed.TryGetValue(loadName, out var error))
-            throw error;
-        try
+        if (_last?.Load != loadName)
         {
-            return _solved[loadName] = SolveNew(requirements, loadName, material);
+            _last = null; // So that its memory can be freed first.
+            try
+            {
+                _last = (loadName, SolveNew(requirements, loadName, material), null);
+            }
+            catch (SolverException error)
+            {
+                _last = (loadName, null, error);
+            }
         }
-        catch (SolverException failed)
-        {
-            _failed[loadName] = failed;
-            throw;
-        }
+        return _last.Value.Solved ?? throw _last.Value.Failed!;
     }
 
     private SolvedLoad SolveNew(Requirements requirements, string loadName, ElasticMaterial material)
     {
-        var left = limits is null ? Timeout.InfiniteTimeSpan : limits.Time - _clock.Elapsed;
-        if (limits is not null && left <= TimeSpan.Zero)
-            throw TooSlow();
-        using var deadline = new CancellationTokenSource(left);
-        try
-        {
-            var problem = Create(requirements, loadName, material, deadline.Token);
-            var solution = new VoxelStressSolver().Solve(problem, new SolverOptions(MostBytes: BytesLeft()), cancel: deadline.Token);
-            var total = new Vector3(
-                (float)problem.Forces.Sum(it => it.XN), (float)problem.Forces.Sum(it => it.YN), (float)problem.Forces.Sum(it => it.ZN));
-            return new SolvedLoad(
-                new StressReader(problem.Part, _solid!.Value.OriginMm, solution), solution, total.Length(),
-                problem.Forces.Sum(it => Math.Sqrt(it.XN * it.XN + it.YN * it.YN + it.ZN * it.ZN)));
-        }
-        catch (OperationCanceledException)
-        {
-            throw TooSlow();
-        }
+        Deadline.ThrowIfCancellationRequested();
+        var problem = Create(requirements, loadName, material, Deadline);
+        var solution = new VoxelStressSolver().Solve(problem, new SolverOptions(MostBytes: BytesLeft()), cancel: Deadline);
+        var total = new Vector3(
+            (float)problem.Forces.Sum(it => it.XN), (float)problem.Forces.Sum(it => it.YN), (float)problem.Forces.Sum(it => it.ZN));
+        return new SolvedLoad(
+            new StressReader(problem.Part, _solid!.Value.OriginMm, solution), solution, total.Length(),
+            problem.Forces.Sum(it => Math.Sqrt(it.XN * it.XN + it.YN * it.YN + it.ZN * it.ZN)));
     }
 
     private long? BytesLeft()
     {
         if (limits is null)
             return null;
+        // Otherwise what the last load used still counts.
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
         using var process = Process.GetCurrentProcess();
         return (long)Math.Max(1, (limits.MemoryMb * 1e6 - ProcessMemory.Used(process)) * MemoryShare);
     }
-
-    private static SolverException TooSlow() => new(
-        "The simulation was stopped to stay within the time limit. Use larger voxels, or raise time_seconds in patina.yaml.");
 
     public StressProblem Create(Requirements requirements, string loadName, ElasticMaterial material, CancellationToken cancel)
     {
@@ -117,7 +121,7 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
 
     private (VoxelGrid, Vector3) FindSolid(CancellationToken cancel)
     {
-        var cubes = part.FindSolid();
+        var cubes = part.FindSolid(BytesLeft() ?? long.MaxValue, cancel);
         var grid = new VoxelGrid(cubes.CountX, cubes.CountY, cubes.CountZ, part.VoxelSizeMm, cubes.Fill);
         grid.ClearSpecks(MostSpecks, cancel);
         return (grid, cubes.OriginMm);

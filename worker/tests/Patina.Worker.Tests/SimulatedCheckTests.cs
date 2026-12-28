@@ -12,6 +12,7 @@ public sealed class SimulatedCheckTests
         public sealed class Bar : IDesign
         {
             [Param("Depth", Unit = "mm", Min = 1, Max = 20)] public float Depth = 10f;
+            [Param("Slot", Unit = "mm", Min = 0, Max = 3)] public float Slot = 0f;
 
             public Regions Regions { get; } = new();
 
@@ -21,7 +22,13 @@ public sealed class SimulatedCheckTests
                 Regions.Mark("root", bar.Face(lib, -Vector3.UnitX));
                 Regions.Mark("tip", bar.Face(lib, Vector3.UnitX));
                 Regions.Mark("top", bar.Face(lib, Vector3.UnitZ));
-                return bar.Build(lib);
+                if (Slot == 0)
+                    return bar.Build(lib);
+                // Two prongs, joined where the bar is held.
+                var part = new Plate(new(0, 0, 0), new(20, 10, 10)).Build(lib);
+                part.BoolAdd(new Plate(new(0, 0, 0), new(60, 10, 4.63f)).Build(lib));
+                part.BoolAdd(new Plate(new(0, 0, 4.63f + Slot), new(60, 10, 10)).Build(lib));
+                return part;
             }
         }
         """;
@@ -86,6 +93,22 @@ public sealed class SimulatedCheckTests
         var thin = Assert.Single(await Check(Asked(need), 0.8, ("Depth", 3)));
         Assert.Contains("which is less than 4 voxels", thin.Explanation);
         Assert.Empty(thin.Values);
+        // Exactly four voxels is enough.
+        var enough = Assert.Single(await Check(Asked(need), 0.5, ("Depth", 2)));
+        Assert.True(enough.Values.Count == 1, enough.Explanation);
+
+        var slotted = Assert.Single(await Check(Asked(need), 0.5, ("Slot", 0.75)));
+        Assert.Contains("which is less than 3 voxels", slotted.Explanation);
+        Assert.Empty(slotted.Values);
+    }
+
+    [Fact]
+    public async Task Another_check_that_needs_smaller_voxels_goes_first()
+    {
+        // 9.9 mm is too close to 10 mm to be sure, so the part is built again anyway.
+        var checks = await Check(Asked(Need("deflection", max: 1), new() { Check = "min_wall", Min = [9.9] }), 1);
+        Assert.NotNull(checks[1].FinerVoxelSizeMm);
+        Assert.Equal("Not simulated, because min_wall needs smaller voxels first.", checks[0].Explanation);
     }
 
     [Fact]
@@ -110,7 +133,7 @@ public sealed class SimulatedCheckTests
 
         public float VoxelSizeMm => 1;
 
-        public Geometry.SolidCubes FindSolid()
+        public Geometry.SolidCubes FindSolid(long mostBytes = long.MaxValue, CancellationToken cancel = default)
         {
             Cut++;
             return new(10, 10, 10, default, [.. Enumerable.Repeat(byte.MaxValue, 1000)]);
@@ -121,8 +144,8 @@ public sealed class SimulatedCheckTests
         public IReadOnlyList<Geometry.PartPiece> FindPieces() => [new(1000, default, new(10))];
         public Geometry.PartSize Measure() => throw new NotSupportedException();
         public IReadOnlyList<(System.Numerics.Vector3 MiddleMm, System.Numerics.Vector3 AreaMm2)> FindSurface() => throw new NotSupportedException();
-        public IReadOnlyList<Geometry.ThinPlace> FindThinWalls(double limitMm) => limitMm == 4 ? [] : throw new NotSupportedException();
-        public IReadOnlyList<Geometry.ThinPlace> FindNarrowGaps(double limitMm) => throw new NotSupportedException();
+        public IReadOnlyList<Geometry.ThinPlace> FindThinWalls(double limitMm, CancellationToken cancel = default) => limitMm is > 3.7 and < 4 ? [] : throw new NotSupportedException();
+        public IReadOnlyList<Geometry.ThinPlace> FindNarrowGaps(double limitMm, CancellationToken cancel = default) => limitMm == 3 ? [] : throw new NotSupportedException();
         public IReadOnlyList<Geometry.RoundHole> FindRoundHoles(double fromMm, double toMm) => throw new NotSupportedException();
         public IReadOnlyList<Geometry.Overhang> FindOverhangs(double limitDegrees, System.Numerics.Vector3 up, double bridgeMm = 0) => throw new NotSupportedException();
         public IReadOnlyList<Geometry.PartPiece> FindSealedVoids() => throw new NotSupportedException();

@@ -21,10 +21,10 @@ public interface IPart : IDisposable
     /// Walls thinner than the limit, largest first. Walls too thin for the voxels are missing from the part, so they aren't
     /// found. Throws <see cref="PartException"/> if the part is empty, damaged or has holes.
     /// </summary>
-    IReadOnlyList<ThinPlace> FindThinWalls(double limitMm);
+    IReadOnlyList<ThinPlace> FindThinWalls(double limitMm, CancellationToken cancel = default);
 
     /// <summary>Gaps, slots and holes narrower than the limit, largest first.</summary>
-    IReadOnlyList<ThinPlace> FindNarrowGaps(double limitMm);
+    IReadOnlyList<ThinPlace> FindNarrowGaps(double limitMm, CancellationToken cancel = default);
 
     /// <summary>
     /// Round holes about this wide, whichever way they point. Blind ones are included, and <see cref="RoundHole.ClearMm"/>
@@ -60,9 +60,9 @@ public interface ISolidPart : IPart
 {
     /// <summary>
     /// The part as cubes the size of a voxel, in the smallest box around it, with how much of each is solid. A flat face that
-    /// lies on the voxel grid stays exactly where it is.
+    /// lies on the voxel grid stays exactly where it is. Throws <see cref="PartException"/> if it takes more memory than allowed.
     /// </summary>
-    SolidCubes FindSolid();
+    SolidCubes FindSolid(long mostBytes = long.MaxValue, CancellationToken cancel = default);
 
     /// <summary>The whole surface of the part, as many small patches: the middle of each, and its area times the direction it faces.</summary>
     IReadOnlyList<(Vector3 MiddleMm, Vector3 AreaMm2)> FindSurface();

@@ -118,6 +118,8 @@ export type Checked = {
   described: string;
   summary: string;
   outcomes: ("pass" | "fail" | "inconclusive" | "not_checked")[];
+  /** Of the inconclusive ones, those that Patina can't confirm yet whatever the part is like, because they are simulated. */
+  unconfirmed?: string[];
   /** Each requirement's result as the worker gave it, for code that tracks progress, such as the built-in agent. */
   results?: CheckResult[];
   /** Of the requirements.yaml text that was checked, so a change of requirements can be told from progress. */
@@ -887,7 +889,15 @@ function describeCheck(result: Checked, askedMm: number): CallToolResult {
   const has = (outcome: Checked["outcomes"][number]) => result.outcomes.includes(outcome);
   // Worked out here from the worker's outcomes, so that nothing passes unless every requirement did.
   const passed = result.outcomes.length > 0 && result.outcomes.every((outcome) => outcome === "pass");
-  const unchecked = has("not_checked") ? " Also tell the user which requirements Patina can't check yet." : "";
+  const unconfirmed = [...new Set(result.unconfirmed)].join(", ");
+  const also = [
+    ...(has("not_checked") ? ["Also tell the user which requirements Patina can't check yet."] : []),
+    ...(unconfirmed
+      ? [`Patina can't confirm ${unconfirmed} yet, whatever the part is like, so tell the user that too.`]
+      : []),
+  ];
+  const unchecked = also.map((it) => ` ${it}`).join("");
+  const unsure = result.outcomes.filter((it) => it === "inconclusive").length > (result.unconfirmed?.length ?? 0);
   // Patina's own rule, decided by code when a version is saved: only a check this fine can pass one.
   const fine = result.voxelSizeMm <= FINE_VOXEL_MM;
   if (passed && !fine)
@@ -903,7 +913,11 @@ function describeCheck(result: Checked, askedMm: number): CallToolResult {
     lines.push(
       `Next: change the model or parameters to fix what failed, using the numbers above, then check again.${unchecked}`,
     );
-  else if (has("inconclusive")) lines.push(`${nextWhenInconclusive(result.stopped, askedMm)}${unchecked}`);
+  else if (unsure) lines.push(`${nextWhenInconclusive(result.stopped, askedMm)}${unchecked}`);
+  else if (unconfirmed)
+    lines.push(
+      `Next: tell the user that Patina can't confirm ${unconfirmed} yet, whatever the part is like, and what the results above say. They need another way to confirm it. Don't change the model or the voxel size only to settle this: nothing can yet.${has("not_checked") ? " Also tell the user which requirements Patina can't check yet." : ""}`,
+    );
   else if (has("not_checked"))
     lines.push("Next: tell the user which requirements Patina can't check yet. They need another way to confirm them.");
   else lines.push("Next: there was nothing to check. Ask the user what the part has to meet.");

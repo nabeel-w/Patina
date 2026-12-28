@@ -3,7 +3,7 @@
 import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Confirmation, Judge, Judged } from "@patina/bench";
+import { type Confirmation, isUnchecked, type Judge, type Judged } from "@patina/bench";
 import type { FailureKind, RequirementResult } from "@patina/protocol";
 import { approvedFile, FINE_VOXEL_MM } from "@patina/requirements";
 import { runBuild } from "./build.ts";
@@ -140,7 +140,7 @@ export const judgeWith =
       voxelSizeMm,
       checks,
       passed: passes(checks),
-      passedChecked: passes(checks.filter((it) => it.outcome !== "not_checked")),
+      passedChecked: passes(checks.filter((it) => !isUnchecked(it))),
     };
     if (!judged.passedChecked) return judged;
     const finer = voxelSizeMm / 2;
