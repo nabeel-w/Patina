@@ -1,0 +1,167 @@
+# User guide
+
+This takes you from installing Patina to a part that has been checked, and explains what each check can and can't tell you. No engineering degree is needed, but **Patina doesn't replace an engineer.** If a part could hurt someone when it breaks, have a qualified person look at it, and test a real one.
+
+> [!NOTE]
+> **Only Windows and a Mac with Apple Silicon can build and check parts so far.** On Linux you can open projects and look at them. Nothing has been released yet either, so for now you [set Patina up from source](../README.md#try-it) and [start the app from there](../apps/desktop/README.md#running-it). The app has been tried very little on a Mac so far, so expect rough edges.
+
+## How it works
+
+You describe a part in your own words. An AI model writes a program that makes the shape, and Patina runs it. Then **ordinary code, not the AI, checks the part against your requirements.** The AI can suggest a requirement, but only you can approve it, and nothing the AI says can turn a result into a pass.
+
+A project is a normal folder on your computer:
+
+| File | What it is |
+| --- | --- |
+| `requirements.yaml` | What the part has to do. Only you approve changes to it |
+| `model/…cs` | The program that makes the shape |
+| `params.json` | The sizes you changed, if any |
+| `versions/` | Every version you saved, with its part and results |
+
+## 1. Install
+
+[Installing](installing.md) has the steps for each system. Check the download's signature first, because your computer will warn you about Patina: it has no paid certificate yet.
+
+This guide writes commands as `patina …`. From source, that is `bun run patina …` in Patina's folder, with `--project <folder>` for your project. Installed on a Mac, it is `/Applications/Patina.app/Contents/MacOS/patina`, unless you [make it shorter](installing.md#using-the-command).
+
+## 2. Try an example, without any AI
+
+1. Open Patina. Under **New to Patina?**, choose **Make the example and open it**.
+2. On the right, choose **Start review**. Read the requirements, then press **Approve**.
+3. Under **Parameters**, choose **Build and check the part**.
+4. Look at each requirement and its result. Then move a slider, such as the plate thickness, and see what changes.
+
+The safety factor will say "Inconclusive". That isn't an error: we have no sourced value for how this aluminium behaves sideways when it is pulled, and Patina doesn't guess one. [Reading the results](#5-read-the-results) says what to make of that.
+
+## 3. Connect your subscription
+
+| You have | What to do | Good to know |
+| --- | --- | --- |
+| **A Claude plan** | Install [Claude Code](https://code.claude.com) and sign in to it. In Patina, choose **Agent → Start Claude Code**. Or run `patina connect claude`, then start Claude Code in the project's folder | Patina uses your own Claude Code and never sees your login |
+| **A ChatGPT plan** | Install Codex and its adapter, `codex-acp`, and sign in to Codex. Then run `patina agent codex` | Tried on macOS with a real plan |
+| | Or choose **Settings → ChatGPT plan → Sign in**, for Patina's own agent | Not tried with a real account yet. OpenAI may not allow it for Patina |
+| **A GitHub Copilot plan** | Install Copilot CLI and sign in to it, then run `patina agent copilot` | Tried on macOS |
+| **An API key** | **Settings → API keys → Add a key** | You pay for each use. Not tried with a real key yet |
+| **None of these** | [A model on your own computer](agent.md#local-models) | Free and private, but much weaker |
+
+An agent's own tools, such as its shell, run outside Patina's sandbox. **Read what it asks to run before you allow it.** Never let it approve requirements for you.
+
+## 4. Make a first bracket
+
+**Describe it.** Say what it holds, how it is fixed, how it is made, and how big it may be. For example:
+
+> Design a bracket that holds a small shelf. It carries 3 kg on its top face. Two 4.5 mm screws hold it to the wall. It will be printed in Ti-6Al-4V, as built. It can be at most 60 mm out from the wall, 40 mm wide and 60 mm tall, and weigh at most 150 g. Safety factor 2.
+
+**Approve what it has to do.** The agent turns that into requirements, and they wait for you. Choose **Start review** in the app. Before you press **Approve**, ask yourself:
+
+- **Is each number what I meant?** 3 kg pushes down with about 30 N. The review marks changes that make a limit looser with ▼.
+- **Is anything missing?** A load that isn't listed isn't checked. Think of someone leaning on the part, or knocking it.
+- **What is under "not covered"?** Those are things that you have to look at yourself.
+- **Are the places held?** `regions` says where the load and the screws have to be, so that the AI can't move them to get a better result.
+
+**Let it work.** The agent writes the model, checks it and changes it. That usually takes a few rounds.
+
+**Look at the part.** Turn it in the 3D view and cut it open. Are the holes where your screws go? Does it look like what you asked for? A part can pass every check and still be the wrong shape.
+
+**Save it.** Under **Parameters**, choose **Save these values as a version**, or run `patina save`. Patina builds the part again, checks it, and decides whether this version passed. It can pass only with voxels of 0.25 mm or smaller, so use `patina save --voxel 0.25`.
+
+**Use it.** `patina export 1` writes a 3MF file for your slicer. `patina report 1 --format pdf` writes down what was asked, what was found and how, for someone else to check.
+
+## 5. Read the results
+
+| Result | What it means | What to do |
+| --- | --- | --- |
+| ✓ **Pass** | The part meets this limit | Nothing. But read below what the check can't see |
+| ✕ **Fail** | It doesn't. The result says by how much and where | Change the part, or decide whether the limit was right |
+| ? **Inconclusive** | Patina looked and can't be sure. **It isn't a pass** | Read the reason. It says what would settle it, if anything can |
+| – **Not checked** | Patina has no check for this yet | Find another way to make sure |
+
+- **A version passes only if every requirement passed.** One inconclusive result is enough to stop that. You can still use the part, if you know why it is open and can judge that yourself.
+- **Results belong to one part.** If you change anything, the old results no longer count, and the app says "Out of date".
+- **"Voxels" are the small cubes that a part is made of here.** Smaller ones are more exact and slower. If a check needs smaller ones, Patina builds again by itself.
+- **If you get stuck on "Inconclusive"** for the strength, that is common. Real screws hold a part more gently than the simulation does, so the highest stress is often at the edge of a screw hole, where the number means little.
+
+## What each check tells you
+
+"Limits" here means where the check stops being useful. [Verification](verification.md) has the methods and how each was tested. **No printed part has been measured against any of them yet.**
+
+### Shape and weight
+
+| Check | The question | What it can't tell you |
+| --- | --- | --- |
+| **Mass** (`mass`) | How heavy is it? The volume times the material's density | What your printer really makes. A part filled only partly in the slicer is lighter |
+| **Size** (`size`) | Does it fit in the space you gave? | Whether it would fit if you turned it. Patina never turns the part |
+| **Single body** (`single_body`) | Is it one piece? | Whether two parts of it are joined strongly enough. A thin neck counts as joined |
+| **Through holes** (`through_holes`) | Are there enough round holes that go right through, of the right size? | **Whether they are in the right place,** or whether a screw head or a screwdriver fits. Threads, slots and blind holes aren't counted |
+
+### Can it be printed?
+
+| Check | The question | What it can't tell you |
+| --- | --- | --- |
+| **Thinnest wall** (`min_wall`) | Is anything thinner than your printer can make? | Anything thinner than the voxels, because it isn't in the part at all. Sharp edges are "Inconclusive", since every edge ends in nothing |
+| **Narrowest gap** (`min_gap`) | Is any gap so narrow that it could close up? | The same, for gaps thinner than the voxels |
+| **Overhang** (`overhang_angle`) | Is any underside too flat to print without supports? | Whether it warps. A part that you print *with* supports fails, so leave this check out then. Up is always z |
+| **Trapped powder** (`trapped_powder`) | Is any space sealed, so that powder stays inside? | Whether an opening is large enough for the powder to come out. Look at long, narrow channels yourself |
+
+A narrow flat strip of up to 0.5 mm and a bridge of up to 2 mm still pass the overhang check. Both widths come from advice for metal. We have none for plastic.
+
+### Is it strong enough?
+
+These come from a simulation of the forces that you listed. They need a load, a place that is held, and a material whose values have a source.
+
+| Check | The question | In plain words |
+| --- | --- | --- |
+| **Safety factor** (`safety_factor`) | How far is the part from bending for good? | 2 means that it takes twice the load before it bends for good |
+| **Highest stress** (`max_stress`) | How hard is the material pulled or pushed at the worst place? | The same, as a number in MPa |
+| **Movement** (`deflection`) | How far does it move under the load? | A shelf that sags 3 mm may be strong enough and still be wrong |
+| **Stiffness** (`stiffness`) | How much force does it take to move it by 1 mm? | Higher is stiffer |
+
+**They pass or fail only with 10% to spare,** because the simulation can be off by several per cent. Otherwise they are inconclusive. The same goes for a stress that is highest beside a sharp inside corner or at the edge of a held screw hole, where the number keeps growing the closer you look. A rounded corner helps with the first. [Verification](verification.md#when-a-simulation-passes-or-fails) has the other rules.
+
+**What a pass leaves out:**
+
+- **How your print turned out.** Printed parts vary, and are weaker between layers. Patina treats the material as equally strong in every direction.
+- **Loads that come again and again,** such as shaking. A part can break at a small load after many of them.
+- **Knocks, heat, sunlight and time.** Plastic under a steady load goes on bending for months.
+- **Long, thin parts that buckle,** which means that they suddenly fold to the side.
+- **The screws and the wall.**
+- **A load you didn't mention.**
+
+Ask for a larger safety factor to leave room for these.
+
+**Only three materials can be simulated so far:** 316L steel as built (`316l-lpbf-as-built`), Ti-6Al-4V titanium as built (`ti-6al-4v-lpbf-as-built`) and laser-sintered PA12 nylon (`pa12-sls`). For PLA, PETG, the aluminium AlSi10Mg and heat-treated titanium we found no source for one value, the Poisson's ratio. The strength of those parts stays inconclusive whatever their shape.
+
+### Does it get too hot?
+
+**Highest temperature** (`max_temperature`) simulates how heat spreads through the part. It shows a number, but is **always inconclusive** for now, because we haven't decided yet when it can be trusted.
+
+## Three examples to look at
+
+Each is a project of its own. Patina's tests build them and check that they still give the same results.
+
+| Project | What it shows |
+| --- | --- |
+| [Bracket](../examples/bracket) | A shelf bracket with a light web. Sliders, regions, and a safety factor that stays inconclusive because of the material |
+| [Light block](../examples/light-block) | A block with a lattice inside, 37% lighter than a solid one: thinnest wall and trapped powder |
+| [Test strip](../examples/test-strip) | A strip held at one end, simple enough to work out by hand. Patina's movement is within 1% of the formula, and the safety factor stays inconclusive at the held end |
+
+To try one, copy its folder first, so that the original stays as it is. For the bracket, use `patina example <folder>` instead.
+
+```sh
+cp -R examples/test-strip ~/test-strip
+patina check --project ~/test-strip --voxel 0.25
+```
+
+The results end with a note that you haven't approved the requirements, which is right: you decide that, in the app.
+
+## If something goes wrong
+
+| What you see | What to do |
+| --- | --- |
+| "requirements.yaml has changed since it was last approved" | Open the project in the app and choose **Start review**. If you didn't change it, find out who did before you approve |
+| A build runs out of time or memory | Use larger voxels, or raise the limits in `patina.yaml` |
+| The same result stays inconclusive | Read its reason. If the limit is met only just, make the part a little thicker. If it is at the edge of a screw hole, or the material can't be simulated, no change of shape will settle it |
+| The agent goes round in circles | Tell it to go back to the best design so far. Patina keeps it |
+| Building is refused on Linux | Patina can't run a model safely there yet ([#61](https://github.com/nabeel-w/Patina/issues/61)) |
+
+Found a mistake in a check? Please [open an issue](https://github.com/nabeel-w/Patina/issues). A wrong pass is the most serious bug that Patina can have.

@@ -1,0 +1,18 @@
+# A strip held at one end, like a diving board. By hand: force × length³ / (3 × stiffness × width × thickness³ / 12).
+material: ti-6al-4v-lpbf-as-built
+loads:
+  - name: press
+    region: free_end
+    force: [0, 0, -20]
+    unit: N
+    source: "Made up for the example"
+supports:
+  - region: held_end
+    fixed: all
+    source: "Made up for the example: clamped"
+requirements:
+  - { check: deflection, max: 1, unit: mm, load: press, region: free_end, source: "Made up for the example" }
+  - { check: size, max: [100, 10, 5], unit: mm, source: "Made up for the example" }
+  - { check: single_body, source: "One printed part" }
+  - { check: safety_factor, min: 2, load: press, source: "Made up for the example" }
+not_covered: []

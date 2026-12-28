@@ -13,6 +13,7 @@
 </p>
 
 <p align="center">
+  <a href="docs/guide.md">User guide</a> ·
   <a href="docs/product.md">Product</a> ·
   <a href="docs/architecture.md">Architecture</a> ·
   <a href="docs/verification.md">Verification</a> ·
@@ -58,7 +59,7 @@ Patina closes that loop. You state what the part must do, the agent writes a Pic
 | Suggested limits for metal powder bed printing | **Built**, as a library with tests. Only the default widths for flat strips are used so far |
 | A gyroid block for models, with a rim and drain holes | **Built**, as `GyroidBlock` in `Patina.Sdk`. It passes the trapped powder check, and nearly always a 1 mm minimum wall. Cells over about 5 mm fail the overhang check |
 | Building blocks for models: plates, bolt holes, bosses, ribs, fillets, gyroid infill and a beam lattice | **Built**, in [`Patina.Sdk`](docs/architecture.md#building-blocks), with tests against hand calculations. None has been printed |
-| Named regions, such as "bolt holes" or "load face" | **Built**. Patina [measures and shows each one](docs/architecture.md#named-regions). A check refuses to start if the requirements name one that the model doesn't mark. Nothing acts on them until there is a solver |
+| Named regions, such as "bolt holes" or "load face" | **Built**. Patina [measures and shows each one](docs/architecture.md#named-regions). A check refuses to start if the requirements name one that the model doesn't mark. The simulation puts loads and supports on them |
 | Structural formulas, tested against published examples | **Built**. Agents can run them over MCP with `estimate`, but no check uses them yet |
 | Reading, validating and approving `requirements.yaml` | **Built**. `patina check` and `patina save` read it. Agents can propose changes over MCP. You approve them in the desktop app's review, for now, and [`patina review`](docs/agent.md#approving-requirements) shows them in a terminal, to reject or skip ([#205](https://github.com/nabeel-w/Patina/issues/205)) |
 | Agent tools over MCP, for Claude Code and other agents | **Built**. `patina mcp` offers all the tools in the agent document. Tried by hand on macOS with [Claude Code and with the client in Codex](packages/mcp/README.md) |
@@ -72,11 +73,10 @@ Patina closes that loop. You state what the part must do, the agent writes a Pic
 | A second look at a design by the model, for gaps such as a missing load | **Built**, as [`/concerns`](docs/agent.md#a-second-look-at-the-design) in `patina chat`. It is only an opinion, and changes nothing. In [one run with a small local model](bench/README.md#result-with-a-small-local-model) it noticed 25 of 30 planted gaps, with no false alarms of the kinds that are counted |
 | A benchmark that gives models ten bracket problems and compares them | **Built**, as [`patina bench`](bench/README.md), on macOS and Windows. [A small local model in the guided mode](bench/README.md#result-in-the-guided-mode) solved 0 of 8, and passed every check Patina could decide on 4. No cloud model has been measured. A problem counts as solved only if its safety factor passes too, which is often inconclusive |
 | ChatGPT plans for the built-in agent | **Built**, as [`patina chatgpt sign-in`](docs/agent.md#chatgpt), following OpenAI's flow for open-source apps. Tested only against a stand-in, and OpenAI may limit it to selected partners |
-| The other checks | Planned, [M1](docs/roadmap.md#m1-design-loop) |
 | Safety factor, stress, movement and stiffness from a simulation | **Built**. `patina check` [finds them](docs/simulation.md#reading-stress-and-movement), and they pass or fail [only where they can be trusted](docs/verification.md#when-a-simulation-passes-or-fails), with 10% to spare. Stress is often inconclusive, because it is highest beside a sharp corner or a held screw hole. No printed part has been tested. How far off the solver is on [known problems](docs/simulation.md#validation-cases) is published and tested. `patina save` [keeps the stress and movement](docs/simulation.md#what-is-stored) of each load |
 | A heat solver on the same voxels | **Built**, with [tests](docs/simulation.md#the-heat-solver). `requirements.yaml` can say where heat goes in and out, and `patina check` gives the highest temperature for `max_temperature`, always as inconclusive for now ([#57](https://github.com/nabeel-w/Patina/issues/57)) |
 | Refining designs from simulation results | **Built**, for the built-in agent and over MCP. The user can [hold the places in place](docs/simulation.md#holding-a-region-in-place) that carry loads and supports, and Patina keeps the best design so far. Nobody has measured yet whether it [solves more problems](bench/README.md#what-the-simulation-is-worth) ([#89](https://github.com/nabeel-w/Patina/issues/89)) |
-| Desktop app | Planned, [M3](docs/roadmap.md#m3-desktop-app) |
+| A [user guide](docs/guide.md) and three example projects | **Built**. Tests rebuild the examples on macOS and Windows and compare them with what their pages say |
 
 ## Install
 
@@ -126,6 +126,7 @@ macOS on Apple Silicon, Windows x64 and Linux x64. These are the platforms PicoG
 
 | Document | What it covers |
 | --- | --- |
+| [User guide](docs/guide.md) | From installing to a checked bracket, and each check in plain words |
 | [Product](docs/product.md) | Who it is for, features, and what is out of scope |
 | [Installing](docs/installing.md) | Each system, checking a download, and removing it |
 | [Architecture](docs/architecture.md) | Processes, languages, sandboxing, file formats |
