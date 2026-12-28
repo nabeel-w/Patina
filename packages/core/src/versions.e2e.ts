@@ -105,6 +105,50 @@ onMac(
   90_000,
 );
 
+// A solid block, so that only the voxel size can leave the wall check unsure. 1.2 mm needs voxels of 0.4 mm or less.
+const BLOCK = `using System.Numerics;
+using Patina.Sdk;
+using PicoGK;
+
+[MaxSize(20, 20, 20)]
+public sealed class Block : IDesign, IImplicit
+{
+    public Voxels Build(Library lib) => new(lib, this, new BBox3(new Vector3(-1), new Vector3(21)));
+
+    public float fSignedDistance(in Vector3 p)
+    {
+        var q = Vector3.Abs(p - new Vector3(10)) - new Vector3(10);
+        return Vector3.Max(q, Vector3.Zero).Length() + float.Min(float.Max(q.X, float.Max(q.Y, q.Z)), 0);
+    }
+}
+`;
+
+onMac(
+  "builds again with smaller voxels when a check needs them, and keeps the part that was checked",
+  async () => {
+    const project = join(temporary, "block");
+    await Bun.write(join(project, "model/Block.cs"), BLOCK);
+    await approve(project, "requirements:\n  - { check: min_wall, min: 1.2, unit: mm }\n");
+
+    const exact = await patina("check", "--project", project, "--voxel", "0.5");
+    expect(exact.output).toContain("0 of 1 requirements passed: 1 inconclusive.");
+    expect(exact.errors).not.toContain("Building again");
+    expect(exact.code).toBe(1);
+
+    const refined = await patina("check", "--project", project);
+    expect(refined.errors).toContain("Building again with 0.4 mm voxels");
+    expect(refined.output).toContain("This is about the part built with 0.4 mm voxels");
+    expect(refined.code).toBe(0);
+
+    expect((await patina("save", "--project", project)).code).toBe(0);
+    const { voxelSizeMm, checks } = await Bun.file(join(project, "versions/0001/results.json")).json();
+    expect(voxelSizeMm).toBe(0.4);
+    expect(checks).toMatchObject([{ outcome: "pass", voxelSizeMm: 0.4 }]);
+    expect((await patina("rebuild", "1", "--project", project)).output).toContain("is identical");
+  },
+  90_000,
+);
+
 onMac(
   "patina build uses the project's params.json, and --param wins",
   async () => {

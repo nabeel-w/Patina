@@ -12,6 +12,11 @@ test("reads version numbers and options", () => {
   });
 });
 
+test("only a voxel size that the user chose is used exactly", () => {
+  expect(parseVersionCommand("check", [])).toMatchObject({ voxelSizeMm: 0.5, exactVoxelSize: false });
+  expect(parseVersionCommand("check", ["--voxel", "0.5"])).toMatchObject({ voxelSizeMm: 0.5, exactVoxelSize: true });
+});
+
 test.each([
   ["compare", ["1"], "two version numbers"],
   ["restore", [], "one version number"],

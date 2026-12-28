@@ -1,0 +1,109 @@
+// Decides whether a part has to be built again with smaller voxels before its checks can give an answer. See "When the
+// voxels are too large" in docs/verification.md.
+import type { BuildResult, FailureKind, RequirementResult } from "@patina/protocol";
+import { PatinaError } from "./worker.ts";
+
+/** Each one can take 8 times the voxels of the last. */
+export const MOST_REBUILDS = 2;
+
+/** Less than this isn't enough to start a build. */
+const LEAST_SECONDS = 1;
+
+/** Nothing the worker said can be believed, so an earlier build doesn't help either. */
+export class Untrusted extends PatinaError {}
+
+/** Worded for a finer build. For anything else, the error says what happened. */
+const STOPS: Partial<Record<FailureKind, string>> = {
+  timed_out: "All the builds of a check share the project's time limit, and it ran out. Raise it in patina.yaml.",
+  out_of_memory: "That needs more memory than the project's limit. Raise it in patina.yaml, or make the part simpler.",
+  model_error: "The model stopped with an error at that size.",
+  crashed: "The model ended its process at that size.",
+  invalid_output: "The part can't be measured at that size.",
+};
+
+/** Undefined if the error has to be shown instead of the last part. */
+function whyItStopped(error: unknown): string | undefined {
+  if (!(error instanceof PatinaError) || error instanceof Untrusted) return undefined;
+  const kind = error.details?.kind;
+  if (kind === "cancelled" || kind === "sandbox_unavailable") return undefined;
+  return (kind && STOPS[kind]) ?? error.message;
+}
+
+/** Such as a damaged surface, which leaves every check without an answer. */
+const nothingMeasured = (checks: RequirementResult[]) => checks.every((it) => it.method === "");
+
+const count = (number: number) => (number === 1 ? "1 result" : `${number} results`);
+
+/**
+ * Only what the checks asked for, and only if nothing failed, because then the design has to change first. It goes no
+ * further than half the size if it can: a tiny limit that no build can settle must not keep the others from an answer.
+ * Of those it takes the smallest, so that a rebuild isn't spent on a size that is hardly any different.
+ */
+export function nextVoxelSize(checks: RequirementResult[], voxelSizeMm: number): number | undefined {
+  if (checks.some((it) => it.outcome === "fail")) return undefined;
+  const sizes = checks
+    .filter((it) => it.outcome === "inconclusive")
+    .map((it) => it.finerVoxelSizeMm)
+    .filter((size): size is number => size !== undefined && size > 0 && size < voxelSizeMm);
+  if (!sizes.length) return undefined;
+  const near = sizes.filter((size) => size >= (voxelSizeMm / 2) * (1 - 1e-6));
+  return near.length ? Math.min(...near) : Math.max(...sizes);
+}
+
+/**
+ * Builds, and builds again with smaller voxels while a check needs them. Returns the last build that finished, so its
+ * results, its files and its voxel size always belong together. Results of different builds are never mixed.
+ *
+ * @param build Builds with a voxel size and at most this many seconds.
+ * @param say Told about each rebuild, and why it stopped. Leave it out to build only once.
+ * @param signal Set when the user cancels. The worker may then end by itself, which must not look like a finished check.
+ */
+export async function buildUntilSure<T extends { result: BuildResult }>(
+  build: (voxelSizeMm: number, timeSeconds: number) => Promise<T>,
+  options: {
+    voxelSizeMm: number;
+    timeSeconds: number;
+    say?: ((message: string) => void) | undefined;
+    signal?: AbortSignal | undefined;
+  },
+  now: () => number = () => performance.now() / 1000,
+): Promise<T> {
+  const { timeSeconds, say, signal } = options;
+  const started = now();
+  let size = options.voxelSizeMm;
+  let built = await build(size, timeSeconds);
+  if (!say) return built;
+
+  for (let rebuilds = 0; ; rebuilds++) {
+    const { checks } = built.result;
+    const next = nextVoxelSize(checks, size);
+    if (next === undefined) return built;
+    const stop = (why: string) =>
+      say(`Patina has no results for ${next} mm voxels. ${why} These results are for ${size} mm voxels.`);
+    if (rebuilds === MOST_REBUILDS) {
+      stop(`It has already built the part ${rebuilds + 1} times. Choose that voxel size yourself to go further.`);
+      return built;
+    }
+    const left = timeSeconds - (now() - started);
+    if (left < LEAST_SECONDS) {
+      stop(STOPS.timed_out ?? "");
+      return built;
+    }
+    const unsure = checks.filter((it) => it.outcome === "inconclusive" && it.finerVoxelSizeMm !== undefined).length;
+    say(`Building again with ${next} mm voxels, because ${size} mm is too large to be sure of ${count(unsure)}.`);
+    try {
+      const finer = await build(next, left);
+      if (nothingMeasured(finer.result.checks)) {
+        stop(`Nothing could be measured on that part. ${finer.result.checks[0]?.explanation ?? ""}`);
+        return built;
+      }
+      built = finer;
+      size = next;
+    } catch (error) {
+      const why = signal?.aborted ? undefined : whyItStopped(error);
+      if (!why) throw error;
+      stop(why);
+      return built;
+    }
+  }
+}

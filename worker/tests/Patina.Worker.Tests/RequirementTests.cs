@@ -95,6 +95,35 @@ public class RequirementTests
         Assert.Equal([2], checks[2].Values);
     }
 
+    // 3 voxels have to fit in the limit, so 2 mm needs 0.666 mm voxels.
+    [Fact]
+    public async Task The_suggested_voxel_size_settles_a_check_whose_voxels_were_too_large()
+    {
+        await using var worker = await WorkerProcess.Start();
+        worker.Requirements = new() { List = [Need("min_wall", min: [2])] };
+
+        var coarse = Assert.Single((await worker.Build(Boxes("0, 0, 0, 20, 20, 20"), 1)).Checks);
+        Assert.Equal(Outcome.Inconclusive, coarse.Outcome);
+        Assert.Equal(0.666, coarse.FinerVoxelSizeMm);
+
+        var finer = Assert.Single((await worker.Build(Boxes("0, 0, 0, 20, 20, 20"), 0.666)).Checks);
+        Assert.Equal(Outcome.Pass, finer.Outcome);
+        Assert.Null(finer.FinerVoxelSizeMm);
+    }
+
+    // 0.4 is 0.4000000059604645 in single precision, and half of that must not end up in a saved version.
+    [Fact]
+    public async Task A_suggested_voxel_size_is_a_plain_number()
+    {
+        await using var worker = await WorkerProcess.Start();
+        worker.Requirements = new() { List = [Need("min_wall", min: [1.5])] };
+
+        var check = Assert.Single((await worker.Build(Boxes("0, 0, 0, 20, 20, 1.4f"), 0.4)).Checks);
+
+        Assert.Equal(Outcome.Inconclusive, check.Outcome);
+        Assert.Equal(0.2, check.FinerVoxelSizeMm);
+    }
+
     [Fact]
     public async Task What_can_not_be_checked_yet_is_listed_and_never_passes()
     {

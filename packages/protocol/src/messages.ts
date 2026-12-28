@@ -120,6 +120,10 @@ export const RequirementResult = define(
     explanation: z.string().describe("What was found, and what to do about it unless it passed."),
     method: z.string().describe("How the values were obtained. Empty if nothing was checked."),
     voxelSizeMm: z.number(),
+    finerVoxelSizeMm: z
+      .number()
+      .optional()
+      .describe("The size to try next, if it is inconclusive only because the voxels are too large."),
   }),
 );
 export type RequirementResult = z.infer<typeof RequirementResult>;

@@ -391,6 +391,40 @@ public class PartChecksTests
     }
 
     [Fact]
+    public void A_smaller_voxel_size_is_suggested_only_where_it_could_settle_the_answer()
+    {
+        // Too close to the limit to tell.
+        Assert.Equal(0.25, PartChecks.MinWall(Find(Even(1.3)), 0.5, 1.5).FinerVoxelSizeMm);
+        Assert.Equal(0.25, PartChecks.MinWall(Find(Even(1.3), SharpEdge(0.6)), 0.5, 1.5).FinerVoxelSizeMm);
+        Assert.Equal(0.05, Overhangs(0.1, Strip(5, 44)).FinerVoxelSizeMm);
+        var sliver = new Piece(0.1, new(0, 0, 0), new(2, 0.3f, 0.3f));
+        Assert.Equal(0.25, PartChecks.TrappedPowder([sliver], 0.5).FinerVoxelSizeMm);
+
+        // Nothing was found, but the voxels are too large to see it. The size named in the text is the one suggested.
+        Assert.Equal(0.466, PartChecks.MinWall(Find(), 0.5, 1.4).FinerVoxelSizeMm);
+        Assert.Equal(0.4, PartChecks.MinWall(Find(), 0.5, 1.2).FinerVoxelSizeMm);
+        Assert.Equal(Outcome.Pass, PartChecks.MinWall(Find(), 0.4f, 1.2).Outcome);
+        Assert.Equal(0.2, Overhangs(0.25).FinerVoxelSizeMm!.Value, 1e-9);
+        Assert.InRange(PartChecks.MinWall(Find(), 0.5, 0.002).FinerVoxelSizeMm!.Value, 0.0006, 0.0007);
+
+        // A thin wall beside the edge could be missed.
+        var edge = PartChecks.MinWall(Find(SharpEdge(0.6)), 0.5, 1.2);
+        Assert.Equal(0.4, edge.FinerVoxelSizeMm);
+        Assert.Contains("Use 0.4 mm voxels or smaller", edge.Explanation);
+
+        // Smaller voxels don't change a sharp edge, a missing material or a damaged surface.
+        Assert.Null(PartChecks.MinWall(Find(SharpEdge(0.6)), 0.25, 1.5).FinerVoxelSizeMm);
+        Assert.Null(PartChecks.Mass(1000, 0.5, null, maxKg: 1).FinerVoxelSizeMm);
+        Assert.Null(PartChecks.SingleBody([], 0.5).FinerVoxelSizeMm);
+        Assert.Null(PartChecks.TrappedPowder([Cube(double.NaN, 0)], 0.5).FinerVoxelSizeMm);
+
+        // A pass or a fail is already sure.
+        Assert.Null(PartChecks.MinWall(Find(), 0.5, 1.5).FinerVoxelSizeMm);
+        Assert.Null(PartChecks.MinWall(Find(Even(1)), 0.5, 1.5).FinerVoxelSizeMm);
+        Assert.Null(Overhangs(0.1, Strip(5)).FinerVoxelSizeMm);
+    }
+
+    [Fact]
     public void Every_sealed_void_fails_except_bubbles_smaller_than_a_voxel()
     {
         Assert.Equal(Outcome.Pass, PartChecks.TrappedPowder([], 0.5).Outcome);
