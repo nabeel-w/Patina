@@ -129,6 +129,17 @@ describe("errors point to the line and suggest a fix", () => {
     expect(only("requirements:\n  - { check: colour }\n").fix).toMatch(/^Use one of: mass, size,/);
   });
 
+  test("names that every JavaScript object has are not checks or units", () => {
+    for (const name of ["constructor", "toString", "__proto__"]) {
+      expect(only(`requirements:\n  - { check: ${name} }\n`).problem).toBe(`There is no check called "${name}".`);
+      expect(only(`requirements:\n  - { check: min_wall, min: 1, unit: ${name} }\n`).problem).toContain("not a unit");
+    }
+  });
+
+  test("a limit that is too large to convert is an error", () => {
+    expect(only("requirements:\n  - { check: size, max: [1, 1, 1e308], unit: m }\n").problem).toContain("can't be met");
+  });
+
   test("a missing unit is an error", () => {
     const error = only("requirements:\n  - { check: min_wall, min: 1.5 }\n");
     expect(error.line).toBe(2);

@@ -79,7 +79,7 @@ public static class Builder
             progress(Stage.Measure);
             var measured = Directory.CreateDirectory(Path.Combine(temporary, "measured")).FullName;
             var stl = Path.Combine(measured, "part.stl");
-            var (volume, bounds, checks) = await Measurement.Run(programs, vdb, stl, voxelSize, request.Requirements, memoryMb, cancel);
+            var (volume, bounds, checks) = await Measurement.Run(programs, vdb, stl, voxelSize, model.MaxSize, request.Requirements, memoryMb, cancel);
             SizeLimit.CheckPart(model.MaxSize, bounds, voxelSize);
 
             var (vdbPath, stlPath) = Publish(vdb, stl, request.OutputFolder);

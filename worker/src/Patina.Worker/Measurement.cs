@@ -17,15 +17,15 @@ internal static class Measurement
     // that the model could never write to.
     private const string ReplyFile = "reply.json";
 
-    private sealed record Job(string VdbPath, string StlPath, float VoxelSizeMm, Requirements? Requirements);
+    private sealed record Job(string VdbPath, string StlPath, float VoxelSizeMm, MaxSize MaxSize, Requirements? Requirements);
 
     private sealed record Reply(double VolumeMm3, Bounds? Bounds, IReadOnlyList<RequirementResult> Checks, string? Error);
 
     public static async Task<(double VolumeMm3, Bounds Bounds, IReadOnlyList<RequirementResult> Checks)> Run(
-        ChildProcess programs, string vdbPath, string stlPath, float voxelSizeMm, Requirements? requirements, double memoryMb,
-        CancellationToken cancel)
+        ChildProcess programs, string vdbPath, string stlPath, float voxelSizeMm, MaxSize maxSize, Requirements? requirements,
+        double memoryMb, CancellationToken cancel)
     {
-        var job = JsonSerializer.Serialize(new Job(vdbPath, stlPath, voxelSizeMm, requirements), Wire.Options);
+        var job = JsonSerializer.Serialize(new Job(vdbPath, stlPath, voxelSizeMm, maxSize, requirements), Wire.Options);
         var folder = Path.GetDirectoryName(stlPath)!;
         var result = await programs.Run("patina-worker", [Command], job, folder, [vdbPath], cancel);
         if (result.OutOfMemory || result.ExitCode == RunnerExitCodes.OutOfMemory)
@@ -54,9 +54,12 @@ internal static class Measurement
         {
             using IPart part = PicoGKPart.Open(job.VdbPath, job.VoxelSizeMm);
             var size = part.Measure();
-            var checks = RequirementChecks.Run(part, size, job.Requirements);
+            var bounds = new Bounds { Min = Point(size.MinMm), Max = Point(size.MaxMm) };
+            // The builder refuses a part that is too large. Checking it first could run out of time or memory, which would
+            // hide the real reason.
+            var checks = SizeLimit.Fits(job.MaxSize, bounds, job.VoxelSizeMm) ? RequirementChecks.Run(part, size, job.Requirements) : [];
             part.SaveStl(job.StlPath);
-            reply = new Reply(size.VolumeMm3, new Bounds { Min = Point(size.MinMm), Max = Point(size.MaxMm) }, checks, null);
+            reply = new Reply(size.VolumeMm3, bounds, checks, null);
         }
         catch (PartException error)
         {

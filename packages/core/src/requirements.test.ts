@@ -39,6 +39,19 @@ requirements:
   });
 });
 
+test("a file with nothing in it asks for nothing", () => {
+  for (const text of ["", "\n \n", "# nothing yet\r\n\n  # later\n"])
+    expect(requirementsFrom(text, "requirements.yaml")).toBeUndefined();
+  expect(() => requirementsFrom("requirements: []", "requirements.yaml")).toThrow("list is empty");
+});
+
+test("a misspelt material is an error with a line, before anything is built", () => {
+  const text = "material: pla-fmd\nrequirements: [{ check: single_body }]\n";
+  expect(() => requirementsFrom(text, "requirements.yaml")).toThrow(
+    'requirements.yaml:1:11: There is no material called "pla-fmd". Did you mean "pla-fdm"?',
+  );
+});
+
 test("reads every benchmark problem", () => {
   const folder = join(import.meta.dir, "../../../bench/problems");
   const problems = readdirSync(folder).filter((name) => /^\d/.test(name));

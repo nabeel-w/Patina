@@ -109,6 +109,20 @@ public class RequirementTests
         Assert.Contains(expected, check.Explanation);
     }
 
+    // With 512 MB, the wall search runs out of memory on this part. It must not be reached.
+    [Fact]
+    public async Task A_part_larger_than_it_declares_is_refused_whatever_its_requirements_are()
+    {
+        await using var worker = await WorkerProcess.Start();
+        worker.Requirements = new() { List = [Need("min_wall", min: [2])] };
+        var source = Boxes("0, 0, 0, 40, 40, 40").Replace("[MaxSize(60, 60, 60)]", "[MaxSize(9, 9, 9)]");
+
+        var error = await worker.FailToBuild(source);
+
+        Assert.Equal(FailureKind.TooLarge, error.Data!.Kind);
+        Assert.Contains("larger than the [MaxSize]", error.Message);
+    }
+
     [Fact]
     public async Task Without_requirements_there_are_no_results()
     {
@@ -144,6 +158,7 @@ public class RequirementTests
         { "mass", null, [0], null },
         { "mass", null, [1, 2], null },
         { "size", null, [1], null },
+        { "size", null, [60, 40, 1e40], null }, // Infinite in single precision.
         { "size", [1, 1, 1], [1, 1, 1], null }, // A smallest size would be ignored.
         { "min_wall", null, null, null },
         { "min_wall", [1], [2], null },

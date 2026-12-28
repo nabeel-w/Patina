@@ -1,12 +1,13 @@
 // Turns requirements.yaml into what the worker checks, and its results into text. See docs/verification.md.
+import { materialIds } from "@patina/mcp";
 import type { Outcome, Requirement, RequirementResult, Requirements } from "@patina/protocol";
 import { checks, formatErrors, parseRequirements, workingUnits } from "@patina/requirements";
 import { PatinaError } from "./worker.ts";
 
-/** What the worker has to check, in Patina's working units. Undefined if the file is blank, so that nothing is asked for. */
+/** What the worker has to check, in Patina's working units. Undefined if the file says nothing, not even a mistake. */
 export function requirementsFrom(text: string, path: string): Requirements | undefined {
-  if (text.trim() === "") return undefined;
-  const parsed = parseRequirements(text);
+  if (text.split(/\r?\n/).every((line) => /^\s*(#.*)?$/.test(line))) return undefined;
+  const parsed = parseRequirements(text, { materials: materialIds() });
   if (!parsed.ok) {
     throw new PatinaError({
       message: `The requirements have a mistake, so nothing was checked. Correct it and try again.\n${formatErrors(parsed.errors, path)}`,

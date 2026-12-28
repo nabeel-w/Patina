@@ -36,7 +36,8 @@ internal static class RequirementChecks
             if (Built.TryGetValue(it.Check, out var limits) && !Fits(it, limits))
             {
                 throw new BuildException(FailureKind.InvalidParameter,
-                    $"The requirement \"{it.Check}\" has limits that its check can't use. Correct it in requirements.yaml and try again.");
+                    $"The requirement \"{it.Check}\" has limits that its check can't use: one is missing, not needed, zero or far too " +
+                    "large. Correct it in requirements.yaml and try again.");
             }
         }
     }
@@ -44,7 +45,7 @@ internal static class RequirementChecks
     private static bool Fits(Requirement it, Limits limits)
     {
         bool Matches(IReadOnlyList<double>? given, int count) =>
-            given is null ? count == 0 || limits.Either : given.Count == count && given.All(value => double.IsFinite(value) && value > 0);
+            given is null ? count == 0 || limits.Either : given.Count == count && given.All(value => float.IsFinite((float)value) && (float)value > 0); // Sizes are compared in single precision.
         return it.Load is null && Matches(it.Min, limits.Min) && Matches(it.Max, limits.Max)
             && !(limits.Either && it.Min is null && it.Max is null);
     }

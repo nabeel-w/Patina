@@ -559,7 +559,8 @@ function readRequirements(
     const checkNode = fields.get("check");
     const check = reader.text(checkNode, item, `${path}.check`, "check name");
     if (check === undefined) return;
-    const definition = checks[check];
+    // Not checks[check], which would also find what every object has, such as "constructor".
+    const definition = Object.hasOwn(checks, check) ? checks[check] : undefined;
     if (!definition) {
       const suggestion = didYouMean(check, Object.keys(checks));
       reader.error(
@@ -807,6 +808,7 @@ function readUnit(
 }
 
 function withinBound(value: number, definition: CheckDefinition): boolean {
+  if (!Number.isFinite(value)) return false; // Too large once converted. It would compare as within any bound.
   const bound = definition.bound;
   if (!bound) return true;
   if (bound.lowest !== undefined && (value < bound.lowest || (value === bound.lowest && !bound.lowestAllowed)))

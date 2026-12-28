@@ -114,8 +114,8 @@ const ABOUT_MODELS = /\b(idesign|params?|paramattribute|maxsize(attribute)?|sdk|
 /** Words that also fit PicoGK, so they get only a pointer when PicoGK has answers. */
 const MAYBE_ABOUT_MODELS = /\b(designs?|parameters?)\b/i;
 
-/** The material ids in Patina's material list, so that a proposal can't name one that doesn't exist. */
-function materialIds(): string[] {
+/** The material ids in Patina's material list, so that requirements can't name one that doesn't exist. */
+export function materialIds(): string[] {
   const path = join(import.meta.dir, "../../../worker/src/Patina.Checks/Materials/materials.yaml");
   const content = Bun.YAML.parse(readFileSync(path, "utf8")) as { materials?: { id?: unknown }[] };
   const ids = (content.materials ?? []).map((material) => material.id).filter((id) => typeof id === "string");

@@ -207,8 +207,11 @@ export class ProjectVersions {
     return text && { text, toCheck: requirementsFrom(text.toString("utf8"), path) };
   }
 
-  /** Builds the current model and checks it against requirements.yaml. Keeps nothing, and decides nothing itself. */
-  async check(options: { voxelSizeMm: number; parameters?: Parameters }, build: RunBuild): Promise<BuildResult> {
+  /** Builds the current model and checks it against requirements.yaml. Keeps nothing, so there are no files to point to. */
+  async check(
+    options: { voxelSizeMm: number; parameters?: Parameters },
+    build: RunBuild,
+  ): Promise<Omit<BuildResult, "stlPath" | "vdbPath">> {
     await this.#refuseLinks();
     const model = await this.currentModel();
     const chosen = { ...(await this.currentParameters()), ...options.parameters };
@@ -224,7 +227,7 @@ export class ProjectVersions {
       chosen,
       options.voxelSizeMm,
       build,
-      async ({ result }) => result,
+      async ({ result: { stlPath: _, vdbPath: __, ...rest } }) => rest,
       requirements.toCheck,
     );
   }
