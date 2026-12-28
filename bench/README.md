@@ -25,7 +25,7 @@ bun run patina bench compare 2026-12-28-1530-qwen3 2026-12-29-0900-qwen3
 | **False passes** | Of the parts that passed, those that failed when Patina built them again with voxels half the size, and any "solution" of a problem that can't be solved |
 | **Checks, time, tokens, cost** | For one try as a median, or in total. Something that nobody reported is "not reported", never 0 |
 
-**Solved is 0 for every model for now.** All ten problems ask for a safety factor, and Patina has no check for that yet. Deflection, overhang and trapped powder aren't checked either. Until then, "passed every check Patina has" is the number to compare.
+**Solved is 0 for every model for now.** All ten problems ask for a safety factor, and Patina has no check for that yet. The report lists anything else that wasn't checked. Until then, "passed every check Patina has" is the number to compare.
 
 - **Two problems can't be solved as stated.** They are counted apart, and the right result there is that they aren't solved.
 - **The finer build isn't an independent analysis.** It uses the same checks, so it finds passes that depended on the voxel size, not mistakes in a check. When it is inconclusive or runs out of time or memory, the pass is "not confirmed".
@@ -39,7 +39,7 @@ bun run patina bench compare 2026-12-28-1530-qwen3 2026-12-29-0900-qwen3
 3. Patina copies the final model into a new project of its own, builds it at 0.25 mm voxels and checks it. What the agent says doesn't count. If the requirements were changed, the try doesn't count either.
 4. A part that passes is built again with voxels half the size.
 
-A try that ends in an error, at the cost limit or because you stopped it counts as not solved, and is done again when you carry on with the run. Two errors in a row stop the run.
+A try that ends in an error, at the cost limit or because you stopped it counts as not solved. So does one that Patina itself couldn't judge. All of these are done again when you carry on with the run. Two errors in a row stop the run.
 
 Each run is kept in `bench/runs/`, which Git ignores, or in the folder you give with `--out`: the settings, every try with its transcript, every check with the model it checked, the final model, and `report.md`. [record.ts](../packages/bench/src/record.ts) lists the files. Read a transcript before you share it, because it has everything the agent wrote.
 
@@ -58,9 +58,9 @@ Nobody is there to answer, so only ways of connecting whose provider allows that
 
 So the solve rate for a Claude plan, which the [roadmap](../docs/roadmap.md) asks for, is still open.
 
-- **Costs are estimates.** The limit covers the whole run. A try that never says what it cost, such as Claude Code stopped at the time limit, counts as all that it was allowed to spend. The last reply can go slightly past the limit.
+- **Costs are estimates.** The limit covers the whole run. A try that never says what it cost, as when Claude Code doesn't answer a request to stop, counts as all that it was allowed to spend. The last reply can go slightly past the limit.
 - **Codex** uses your plan or your credit, and Patina can't limit that. It doesn't tell Patina its model or its tokens, so name the model with `--note`. Run it on your own computer: OpenAI says not to use a ChatGPT login in CI for public or open-source repositories.
 - **Codex's own tools,** such as its shell, are outside Patina's sandbox. Patina refuses every request for them, but a step that Codex doesn't ask about still runs, under your Codex settings. Set it to read-only first. The report counts those steps. An agent that can read files could also find the notes for a problem, if this repository is on the same computer.
 - **Claude Code** runs with `--bare`, which never reads a login, with an empty settings folder and without its own tools. It gets the same instructions as `patina connect claude` gives.
 
-Tried by hand on Windows with Claude Code 2.1.358 and a pretend API on the same computer: it used only Patina's tools, stopped at its budget, and refused to start without a key. Codex hasn't been run by the benchmark yet. We don't know whether it waits long enough for a check that takes minutes.
+Tried by hand on Windows with Claude Code 2.1.358 and a pretend API on the same computer: it used only Patina's tools, stopped at its budget, said what it had cost when it was stopped half way, and refused to start without a key. Codex hasn't been run by the benchmark yet. We don't know whether it waits long enough for a check that takes minutes.

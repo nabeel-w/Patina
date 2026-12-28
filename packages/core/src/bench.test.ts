@@ -19,6 +19,7 @@ import {
   claudeArguments,
   hasAnthropicKey,
   isPatinaTool,
+  sourceOf,
   TOOLS,
 } from "./bench-agents.ts";
 import { confirm, judgeWith } from "./bench-judge.ts";
@@ -233,6 +234,28 @@ describe("Patina's judgement", () => {
     await expect(judge("compile")(shelf, path, join(folder, "c"), user.signal)).rejects.toThrow("aborted");
   });
 
+  test("a crash of Patina's own worker isn't held against the model", async () => {
+    const dead: typeof runBuild = () => Promise.reject(new PatinaError({ message: "The geometry worker stopped." }));
+    await expect(judgeWith(dead)(shelf, await project(), join(folder, "a"), signal())).rejects.toThrow("stopped");
+    const good = standInBuild();
+    const later: typeof runBuild = (params, ...rest) =>
+      params.voxelSizeMm < 0.25 ? dead(params, ...rest) : good(params, ...rest);
+    // The first result stands, but nothing confirms it.
+    expect(await judgeWith(later)(shelf, await project(), join(folder, "b"), signal())).toMatchObject({
+      passedChecked: true,
+      confirmation: { outcome: "not_confirmed" },
+    });
+  });
+
+  test("odd files from an agent fail its own try, not the run", async () => {
+    const path = await project();
+    await mkdir(join(path, "params.json"));
+    expect((await judgeWith(standInBuild())(shelf, path, join(folder, "a"), signal())).kind).toBe("not_built");
+    await rm(join(path, "model"), { recursive: true });
+    await writeFile(join(path, "model"), "a file");
+    expect((await judgeWith(standInBuild())(shelf, path, join(folder, "b"), signal())).kind).toBe("no_model");
+  });
+
   test("never follows a link", async () => {
     const path = await project({});
     await writeFile(join(folder, "Secret.cs"), "// secret\n");
@@ -331,6 +354,12 @@ describe("agents", () => {
     expect(it.logged.map((entry) => entry.type)).toContain("result");
   });
 
+  test("a first request that fails costs nothing", async () => {
+    const down: Model = { name: "stand-in", generate: () => Promise.reject(new Error("429")) };
+    const worked = await builtInAgent(down).work(await task({ budgetUsd: 5 }));
+    expect(worked).toMatchObject({ ended: { kind: "error" }, costUsd: 0 });
+  });
+
   test("Patina's own agent never makes up a cost", async () => {
     const reply = { text: "I can't.", toolCalls: [], usage: { inputTokens: 1, outputTokens: 1 } };
     const worked = await builtInAgent({ name: "stand-in", generate: async () => reply }).work(await task());
@@ -378,7 +407,7 @@ describe("agents", () => {
     });
   }, 30_000);
 
-  const claude = (model: string) => claudeAgent([bun, join(import.meta.dir, "test-claude.ts")], model);
+  const claude = (model: string) => claudeAgent([bun, join(import.meta.dir, "test-claude.ts")], model, 300);
 
   test("Claude Code gets only Patina's tools, an empty settings folder and the budget", async () => {
     const it = await task({ budgetUsd: 1.5 });
@@ -418,13 +447,16 @@ describe("agents", () => {
     });
     expect(silent.costUsd).toBeUndefined();
     expect((await claude("untooled").work(it)).ended.message).toBe("Claude Code couldn't start Patina's tools.");
+    // Neither asked a model anything, so neither may use up the budget.
+    expect((await claude("untooled").work(it)).costUsd).toBe(0);
+    // Asked to stop, it still says what it cost. When it doesn't stop, nobody knows.
     const slow = await claude("slow").work({ ...it, signal: AbortSignal.timeout(1500) });
-    expect(slow.ended).toEqual({ kind: "stopped" });
-    expect(
-      (await claudeAgent([join(folder, "nothing")], "x")
-        .work(it)
-        .catch((error) => error)) instanceof Error,
-    ).toBe(true);
+    expect(slow).toMatchObject({ ended: { kind: "stopped" }, costUsd: 0.7 });
+    const stuck = await claude("stuck").work({ ...it, signal: AbortSignal.timeout(1500) });
+    expect(stuck.ended).toEqual({ kind: "stopped" });
+    expect(stuck.costUsd).toBeUndefined();
+    const missing = await claudeAgent([join(folder, "nothing")], "x").work(it);
+    expect(missing).toMatchObject({ ended: { kind: "error" }, costUsd: 0 });
   }, 30_000);
 
   test("without a budget Claude Code gets no limit of ours, and a blank key isn't a key", () => {
@@ -434,6 +466,39 @@ describe("agents", () => {
     expect(hasAnthropicKey({ ANTHROPIC_API_KEY: "x" })).toBe(true);
   });
 });
+
+test("the source changes with every change to the code, and with nothing else", async () => {
+  const git = async (...args: string[]) => {
+    const who = ["-c", "user.name=x", "-c", "user.email=x@example.com", "-c", "commit.gpgsign=false"];
+    const running = Bun.spawn(["git", ...who, ...args], { cwd: folder, stdout: "ignore", stderr: "ignore" });
+    expect(await running.exited).toBe(0);
+  };
+  const write = async (name: string, text: string) => {
+    await mkdir(join(folder, name, ".."), { recursive: true });
+    await writeFile(join(folder, name), text);
+  };
+  const files = ["packages/a.ts", "worker/a", "sandbox/a", "bench/problems/a", "package.json", "bun.lock"];
+  for (const name of files) await write(name, "x\n");
+  await git("init", "-q");
+  await git("add", ".");
+  await git("commit", "-q", "-m", "one");
+  const clean = await sourceOf(folder);
+  expect(clean).toMatch(/^[0-9a-f]{12}$/);
+  // A run that is kept in the repository doesn't stop itself from being carried on.
+  await write("bench/my-run/run.json", "{}");
+  expect(await sourceOf(folder)).toBe(clean);
+  const seen = new Set([clean]);
+  for (const [name, text] of [
+    ["packages/a.ts", "two\n"],
+    ["packages/a.ts", "three\n"],
+    ["packages/new.ts", "one\n"],
+    ["packages/new.ts", "two\n"],
+  ] as const) {
+    await write(name, text);
+    seen.add(await sourceOf(folder));
+  }
+  expect(seen.size).toBe(5);
+}, 30_000);
 
 describe("a whole run", () => {
   let shown: string;

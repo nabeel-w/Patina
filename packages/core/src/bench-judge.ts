@@ -4,7 +4,7 @@ import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Confirmation, Judge, Judged } from "@patina/bench";
-import type { RequirementResult } from "@patina/protocol";
+import type { FailureKind, RequirementResult } from "@patina/protocol";
 import { approvedFile, FINE_VOXEL_MM } from "@patina/requirements";
 import { runBuild } from "./build.ts";
 import type { Refine } from "./refine.ts";
@@ -22,20 +22,49 @@ const isLink = (path: string) =>
   );
 
 type Final = { file: string; text: Buffer; parameters: Record<string, number> };
+type Unusable = { kind: "no_model" | "not_built"; message: string };
+
+/** Failures that are about the model. Any other says nothing about it, so the try has to be done again. */
+const ABOUT_THE_MODEL: readonly FailureKind[] = [
+  "compile",
+  "invalid_parameter",
+  "model_error",
+  "crashed",
+  "invalid_output",
+  "too_large",
+  "timed_out",
+  "out_of_memory",
+];
 
 /** The model and its values, read once, so that every build is of the same part. */
-async function readFinal(project: string): Promise<Final | string> {
+async function readFinal(project: string): Promise<Final | Unusable> {
+  const unusable = (kind: Unusable["kind"], error: unknown): Unusable => {
+    // The agent may have left anything here, such as a file where a folder belongs.
+    const code = (error as NodeJS.ErrnoException).code;
+    if (error instanceof PatinaError) return { kind, message: error.message.replaceAll(project, "the project") };
+    if (code) return { kind, message: `The files that the agent left can't be read (${code}).` };
+    throw error;
+  };
+  const linked = (name: string): Unusable => ({
+    kind: "no_model",
+    message: `${name} is a link, which Patina won't follow.`,
+  });
   // An agent with tools of its own could have put anything here.
   for (const name of ["", "model", "params.json"])
-    if (await isLink(join(project, name))) return `${name || "The project"} is a link, which Patina won't follow.`;
+    if (await isLink(join(project, name))) return linked(name || "The project");
   const versions = new ProjectVersions(project);
+  let model: Pick<Final, "file" | "text">;
   try {
     const { file, path } = await versions.currentModel();
-    if (await isLink(path)) return `${file} is a link, which Patina won't follow.`;
-    return { file, text: await readFile(path), parameters: await versions.currentParameters() };
+    if (await isLink(path)) return linked(file);
+    model = { file, text: await readFile(path) };
   } catch (error) {
-    if (error instanceof PatinaError) return error.message.replaceAll(project, "the project");
-    throw error;
+    return unusable("no_model", error);
+  }
+  try {
+    return { ...model, parameters: await versions.currentParameters() };
+  } catch (error) {
+    return unusable("not_built", error);
   }
 }
 
@@ -70,7 +99,7 @@ export const judgeWith =
     if (now !== problem.requirements)
       return { kind: "requirements_changed", message: "the requirements in the project were changed during the try." };
     const final = await readFinal(project);
-    if (typeof final === "string") return { kind: "no_model", message: final };
+    if ("kind" in final) return final;
     await write(keep, final);
 
     /** Its own project each time, with nothing in it but the part and what it has to meet. */
@@ -91,21 +120,16 @@ export const judgeWith =
         await rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
       }
     };
-    /** What a failed build says about the part. A failure of Patina itself is thrown, because it says nothing. */
-    const problemOf = (error: unknown) => {
-      signal.throwIfAborted();
-      if (!(error instanceof PatinaError)) throw error;
-      const { kind } = error.details ?? {};
-      if (kind === "sandbox_unavailable" || kind === "cancelled" || kind === "version_mismatch") throw error;
-      return error.message;
-    };
 
     let result: Awaited<ReturnType<typeof check>>;
     try {
       // As "patina save" does it: from 0.25 mm, and finer only if a check needs it.
       result = await check(FINE_VOXEL_MM, { refine: () => {} });
     } catch (error) {
-      return { kind: "not_built", message: problemOf(error) };
+      signal.throwIfAborted();
+      const kind = error instanceof PatinaError ? error.details?.kind : undefined;
+      if (!kind || !ABOUT_THE_MODEL.includes(kind)) throw error;
+      return { kind: "not_built", message: (error as PatinaError).message };
     }
     const { checks, voxelSizeMm } = result;
     // The requirements are the problem's own, approved when the run was started.
@@ -123,9 +147,9 @@ export const judgeWith =
       const again = await check(finer, { timeSeconds: CONFIRM_SECONDS });
       return { ...judged, confirmation: confirm(checks, again.checks, finer) };
     } catch (error) {
-      return {
-        ...judged,
-        confirmation: { outcome: "not_confirmed", voxelSizeMm: finer, explanation: problemOf(error) },
-      };
+      signal.throwIfAborted();
+      if (!(error instanceof PatinaError)) throw error;
+      // Whatever went wrong, the pass isn't confirmed. The first result stands.
+      return { ...judged, confirmation: { outcome: "not_confirmed", voxelSizeMm: finer, explanation: error.message } };
     }
   };

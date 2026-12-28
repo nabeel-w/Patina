@@ -65,10 +65,9 @@ test.if(process.platform === "darwin")(
     expect(tried).toMatchObject({ ended: { kind: "finished" }, checks: 1 });
     if (judged?.kind !== "built") throw new Error(`It wasn't built: ${JSON.stringify(judged)}`);
     const outcomes = Object.fromEntries(judged.checks.map((it) => [it.requirement.check, it.outcome]));
-    // Patina has no check for these two, so the problem can't be solved, whatever the model said.
+    // Patina has no check for a safety factor, so the problem can't be solved, whatever the model said.
     expect(outcomes).toMatchObject({
       safety_factor: "not_checked",
-      overhang_angle: "not_checked",
       single_body: "pass",
     });
     expect(judged.passed).toBe(false);

@@ -177,15 +177,27 @@ describe("the report", () => {
 
 describe("comparing", () => {
   test("puts the runs side by side", () => {
-    const other = aRun({ connection: { kind: "local", name: "Other", options: {} } });
+    const problems = [{ id: "01-a", sha256: "1", solvable: true }];
+    const other = aRun({ problems, connection: { kind: "local", name: "Other", options: {} } });
     const text = compareRuns(
-      { run: aRun(), tries: [attempt()] },
+      { run: aRun({ problems }), tries: [attempt()] },
       { run: other, tries: [attempt({ judged: solved, costUsd: null })] },
     );
     expect(text).not.toContain("aren't alike");
     expect(text).toMatch(/\| Solved +\| 0 of 1 +\| 1 of 1 /);
     expect(text).toMatch(/\| Cost +\| \$0\.500 +\| none /);
     expect(text).toMatch(/\| 01-a +\| 0 of 1, 1 of 1 +\| 1 of 1, 1 of 1 /);
+  });
+  test("counts only problems that both have tried, and says when a run isn't finished", () => {
+    const text = compareRuns(
+      { run: aRun(), tries: [attempt(), attempt({ problem: "02-b", checks: 90 })] },
+      { run: aRun(), tries: [attempt()] },
+    );
+    expect(text).toContain("Run B isn't finished: 1 of 2 tries.");
+    expect(text).not.toContain("Run A isn't finished");
+    expect(text).toContain("so not 02-b.");
+    expect(text).toMatch(/\| Checks in one try, median +\| 4 +\| 4 /);
+    expect(text).not.toMatch(/^\| 02-b/m);
   });
   test("says what makes it unfair, and leaves out problems that changed or are missing", () => {
     const other = aRun({
@@ -204,7 +216,7 @@ describe("comparing", () => {
     expect(found).toContain("PicoGK differs: 2.4.1 and 2.5.0");
     expect(found).toContain("Limit: attempts differs: 10 and 5");
     const text = compareRuns({ run: aRun(), tries: [attempt()] }, { run: other, tries: [attempt()] });
-    expect(text).toContain("The runs share no problem");
+    expect(text).toContain("no problem in common");
     expect(differences(aRun(), aRun())).toEqual([]);
   });
 });
@@ -303,6 +315,27 @@ describe("running", () => {
       throw new Error("It ran again.");
     });
     expect(nothing.tries).toHaveLength(4);
+  });
+
+  test("a try that Patina couldn't judge is done again, and the run goes on", async () => {
+    const run = await store();
+    let judging = 0;
+    const flaky: Judge = async () => {
+      if (++judging === 1) throw new Error("The geometry worker stopped.");
+      return built();
+    };
+    const careless: BenchAgent["work"] = async ({ checksFolder }) => {
+      await rm(checksFolder, { recursive: true }); // An agent with its own tools could do this.
+      return done;
+    };
+    const { early, tries, said } = await go(run, careless, { judge: flaky });
+    expect(early).toBeUndefined();
+    expect(tries.map((it) => [it.ended.kind, it.costUsd, it.checks])).toEqual([
+      ["error", 1, 0],
+      ["finished", 1, 0],
+    ]);
+    expect(said).toContain("couldn't judge the part. The geometry worker stopped.");
+    expect((await go(run, async () => done)).tries).toHaveLength(3);
   });
 
   test("a stop by the user keeps what it cost, and isn't judged", async () => {

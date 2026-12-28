@@ -1,6 +1,7 @@
 // The agents that "patina bench" can run with nobody at the keyboard (#40): Patina's own, Codex over ACP, and Claude
 // Code with an API key. bench/README.md says why there are no others.
-import { existsSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { type FoundAgent, type Permission, talk } from "@patina/acp";
 import { Agent, type Model, SessionStore, type Stop } from "@patina/agent";
@@ -71,7 +72,8 @@ export const builtInAgent = (model: Model, core: typeof projectCore = projectCor
       return {
         ended: { kind: ENDED[stop.kind], ...(stop.kind === "answered" ? {} : { message: stop.message }) },
         tokens: { inputTokens, outputTokens },
-        ...(agent.costUnknown ? {} : { costUsd }),
+        // Without a reply nothing was charged, so a failed first request doesn't count as a cost that isn't known.
+        ...(agent.costUnknown ? {} : { costUsd: costUsd ?? 0 }),
         ownTools: 0,
       };
     } finally {
@@ -172,6 +174,7 @@ export function claudeArguments(task: Pick<Task, "project" | "checksFolder" | "b
     "--print",
     "--verbose", // "stream-json" needs it.
     ...["--output-format", "stream-json"],
+    ...["--input-format", "stream-json"], // So that it can be asked to stop, and still say what it cost.
     ...["--model", model],
     ...["--mcp-config", JSON.stringify({ mcpServers: { patina: { command, args } } })],
     "--strict-mcp-config",
@@ -185,22 +188,48 @@ export function claudeArguments(task: Pick<Task, "project" | "checksFolder" | "b
   ];
 }
 
+/** How long Claude Code gets to stop by itself, and then to exit, before Patina ends it. */
+const STOP_MS = 10_000;
+const EXIT_MS = 3_000;
+
 /** `program` is the user's own Claude Code, as a command. */
-export const claudeAgent = (program: string[], model: string): BenchAgent => ({
+export const claudeAgent = (program: string[], model: string, stopMs = STOP_MS): BenchAgent => ({
   async work(task): Promise<Worked> {
     const { project, prompt, scratch, signal, log } = task;
-    if (signal.aborted) return { ended: { kind: "stopped" } };
-    const running = Bun.spawn([...program, ...claudeArguments(task, model)], {
-      cwd: project,
-      // An empty settings folder, so that neither a login nor the user's own settings can be used by mistake.
-      env: { ...process.env, CLAUDE_CONFIG_DIR: scratch },
-      stdin: new Blob([prompt]),
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    const end = () => running.kill();
+    if (signal.aborted) return { ended: { kind: "stopped" }, costUsd: 0 };
+    let running: Bun.Subprocess<"pipe", "pipe", "pipe">;
+    try {
+      running = Bun.spawn([...program, ...claudeArguments(task, model)], {
+        cwd: project,
+        // An empty settings folder, so that neither a login nor the user's own settings can be used by mistake.
+        env: { ...process.env, CLAUDE_CONFIG_DIR: scratch },
+        stdin: "pipe",
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+    } catch (error) {
+      return { ended: { kind: "error", message: `Claude Code couldn't be started. ${messageOf(error)}` }, costUsd: 0 };
+    }
+    const send = (entry: object) => {
+      try {
+        running.stdin.write(`${JSON.stringify(entry)}\n`);
+        running.stdin.flush();
+      } catch {} // It has already ended, which the output shows.
+    };
+    const timers: Timer[] = [];
+    const kill = () => {
+      running.kill();
+      timers.push(setTimeout(() => running.kill("SIGKILL"), EXIT_MS));
+    };
+    // Asked first, because a process that is killed never says what it cost. This is how Anthropic's SDK interrupts it.
+    const end = () => {
+      send({ type: "control_request", request_id: "stop", request: { subtype: "interrupt" } });
+      timers.push(setTimeout(kill, stopMs));
+    };
     signal.addEventListener("abort", end, { once: true });
+    send({ type: "user", message: { role: "user", content: prompt } });
     const worked: Worked = { ended: { kind: "error" }, ownTools: 0 };
+    let started = false;
     let finished = false;
     let problem: string | undefined;
     const read = (text: string) => {
@@ -217,16 +246,20 @@ export const claudeAgent = (program: string[], model: string): BenchAgent => ({
       if (!parsed.success) return;
       const it = parsed.data;
       if (it.type === "system") {
+        started ||= it.subtype === "init";
         const failed = it.mcp_servers?.find((server) => server.name === "patina" && server.status === "failed");
         if (failed) {
           problem = "Claude Code couldn't start Patina's tools.";
-          running.kill();
+          worked.costUsd = 0; // It hasn't asked the model anything yet.
+          kill();
         }
       } else if (it.type === "assistant") {
         const own = it.message.content.filter((part) => part.type === "tool_use" && !isPatinaTool(part.name ?? ""));
         worked.ownTools = (worked.ownTools ?? 0) + own.length;
       } else {
         finished = true;
+        running.stdin.end(); // There is nothing more to ask, so it exits.
+        timers.push(setTimeout(kill, stopMs));
         worked.costUsd = it.total_cost_usd;
         const models = Object.values(it.modelUsage ?? {});
         if (models.length)
@@ -243,8 +276,7 @@ export const claudeAgent = (program: string[], model: string): BenchAgent => ({
         else worked.ended = { kind: "finished" };
       }
     };
-    try {
-      const errors = new Response(running.stderr).text();
+    const reading = (async () => {
       const decoder = new TextDecoder();
       let rest = "";
       for await (const chunk of running.stdout) {
@@ -253,20 +285,28 @@ export const claudeAgent = (program: string[], model: string): BenchAgent => ({
         lines.forEach(read);
       }
       read(rest);
+    })();
+    const errors = new Response(running.stderr).text();
+    try {
       const code = await running.exited;
-      if (signal.aborted && !finished) worked.ended = { kind: "stopped" };
-      else if (problem) worked.ended = { kind: "error", message: problem };
-      else if (!finished)
-        worked.ended = {
-          kind: "error",
-          message: `Claude Code stopped with exit code ${code}. ${(await errors).trim().slice(-500)}`.trim(),
-        };
+      // Something it started may still hold the output open, which must not hold up the run.
+      const wait = <T>(work: Promise<T>) => Promise.race([work, Bun.sleep(EXIT_MS).then(() => undefined)]);
+      await wait(reading);
+      if (problem) worked.ended = { kind: "error", message: problem };
+      else if (signal.aborted) worked.ended = { kind: "stopped" };
+      else if (!finished) {
+        const words = ((await wait(errors)) ?? "").trim().slice(-500);
+        worked.ended = { kind: "error", message: `Claude Code stopped with exit code ${code}. ${words}`.trim() };
+        if (!started) worked.costUsd = 0;
+      }
       return worked;
     } catch (error) {
       return { ...worked, ended: { kind: "error", message: messageOf(error) } };
     } finally {
       signal.removeEventListener("abort", end);
-      running.kill();
+      timers.forEach(clearTimeout);
+      reading.catch(() => {});
+      errors.catch(() => {});
     }
   },
 });
@@ -275,18 +315,30 @@ export const claudeAgent = (program: string[], model: string): BenchAgent => ({
 export const hasAnthropicKey = (env: Record<string, string | undefined> = process.env) =>
   Boolean(env.ANTHROPIC_API_KEY?.trim());
 
-/** The commit that Patina runs from, because its instructions, tools and checks all change the result. */
+/** What can change a result. A run's own folder, or a note elsewhere in the repository, can't. */
+const SOURCES = ["packages", "worker", "sandbox", "bench/problems", "package.json", "bun.lock"];
+
+/**
+ * The commit that Patina runs from, because its instructions, tools and checks all change the result. Changes that
+ * aren't committed add a hash of their own, so that two different sets of them never look the same.
+ */
 export async function sourceOf(root: string): Promise<string> {
-  if (!existsSync(join(root, ".git"))) return "unknown";
   const git = async (...args: string[]) => {
     const running = Bun.spawn(["git", ...args], { cwd: root, stdin: "ignore", stdout: "pipe", stderr: "ignore" });
     const text = await new Response(running.stdout).text();
-    return (await running.exited) === 0 ? text.trim() : undefined;
+    if ((await running.exited) !== 0) throw new Error(`git ${args[0]} failed.`);
+    return text;
   };
   try {
-    const commit = await git("rev-parse", "--short=12", "HEAD");
-    if (!commit) return "unknown";
-    return (await git("status", "--porcelain")) ? `${commit} with changes` : commit;
+    const commit = (await git("rev-parse", "--short=12", "HEAD")).trim();
+    const changes = await git("diff", "HEAD", "--binary", "--no-ext-diff", "--no-color", "--", ...SOURCES);
+    const added = (await git("ls-files", "--others", "--exclude-standard", "-z", "--", ...SOURCES))
+      .split("\0")
+      .filter(Boolean);
+    if (!changes && !added.length) return commit;
+    const hash = createHash("sha256").update(changes);
+    for (const name of added.sort()) hash.update(`\0${name}\0`).update(await readFile(join(root, name)));
+    return `${commit} with changes ${hash.digest("hex").slice(0, 12)}`;
   } catch {
     return "unknown";
   }

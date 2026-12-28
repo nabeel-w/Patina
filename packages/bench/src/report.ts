@@ -189,9 +189,13 @@ export function differences(a: Run, b: Run): string[] {
 export type RunWithTries = { run: Run; tries: Try[] };
 
 export function compareRuns(a: RunWithTries, b: RunWithTries): string {
-  const shared = a.run.problems
+  const tried = ({ tries }: RunWithTries, id: string) => tries.some((it) => it.problem === id);
+  const same = a.run.problems
     .filter((it) => b.run.problems.some((other) => other.id === it.id && other.sha256 === it.sha256))
     .map((it) => it.id);
+  // Totals over different problems would say nothing.
+  const shared = same.filter((id) => tried(a, id) && tried(b, id));
+  const untried = same.filter((id) => !shared.includes(id));
   const pair = (problems: string[], write: (counts: Counts, run: Run) => string) =>
     [a, b].map(({ run, tries }) => write(countTries(run, tries, problems), run));
   const measures: [string, string[], (counts: Counts, run: Run) => string][] = [
@@ -204,7 +208,15 @@ export function compareRuns(a: RunWithTries, b: RunWithTries): string {
     ["Tokens", shared, (it) => total(it.tokens, whole)],
     ["Cost", shared, (it, run) => cost(run, it.costUsd)],
   ];
-  const warnings = differences(a.run, b.run);
+  const warnings = [
+    ...differences(a.run, b.run),
+    ...[a, b].flatMap(({ run, tries }, index) => {
+      const planned = run.problems.length * run.repeats;
+      const done = countedTries(tries).filter((it) => !isCutShort(it.ended)).length;
+      return done < planned ? [`Run ${"AB"[index]} isn't finished: ${of(done, planned)} tries.`] : [];
+    }),
+    ...(untried.length ? [`Only problems that both runs have tried are counted, so not ${untried.join(", ")}.`] : []),
+  ];
   const names = [a, b].map(({ run }, index) => `${"AB"[index]}: ${line(run.connection.name)}`);
   const solvable = new Set(solvableIn(a.run));
   const both = (it: Counts) =>
@@ -238,6 +250,6 @@ export function compareRuns(a: RunWithTries, b: RunWithTries): string {
           ]),
           "A model gives a different answer each time, so a difference of one or two tries can be luck.",
         ]
-      : ["The runs share no problem, so there is nothing to compare."]),
+      : ["The runs have tried no problem in common, so there is nothing to compare."]),
   ].join("\n\n")}\n`;
 }

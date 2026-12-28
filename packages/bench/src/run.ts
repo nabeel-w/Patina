@@ -80,7 +80,7 @@ async function newProject(folder: string, problem: Problem) {
 /** Copies the recorded checks. The agent could have put anything in that folder, so only ordinary files with the right names count. */
 async function keepChecks(from: string, to: string): Promise<number> {
   let checks = 0;
-  for (const name of (await readdir(from)).sort()) {
+  for (const name of (await readdir(from).catch(() => [] as string[])).sort()) {
     if (!/^\d{4}\.(json|cs)$/.test(name) || !(await lstat(join(from, name))).isFile()) continue;
     await mkdir(to, { recursive: true });
     await copyFile(join(from, name), join(to, name));
@@ -165,7 +165,14 @@ export async function runBench(options: {
       await store.save({ ...record, ended: { kind: "stopped", message: "Stopped before Patina judged the part." } });
       if (!isCutShort(record.ended)) {
         say("  Patina is building and checking the final model…");
-        record.judged = await judge(problem, project, join(record.folder, "final"), signal);
+        try {
+          record.judged = await judge(problem, project, join(record.folder, "final"), signal);
+        } catch (error) {
+          if (signal.aborted) throw error;
+          // This says nothing about the agent's part, so the try is done again when the run is carried on.
+          const why = error instanceof Error ? error.message : String(error);
+          record.ended = { kind: "error", message: `Patina couldn't judge the part. ${why}` };
+        }
       }
       await store.save(record);
     } catch (error) {
