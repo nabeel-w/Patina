@@ -176,6 +176,8 @@ public sealed class SimulatedCheckTests
 
         public IReadOnlyList<Geometry.RegionSurface> FindRegionSurfaces(string vdbPath) => [Face("root", 0, -1), Face("tip", 10, 1), Side(), Region("pin", [(new(5.5f, 5.5f, 14), System.Numerics.Vector3.UnitZ)])];
 
+        public IReadOnlyList<System.Numerics.Vector3> FindWholeAreas(Geometry.RegionSurface region, CancellationToken cancel = default) => throw new NotSupportedException();
+
         public IReadOnlyList<Geometry.PartPiece> FindPieces() => [new(1000, default, new(10))];
         public Geometry.PartSize Measure() => throw new NotSupportedException();
         public IReadOnlyList<(System.Numerics.Vector3 MiddleMm, System.Numerics.Vector3 AreaMm2)> FindSurface() => throw new NotSupportedException();
@@ -188,7 +190,7 @@ public sealed class SimulatedCheckTests
         public void Dispose() { }
 
         private static Geometry.RegionSurface Region(string name, (System.Numerics.Vector3, System.Numerics.Vector3 AreaMm2)[] patches) =>
-            new(name, patches, [.. patches.Select(it => it.AreaMm2)]);
+            new(name, patches);
 
         // The top, with only half of the strip beside the root.
         private static Geometry.RegionSurface Side() => Region("side",

@@ -80,9 +80,11 @@ public sealed class PicoGKPart : IPrintablePart, ISolidPart
         var regions = RegionFile.Read(_library, vdbPath);
         var found = regions.Select(_ => new List<(Vector3, Vector3)>()).ToArray();
         InRegions(regions, (r, a, b, c) => found[r].Add(((a + b + c) / 3, Vector3.Cross(b - a, c - a) / 2)));
-        var surface = FindSurface();
-        return [.. regions.Select((region, r) => new RegionSurface(region.Name, found[r], FaceBeyond.Add(found[r], surface, VoxelSizeMm)))];
+        return [.. regions.Select((region, r) => new RegionSurface(region.Name, found[r]))];
     }
+
+    public IReadOnlyList<Vector3> FindWholeAreas(RegionSurface region, CancellationToken cancel = default) =>
+        FaceBeyond.Add(region.Patches, FindSurface(), VoxelSizeMm, cancel);
 
     public SolidCubes FindSolid(long mostBytes = long.MaxValue, CancellationToken cancel = default)
     {

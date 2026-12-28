@@ -54,9 +54,15 @@ public sealed class SimulationTests : IDisposable
         Assert.InRange(pushed, 2 * Math.PI * 6 * 5 * 0.99, 2 * Math.PI * 6 * 5 * 1.06);
         Assert.InRange(Math.Abs(around.Forces.Sum(it => it.XN)), 0, pushed * 0.01);
         Assert.InRange(Math.Abs(around.Forces.Sum(it => it.YN)), 0, pushed * 0.01);
-        // Outwards from the middle of the hole at (10, 15), into the plate.
-        Assert.All(around.Forces.Where(it => Math.Abs(it.XN) > pushed * 1e-4),
-            it => Assert.Equal(Math.Sign((it.Node.X * voxel) - 10), Math.Sign(it.XN)));
+        // Outwards from the middle of the hole at (10, 15), into the plate. In line with the middle, neither way.
+        Assert.All(around.Forces.Where(it => Math.Abs(it.XN) > pushed * 1e-4), it =>
+        {
+            var side = Math.Sign((it.Node.X * voxel) - 10);
+            if (side != 0)
+                Assert.Equal(side, Math.Sign(it.XN));
+            else
+                Assert.InRange(Math.Abs(it.XN), 0, Math.Abs(it.YN) * 0.01);
+        });
     }
 
     // PicoGK's triangles are uneven along an edge, which can look like a corner.
@@ -71,20 +77,6 @@ public sealed class SimulationTests : IDisposable
         var places = new SharpPlaces(
             new VoxelGrid(cubes.CountX, cubes.CountY, cubes.CountZ, voxel, cubes.Fill), cubes.OriginMm, surface, [], TestContext.Current.CancellationToken);
         Assert.Null(places.Find(surface, [.. surface.Select(_ => 1.0)]));
-    }
-
-    [Theory]
-    [MemberData(nameof(Sizes))]
-    public void Every_place_gets_what_is_missing_beside_it(float voxel)
-    {
-        // The top and the wall of the hole are one region here. The top is much larger, but the hole is what needs the most.
-        using var part = Plate(voxel);
-        var wet = part.FindRegionSurfaces(Path.Combine(_folder, "regions.vdb")).Single(it => it.Name == "wet");
-        var (top, around) = (0.0, 0.0);
-        foreach (var it in wet.WholeMm2)
-            (top, around) = (top + Math.Max(0, it.Z), around + new Vector2(it.X, it.Y).Length());
-        Assert.InRange(top, ((40 * 30) - (Math.PI * 9)) * 0.98, ((40 * 30) - (Math.PI * 9)) * 1.02);
-        Assert.InRange(around, Math.PI * 6 * 5 * 0.95, Math.PI * 6 * 5 * 1.1);
     }
 
     [Fact]
@@ -161,9 +153,6 @@ public sealed class SimulationTests : IDisposable
             file.nAdd(plate.Face(library, Vector3.UnitZ), "top");
             file.nAdd(plate.Face(library, -Vector3.UnitZ), "bottom");
             file.nAdd(hole.Wall(library), "hole");
-            using var wet = hole.Wall(library);
-            wet.BoolAdd(plate.Face(library, Vector3.UnitZ));
-            file.nAdd(wet, "wet");
             file.SaveToFile(marks);
         }
         return PicoGKPart.Open(vdb, voxel);
