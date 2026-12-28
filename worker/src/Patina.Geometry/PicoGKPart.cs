@@ -3,7 +3,7 @@ using PicoGK;
 
 namespace Patina.Geometry;
 
-public sealed class PicoGKPart : IPrintablePart
+public sealed class PicoGKPart : IPrintablePart, ISolidPart
 {
     private readonly Library _library;
     private readonly Voxels _voxels;
@@ -65,6 +65,50 @@ public sealed class PicoGKPart : IPrintablePart
         var regions = RegionFile.Read(_library, vdbPath);
         var found = new (double Area, Vector3 Min, Vector3 Max)[regions.Count];
         Array.Fill(found, (0, new(float.PositiveInfinity), new(float.NegativeInfinity)));
+        InRegions(regions, (r, a, b, c) => found[r] = (
+            found[r].Area + (Vector3.Cross(b - a, c - a).Length() / 2),
+            Vector3.Min(found[r].Min, Vector3.Min(a, Vector3.Min(b, c))),
+            Vector3.Max(found[r].Max, Vector3.Max(a, Vector3.Max(b, c)))));
+        return [.. regions.Zip(found, (region, it) => it.Area > 0
+            ? new PartRegion(region.Name, it.Area, it.Min, it.Max)
+            : new PartRegion(region.Name, 0, Vector3.Zero, Vector3.Zero))];
+    }
+
+    public IReadOnlyList<RegionSurface> FindRegionSurfaces(string vdbPath)
+    {
+        FindPieces(); // Refuses a surface that is inside out, where a pressure would pull.
+        var regions = RegionFile.Read(_library, vdbPath);
+        var found = regions.Select(_ => new List<(Vector3, Vector3)>()).ToArray();
+        InRegions(regions, (r, a, b, c) => found[r].Add(((a + b + c) / 3, Vector3.Cross(b - a, c - a) / 2)));
+        return [.. regions.Zip(found, (region, patches) => new RegionSurface(region.Name, patches))];
+    }
+
+    public SolidCubes FindSolid()
+    {
+        var size = Measure();
+        var voxel = VoxelSizeMm;
+        // A face on the grid may be a hair off it in single precision.
+        static int Down(float at) => (int)MathF.Floor(at + 0.01f);
+        static int Up(float at) => (int)MathF.Ceiling(at - 0.01f);
+        var (low, high) = (size.MinMm / voxel, size.MaxMm / voxel);
+        var (x, y, z) = (Down(low.X), Down(low.Y), Down(low.Z));
+        var (countX, countY, countZ) = (Math.Max(1, Up(high.X) - x), Math.Max(1, Up(high.Y) - y), Math.Max(1, Up(high.Z) - z));
+        var count = (long)countX * countY * countZ;
+        if (count > Array.MaxLength)
+            throw new PartException("The part is too large to simulate. Use a larger voxel size.");
+        var (field, solid) = (Field, new bool[count]);
+        Parallel.For(0, countZ, k =>
+        {
+            for (var j = 0; j < countY; j++)
+                for (var i = 0; i < countX; i++)
+                    solid[i + countX * (j + countY * k)] = field.Distance(new Vector3(x + i + 0.5f, y + j + 0.5f, z + k + 0.5f) * voxel) < 0;
+        });
+        return new SolidCubes(countX, countY, countZ, new Vector3(x, y, z) * voxel, solid);
+    }
+
+    /// <summary>Calls back with every triangle of the part's surface that a region covers, and the number of that region.</summary>
+    private void InRegions(IReadOnlyList<(string Name, Voxels Where)> regions, Action<int, Vector3, Vector3, Vector3> found)
+    {
         // Asking for one point is slow, and most regions are small.
         var boxes = regions.Select(it => it.Where.oCalculateBoundingBox()).ToArray();
         var count = Surface.nTriangleCount();
@@ -72,20 +116,13 @@ public sealed class PicoGKPart : IPrintablePart
         {
             Surface.GetTriangle(i, out var a, out var b, out var c);
             var middle = (a + b + c) / 3;
-            for (var r = 0; r < found.Length; r++)
+            for (var r = 0; r < regions.Count; r++)
             {
                 var (min, max) = (boxes[r].vecMin, boxes[r].vecMax);
-                if (Vector3.Min(middle, min) != min || Vector3.Max(middle, max) != max || !regions[r].Where.bIsInside(middle))
-                    continue;
-                found[r] = (
-                    found[r].Area + (Vector3.Cross(b - a, c - a).Length() / 2),
-                    Vector3.Min(found[r].Min, Vector3.Min(a, Vector3.Min(b, c))),
-                    Vector3.Max(found[r].Max, Vector3.Max(a, Vector3.Max(b, c))));
+                if (Vector3.Min(middle, min) == min && Vector3.Max(middle, max) == max && regions[r].Where.bIsInside(middle))
+                    found(r, a, b, c);
             }
         }
-        return [.. regions.Zip(found, (region, it) => it.Area > 0
-            ? new PartRegion(region.Name, it.Area, it.Min, it.Max)
-            : new PartRegion(region.Name, 0, Vector3.Zero, Vector3.Zero))];
     }
 
     /// <summary>

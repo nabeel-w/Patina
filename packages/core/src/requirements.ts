@@ -20,7 +20,17 @@ export function requirementsFrom(text: string, path: string): Requirements | und
   });
   // The build fails if the model doesn't mark one of these, because a load on a place that isn't there means nothing.
   const regions = [...loads, ...supports, ...requirements].flatMap((it) => it.region ?? []);
-  return { material, list, regions: [...new Set(regions)] };
+  return {
+    material,
+    list,
+    loads: loads.map((it) =>
+      it.kind === "force"
+        ? { name: it.name, region: it.region, forceN: it.force.working }
+        : { name: it.name, region: it.region, pressureMpa: it.pressure.working },
+    ),
+    supports: supports.map(({ region, fixed }) => ({ region, fixed })),
+    regions: [...new Set(regions)],
+  };
 }
 
 /** What the file says the part needs that no check looks at. Undefined when it doesn't say, or can't be read. */

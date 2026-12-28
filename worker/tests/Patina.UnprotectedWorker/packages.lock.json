@@ -71,6 +71,7 @@
           "Patina.Preview": "[0.0.0, )",
           "Patina.Protocol": "[0.0.0, )",
           "Patina.Sdk": "[0.0.0, )",
+          "Patina.Solver": "[0.0.0, )",
           "patina-runner": "[0.0.0, )"
         }
       },
@@ -97,6 +98,9 @@
         "dependencies": {
           "PicoGK": "[2.4.1, 2.4.1]"
         }
+      },
+      "patina.solver": {
+        "type": "Project"
       }
     }
   }

@@ -6,7 +6,7 @@
 import { z } from "zod";
 
 /** Both sides must use the same version. `initialize` checks it. */
-export const PROTOCOL_VERSION = 8;
+export const PROTOCOL_VERSION = 9;
 
 /** Checks have no method of their own. They run as part of a build, on the same part that it saves. */
 export const METHODS = {
@@ -103,12 +103,39 @@ export const Requirement = define(
 );
 export type Requirement = z.infer<typeof Requirement>;
 
+export const Load = define(
+  "Load",
+  "One load on a region. It has either a force or a pressure.",
+  z.object({
+    name: z.string(),
+    region: z.string(),
+    forceN: z.array(z.number()).optional().describe("The total in x, y and z, shared over the region by area."),
+    pressureMpa: z.number().optional().describe("Into the surface. A negative one pulls."),
+  }),
+);
+export type Load = z.infer<typeof Load>;
+
+export const Axis = define("Axis", "An axis of the part. Z is up.", z.enum(["x", "y", "z"]));
+export type Axis = z.infer<typeof Axis>;
+
+export const Support = define(
+  "Support",
+  "A region that is held still.",
+  z.object({ region: z.string(), fixed: z.array(Axis).describe("The directions in which it can't move.") }),
+);
+export type Support = z.infer<typeof Support>;
+
 export const Requirements = define(
   "Requirements",
   "What the part has to meet. Read from the approved file, never supplied by a model or an agent.",
   z.object({
     material: z.string().optional().describe("Its id in the material list."),
     list: z.array(Requirement),
+    loads: z
+      .array(Load)
+      .optional()
+      .describe("A requirement names the one it is for. Each acts alone, together with every support."),
+    supports: z.array(Support).optional(),
     regions: z
       .array(z.string())
       .optional()
@@ -253,9 +280,6 @@ export const EstimateResult = define(
   }),
 );
 export type EstimateResult = z.infer<typeof EstimateResult>;
-
-export const Axis = define("Axis", "An axis of the part. Z is up.", z.enum(["x", "y", "z"]));
-export type Axis = z.infer<typeof Axis>;
 
 export const RenderView = define(
   "RenderView",

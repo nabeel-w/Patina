@@ -86,6 +86,9 @@
         "dependencies": {
           "PicoGK": "[2.4.1, 2.4.1]"
         }
+      },
+      "patina.solver": {
+        "type": "Project"
       }
     }
   }

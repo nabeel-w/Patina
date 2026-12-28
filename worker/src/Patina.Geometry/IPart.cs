@@ -55,6 +55,25 @@ public interface IPrintablePart : IPart
     IReadOnlyList<PartPiece> FindSealedVoids();
 }
 
+/// <summary>A part that can be cut into cubes for a simulation.</summary>
+public interface ISolidPart : IPart
+{
+    /// <summary>
+    /// The part as cubes the size of a voxel, in the smallest box around it. A cube is solid if its middle is inside the
+    /// part, so a flat face that lies on the voxel grid stays exactly where it is.
+    /// </summary>
+    SolidCubes FindSolid();
+
+    /// <summary>The part's surface in each region of a file that the model saved, as many small patches.</summary>
+    IReadOnlyList<RegionSurface> FindRegionSurfaces(string vdbPath);
+}
+
+/// <param name="OriginMm">The lowest corner of the first cube.</param>
+/// <param name="Solid">For each cube along x, then y, then z.</param>
+public sealed record SolidCubes(int CountX, int CountY, int CountZ, Vector3 OriginMm, bool[] Solid);
+
+public sealed record RegionSurface(string Name, IReadOnlyList<(Vector3 MiddleMm, Vector3 AreaMm2)> Patches);
+
 /// <summary>
 /// A named place that the model marked: the part's surface inside a shape. It is measured here, and only the name and the shape
 /// come from the model. The area is off by up to a voxel or so along each edge: low at the ends of a face, and high where something stands on it.

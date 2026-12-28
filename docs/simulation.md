@@ -1,6 +1,6 @@
 # Simulation-driven design
 
-> **Status: being built, for milestone [M2](roadmap.md#m2-simulation). The [material list](#material-properties) and the [stress solver](#the-stress-solver) are built, but nothing in Patina uses the solver yet.** The rest of this page is a plan. For what works today, see the [README](../README.md#what-works-today).
+> **Status: being built, for milestone [M2](roadmap.md#m2-simulation). The [material list](#material-properties), the [stress solver](#the-stress-solver) and [loads and supports](#boundary-conditions) are built, but no command uses the solver yet.** The rest of this page is a plan. For what works today, see the [README](../README.md#what-works-today).
 
 Finite Element Analysis (FEA) divides a part into small elements and calculates how it responds to loads. This page plans how Patina will use FEA to improve a design, not only to approve or reject it.
 
@@ -117,7 +117,7 @@ Solvers sit behind one small interface inside the geometry worker, so one can be
 
 ### The stress solver
 
-**Built**, as `Patina.Solver` ([#42](https://github.com/nabeel-w/Patina/issues/42)). Nothing uses it yet: loads and supports from `requirements.yaml` come next.
+**Built**, as `Patina.Solver` ([#42](https://github.com/nabeel-w/Patina/issues/42)). No command uses it yet: the results come next, in [#44](https://github.com/nabeel-w/Patina/issues/44).
 
 - **Each solid voxel is one eight-node brick.** A plain brick is too stiff when it bends, so ours can also bulge (Wilson, Taylor, Doherty and Ghaboussi, *Incompatible displacement models*, 1973). With two voxels through its depth, a cantilever is within 5% of beam theory.
 - **The matrix of the whole part is never stored.** All bricks are the same, so one is enough. It solves with conjugate gradients, on every processor core, and gives the same answer for any number of them.
@@ -168,7 +168,15 @@ The starter list was added in [#26](https://github.com/nabeel-w/Patina/issues/26
 
 ## Boundary conditions
 
-Loads and supports will attach to [**named regions**](architecture.md#named-regions) in the model, which are built, so they follow the geometry as it changes. They are written in `requirements.yaml` and approved by the user.
+Loads and supports attach to [**named regions**](architecture.md#named-regions) in the model, so they follow the geometry as it changes. They are written in `requirements.yaml` and approved by the user.
+
+**Built** ([#43](https://github.com/nabeel-w/Patina/issues/43)): fixed supports, forces and pressure. How they are placed:
+
+- **The part becomes cubes the size of a voxel.** A cube is solid if its middle is inside the part, so a flat face on the voxel grid stays exactly where it is. Loose specks that rounding leaves are dropped, if together they are at most 0.1% of the part.
+- **The load comes from the real surface.** Voxels turn a slope into stairs, which have more area. So each small patch of the real surface passes its share to the nearest solid voxel, and the total is the same at any voxel size.
+- **A support holds the outer faces of the voxels** that stand for its region, in the directions you give.
+- **Each load acts alone,** together with every support. A design has to pass all of them.
+- **A pressure uses the region's measured area,** which is [up to a voxel or so low along each edge](architecture.md#named-regions). A force doesn't depend on it.
 
 | Type | Example | Applied as | Planned for |
 | --- | --- | --- | --- |
@@ -182,12 +190,12 @@ Loads and supports will attach to [**named regions**](architecture.md#named-regi
 
 Checks before every run:
 
-1. Every region exists and contains solid voxels.
+1. Every region exists and contains solid voxels. Up to 5% of it may be too small for the voxels, and its share goes to the rest.
 2. Supports stop the part from sliding or spinning freely.
 3. The total applied force equals the requested force at every voxel size. This matters because a stepped voxel surface has more area than the real one.
-4. Loads and supports don't overlap.
+4. Loads and supports don't overlap. At most 1% of a load may push on a place that a support holds in that direction, as along an edge that both share.
 
-If one fails, the run doesn't start and the agent gets a clear error. Several load cases can be defined, and a design must pass all of them.
+If one fails, the run stops with an error that says what to change.
 
 ## Handling results
 
