@@ -12,6 +12,10 @@ public enum Sharp
     Support,
 }
 
+/// <summary>The surface of a region that a support holds.</summary>
+/// <param name="HeldX">Whether it can't move along x, and so on.</param>
+public sealed record HeldSurface(SurfaceRegion Region, bool HeldX, bool HeldY, bool HeldZ);
+
 /// <summary>
 /// Finds the places on a surface where a stress can't be trusted, however well two voxel sizes agree. In theory it has no limit
 /// at a sharp inside corner (Williams, "Stress singularities resulting from various boundary conditions in angular corners of
@@ -19,8 +23,8 @@ public enum Sharp
 /// </summary>
 public sealed class SharpPlaces
 {
-    /// <summary>A round inside corner with a smaller radius than this, in voxels, counts as sharp.</summary>
-    public const double LeastRadius = 2;
+    /// <summary>A round inside corner, or a hole, with a smaller radius than about this many voxels counts as sharp.</summary>
+    public const double LeastRadius = 3;
 
     /// <summary>
     /// At a sharp corner of 90°, half the voxel size gives 1.37 times the stress. So anything above this share of the highest
@@ -31,38 +35,76 @@ public sealed class SharpPlaces
     // A stress is read from voxels up to 2.5 away, so the highest one beside a corner can be this far from it. In voxels.
     private const float Near = 3;
 
-    // Two places on an arc of the smallest radius that are this far apart, in voxels, face 60° away from each other.
-    private const float Apart = (float)LeastRadius;
-    private const float MostAlike = 0.5f;
+    // Around a place on a flat face, half of a ball is solid. Beside an inside corner it is more: three quarters at 90°. The
+    // triangles of a surface are too uneven to tell a corner from the rim of a hole. Measured on PicoGK parts at 0.5 mm voxels, on
+    // the grid and turned, this much more than half finds holes with a radius of 3 voxels but not of 4, and corners that turn by
+    // 45° but not by 30°. Shallower ones grow slowly enough for the comparison of two voxel sizes to catch them.
+    private const float BallRadius = 3;
+    private const float MostSolid = 0.5f + 0.085f;
 
-    // In square voxels. PicoGK sometimes leaves a sliver that faces anywhere.
-    private const float LeastArea = 0.02f;
+    // Marks stay a voxel away from the edges of a face, so what comes after the edge can be this far away. In voxels.
+    private const float Beyond = 2;
+
+    // The same place, as the middles of two triangles. In voxels.
+    private const float Same = 0.75f;
+
+    // cos 60°. Two faces that differ less go on from each other.
+    private const float GoesOn = 0.5f;
 
     private readonly float _voxelMm;
     private readonly Dictionary<(int, int, int), List<Vector3>> _corners;
     private readonly Dictionary<(int, int, int), List<Vector3>> _supports;
 
+    /// <param name="originMm">Where node (0, 0, 0) of the part is.</param>
     /// <param name="surface">The whole surface of the part.</param>
-    /// <param name="held">The surface of every region that a support holds.</param>
-    public SharpPlaces(IReadOnlyList<SurfacePatch> surface, IEnumerable<SurfacePatch> held, double voxelMm, CancellationToken cancel = default)
+    /// <param name="held">What the supports hold.</param>
+    public SharpPlaces(
+        VoxelGrid part, Vector3 originMm, IReadOnlyList<SurfacePatch> surface, IEnumerable<HeldSurface> held, CancellationToken cancel = default)
     {
-        _voxelMm = (float)voxelMm;
-        var usable = surface.Where(it => it.AreaMm2.Length() > LeastArea * _voxelMm * _voxelMm).ToArray();
-        var cells = Group(Enumerable.Range(0, usable.Length), i => usable[i].MiddleMm);
-        var isCorner = new bool[usable.Length];
-        Parallel.For(0, usable.Length, new ParallelOptions { CancellationToken = cancel }, i =>
+        _voxelMm = (float)part.SizeMm;
+        var isCorner = new bool[surface.Count];
+        Parallel.For(0, surface.Count, new ParallelOptions { CancellationToken = cancel }, i =>
+            isCorner[i] = Solid(part, (surface[i].MiddleMm - originMm) / _voxelMm) > MostSolid);
+        _corners = Group(surface.Where((_, i) => isCorner[i]).Select(it => it.MiddleMm), it => it);
+        var cells = Group(surface.Where(it => it.AreaMm2 != Vector3.Zero), it => it.MiddleMm);
+        _supports = Group(held.SelectMany(it => Edge(it, cells)), it => it);
+    }
+
+    /// <summary>How much of the ball around a place is solid.</summary>
+    private static float Solid(VoxelGrid part, Vector3 at)
+    {
+        var (solid, all) = (0f, 0f);
+        const float reach = BallRadius + 0.5f;
+        for (var z = (int)MathF.Floor(at.Z - reach); z <= at.Z + reach; z++)
+            for (var y = (int)MathF.Floor(at.Y - reach); y <= at.Y + reach; y++)
+                for (var x = (int)MathF.Floor(at.X - reach); x <= at.X + reach; x++)
+                {
+                    var share = Math.Clamp(reach - Vector3.Distance(new Vector3(x + 0.5f, y + 0.5f, z + 0.5f), at), 0, 1);
+                    all += share;
+                    solid += share * part.Fill(x, y, z) / VoxelGrid.Full;
+                }
+        return solid / all;
+    }
+
+    /// <summary>
+    /// Where the surface goes on beyond what is held. A support that only stops a face from moving in or out, as a mirror does,
+    /// has no such edge where the part ends there too, because the part can still get narrower.
+    /// </summary>
+    private IEnumerable<Vector3> Edge(HeldSurface held, Dictionary<(int, int, int), List<SurfacePatch>> cells)
+    {
+        var places = Group(held.Region.Patches.Select(it => it.MiddleMm), it => it);
+        bool IsHeld(Vector3 at) => Around(places, at).Any(it => Vector3.Distance(it, at) <= Same * _voxelMm);
+        foreach (var patch in held.Region.Patches)
         {
-            var (at, outwards) = (usable[i].MiddleMm, Vector3.Normalize(usable[i].AreaMm2));
-            isCorner[i] = Around(cells, at).Any(j =>
-            {
-                var away = usable[j].MiddleMm - at;
-                // In front of this patch, so the corner is on the inside. On the outside it would be behind it.
-                return away.Length() <= Apart * _voxelMm && Vector3.Dot(away, outwards) > 0
-                    && Vector3.Dot(outwards, Vector3.Normalize(usable[j].AreaMm2)) < MostAlike;
-            });
-        });
-        _corners = Group(usable.Where((_, i) => isCorner[i]).Select(it => it.MiddleMm), it => it);
-        _supports = Group(held.Select(it => it.MiddleMm), it => it);
+            if (patch.AreaMm2 == Vector3.Zero)
+                continue;
+            var outwards = Vector3.Normalize(patch.AreaMm2);
+            var slides = !(held.HeldX && MathF.Abs(outwards.X) < 0.99f) && !(held.HeldY && MathF.Abs(outwards.Y) < 0.99f) && !(held.HeldZ && MathF.Abs(outwards.Z) < 0.99f);
+            if (Around(cells, patch.MiddleMm).Any(it =>
+                Vector3.Distance(it.MiddleMm, patch.MiddleMm) <= Beyond * _voxelMm && !IsHeld(it.MiddleMm)
+                && (!slides || Vector3.Dot(outwards, Vector3.Normalize(it.AreaMm2)) > GoesOn)))
+                yield return patch.MiddleMm;
+        }
     }
 
     /// <summary>

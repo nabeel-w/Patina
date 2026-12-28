@@ -14,10 +14,11 @@ internal sealed record SimulationLimits(TimeSpan Time, double MemoryMb);
 
 /// <summary>One solved load.</summary>
 /// <param name="Fine">On the voxels that the part was built with.</param>
-/// <param name="Coarse">On voxels twice the size, to see how much the answer depends on them.</param>
+/// <param name="Coarse">On voxels twice the size, to see how much the answer depends on them. Null if that failed.</param>
+/// <param name="NotCompared">Why it failed.</param>
 /// <param name="ForceN">The total force of the load. Zero for a pressure that pushes on all sides.</param>
 /// <param name="PushesN">The sizes of all its forces, added up.</param>
-internal sealed record SolvedLoad(StressReader Fine, StressReader Coarse, string Solver, double ForceN, double PushesN);
+internal sealed record SolvedLoad(StressReader Fine, StressReader? Coarse, string? NotCompared, string Solver, double ForceN, double PushesN);
 
 /// <summary>
 /// Solves the loads of requirements.yaml on a part. It cuts the part into voxels once, and solves a load once for all the
@@ -70,7 +71,10 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
 
     /// <summary>Where a stress could keep growing with smaller voxels, for any load.</summary>
     public SharpPlaces Sharp(Requirements requirements) => _sharp ??= new SharpPlaces(
-        Surface, (requirements.Supports ?? []).SelectMany(it => Region(it.Region).Patches), part.VoxelSizeMm, Deadline);
+        _solid!.Value.Fine, _solid.Value.OriginMm, Surface,
+        (requirements.Supports ?? []).Select(it => new HeldSurface(
+            Region(it.Region), it.Fixed.Contains(Axis.X), it.Fixed.Contains(Axis.Y), it.Fixed.Contains(Axis.Z))),
+        Deadline);
 
     public void Dispose() => _deadline.Dispose();
 
@@ -95,13 +99,21 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
     {
         Deadline.ThrowIfCancellationRequested();
         var (fine, coarse, origin) = _solid ??= FindSolid(Deadline);
-        // The coarse one first. It takes an eighth of the memory and less time, so what is wrong shows up sooner.
-        var (rough, _) = Solve(coarse);
         var (reader, problem) = Solve(fine);
+        var (rough, notCompared) = (default(StressReader), default(string));
+        try
+        {
+            (rough, _) = Solve(coarse);
+        }
+        catch (SolverException error)
+        {
+            // Such as a region that is too small for the larger voxels. The answer itself is still worth showing.
+            notCompared = error.Message;
+        }
         var total = new Vector3(
             (float)problem.Forces.Sum(it => it.XN), (float)problem.Forces.Sum(it => it.YN), (float)problem.Forces.Sum(it => it.ZN));
         return new SolvedLoad(
-            reader, rough, $"{Solver.Name} {Solver.Version}", total.Length(),
+            reader, rough, notCompared, $"{Solver.Name} {Solver.Version}", total.Length(),
             problem.Forces.Sum(it => Math.Sqrt(it.XN * it.XN + it.YN * it.YN + it.ZN * it.ZN)));
 
         (StressReader, StressProblem) Solve(VoxelGrid grid)

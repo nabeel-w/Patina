@@ -150,6 +150,9 @@ public sealed class StressReaderTests
         Assert.Equal(expected, end.Mm, expected * 0.03);
         var middle = reader.Movement(new SurfaceRegion("middle", [new SurfacePatch(origin + new Vector3(30, 5, 10), new(0, 0, 1))]));
         Assert.InRange(middle.Mm, expected * 0.29, expected * 0.34); // 5/16 of the end's.
+        Assert.Equal(all.Mm, reader.MovementAt(all.AtMm)!.Value, expected * 1e-4);
+        Assert.Equal(middle.Mm, reader.MovementAt(origin + new Vector3(30, 5, 10))!.Value, expected * 1e-4);
+        Assert.Null(reader.MovementAt(origin + new Vector3(30, 5, 20)));
     }
 
     [Fact]

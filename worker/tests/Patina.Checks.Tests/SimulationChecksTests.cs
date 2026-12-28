@@ -10,7 +10,7 @@ public sealed class SimulationChecksTests
 
     private static readonly PeakStress Peak = new(Same(50, new Vector3(5, 20, 5.5f)), 0);
 
-    private static TwoSizes Same(double value, Vector3 at = default) => new(value, value, at);
+    private static TwoSizes Same(double value, Vector3 at = default) => new(value, value, at, 0);
 
     private static SimulatedLoad On() => new("shelf load", 0.5, "Test solver 1");
 
@@ -67,7 +67,7 @@ public sealed class SimulationChecksTests
             SimulationChecks.SafetyFactor(On(), Peak, new Material("bare", "Bare metal"), 2),
             SimulationChecks.SafetyFactor(On(), Peak with { UnreadShare = 0.02 }, Easy, 2),
             SimulationChecks.MaxStress(On(), Peak with { MPa = Same(double.NaN) }, 100),
-            SimulationChecks.Deflection(On(), new TwoSizes(1, double.PositiveInfinity, default), 1),
+            SimulationChecks.Deflection(On(), new TwoSizes(1, double.PositiveInfinity, default, 0), 1),
             SimulationChecks.Stiffness(On(), 10, 500, Same(0.1), 100), // A pressure all around.
             SimulationChecks.Stiffness(On(), 100, 100, Same(0), 100),
             SimulationChecks.NoAnswer("max_stress", "The supports don't hold the part still."),
@@ -89,7 +89,7 @@ public sealed class SimulationChecksTests
     [InlineData(0, 1, false)]
     public void Two_voxel_sizes_may_differ_by_a_tenth(double fine, double coarse, bool agree)
     {
-        var found = new TwoSizes(fine, coarse, default);
+        var found = new TwoSizes(fine, coarse, default, fine == coarse ? 0 : fine == 0 ? 1 : Math.Abs(fine - coarse) / fine);
         CheckResult[] results =
         [
             SimulationChecks.MaxStress(On(), Peak with { MPa = found }, 200),
@@ -97,20 +97,49 @@ public sealed class SimulationChecksTests
             SimulationChecks.Deflection(On(), found, 1),
         ];
         Assert.All(results, it => Assert.Equal(Outcome.Inconclusive, it.Outcome));
-        Assert.All(results, it => Assert.Equal(agree, it.Explanation.Contains("hasn't yet shown how far off")));
+        Assert.All(results, it => Assert.Contains("hasn't yet shown how far off", it.Explanation));
         Assert.All(results, it => Assert.Equal(!agree, it.Explanation.Contains("Use 0.25 mm voxels or smaller")));
         Assert.All(results, it => Assert.Equal(!agree, it.Explanation.Contains("with 1 mm voxels it is")));
+    }
+
+    [Fact]
+    public void Two_voxel_sizes_are_compared_at_every_place_close_to_the_highest()
+    {
+        // About the same highest, but at the first place the stress went from 65 to 100.
+        double[] fine = [100, 92, 50, double.NaN];
+        Assert.Equal(0.35, TwoSizes.Compare(100, 92, default, fine, [65, 92, 50, 1]).Difference, 1e-12);
+        // Lower stresses may differ, and so may places that couldn't be read.
+        Assert.Equal(0.02, TwoSizes.Compare(100, 98, default, fine, [98, 92, 5, 1]).Difference, 1e-12);
+        // The highest of the larger voxels is somewhere else.
+        Assert.Equal(0.3, TwoSizes.Compare(100, 130, default, fine, [98, 92, 130, 1]).Difference, 1e-12);
+        Assert.Equal(1, TwoSizes.Compare(0, 1, default, [0], [1]).Difference);
+        Assert.Equal(0, TwoSizes.Compare(0, 0, default, [0], [0]).Difference);
+
+        var unread = TwoSizes.Compare(100, 92, default, fine, [double.NaN, 92, 50, 1]);
+        Assert.Null(unread.Coarse);
+        Assert.Contains("too thin", unread.NotCompared);
+    }
+
+    [Fact]
+    public void Says_so_if_there_is_nothing_to_compare_with_or_only_the_places_differ()
+    {
+        var alone = SimulationChecks.MaxStress(On(), Peak with { MPa = new TwoSizes(50, null, default, 0, "The region tip is too small.") }, 100);
+        Assert.Equal([50.0], alone.Values);
+        Assert.Contains("couldn't be compared with 1 mm voxels, to see how much it depends on them: The region tip is too small.", alone.Explanation);
+        var places = SimulationChecks.MaxStress(On(), Peak with { MPa = new TwoSizes(100, 92, default, 0.35) }, 200);
+        Assert.Contains("with 1 mm voxels it is 92 MPa, and they differ by up to 35%", places.Explanation);
+        Assert.All([alone, places], it => Assert.Equal(Outcome.Inconclusive, it.Outcome));
     }
 
     [Fact]
     public void A_stress_that_keeps_growing_is_never_trusted_even_if_both_sizes_agree()
     {
         var corner = SimulationChecks.SafetyFactor(On(), Peak with { CornerMm = new Vector3(1, 2, 3) }, Easy, 2);
-        Assert.Contains("at (1, 2, 3) mm it is beside an inside corner that is sharp, or has a radius under about 1 mm", corner.Explanation);
+        Assert.Contains("at (1, 2, 3) mm it is beside an inside corner that is sharp, or has a radius under about 1.5 mm", corner.Explanation);
         Assert.Contains("Add a fillet", corner.Explanation);
         var support = SimulationChecks.MaxStress(On(), Peak with { SupportMm = new Vector3(1, 2, 3) }, 100);
         Assert.Contains("at (1, 2, 3) mm it is at the edge of what a support holds", support.Explanation);
-        Assert.All([corner, support], it => Assert.DoesNotContain("hasn't yet shown", it.Explanation));
+        Assert.All([corner, support], it => Assert.Contains("Don't rely on this number", it.Explanation));
         Assert.All([corner, support], it => Assert.Equal(Outcome.Inconclusive, it.Outcome));
     }
 

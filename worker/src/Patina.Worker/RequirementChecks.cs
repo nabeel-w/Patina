@@ -198,11 +198,26 @@ internal static class RequirementChecks
             var region = (it.Check == "stiffness" ? requirements.Loads!.First(load => load.Name == it.Load).Region : it.Region) is { } name
                 ? simulation.Region(name)
                 : null;
-            var (moved, rough) = (Movement(solved.Fine), Movement(solved.Coarse));
-            var both = new TwoSizes(moved.Mm, rough.Mm, moved.AtMm);
+            var moved = Movement(solved.Fine);
+            var both = Compare();
             return it.Check == "deflection"
                 ? SimulationChecks.Deflection(on, both, it.Max![0])
                 : SimulationChecks.Stiffness(on, solved.ForceN, solved.PushesN, both, it.Min![0]);
+
+            TwoSizes Compare()
+            {
+                if (solved.Coarse is not { } coarse)
+                    return new TwoSizes(moved.Mm, null, moved.AtMm, 0, solved.NotCompared);
+                try
+                {
+                    return TwoSizes.Compare(moved.Mm, Movement(coarse).Mm, moved.AtMm, [moved.Mm], [coarse.MovementAt(moved.AtMm) ?? double.NaN]);
+                }
+                catch (SolverException error)
+                {
+                    // The region is too small for the larger voxels.
+                    return new TwoSizes(moved.Mm, null, moved.AtMm, 0, error.Message);
+                }
+            }
 
             LargestMovement Movement(StressReader reader) => region is null ? reader.Movement() : reader.Movement(region);
         }
@@ -219,12 +234,22 @@ internal static class RequirementChecks
     private static PeakStress Peak(SolvedLoad solved, IReadOnlyList<SurfacePatch> patches, Simulation simulation, Requirements requirements)
     {
         var fine = solved.Fine.Read(patches, simulation.Deadline);
-        if (StressReader.Peak(patches, fine) is not { } peak || solved.Coarse.Peak(patches, simulation.Deadline) is not { } rough)
-            return new PeakStress(new TwoSizes(0, 0, default), 1);
+        if (StressReader.Peak(patches, fine) is not { } peak)
+            return new PeakStress(new TwoSizes(0, 0, default, 0), 1);
         var sharp = simulation.Sharp(requirements).Find(patches, fine);
         return new PeakStress(
-            new TwoSizes(peak.VonMisesMPa, rough.VonMisesMPa, peak.AtMm), peak.UnreadShare,
-            sharp?.Why == Sharp.Corner ? sharp.Value.AtMm : null, sharp?.Why == Sharp.Support ? sharp.Value.AtMm : null);
+            Compare(), peak.UnreadShare, sharp?.Why == Sharp.Corner ? sharp.Value.AtMm : null, sharp?.Why == Sharp.Support ? sharp.Value.AtMm : null);
+
+        TwoSizes Compare()
+        {
+            TwoSizes No(string? why) => new(peak.VonMisesMPa, null, peak.AtMm, 0, why);
+            if (solved.Coarse is null)
+                return No(solved.NotCompared);
+            var coarse = solved.Coarse.Read(patches, simulation.Deadline);
+            if (StressReader.Peak(patches, coarse) is not { } rough || rough.UnreadShare > SimulationChecks.MostUnread)
+                return No("The part is too thin for them to read its stress everywhere.");
+            return TwoSizes.Compare(peak.VonMisesMPa, rough.VonMisesMPa, peak.AtMm, fine, coarse);
+        }
     }
 
     private static Piece Piece(PartPiece it) => new(it.VolumeMm3, it.MinMm, it.MaxMm);

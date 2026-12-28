@@ -59,6 +59,20 @@ public sealed class SimulationTests : IDisposable
             it => Assert.Equal(Math.Sign((it.Node.X * voxel) - 10), Math.Sign(it.XN)));
     }
 
+    // PicoGK's triangles are uneven along an edge, which can look like a corner.
+    [Theory]
+    [InlineData(0.5f)]
+    [InlineData(0.3f)]
+    public void The_rim_of_a_hole_is_not_a_sharp_corner(float voxel)
+    {
+        using var part = Plate(voxel);
+        var cubes = part.FindSolid(cancel: TestContext.Current.CancellationToken);
+        SurfacePatch[] surface = [.. part.FindSurface().Select(it => new SurfacePatch(it.MiddleMm, it.AreaMm2))];
+        var places = new SharpPlaces(
+            new VoxelGrid(cubes.CountX, cubes.CountY, cubes.CountZ, voxel, cubes.Fill), cubes.OriginMm, surface, [], TestContext.Current.CancellationToken);
+        Assert.Null(places.Find(surface, [.. surface.Select(_ => 1.0)]));
+    }
+
     [Fact]
     public void The_supports_push_back_with_the_whole_load()
     {

@@ -12,11 +12,36 @@ public sealed record SimulatedLoad(string Load, double VoxelSizeMm, string Solve
 
 /// <summary>A number from both runs.</summary>
 /// <param name="Fine">With the smaller voxels. This is the answer.</param>
-/// <param name="Coarse">With voxels twice the size.</param>
+/// <param name="Coarse">With voxels twice the size, or null if they gave no answer.</param>
 /// <param name="PositionMm">Where the answer is.</param>
-public sealed record TwoSizes(double Fine, double Coarse, Vector3 PositionMm)
+/// <param name="Difference">
+/// The most that the two differ, as a share of the highest: between the highest of each, and at every place where the finer one
+/// is close to its highest. Two places can have about the same number by chance.
+/// </param>
+/// <param name="NotCompared">Why the larger voxels gave no answer.</param>
+public sealed record TwoSizes(double Fine, double? Coarse, Vector3 PositionMm, double Difference, string? NotCompared = null)
 {
-    public double Difference => Fine == Coarse ? 0 : Math.Abs(Fine - Coarse) / Math.Abs(Fine);
+    // Where the finer answer is within this share of its highest, both have to agree.
+    private const double CloseToHighest = 0.9;
+
+    /// <summary>Compares the highest of each, and every place where the finer one is close to its highest.</summary>
+    /// <param name="fine">The answer at each place.</param>
+    /// <param name="coarse">At the same places. Not a number where the larger voxels can't give one.</param>
+    public static TwoSizes Compare(double highestFine, double highestCoarse, Vector3 positionMm, IReadOnlyList<double> fine, IReadOnlyList<double> coarse)
+    {
+        var most = Apart(highestFine, highestCoarse);
+        for (var i = 0; i < fine.Count; i++)
+        {
+            if (!(fine[i] >= highestFine * CloseToHighest))
+                continue;
+            if (double.IsNaN(coarse[i]))
+                return new TwoSizes(highestFine, null, positionMm, 0, "The part is too thin for them where the answer is highest.");
+            most = Math.Max(most, Apart(fine[i], coarse[i]));
+        }
+        return new TwoSizes(highestFine, highestCoarse, positionMm, most);
+
+        double Apart(double a, double b) => a == b ? 0 : highestFine > 0 ? Math.Abs(a - b) / highestFine : 1;
+    }
 }
 
 /// <summary>The highest stress on the surface that a requirement asks about.</summary>
@@ -44,14 +69,14 @@ public static class SimulationChecks
     public const double LeastVoxelsApart = 3;
 
     /// <summary>An inside corner with a smaller radius than this many voxels counts as sharp. The solver uses the same number.</summary>
-    public const double LeastRadiusVoxels = 2;
+    public const double LeastRadiusVoxels = 3;
 
     // PicoGK's surface lies a little inside the shape: a plate of 2 mm measures 1.92 mm at 0.5 mm voxels. A gap measures a little
     // wider for the same reason, so it gets no allowance.
     private const double WallErrorVoxels = 0.25;
 
-    // An edge or two may be too sharp to read. More than this could hide the peak.
-    private const double MostUnread = 0.01;
+    /// <summary>The most of the surface that may be left unread. An edge or two can be too sharp, but more could hide the peak.</summary>
+    public const double MostUnread = 0.01;
 
     private const string NotTrusted =
         " Patina can't say yet whether that is enough, because it hasn't yet shown how far off its simulation can be. Don't rely on this number.";
@@ -127,23 +152,27 @@ public static class SimulationChecks
     }
 
     private static string? Doubt(TwoSizes found) =>
-        double.IsFinite(found.Fine + found.Coarse) && Math.Min(found.Fine, found.Coarse) >= 0 ? null : "The simulation gave no usable number. Build the part again.";
+        double.IsFinite(found.Fine + (found.Coarse ?? 0) + found.Difference) && Math.Min(found.Fine, found.Coarse ?? 0) >= 0 ? null : "The simulation gave no usable number. Build the part again.";
+
+    private const string NotYet = " Even then the result stays inconclusive for now, because Patina hasn't yet shown how far off its simulation can be. Don't rely on this number.";
 
     // What to do is said for the corner first: with smaller voxels alone, its stress would only grow.
     private static string Why(SimulatedLoad on, PeakStress peak) =>
         peak.CornerMm is { } corner
             ? $" The stress can't be trusted: at {At(corner)} it is beside an inside corner that is sharp, or has a radius under about " +
-                $"{Number(LeastRadiusVoxels * on.VoxelSizeMm)} mm. There it keeps growing as voxels get smaller. Add a fillet, as large as fits. If there is one already, use smaller voxels."
+                $"{Number(LeastRadiusVoxels * on.VoxelSizeMm)} mm. There it keeps growing as voxels get smaller. Add a fillet, as large as fits. If there is one already, use smaller voxels.{NotYet}"
             : peak.SupportMm is { } support
                 ? $" The stress can't be trusted: at {At(support)} it is at the edge of what a support holds. There it keeps growing as voxels get smaller, " +
-                    "which a real screw or clamp wouldn't cause. Make the part stronger there, so that its highest stress is somewhere else."
+                    $"which a real screw or clamp wouldn't cause. Make the part stronger there, so that its highest stress is somewhere else.{NotYet}"
                 : Why(on, peak.MPa, "MPa");
 
     private static string Why(SimulatedLoad on, TwoSizes found, string unit) =>
-        found.Difference <= MostDifference
-            ? NotTrusted
-            : $" It depends too much on the voxels: with {Number(on.VoxelSizeMm * 2)} mm voxels it is {Number(found.Coarse)} {unit}, which is " +
-                $"{Number(found.Difference * 100)}% different. At most {Number(MostDifference * 100)}% is allowed. Use {Number(on.VoxelSizeMm / 2)} mm voxels or smaller.";
+        found.Coarse is not { } coarse
+            ? $" It couldn't be compared with {Number(on.VoxelSizeMm * 2)} mm voxels, to see how much it depends on them: {found.NotCompared} Use {Number(on.VoxelSizeMm / 2)} mm voxels or smaller, so that the comparison uses these.{NotYet}"
+            : found.Difference <= MostDifference
+                ? NotTrusted
+                : $" It depends too much on the voxels: with {Number(on.VoxelSizeMm * 2)} mm voxels it is {Number(coarse)} {unit}, and they differ by up to " +
+                    $"{Number(found.Difference * 100)}%. At most {Number(MostDifference * 100)}% is allowed. Use {Number(on.VoxelSizeMm / 2)} mm voxels or smaller.{NotYet}";
 
     /// <summary>
     /// Why the voxels are too large to simulate a part, or null if they aren't. Ask this first: a simulation can take minutes.

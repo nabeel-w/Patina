@@ -97,10 +97,13 @@ How the highest stress compares with the formulas:
 
 **Built** ([#46](https://github.com/nabeel-w/Patina/issues/46)). Every load is solved twice: on the voxels that the part was built with, and on voxels twice that size, made from the same part. The finer one is the answer.
 
-- **The two may differ by at most 10%.** Otherwise the result says by how much they do, and which voxel size to try.
-- **A stress beside a sharp inside corner is never trusted,** even if the two agree. In theory it has no limit there, so it grows for as long as the voxels get smaller. An inside corner counts as sharp if its radius is under about two voxels. The result suggests a fillet.
-- **The same holds at the edge of what a support holds.** There the simulation stops the part all at once, which no real screw does.
-- **Both count within three voxels of such a place, where the stress is at least 70% of the highest.** Half the voxel size gives 1.37 times the stress at a sharp corner, so anything lower can't become the highest next time.
+- **The two may differ by at most 10%.** That goes for the highest value of each, and for every place where the stress is within 10% of the highest, because two places can have the same number by chance. Otherwise the result says by how much they differ, and which voxel size to try.
+- **If only the larger voxels fail,** as when a region is too small for them, the number is shown with the reason.
+- **A stress beside a sharp inside corner is never trusted,** even if the two agree. In theory it has no limit there, so it grows for as long as the voxels get smaller. The result suggests a fillet. An inside corner or a hole counts as sharp if its radius is under about three voxels.
+- **The same holds at the edge of what a support holds,** where the surface goes on. There the simulation stops the part all at once, which no real screw does. A face that is only stopped from moving in or out has no such edge where the part ends there too.
+- **Both count within three voxels of such a place, where the stress is at least 70% of the highest.** Half the voxel size gives 1.37 times the stress at a square corner (Williams, 1952), so anything lower can't become the highest next time.
+
+Corners are found by how much of a small ball around a place is solid: half on a flat face, and three quarters in a square corner. On real PicoGK parts this found corners that turn by 45° or more, and never took the rim of a hole for one. **Shallower corners are left to the comparison.** By the same theory, stress grows by 25% each time the voxels are halved for a turn of 45°, 13% for 20° and 10% for 15°. A corner that turns by less than 15° can therefore look settled when it isn't.
 
 How the 10% compares with the real error, on a plate with a hole and a thick pipe:
 
@@ -118,7 +121,7 @@ How the 10% compares with the real error, on a plate with a hole and a thick pip
 
 Wherever the two agreed, the finer was at most 6% off, also with the pipe loaded in another way. That is within the 10% allowed for these two cases, so the limit stays at 10%. A test checks this.
 
-**Most real parts are inconclusive under these rules.** All five benchmark designs that we tried at 0.5 mm voxels have a sharp inside corner somewhere, such as where a fillet ends, although they have safety factors of 7 to 270 in titanium.
+**Most real parts are inconclusive under these rules.** In all five benchmark designs that we tried at 0.5 mm voxels, in titanium, the highest stress is beside a tight inside corner or at the edge of a held screw hole, although their safety factors are 25 to 271.
 
 ## How it connects to PicoGK
 

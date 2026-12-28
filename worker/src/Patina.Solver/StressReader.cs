@@ -162,5 +162,27 @@ public sealed class StressReader
         return best;
     }
 
+    /// <summary>How far one place moves, or null if no voxel that is at least half full is next to it.</summary>
+    public double? MovementAt(Vector3 placeMm)
+    {
+        var at = (placeMm - _originMm) / (float)_part.SizeMm;
+        var (best, nearest) = (default(Node?), double.MaxValue);
+        for (var z = (int)MathF.Floor(at.Z) - 1; z <= at.Z + 1; z++)
+            for (var y = (int)MathF.Floor(at.Y) - 1; y <= at.Y + 1; y++)
+                for (var x = (int)MathF.Floor(at.X) - 1; x <= at.X + 1; x++)
+                    if (_part.Fill(x, y, z) >= Half && Vector3.Distance(at, new Vector3(x + 0.5f, y + 0.5f, z + 0.5f)) is var away && away < nearest)
+                        (best, nearest) = (new Node(x, y, z), away);
+        if (best is not { } voxel)
+            return null;
+        // It may be a little outside of the voxel, on the real surface. The same line goes on.
+        var sum = default(Triple);
+        foreach (var (node, share) in RegionPlaces.Corners(voxel, new Vector3d(at - new Vector3(voxel.X, voxel.Y, voxel.Z))))
+        {
+            var moved = _solution.MovementMm(node)!.Value;
+            sum = new Triple(sum.X + share * moved.X, sum.Y + share * moved.Y, sum.Z + share * moved.Z);
+        }
+        return Size(sum);
+    }
+
     private static double Size(Triple it) => Math.Sqrt(it.X * it.X + it.Y * it.Y + it.Z * it.Z);
 }
