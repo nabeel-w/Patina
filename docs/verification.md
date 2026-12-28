@@ -12,7 +12,7 @@ This is the part of Patina that has to be right. Every check runs as ordinary, t
 | **Fail** | The limit is not met |
 | **Inconclusive** | The check ran but its answer can't be trusted, for example because it changed too much between voxel sizes |
 
-Simulated checks run at [two voxel sizes](simulation.md#when-a-number-cant-be-trusted). If the results differ by more than 10%, the check is inconclusive and Patina suggests a finer size. An inconclusive result never counts as a pass. **Until the validation cases are built, every simulated check is inconclusive.**
+Simulated checks run at [two voxel sizes](simulation.md#when-a-number-cant-be-trusted). If the results differ by more than 10%, the check is inconclusive and Patina suggests a finer size. An inconclusive result never counts as a pass. **For now, every simulated check is inconclusive.** The [validation cases](simulation.md#validation-cases) are built, but which results may pass isn't decided yet.
 
 ### Checking a part
 
@@ -410,7 +410,7 @@ Every check is tested against a known answer before release:
 | Heat through a flat wall | Straight-line temperature profile |
 | Known thin wall, sealed void, overhang | Built deliberately, and must be caught |
 
-Stress cases must also move closer to the answer as voxels shrink. We publish the errors with each release, and compare selected parts against an established solver such as CalculiX.
+Stress cases must also move closer to the answer as voxels shrink, or stay within their limit. We publish the errors with each release, and compare selected parts against an established solver such as CalculiX.
 
 ## Reports
 
