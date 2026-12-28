@@ -63,6 +63,7 @@ Use only the headings you need, in this order:
 - Agents connected over MCP can ask how to write a Patina model and get a working example, and a failed build now names `params.json` when a saved value no longer fits the model (#30).
 - Agents connected over MCP can check the part against your requirements with `check`, run a structural formula with `estimate`, and see the latest build from any angle, with a section cut, with `render`. An estimate says when it applies and where it comes from, and never passes a requirement (#30).
 - `patina connect claude` gives your own, unmodified Claude Code Patina's tools in one project, with instructions for designing a part. `patina disconnect claude` removes both. Patina never reads your Claude login (#32).
+- `patina agent` starts Gemini CLI, GitHub Copilot CLI, OpenCode or Codex, if you have one installed, over the Agent Client Protocol with Patina's tools. The agent handles its own login, and you answer every permission request it makes (#36).
 - `patina review` shows each change to the requirements that an agent proposed, and lets you approve or reject it. It works only for a person at a terminal, so an agent can't approve its own proposal by running it (#137).
 
 ### Fixed

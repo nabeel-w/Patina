@@ -8,6 +8,7 @@
     "patina": "./src/cli.ts"
   },
   "dependencies": {
+    "@patina/acp": "workspace:*",
     "@patina/mcp": "workspace:*",
     "@patina/protocol": "workspace:*",
     "@patina/reference": "workspace:*",

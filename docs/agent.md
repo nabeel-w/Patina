@@ -1,6 +1,6 @@
 # Agent
 
-> **Status:** mostly planned. The [PicoGK reference](#helping-models-write-picogk-code) and the [list of what a model can use](#what-a-model-can-use) are built, and all nine [tools](#tools) are offered over MCP by `patina mcp` ([packages/mcp](../packages/mcp/README.md)). You can [connect your own Claude Code](#connecting-your-own-claude-code) with one command. The rest is not. See [what works today](../README.md#what-works-today).
+> **Status:** mostly planned. The [PicoGK reference](#helping-models-write-picogk-code) and the [list of what a model can use](#what-a-model-can-use) are built, [other agents](#connecting-other-agents) can connect over ACP, and all nine [tools](#tools) are offered over MCP by `patina mcp` ([packages/mcp](../packages/mcp/README.md)). You can [connect your own Claude Code](#connecting-your-own-claude-code) with one command. The rest is not. See [what works today](../README.md#what-works-today).
 
 ## The loop
 
@@ -133,6 +133,24 @@ Connecting does two things, and disconnecting undoes both:
 **Claude Code's own shell and file tools run outside Patina's sandbox,** under Claude Code's permissions. Only the models that Claude writes run inside it. Read what Claude Code asks to run before you allow it.
 
 Claude Code keeps one connection for a whole Git repository. If a repository holds several Patina projects, connect again when you move to another. If you move Patina itself, connect again too.
+
+### Connecting other agents
+
+**Built**, as a terminal command, and tested only with a stand-in agent so far. The desktop app and the terminal app will use the same code, in [packages/acp](../packages/acp/README.md).
+
+```sh
+bun run patina agent --project /path/to/project          # which agents are installed
+bun run patina agent gemini --project /path/to/project   # talk to one
+```
+
+Patina starts an agent you have installed, over the [Agent Client Protocol](https://agentclientprotocol.com), with the arguments that the ACP registry gives for it: Gemini CLI (`gemini --acp`), GitHub Copilot CLI (`copilot --acp`), OpenCode (`opencode acp`) and the Codex adapter (`codex-acp`). It never downloads one.
+
+- **Patina's tools are passed when the session starts,** as its MCP server. Patina offers the agent no file system or terminal of its own.
+- **Each agent handles its own login.** Patina never signs in for it. If the agent asks for a sign-in, Patina names the agent's own command for it and stops.
+- **You answer every permission request.** Patina shows what the agent wants to do and its choices, and anything but one of them refuses.
+- **The agent's own shell and file tools run outside Patina's sandbox,** under that agent's permissions, as with Claude Code. Patina says so before the conversation starts.
+
+Not tested yet: any real agent. The sign-in commands that Patina names come from each agent's documentation, and have not been checked against the programs themselves.
 
 ### Local models
 
