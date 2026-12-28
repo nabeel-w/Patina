@@ -34,10 +34,28 @@ export type AppAgent = {
   close(): Promise<void>;
 };
 
-export type Chat = {
+/** One model in the list to pick from (#172). The core writes every word of it, and decides what it opens. */
+export type ModelChoice = {
+  id: string;
+  /** The provider's name, such as "Anthropic". */
+  provider: string;
+  /** Empty for a note about the provider, such as that it has no key yet. */
   model: string;
+  /** Such as its price. */
+  detail: string;
+  /** Why it can't be picked. */
+  unavailable?: string;
+};
+
+export type Chat = {
+  /** Undefined until a model is picked from the list. */
+  model?: string;
   /** What the person reads before a conversation starts. */
   intro: string;
+  /** The models to pick from. Without it, the model can't be changed here. */
+  models?: () => Promise<ModelChoice[]>;
+  /** Uses the model picked, and gives its name and what to read before carrying on with it. */
+  useModel?: (id: string) => Promise<{ model: string; intro: string }>;
   /** The conversation to open first. A new one without it. */
   resume?: number;
   /** Starts the agent, on a saved conversation or a new one. */
@@ -146,6 +164,9 @@ class App {
   readonly #colours: Colours;
   /** What a new conversation opens with, until the first message. */
   #banner: Banner | undefined;
+  /** The model in use, and what to read before talking to it. They change when another model is picked. */
+  #model: string | undefined;
+  #intro: string;
 
   constructor(
     private readonly options: AppOptions,
@@ -158,6 +179,8 @@ class App {
     });
     this.#theme = theme;
     this.#colours = colours;
+    this.#model = options.chat?.model;
+    this.#intro = options.chat?.intro ?? "";
     const root = new BoxRenderable(renderer, {
       width: "100%",
       height: "100%",
@@ -260,7 +283,12 @@ class App {
   }
 
   async start() {
-    if (this.options.chat) await this.#open(this.options.chat.resume);
+    const { chat } = this.options;
+    if (!chat) return;
+    if (this.#model) return this.#open(chat.resume);
+    // No model yet, so the conversation waits for one to be picked.
+    this.#conversation.patina(this.#intro);
+    await this.#pickModel();
   }
 
   async close() {
@@ -274,7 +302,9 @@ class App {
   }
 
   get #actions(): Action[] {
-    return this.options.chat ? this.#chatActions : this.#watchActions;
+    if (!this.options.chat) return this.#watchActions;
+    // Without a list of models, the model can't be changed here.
+    return this.options.chat.models ? this.#chatActions : this.#chatActions.filter((it) => it.slash !== "/model");
   }
 
   readonly #watchActions: Action[] = [
@@ -292,6 +322,7 @@ class App {
     { name: "Hide or show the requirements and versions", key: "Ctrl+P", run: () => this.#togglePanels() },
     { name: "Scroll the requirements and versions up", key: "Alt+Up", run: () => this.#panels.scroll(-0.5) },
     { name: "Scroll the requirements and versions down", key: "Alt+Down", run: () => this.#panels.scroll(0.5) },
+    { name: "Choose the model", key: "Ctrl+O", slash: "/model", run: () => this.#pickModel() },
     { name: "Open a saved conversation", key: "Ctrl+L", slash: "/sessions", run: () => this.#pickSession() },
     { name: "Start a new conversation", key: "Ctrl+N", slash: "/new", run: () => this.#open(undefined) },
     { name: "Open or close every tool step", key: "Ctrl+T", run: () => this.#conversation.toggleAll() },
@@ -351,6 +382,7 @@ class App {
     else if (name === "alt+up") act(() => this.#panels.scroll(-0.5));
     else if (name === "alt+down") act(() => this.#panels.scroll(0.5));
     else if (name === "ctrl+l") act(() => this.#pickSession());
+    else if (name === "ctrl+o") act(() => this.#pickModel());
     else if (name === "ctrl+n") act(() => this.#open(undefined));
     else if (name === "ctrl+t") act(() => this.#conversation.toggleAll());
     else if (name === "up" && this.#canRecall("up")) act(() => this.#recallMessage(-1));
@@ -380,6 +412,8 @@ class App {
       }
       this.#input.setText("");
       void command.run();
+    } else if (!this.#agent) {
+      this.#drawStatus("Choose a model first, with Ctrl+O or /model.");
     } else if (this.#isFree()) {
       this.#input.setText("");
       this.#send(text.startsWith("//") ? text.slice(1) : text);
@@ -506,7 +540,7 @@ class App {
 
   async #open(session: number | undefined) {
     const { chat } = this.options;
-    if (!chat || !this.#isFree()) return;
+    if (!chat || !this.#model || !this.#isFree()) return;
     this.#busy = "Opening the conversation.";
     this.#drawStatus();
     try {
@@ -520,20 +554,20 @@ class App {
       this.#banner = undefined;
       // A new conversation opens with the banner, from the top. A saved one opens at its newest lines, as before.
       if (session === undefined && !agent.messages.length) {
-        this.#banner = new Banner(this.renderer, this.#theme, this.#colours, chat.model);
+        this.#banner = new Banner(this.renderer, this.#theme, this.#colours, this.#model);
         this.#conversation.view.add(this.#banner.box);
         this.#fitBanner();
       }
       this.#conversation.view.stickyStart = this.#banner ? "top" : "bottom";
-      this.#conversation.patina(chat.intro);
+      this.#conversation.patina(this.#intro);
       this.#conversation.restore(agent.messages);
       this.#history = agent.messages.flatMap((it) => (it.role === "user" && !it.fromPatina ? [it.text] : []));
       this.#recall = undefined;
       if (session !== undefined)
         this.#conversation.patina(
           `This is conversation ${session}, with ${agent.messages.length} messages.` +
-            (earlier && earlier !== chat.model
-              ? ` It was started with ${earlier}, and carries on now with ${chat.model}.`
+            (earlier && earlier !== this.#model
+              ? ` It was started with ${earlier}, and carries on now with ${this.#model}.`
               : ""),
         );
     } catch (error) {
@@ -567,6 +601,62 @@ class App {
         this.#drawStatus();
       }
     }
+  }
+
+  /** The list of models. Picking one carries the conversation on with it, or starts the first one. */
+  async #pickModel() {
+    const { chat } = this.options;
+    if (!chat?.models || !chat.useModel || !this.#isFree()) return;
+    this.#busy = "Listing the models.";
+    this.#drawStatus();
+    let choices: ModelChoice[];
+    try {
+      choices = await chat.models();
+    } catch (error) {
+      this.#conversation.patina(`The models couldn't be listed. ${message(error)}`);
+      return;
+    } finally {
+      this.#busy = undefined;
+      this.#drawStatus();
+    }
+    if (this.renderer.isDestroyed) return;
+    const width = (pick: (it: ModelChoice) => string) =>
+      Math.min(40, Math.max(0, ...choices.map((it) => pick(it).length)));
+    const [providers, models] = [width((it) => it.provider), width((it) => it.model)];
+    this.#openMenu(
+      " Models ",
+      choices.map((choice) => ({
+        name: `${clean(choice.provider).padEnd(providers)}  ${clean(choice.model).padEnd(models)}  ${choice.unavailable ? "– " : ""}${clean(choice.unavailable ?? choice.detail)}`,
+        run: () => this.#useModel(choice),
+      })),
+    );
+  }
+
+  async #useModel(choice: ModelChoice) {
+    const { chat } = this.options;
+    if (!chat?.useModel) return;
+    // A model that can't be used says why, where there is room for the whole reason.
+    if (choice.unavailable) return this.#conversation.patina(choice.unavailable);
+    if (!this.#isFree()) return;
+    const first = !this.#model;
+    this.#busy = `Opening ${clean(choice.model)}.`;
+    this.#drawStatus();
+    let used: { model: string; intro: string };
+    try {
+      used = await chat.useModel(choice.id);
+    } catch (error) {
+      this.#conversation.patina(`${clean(choice.model)} couldn't be used. ${message(error)}`);
+      return;
+    } finally {
+      this.#busy = undefined;
+      this.#drawStatus();
+    }
+    this.#model = used.model;
+    this.#intro = used.intro;
+    // The conversation so far carries on with the new model, as --resume does. The first one starts as asked.
+    await this.#open(first ? chat.resume : this.#agent?.sessionId).catch((error) =>
+      this.#conversation.patina(`The conversation couldn't be opened. ${message(error)}`),
+    );
   }
 
   #commands() {
@@ -699,7 +789,7 @@ class App {
         : "Ready");
     const session = this.#agent ? `  │  Conversation ${this.#agent.sessionId}` : "";
     // The state and the way to the commands come first, because a narrow window cuts off the end.
-    this.#status.content = ` ${state}${review}  │  Ctrl+K commands  │  ${clean(this.options.chat.spent?.(this.#usage, this.#agent?.costUnknown === true) ?? `${tokensOf(this.#usage).toLocaleString("en-GB")} tokens`)}  │  ${clean(this.options.chat.model)}${session}`;
+    this.#status.content = ` ${state}${review}  │  Ctrl+K commands  │  ${clean(this.options.chat.spent?.(this.#usage, this.#agent?.costUnknown === true) ?? `${tokensOf(this.#usage).toLocaleString("en-GB")} tokens`)}  │  ${clean(this.#model ?? "No model yet")}${session}`;
   }
 }
 

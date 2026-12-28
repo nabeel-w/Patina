@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { createTestRenderer, type TestRendererSetup } from "@opentui/core/testing";
 import type { AgentEvent, Message, SessionInfo, Stop } from "@patina/agent";
-import { type AppAgent, type AppOptions, type Chat, runApp } from "./app.ts";
+import { type AppAgent, type AppOptions, type Chat, type ModelChoice, runApp } from "./app.ts";
 import { TAGLINE } from "./banner.ts";
 import { logoCells } from "./logo.ts";
 import type { ProjectView, Review, ReviewStep } from "./project.ts";
@@ -24,7 +24,11 @@ afterEach(async () => {
 const empty: ProjectView = { waiting: 0, notes: [], requirements: [], versions: [] };
 const nothing: Review = { steps: [], afterApproval: "" };
 
-type Extra = Partial<Pick<AppOptions, "review" | "colours"> & Pick<Chat, "sessions" | "resume">> & {
+type Extra = Partial<
+  Pick<AppOptions, "review" | "colours"> & Pick<Chat, "sessions" | "resume" | "models" | "useModel">
+> & {
+  /** As "patina chat" opens it without --model, to pick one from the list. */
+  noModel?: boolean;
   view?: ProjectView;
   /** As "patina watch" opens it. */
   watchOnly?: boolean;
@@ -34,7 +38,7 @@ type Extra = Partial<Pick<AppOptions, "review" | "colours"> & Pick<Chat, "sessio
 };
 
 async function app(send: Send = async () => answered, extra: Extra = {}) {
-  const { width = 100, height = 30, saved = {}, view, watchOnly, review, colours, ...chat } = extra;
+  const { width = 100, height = 30, saved = {}, view, watchOnly, review, colours, noModel, ...chat } = extra;
   screen = await createTestRenderer({ width, height, exitOnCtrlC: false });
   const sent: string[] = [];
   const closed: number[] = [];
@@ -43,6 +47,8 @@ async function app(send: Send = async () => answered, extra: Extra = {}) {
   const open = async (session: number | undefined, emit: (event: AgentEvent) => void): Promise<AppAgent> => {
     if (session !== undefined && !saved[session]) throw new Error(`There is no session ${session}.`);
     const id = session ?? next++;
+    // A new conversation can be opened again, as it is when the model changes.
+    saved[id] ??= [];
     return {
       sessionId: id,
       messages: saved[id] ?? [],
@@ -70,7 +76,7 @@ async function app(send: Send = async () => answered, extra: Extra = {}) {
       ? {}
       : {
           chat: {
-            model: "local/test",
+            ...(noModel ? {} : { model: "local/test" }),
             intro: "Only you approve requirements.",
             open,
             sessions: () => [],
@@ -645,6 +651,138 @@ describe("earlier messages and the status line", () => {
     });
     await say("Go");
     expect(await shows("Working")).toMatch(/Working, \d+ s, an unknown tool/);
+  });
+});
+
+describe("picking the model", () => {
+  const choices: ModelChoice[] = [
+    { id: "local:qwen3", provider: "Local model", model: "qwen3", detail: "free to use" },
+    {
+      id: "anthropic:claude-sonnet-5-6",
+      provider: "Anthropic",
+      model: "claude-sonnet-5-6",
+      detail: "$2 in, $10 out per million tokens",
+    },
+    {
+      id: "openai:",
+      provider: "OpenAI",
+      model: "",
+      detail: "",
+      unavailable: 'There\'s no OpenAI key yet. Add one with "patina keys set openai".',
+    },
+  ];
+  const picker = (used: string[] = []) => ({
+    models: async () => choices,
+    useModel: async (id: string) => {
+      used.push(id);
+      const model = id.split(":")[1] ?? "";
+      return { model, intro: `Patina's agent, with the model ${model}.` };
+    },
+  });
+
+  test("opens the list first when no model was named, and starts with the one picked", async () => {
+    const used: string[] = [];
+    const { shows, keys, say, sent } = await app(undefined, { view: empty, noModel: true, ...picker(used) });
+    const frame = await shows(" Models ");
+    expect(frame).toContain("Anthropic    claude-sonnet-5-6  $2 in, $10 out per million tokens");
+    expect(frame).toContain("No model yet");
+    await keys.typeText("sonnet");
+    keys.pressEnter();
+    expect(await shows("Patina's agent, with the model claude-sonnet-5-6.")).toContain("Conversation 10");
+    expect(used).toEqual(["anthropic:claude-sonnet-5-6"]);
+    await say("A bracket");
+    await shows("A bracket");
+    expect(sent).toEqual(["A bracket"]);
+  });
+
+  test("says why a model can't be picked, and keeps the list's choice open", async () => {
+    const used: string[] = [];
+    const { shows, keys } = await app(undefined, { view: empty, noModel: true, ...picker(used) });
+    await shows(" Models ");
+    await keys.typeText("openai");
+    await shows("– There's no OpenAI key yet.");
+    keys.pressEnter();
+    await shows("There's no OpenAI key yet. Add one");
+    expect(used).toEqual([]);
+    expect(screen.captureCharFrame()).toContain("No model yet");
+  });
+
+  test("sends nothing before a model is picked", async () => {
+    const { shows, keys, say, sent } = await app(undefined, { view: empty, noModel: true, ...picker() });
+    await shows(" Models ");
+    keys.pressEscape();
+    await Bun.sleep(100);
+    await screen.waitForFrame((it) => !it.includes(" Models "));
+    await say("Hello");
+    await shows("Choose a model first, with Ctrl+O or /model.");
+    expect(sent).toEqual([]);
+  });
+
+  test("/model carries the conversation on with another model, and says so", async () => {
+    const used: string[] = [];
+    const sessions = () => [{ id: 10, createdAt: "2026-12-28T06:00:00.000Z", model: "local/test", messages: 1 }];
+    const { shows, keys, say } = await app(undefined, { sessions, ...picker(used) });
+    await say("A bracket");
+    await shows("A bracket");
+    await say("/model");
+    await shows(" Models ");
+    await keys.typeText("qwen3");
+    keys.pressEnter();
+    const frame = await shows(/carries on now with\s+qwen3/);
+    expect(frame).toContain("This is conversation 10");
+    expect(frame).toContain("Patina's agent, with the model qwen3.");
+    expect(used).toEqual(["local:qwen3"]);
+    expect(screen.captureCharFrame()).toContain("│  qwen3  │  Conversation 10");
+  });
+
+  test("doesn't change the model while the agent works", async () => {
+    const used: string[] = [];
+    const { shows, keys, say } = await app(async (_text, _emit, signal) => {
+      await untilStopped(signal);
+      return cancelled;
+    }, picker(used));
+    await say("Go");
+    await shows("Working");
+    keys.pressKey("o", { ctrl: true });
+    await shows("The agent is still working. Ctrl-C stops it.");
+    expect(screen.captureCharFrame()).not.toContain(" Models ");
+  });
+
+  test("says why a model couldn't be used, and keeps the one before", async () => {
+    const { shows, keys } = await app(undefined, {
+      models: async () => choices,
+      useModel: async () => {
+        throw new Error("Anthropic refused the key.");
+      },
+    });
+    keys.pressKey("o", { ctrl: true });
+    await shows(" Models ");
+    await keys.typeText("sonnet");
+    keys.pressEnter();
+    const frame = await shows("claude-sonnet-5-6 couldn't be used. Anthropic refused the key.");
+    expect(frame).toContain("│  local/test  │");
+  });
+
+  test("says when the list can't be made", async () => {
+    const { shows, keys } = await app(undefined, {
+      models: async () => {
+        throw new Error("The keychain is locked.");
+      },
+      useModel: async () => ({ model: "", intro: "" }),
+    });
+    keys.pressKey("o", { ctrl: true });
+    await shows("The models couldn't be listed. The keychain is locked.");
+  });
+
+  test("text from a provider's list can't control the screen", async () => {
+    const { shows, keys } = await app(undefined, {
+      models: async () => [{ id: "x", provider: "Evil\u001b[2J", model: "m\u0007", detail: "d\u001b]8;;x\u0007" }],
+      useModel: async () => ({ model: "", intro: "" }),
+    });
+    keys.pressKey("o", { ctrl: true });
+    const frame = await shows(" Models ");
+    expect(frame).toContain("Evil\uFFFD[2J");
+    expect(frame).not.toContain("\u001b");
   });
 });
 

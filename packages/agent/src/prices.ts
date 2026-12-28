@@ -32,6 +32,18 @@ const OPENAI: Record<string, Price> = {
 
 export const PRICES_READ_ON = "28 December 2026";
 
+/** The models whose prices Patina knows, for the list to pick a model from (#172). */
+export function knownModels(provider: string): string[] {
+  if (provider === "anthropic") return Object.keys(ANTHROPIC);
+  if (provider === "openai") return Object.keys(OPENAI);
+  if (provider === "gateway")
+    return [
+      ...Object.keys(ANTHROPIC).map((it) => `anthropic/${it}`),
+      ...Object.keys(OPENAI).map((it) => `openai/${it}`),
+    ];
+  return [];
+}
+
 const own = (table: Record<string, Price>, id: string) => (Object.hasOwn(table, id) ? table[id] : undefined);
 
 /**
