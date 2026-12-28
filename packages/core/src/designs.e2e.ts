@@ -1,5 +1,5 @@
 // The known design for each benchmark problem that can be solved, built and checked with the real worker. Building needs
-// the sandbox, so only on macOS. It needs "bun run build" first. See "designs" in scripts/dev.ts.
+// the sandbox, so this is skipped where there is none. It needs "bun run build" first. See "designs" in scripts/dev.ts.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { cp, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { loadProblems } from "@patina/bench";
 import { FINE_VOXEL_MM } from "@patina/requirements";
 import { runBuild } from "./build.ts";
+import { hasSandbox } from "./sandbox.ts";
 import { ProjectVersions } from "./versions.ts";
 
 const root = join(import.meta.dir, "../../..");
@@ -25,7 +26,7 @@ if (!(Number.isInteger(share) && Number.isInteger(shares) && share >= 1 && share
   throw new Error(`PATINA_DESIGNS is "${process.env.PATINA_DESIGNS}". Use a share such as 1/2.`);
 const mine = solvable.filter((_, index) => index % shares === share - 1);
 
-test.if(process.platform === "darwin").each(mine.map((it) => [it.id]))(
+test.if(hasSandbox()).each(mine.map((it) => [it.id]))(
   "the known design for %s fails nothing, and passes every check that isn't simulated",
   async (id) => {
     const project = join(folder, id);

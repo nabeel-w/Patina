@@ -107,7 +107,7 @@ public class ScreenTests
     [Fact]
     public async Task Nothing_runs_when_a_call_is_refused()
     {
-        Assert.SkipUnless(OperatingSystem.IsMacOS(), "The real worker needs a sandbox.");
+        Assert.SkipUnless(WorkerProcess.HasSandbox, "The real worker needs a sandbox.");
         await using var worker = await WorkerProcess.Start();
 
         var error = await worker.FailToBuild(Models.WithBuild("Console.WriteLine(\"ran\"); Environment.Exit(0); return null;"));

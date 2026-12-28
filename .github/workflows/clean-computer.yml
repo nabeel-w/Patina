@@ -9,6 +9,7 @@ on:
       - .github/workflows/clean-computer.yml
       - scripts/clean-computer.ts
       - scripts/package.ts
+      - sandbox/src/**
       - global.json
       - worker/**/*.csproj
       - worker/**/packages.lock.json
@@ -54,7 +55,7 @@ jobs:
           mv clean/patina-${{ matrix.target }} clean/patina
           cp examples/bracket/model/Bracket.cs clean/
           bun build --compile scripts/clean-computer.ts --outfile clean/try
-          if [ "$RUNNER_OS" != macOS ]; then
+          if [ "$RUNNER_OS" = Linux ]; then
             cp worker/tests/Patina.UnprotectedWorker/bin/Release/net10.0/patina-unprotected-worker* clean/patina/worker/
           fi
           tar -cf clean.tar clean # Keeps the permissions, which an artifact doesn't.

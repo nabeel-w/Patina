@@ -18,6 +18,7 @@ import {
 } from "@patina/acp";
 import { printable, UsageError } from "./build.ts";
 import { serverCommand } from "./connect.ts";
+import { hasSandbox, NO_SANDBOX } from "./sandbox.ts";
 
 export const AGENT_USAGE = `       patina agent [--project <folder>]
                                        List the agents Patina can start: ${AGENTS.map((it) => it.id).join(", ")}
@@ -56,9 +57,7 @@ export function listAgents(found: FoundAgent[]): string {
 export function beforeYouStart(agent: FoundAgent, project: string): string {
   return [
     `Starting ${agent.name} (${agent.path}) in ${project}, with Patina's tools.`,
-    ...(process.platform === "darwin"
-      ? []
-      : ["Patina can't build models on this system yet, because it has no sandbox for it. It works on macOS."]),
+    ...(hasSandbox() ? [] : [NO_SANDBOX]),
     "",
     "Before you start:",
     "- Patina runs the models the agent writes in a sandbox, with no network and no access to your files.",

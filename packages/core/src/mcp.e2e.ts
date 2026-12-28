@@ -1,6 +1,6 @@
 // Starts the real "patina mcp" and its real worker, so it needs "bun run build" first. See "test" in scripts/dev.ts.
-// estimate and render run no model code, so they work on every system. Building needs the sandbox, so only macOS
-// builds the example bracket here.
+// estimate and render run no model code, so they work on every system. Building needs the sandbox, so the
+// example bracket is only built where there is one.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -9,6 +9,7 @@ import { type CallToolResult, Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { hashText, RequirementsStore } from "@patina/requirements";
 import { readProject } from "./project-view.ts";
+import { hasSandbox } from "./sandbox.ts";
 
 const root = join(import.meta.dir, "../../..");
 let folder: string;
@@ -96,7 +97,7 @@ test("render draws the part from the latest build as PNG images", async () => {
   expect(text(result)).toContain("cut across y at 5 mm");
 }, 60_000);
 
-test.if(process.platform === "darwin")(
+test.if(hasSandbox())(
   "build, render and check the example bracket",
   async () => {
     const built = await call("build");

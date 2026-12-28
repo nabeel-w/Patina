@@ -41,6 +41,7 @@ import { printable, UsageError } from "./build.ts";
 import { designNow } from "./design.ts";
 import { projectCore } from "./mcp.ts";
 import { review } from "./review.ts";
+import { hasSandbox, NO_SANDBOX } from "./sandbox.ts";
 import { appFor, parseColours } from "./watch.ts";
 
 export const CHAT_USAGE = `       patina chat [--model <name>] [--url <server>] [--guided] [--thinking <level>] [--project <folder>] [--resume [<session>]]
@@ -229,9 +230,7 @@ export function beforeYouStart(model: string, where: Where, project: string, inA
   }
   return [
     opening,
-    ...(process.platform === "darwin"
-      ? []
-      : ["Patina can't build models on this system yet, because it has no sandbox for it. It works on macOS."]),
+    ...(hasSandbox() ? [] : [NO_SANDBOX]),
     "",
     "Before you start:",
     ...lines,

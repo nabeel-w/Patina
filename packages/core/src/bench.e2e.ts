@@ -1,5 +1,5 @@
 // One benchmark problem with the real worker and a stand-in model in place of a real one. Building needs the sandbox,
-// so the run itself is only on macOS. It needs "bun run build" first. See "test" in scripts/dev.ts.
+// so the run itself is skipped where there is none. It needs "bun run build" first. See "test" in scripts/dev.ts.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { cp, mkdir, mkdtemp, rm } from "node:fs/promises";
@@ -11,6 +11,7 @@ import { FINE_VOXEL_MM } from "@patina/requirements";
 import { type BenchDeps, runBenchCommand } from "./bench.ts";
 import { judgeWith } from "./bench-judge.ts";
 import { runBuild } from "./build.ts";
+import { hasSandbox } from "./sandbox.ts";
 import { ProjectVersions } from "./versions.ts";
 
 const root = join(import.meta.dir, "../../..");
@@ -21,7 +22,7 @@ beforeAll(async () => {
 afterAll(() => rm(folder, { recursive: true, force: true }));
 
 test("the command refuses, before anything starts, where Patina can't build", async () => {
-  if (process.platform === "darwin") return;
+  if (hasSandbox()) return;
   const out = join(folder, "refused");
   const cli = join(import.meta.dir, "cli.ts");
   // An address where nothing listens, so that a mistake here can't reach a model.
@@ -33,7 +34,7 @@ test("the command refuses, before anything starts, where Patina can't build", as
   expect(existsSync(out)).toBe(false);
 }, 30_000);
 
-test.if(process.platform === "darwin")(
+test.if(hasSandbox())(
   "a try with the example bracket is built, judged by Patina and built again with finer voxels",
   async () => {
     // The example marks its regions under other names than problem 01 uses.

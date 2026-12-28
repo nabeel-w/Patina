@@ -1,5 +1,5 @@
 // The guided mode's pieces with the real core and worker, so that the C# it writes for each block really builds (#68).
-// Building needs the sandbox, so this runs only on macOS. It needs "bun run build" first. See "test" in scripts/dev.ts.
+// Building needs the sandbox, so this runs only on macOS and Windows. It needs "bun run build" first. See "test" in scripts/dev.ts.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -8,6 +8,7 @@ import { Agent, type Model, type Reply, SessionStore } from "@patina/agent";
 import { GUIDED_EXAMPLE } from "@patina/mcp";
 import { hashText, RequirementsStore } from "@patina/requirements";
 import { projectCore } from "./mcp.ts";
+import { hasSandbox } from "./sandbox.ts";
 
 let folder: string;
 
@@ -85,7 +86,7 @@ async function run(project: string, calls: [string, Record<string, unknown>][]) 
   }
 }
 
-test.if(process.platform === "darwin")(
+test.if(hasSandbox())(
   "a part made of every block builds, and the worker checks it",
   async () => {
     const { stop, last } = await run(await newProject("blocks", REQUIREMENTS), calls);
@@ -95,7 +96,7 @@ test.if(process.platform === "darwin")(
   300_000,
 );
 
-test.if(process.platform === "darwin")(
+test.if(hasSandbox())(
   "the example that a small model is shown builds, and prints without supports",
   async () => {
     const requirements = `requirements:

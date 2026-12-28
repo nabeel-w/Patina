@@ -248,11 +248,14 @@ test("without a sandbox, a VDB is a plain copy, and Patina says so", async () =>
     async () => {
       throw new PatinaError({ message: "No.", data: { kind } });
     };
-  expect(await run("vdb", "out/part.vdb", refuse("sandbox_unavailable"))).toContain("not from Patina");
+  expect(await run("vdb", "out/part.vdb", refuse("sandbox_unavailable"), undefined, "linux")).toContain(
+    "not from Patina",
+  );
   expect(readFileSync(at("out/part.vdb"), "utf8")).toBe("voxels");
-  // macOS has one, so there it needs repair.
+  // macOS and Windows have one, so there it needs repair.
   const refused = refuse("sandbox_unavailable");
   await expect(run("vdb", "out/other.vdb", refused, undefined, "darwin")).rejects.toThrow("No.");
+  await expect(run("vdb", "out/other.vdb", refused, undefined, "win32")).rejects.toThrow("No.");
   // Any other problem is a problem.
   await expect(run("vdb", "out/other.vdb", refuse("invalid_output"))).rejects.toThrow("No.");
   expect(readdirSync(at("out"))).toEqual(["part.vdb"]);

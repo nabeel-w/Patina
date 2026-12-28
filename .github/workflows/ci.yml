@@ -30,7 +30,8 @@ jobs:
           - { os: windows-latest, target: windows-x64, name: desktop app, parts: desktop }
           - { os: windows-latest, target: windows-x64, name: builds, parts: builds }
           - { os: windows-latest, target: windows-x64, name: other C#, parts: csharp }
-          - { os: windows-latest, target: windows-x64, name: whole app, parts: app, build: true }
+          - { os: windows-latest, target: windows-x64, name: whole app, parts: app designs, designs: 2/2, build: true }
+          - { os: windows-latest, target: windows-x64, name: designs, parts: designs, designs: 1/2 }
 
           - { os: ubuntu-latest, target: linux-x64, name: code, parts: code, check: true }
           - { os: ubuntu-latest, target: linux-x64, name: desktop app, parts: desktop }
