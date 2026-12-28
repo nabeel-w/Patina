@@ -168,7 +168,7 @@ internal static class RequirementChecks
     private static CheckResult Check(Requirement it, IPrintablePart part, PartSize size, IReadOnlyList<Piece> pieces, string? material, MarkedSurface? marked)
     {
         double voxel = part.VoxelSizeMm;
-        var region = marked is null ? null : new CheckedRegion(marked.Name, marked.AreaMm2);
+        var region = marked is null ? null : new CheckedRegion(marked.Name, marked.AreaMm2, marked.ClearAreaMm2);
         return it.Check switch
         {
             "mass" => PartChecks.Mass(size.VolumeMm3, voxel, MaterialList.Starter.Find(material!), it.Min?[0], it.Max?[0]),

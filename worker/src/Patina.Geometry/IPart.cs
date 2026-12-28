@@ -92,11 +92,15 @@ public sealed class MarkedSurface
 {
     internal enum Place : byte { Outside, NearEdge, Inside }
 
-    internal MarkedSurface(string name, double areaMm2, Place[] places) => (Name, AreaMm2, Places) = (name, areaMm2, places);
+    internal MarkedSurface(string name, double areaMm2, double clearAreaMm2, Place[] places) =>
+        (Name, AreaMm2, ClearAreaMm2, Places) = (name, areaMm2, clearAreaMm2, places);
 
     public string Name { get; }
 
     public double AreaMm2 { get; }
+
+    /// <summary>As much of it as is more than about a voxel from its edge.</summary>
+    public double ClearAreaMm2 { get; }
 
     /// <summary>For each triangle of the surface.</summary>
     internal Place[] Places { get; }

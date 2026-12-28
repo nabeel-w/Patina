@@ -165,6 +165,7 @@ All of the parts in this table had at least 3 voxels across the limit. With 2 to
 | Outside the region | It doesn't count |
 
 - **A thin wall that reaches less than about a voxel into the region can be missed.** The edge of a region is no more exact than that. If the voxel outside counted too, a region that ends where a thinner wall starts could never pass.
+- **A region that is all edge can't pass.** If hardly any of it is more than about a voxel from its edge, the result is inconclusive.
 - **More than a sliver has to be clear of the edge** for a fail: at least half the area of a square as wide as the wall is thick.
 - **Whether it is a wall or a sharp edge** is still judged on the whole place, because a piece of an edge can look like an even wall.
 - **The model marks the region, so an agent could shrink it.** The result therefore names the region and gives its area, and `patina compare` shows when the area changes.

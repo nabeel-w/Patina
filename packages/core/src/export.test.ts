@@ -94,8 +94,13 @@ async function saved(requirements = REQUIREMENTS) {
 const never: Annotate = async () => {
   throw new Error("Not needed");
 };
-const run = async (format: Format, name: string, write = never, signal = new AbortController().signal) =>
-  exportVersion(project, await project.read(1), { format, path: at(name) }, signal, write);
+const run = async (
+  format: Format,
+  name: string,
+  write = never,
+  signal = new AbortController().signal,
+  platform: NodeJS.Platform = "linux",
+) => exportVersion(project, await project.read(1), { format, path: at(name), platform }, signal, write);
 
 const readBytes = (path: string) => Buffer.from(new Uint8Array(readFileSync(path)));
 
@@ -179,6 +184,21 @@ test("a 3MF says which version it is and what failed, and nothing in a name can 
   expect(model).not.toContain("says the note"); // Anyone can write that, so it could look like a result.
 });
 
+test("a verdict that someone edited can't make a file that no program reads", async () => {
+  await saved();
+  const version = await project.read(1);
+  version.results.verdict = { passed: false, reason: "No.\u001b\u0000" };
+  await exportVersion(
+    project,
+    version,
+    { format: "3mf", path: at("out/part.3mf") },
+    new AbortController().signal,
+    never,
+  );
+  const model = unzip(readBytes(at("out/part.3mf"))).get("3D/3dmodel.model") ?? "";
+  expect(model.replaceAll("\n", "")).not.toMatch(/\p{C}/u);
+});
+
 test("the same version always gives the same 3MF", async () => {
   await saved();
   await run("3mf", "out/a.3mf");
@@ -228,8 +248,11 @@ test("without a sandbox, a VDB is a plain copy, and Patina says so", async () =>
     async () => {
       throw new PatinaError({ message: "No.", data: { kind } });
     };
-  expect(await run("vdb", "out/part.vdb", refuse("sandbox_unavailable"))).toContain("holds only the voxels");
+  expect(await run("vdb", "out/part.vdb", refuse("sandbox_unavailable"))).toContain("not from Patina");
   expect(readFileSync(at("out/part.vdb"), "utf8")).toBe("voxels");
+  // macOS has one, so there it needs repair.
+  const refused = refuse("sandbox_unavailable");
+  await expect(run("vdb", "out/other.vdb", refused, undefined, "darwin")).rejects.toThrow("No.");
   // Any other problem is a problem.
   await expect(run("vdb", "out/other.vdb", refuse("invalid_output"))).rejects.toThrow("No.");
   expect(readdirSync(at("out"))).toEqual(["part.vdb"]);

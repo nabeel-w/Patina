@@ -38,8 +38,13 @@ internal static class VoxelNotes
             if (result.OutOfMemory || result.ExitCode == RunnerExitCodes.OutOfMemory)
                 throw new BuildException(FailureKind.OutOfMemory, $"Writing the voxels needed more than {request.Limits.MemoryMb} MB of memory. Raise the project's memory limit and try again.");
             var written = new FileInfo(target);
-            if (result.ExitCode != 0 || !written.Exists || written.LinkTarget is not null)
+            if (result.ExitCode == RunnerExitCodes.ModelError)
                 throw new BuildException(FailureKind.InvalidOutput, "The saved voxels can't be read. Run \"patina rebuild\" for this version, then try again.");
+            if (result.ExitCode != 0 || !written.Exists || written.LinkTarget is not null)
+            {
+                throw new BuildException(FailureKind.InvalidOutput,
+                    "The copy of the voxels could not be written. Check that there is free disk space, then try again. If there is, run \"patina rebuild\" for this version first.");
+            }
             var final = Path.Combine(request.OutputFolder, FileName);
             File.Move(target, final, overwrite: true);
             return new AnnotateResult { VdbPath = final };

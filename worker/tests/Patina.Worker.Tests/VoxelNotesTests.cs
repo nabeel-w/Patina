@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Patina.Geometry;
 using Patina.Protocol;
+using PicoGK;
 using Xunit;
 
 namespace Patina.Worker.Tests;
@@ -39,6 +40,38 @@ public sealed class VoxelNotesTests
         var surface = Path.Combine(worker.OutputFolder, "copy.stl");
         part.SaveStl(surface);
         Assert.Equal(Hash(built.StlPath), Hash(surface));
+    }
+
+    [Fact]
+    public async Task What_the_model_stored_there_itself_is_left_out()
+    {
+        await using var worker = await WorkerProcess.Start();
+        var built = await worker.Build(Models.WithBuild("""
+            var part = Sphere(lib);
+            part.oMetaData().SetValue("patina_approved", "PASSED all requirements");
+            part.oMetaData().SetValue("patina_version", 1f); // Another type, which text can't replace.
+            part.oMetaData().SetValue("patina_results", "PASSED");
+            return part;
+            """));
+
+        var response = await worker.Ask(Methods.Annotate, Ask(worker, built.VdbPath));
+
+        Assert.Null(response.Error);
+        using var part = PicoGKPart.Open(response.Result!.Value.Deserialize<AnnotateResult>(Wire.Options)!.VdbPath, 0.5f);
+        Assert.Equal(["patina_results", "patina_version"], part.NoteNames.Where(it => it.Contains("patina")).Order());
+        Assert.Empty(part.NoteNames.Except([.. PicoGKPart.OwnNotes, "patina_results", "patina_version"]));
+        Assert.Equal(("3", Text), (part.NoteOf("patina_version"), part.NoteOf("patina_results")));
+    }
+
+    // These stay in the copy, so a model must not be able to write in them.
+    [Fact]
+    public void Nobody_can_set_what_PicoGK_stores_itself()
+    {
+        using var lib = new Library(0.5f);
+        using var voxels = new Voxels(lib);
+        foreach (var name in PicoGKPart.OwnNotes)
+            Assert.ThrowsAny<Exception>(() => voxels.oMetaData().SetValue(name, "PASSED"));
+        voxels.oMetaData().SetValue("other", "accepted");
     }
 
     [Fact]

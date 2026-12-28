@@ -178,7 +178,7 @@ Measured on one Windows 11 x64 PC, three images each.
 | `stl` | The surface that was checked | None. The sizes are in mm | No room for them |
 
 - **The text repeats what Patina recorded when the version was saved:** the verdict, each result, what no check covers, the voxel size and the software versions. Anyone can edit an exported file, so it proves nothing. The project is the record.
-- **The note isn't included,** because an agent can write one that looks like a result.
+- **The note isn't included,** because an agent can write one that looks like a result. Text that a model stored in its own voxels is removed for the same reason, except from the plain copy made without a sandbox.
 - **A surface or voxels that changed since the version was saved are never exported.** They may also be missing, because Git doesn't keep them. `patina rebuild` puts both back.
 - **The VDB text is added in a sandboxed copy of the worker,** because the voxels come from generated code and a native library reads them. The worker's `annotate` message does this.
 - **A 3MF can have at most 20 million triangles.** Writing that many took 13 s and 1.1 GB of memory on an Apple Silicon Mac.

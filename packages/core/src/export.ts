@@ -80,7 +80,7 @@ export function exportPath(project: ProjectVersions, version: SavedVersion, form
 export async function exportVersion(
   project: ProjectVersions,
   version: SavedVersion,
-  { format, path }: { format: Format; path: string },
+  { format, path, platform = process.platform }: { format: Format; path: string; platform?: NodeJS.Platform },
   signal: AbortSignal,
   write: Annotate = annotate,
 ): Promise<string | undefined> {
@@ -105,11 +105,13 @@ export async function exportVersion(
       const from = await write(params, signal).then(
         (it) => it.vdbPath,
         (error) => {
-          // Only the text needs the worker to open the file, and the voxels are the same without it.
-          if (!(error instanceof PatinaError) || error.details?.kind !== "sandbox_unavailable") throw error;
+          // Only the text needs the worker to open the file, and the voxels are the same without it. macOS has a sandbox,
+          // so there it is broken, and the error says how to repair it.
+          const isPlanned = error instanceof PatinaError && error.details?.kind === "sandbox_unavailable";
+          if (!isPlanned || platform === "darwin") throw error;
           missing =
-            "Adding the version and its results needs a sandbox, which this system doesn't have yet, so the file " +
-            "holds only the voxels.";
+            "Adding the version and its results needs a sandbox, which this system doesn't have yet, so this is a plain " +
+            "copy of the voxels. Any text in it came from the model, not from Patina.";
           return voxels;
         },
       );
@@ -124,7 +126,9 @@ export async function exportVersion(
     } else {
       await write3mf(fresh, readMesh(surface), {
         title: printable(`${basename(version.results.modelFile, ".cs")}, version ${version.number}`),
-        description: `${describeVerdict(verdictOfVersion(version))} Built by Patina with ${version.results.voxelSizeMm} mm voxels.`,
+        description: printable(
+          `${describeVerdict(verdictOfVersion(version))} Built by Patina with ${version.results.voxelSizeMm} mm voxels.`,
+        ),
         application: `Patina ${manifest.version}`,
         createdAt: new Date(version.results.createdAt),
         own: factsOf(version),

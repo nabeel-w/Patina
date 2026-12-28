@@ -265,7 +265,7 @@ public class PartChecksTests
         Assert.Throws<ArgumentOutOfRangeException>(() => PartChecks.MinGap(Find(), mm, 1.5));
     }
 
-    private static readonly CheckedRegion LoadFace = new("load_face", 120);
+    private static readonly CheckedRegion LoadFace = new("load_face", 120, 100);
 
     private static ThinPlace InRegion(double mm, double clearMm2) => Even(mm) with { AreaMm2 = 3, Whole = Even(mm), ClearAreaMm2 = clearMm2 };
 
@@ -299,6 +299,17 @@ public class PartChecksTests
         var result = PartChecks.MinWall(Find(piece), 0.25, 1.5, LoadFace);
         Assert.Equal(Outcome.Inconclusive, result.Outcome);
         Assert.Contains("sharp edge", result.Explanation);
+    }
+
+    [Theory]
+    [InlineData(0.07, Outcome.Pass)]
+    [InlineData(0.06, Outcome.Inconclusive)] // Less than one voxel's side, 0.25 × 0.25 mm.
+    [InlineData(0, Outcome.Inconclusive)]
+    public void A_region_that_is_all_edge_can_not_pass(double clearMm2, Outcome expected)
+    {
+        var result = PartChecks.MinWall(Find(), 0.25, 1.5, new("line", 8, clearMm2));
+        Assert.Equal(expected, result.Outcome);
+        Assert.Equal(expected == Outcome.Pass ? null : 0.125, result.FinerVoxelSizeMm);
     }
 
     [Fact]

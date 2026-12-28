@@ -144,14 +144,15 @@ public sealed class PicoGKPart : IPrintablePart, ISolidPart
         if (region.Count == 0)
             throw new PartException($"The model doesn't mark a region called {name}.");
         var places = new MarkedSurface.Place[Surface.nTriangleCount()];
-        var area = 0.0;
+        var areas = new List<(int Triangle, double Mm2)>();
         InRegions(region, (_, i, a, b, c) =>
         {
             places[i] = MarkedSurface.Place.Inside;
-            area += Vector3.Cross(b - a, c - a).Length() / 2;
+            areas.Add((i, Vector3.Cross(b - a, c - a).Length() / 2));
         });
         RegionEdge.Find(Surface, places, VoxelSizeMm);
-        return new MarkedSurface(name, area, places);
+        var clear = areas.Where(it => places[it.Triangle] == MarkedSurface.Place.Inside).Sum(it => it.Mm2);
+        return new MarkedSurface(name, areas.Sum(it => it.Mm2), clear, places);
     }
 
     /// <summary>Calls back with every triangle of the part's surface that a region covers: the number of the region, and of the triangle.</summary>
@@ -369,14 +370,37 @@ public sealed class PicoGKPart : IPrintablePart, ISolidPart
 
     public void SaveStl(string path) => Surface.SaveToStlFile(path, Mesh.EStlUnit.MM);
 
-    /// <summary>Saves the voxels again, with text beside them that other programs can read. The voxels stay as they are.</summary>
+    /// <summary>
+    /// Saves the voxels again, with text beside them that other programs can read. The voxels stay as they are. A model can
+    /// store text there too, which could look like Patina's own, so everything that PicoGK didn't store itself is removed.
+    /// </summary>
     public void SaveVdb(string path, IReadOnlyDictionary<string, string> notes)
     {
         var metadata = _voxels.oMetaData();
+        foreach (var name in NotesIn(metadata).Except(OwnNotes))
+            metadata.RemoveValue(name);
         foreach (var (name, text) in notes)
             metadata.SetValue(name, text);
         _voxels.SaveToVdbFile(path);
     }
+
+    /// <summary>The names of everything stored beside the voxels.</summary>
+    public IReadOnlyList<string> NoteNames => NotesIn(_voxels.oMetaData());
+
+    private static List<string> NotesIn(FieldMetadata metadata)
+    {
+        var names = new List<string>();
+        for (var i = 0; i < metadata.nCount(); i++)
+        {
+            if (metadata.bGetNameAt(i, out var name))
+                names.Add(name);
+        }
+        return names;
+    }
+
+    /// <summary>What PicoGK stores itself. It lets nobody set or remove these, and a test checks that.</summary>
+    public static IReadOnlyList<string> OwnNotes { get; } =
+        ["PicoGK.Class", "PicoGK.Library", "PicoGK.Version", "PicoGK.VoxelSize", "class", "name", "file_bbox_max", "file_bbox_min", "file_compression", "file_mem_bytes", "file_voxel_count"];
 
     /// <summary>The text saved beside the voxels under this name, or null.</summary>
     public string? NoteOf(string name) => _voxels.oMetaData().bGetValueAt(name, out string text) ? text : null;

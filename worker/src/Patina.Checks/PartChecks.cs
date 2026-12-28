@@ -31,7 +31,8 @@ public sealed record ThinPlace(
 }
 
 /// <summary>The region that a check looks at, as Patina measured it. The model marks it, so its area is part of the result.</summary>
-public sealed record CheckedRegion(string Name, double AreaMm2);
+/// <param name="ClearAreaMm2">As much of it as is more than about a voxel from its edge.</param>
+public sealed record CheckedRegion(string Name, double AreaMm2, double ClearAreaMm2);
 
 /// <summary>An underside flatter than an angle to the build plate.</summary>
 /// <param name="AngleDegrees">To the build plate. A tenth of the area is flatter.</param>
@@ -249,6 +250,14 @@ public static class PartChecks
                 $"No {what} narrower than {limit} was found{where}, but the voxels are too large to be sure. Use " +
                 $"{Number(needed)} mm voxels or smaller.") with
             { FinerVoxelSizeMm = needed };
+        }
+        // All of it is then so close to its edge that a thin place there could have been missed.
+        if (region is not null && region.ClearAreaMm2 < voxelSizeMm * voxelSizeMm)
+        {
+            return Result(Outcome.Inconclusive, [],
+                $"No {what} narrower than {limit} was found{where}, but the region is too small or narrow for these voxels to be sure. Use " +
+                "smaller voxels, or mark more of the surface.") with
+            { FinerVoxelSizeMm = voxelSizeMm / 2 };
         }
         return Result(Outcome.Pass, [], $"No {what} narrower than {limit} was found{where}.");
     }

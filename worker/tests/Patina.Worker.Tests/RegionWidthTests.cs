@@ -112,6 +112,17 @@ public sealed class RegionWidthTests : IDisposable
     }
 
     [Theory, MemberData(nameof(Voxels))]
+    public void A_strip_as_narrow_as_the_voxels_beside_a_thinner_wall_does_not_pass(float voxel)
+    {
+        Voxels Strip(Library lib, float wide) => Shape(lib, new(20 - wide, 1, 9), new(20, 11, 11), p =>
+            MathF.Max(MathF.Abs(p.Z - 10) - 0.4f, MathF.Max(MathF.Max(20 - wide - p.X, p.X - 20), MathF.Abs(p.Y - 6) - 5)));
+        var narrow = Check("min_wall", 3, voxel, Step, (_, lib) => Strip(lib, 1.5f * voxel));
+        Assert.Equal(Outcome.Inconclusive, narrow.Outcome);
+        Assert.Contains("too small or narrow", narrow.Explanation);
+        Assert.Equal(Outcome.Pass, Check("min_wall", 3, voxel, Step, (_, lib) => Strip(lib, 8 * voxel)).Outcome);
+    }
+
+    [Theory, MemberData(nameof(Voxels))]
     public void A_thin_wall_that_reaches_well_into_the_region_fails(float voxel) =>
         Assert.Equal(Outcome.Fail, Check("min_wall", 3, voxel, Step, (_, lib) => TopUpTo(lib, 20 + (5 * voxel))).Outcome);
 
