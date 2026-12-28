@@ -410,7 +410,7 @@ Every check is tested against a known answer before release:
 | Heat through a flat wall | Straight-line temperature profile |
 | Known thin wall, sealed void, overhang | Built deliberately, and must be caught |
 
-Stress cases must also move closer to the answer as voxels shrink. We publish the errors with each release, and compare selected parts against an established solver such as CalculiX.
+Stress cases must also move closer to the answer as voxels shrink, or stay within their limit. We publish the errors with each release, and compare selected parts against an established solver such as CalculiX.
 
 ## Reports
 
