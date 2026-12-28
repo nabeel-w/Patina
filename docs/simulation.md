@@ -165,18 +165,20 @@ Halving the voxel size gives eight times as many elements. Under our own rule of
 | Cantilever, stress | 2 through its depth | −0.4% | | 5% |
 | Cantilever, stress | 4 | −0.2% | | 5% |
 | Cantilever, stress | 8 | −0.1% | | 5% |
-| Plate with a hole, highest stress | 8 across the hole | −37.5% | 26.8% | 10% |
-| Plate with a hole, highest stress | 16 | −14.7% | 26.7% | 10% |
-| Plate with a hole, highest stress | 32 | −6.2% | 9.1% | 10% |
-| Plate with a hole, highest stress | 64 | −1.9% | 4.3% | 10% |
-| Thick cylinder, highest stress | 8 through the wall | −7.5% | 22.9% | 10% |
-| Thick cylinder, highest stress | 16 | +1.7% | 9.1% | 10% |
-| Thick cylinder, highest stress | 32 | +2.9% | 1.2% | 10% |
-| Thick cylinder, highest stress | 64 | +6.4% | 3.3% | 10% |
+| Plate with a hole, highest stress | 8 across the hole | −37.5% | 36.7% | 10% |
+| Plate with a hole, highest stress | 16 | −14.7% | 32.1% | 10% |
+| Plate with a hole, highest stress | 32 | −6.2% | 18.4% | 10% |
+| Plate with a hole, highest stress | 64 | −1.9% | 9.5% | 10% |
+| Thick cylinder, highest stress | 8 through the wall | −7.5% | 42.4% | 10% |
+| Thick cylinder, highest stress | 16 | +1.7% | 15.9% | 10% |
+| Thick cylinder, highest stress | 32 | +2.9% | 10.3% | 10% |
+| Thick cylinder, highest stress | 64 | +6.4% | 10.4% | 10% |
 | Flat wall, temperature | 4 through the wall | Under 0.0001% | | 1% |
 | Flat wall, temperature | 16 | Under 0.0001% | | 1% |
 
-- **Two sizes** are these voxels and voxels twice the size. Over 10% apart, Patina [doesn't trust the stress](#when-a-number-cant-be-trusted), so the limit for a highest stress applies to the rows where they agree. **With 16 voxels or fewer across a hole, the stress is more than 10% too low.** Such a result is inconclusive.
+- **Two sizes** are these voxels and the same part at twice the size, compared [as Patina does it](#when-a-number-cant-be-trusted). Over 10% apart, the stress is inconclusive.
+- **With 16 voxels or fewer across a hole, the stress is over the limit,** 15% or more too low. The two sizes are then far apart, so Patina doesn't trust it. No row is over its limit where they agree, and the smallest voxels are always within it.
+- **Patina is stricter than it needs to be here.** The cylinder is within its limit in every row, but would be inconclusive in all of them.
 - **The highest stress in the cylinder doesn't get closer with smaller voxels.** The average around its inside does, from 12% too low to 1.5% too low. But the steps of the voxels scatter it by about 2%, and the highest is the top of that scatter. From 64 to 128 voxels through the wall it stayed 4% to 6.5% too high, which is the safe side.
 - **No shape lies exactly on the voxels,** apart from the flat ones, because that would flatter it.
 
@@ -192,8 +194,10 @@ Two more go from a PicoGK model through the whole worker, at 0.5 mm voxels:
 
 | Part | Voxels | Off by | Two sizes agree | Compared with |
 | --- | --- | --- | --- | --- |
-| Plate, 90 × 72 × 2 mm with a 24 mm hole | 48 across the hole | +3.0% | Yes | *Peterson's Stress Concentration Factors*, chart 4.1 |
+| Plate, 144 × 72 × 2 mm with a 24 mm hole | 48 across the hole | −1.4% | Yes | *Peterson's Stress Concentration Factors*, chart 4.1 |
 | Pipe, 40 mm long with radii of 8 and 16 mm | 16 through the wall | +4.1% | No, so it is inconclusive | Lamé's formulas |
+
+The tests allow 0.2 percentage points around these two. The handbook's formula is for a long plate: one of 216 mm was 2.0% too low, and one of 90 mm 3.0% too high.
 
 ## Choosing a solver
 

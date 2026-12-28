@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using Patina.Checks;
 using Xunit;
 
 namespace Patina.Solver.Tests;
@@ -10,63 +11,65 @@ public sealed class ValidationTests
     // The answers are the same on every computer, except for rounding.
     private const double MostDrift = 0.0006;
 
-    // Patina doesn't trust a stress if voxels of twice the size give one that differs by more.
-    private const double MostDifference = 0.1;
-
-    private sealed record Case(string Name, double Limit, Func<int, double> Error, bool IsPeak = false);
+    private sealed record Case(string Name, double Limit, Func<int, (double Off, double Difference)> Solve, bool IsPeak = false);
 
     // The limits are from docs/decisions.md, row 32. Never raise one.
     private static readonly Case[] Cases =
     [
-        new("Patch test, stress", 0.0001, ValidationCases.Patch),
-        new("Cantilever, movement", 0.05, it => ValidationCases.Cantilever(it).Movement),
-        new("Cantilever, stress", 0.05, it => ValidationCases.Cantilever(it).Stress),
+        new("Patch test, stress", 0.0001, it => (ValidationCases.Patch(it), 0)),
+        new("Cantilever, movement", 0.05, it => (ValidationCases.Cantilever(it).Movement, 0)),
+        new("Cantilever, stress", 0.05, it => (ValidationCases.Cantilever(it).Stress, 0)),
         new("Plate with a hole, highest stress", 0.1, ValidationCases.PlateWithHole, IsPeak: true),
         new("Thick cylinder, highest stress", 0.1, ValidationCases.ThickCylinder, IsPeak: true),
-        new("Flat wall, temperature", 0.01, ValidationCases.FlatWall),
+        new("Flat wall, temperature", 0.01, it => (ValidationCases.FlatWall(it), 0)),
     ];
 
-    public static TheoryData<string, int[], double[], double[]> Published()
-    {
-        var found = new TheoryData<string, int[], double[], double[]>();
-        var rows = File.ReadAllLines(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(ThisFile())!, "../../../docs/simulation.md")))
-            .SkipWhile(it => it != "## Validation cases").Skip(1).TakeWhile(it => !it.StartsWith("## ", StringComparison.Ordinal))
-            .Select(it => it.Split('|', StringSplitOptions.TrimEntries)).Where(it => it.Length == 7 && it[5].EndsWith('%'));
-        foreach (var it in rows.GroupBy(it => it[1]))
-            found.Add(it.Key, [.. it.Select(row => int.Parse(row[2].Split(' ')[0], CultureInfo.InvariantCulture))],
-                [.. it.Select(row => Share(row[3]))], [.. it.Select(row => row[4] == "" ? 0 : Share(row[4]))]);
-        return found;
-    }
+    /// <summary>The first table under the heading, without its two header rows.</summary>
+    private static string[][] Table() =>
+    [
+        .. File.ReadAllLines(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(ThisFile())!, "../../../docs/simulation.md")))
+            .SkipWhile(it => it != "## Validation cases").SkipWhile(it => !it.StartsWith('|')).TakeWhile(it => it.StartsWith('|'))
+            .Skip(2).Select(it => it.Trim('|').Split('|', StringSplitOptions.TrimEntries)),
+    ];
+
+    public static TheoryData<string> Names => [.. Cases.Select(it => it.Name)];
 
     [Fact]
-    public void Every_case_is_published() => Assert.Equal(Cases.Select(it => it.Name), Published().Select(it => it.Data.Item1));
-
-    [Theory]
-    [MemberData(nameof(Published))]
-    public void The_published_errors_are_true_and_within_their_limits(string name, int[] voxels, double[] errors, double[] differences)
+    public void The_table_has_every_case_and_its_limit()
     {
-        var it = Cases.Single(it => it.Name == name);
-        Assert.True(voxels.Length >= 2, "One voxel size doesn't show what smaller voxels do.");
-        var found = voxels.Select(it.Error).ToArray();
-        for (var i = 0; i < voxels.Length; i++)
+        Assert.Equal(Cases.Select(it => it.Name), Table().Select(it => it[0]).Distinct());
+        Assert.All(Table(), it =>
         {
-            Assert.True(Math.Abs(found[i] - errors[i]) <= MostDrift, $"With {voxels[i]} voxels it is {found[i] * 100:0.00}% off, and docs/simulation.md says {errors[i] * 100:0.0}%.");
-            if (!it.IsPeak)
-            {
-                Assert.InRange(Math.Abs(found[i]), 0, it.Limit);
-                continue;
-            }
-            var larger = i > 0 && voxels[i - 1] * 2 == voxels[i] ? found[i - 1] : it.Error(voxels[i] / 2);
-            var difference = Math.Abs(found[i] - larger) / (1 + found[i]);
-            Assert.True(Math.Abs(difference - differences[i]) <= MostDrift, $"With {voxels[i]} voxels the two sizes differ by {difference * 100:0.00}%, and docs/simulation.md says {differences[i] * 100:0.0}%.");
-            Assert.True(difference > MostDifference || Math.Abs(found[i]) <= it.Limit, $"With {voxels[i]} voxels it is {found[i] * 100:0.0}% off, and both sizes agree.");
-        }
-        // The last row has to be one that Patina would trust, or the limit would never apply.
-        Assert.True(!it.IsPeak || differences[^1] <= MostDifference);
+            Assert.Equal(5, it.Length);
+            Assert.Equal(Cases.Single(known => known.Name == it[0]).Limit, Share(it[4]), 1e-9);
+        });
     }
 
-    private static double Share(string percent) =>
-        percent.StartsWith("Under ", StringComparison.Ordinal) ? 0 : double.Parse(percent.TrimEnd('%').Replace('−', '-'), CultureInfo.InvariantCulture) / 100;
+    [Theory]
+    [MemberData(nameof(Names))]
+    public void The_published_errors_are_true_and_within_their_limits(string name)
+    {
+        var it = Cases.Single(it => it.Name == name);
+        var rows = Table().Where(row => row[0] == name).ToArray();
+        Assert.True(rows.Length >= 2, "One voxel size doesn't show what smaller voxels do.");
+        var isWithin = false;
+        foreach (var row in rows)
+        {
+            var (found, difference) = it.Solve(int.Parse(row[1].Split(' ')[0], CultureInfo.InvariantCulture));
+            if (row[2].StartsWith("Under ", StringComparison.Ordinal))
+                Assert.True(Math.Abs(found) < Share(row[2]["Under ".Length..]), $"With {row[1]} it is {found * 100}% off, and docs/simulation.md says {row[2]}.");
+            else
+                Assert.True(Math.Abs(found - Share(row[2])) <= MostDrift, $"With {row[1]} it is {found * 100:0.00}% off, and docs/simulation.md says {row[2]}.");
+            isWithin = Math.Abs(found) <= it.Limit;
+            if (it.IsPeak)
+                Assert.True(Math.Abs(difference - Share(row[3])) <= MostDrift, $"With {row[1]} the two sizes differ by {difference * 100:0.00}%, and docs/simulation.md says {row[3]}.");
+            // Too few voxels can give a highest stress that is further off, but only where Patina doesn't trust it.
+            Assert.True(isWithin || (it.IsPeak && difference > SimulationChecks.MostDifference), $"With {row[1]} it is {found * 100:0.00}% off, which is over the limit.");
+        }
+        Assert.True(isWithin, "With the smallest voxels it has to be within the limit.");
+    }
+
+    private static double Share(string percent) => double.Parse(percent.TrimEnd('%').Replace('−', '-'), CultureInfo.InvariantCulture) / 100;
 
     private static string ThisFile([CallerFilePath] string path = "") => path;
 }

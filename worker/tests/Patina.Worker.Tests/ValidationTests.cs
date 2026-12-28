@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Runtime.CompilerServices;
 using Patina.Protocol;
 using Xunit;
 
@@ -12,22 +14,22 @@ public sealed class ValidationTests
     private const double Limit = 0.1;
 
     // From what docs/simulation.md says, in case PicoGK builds the part a little differently somewhere.
-    private const double MostDrift = 0.01;
+    private const double MostDrift = 0.002;
 
-    /// <summary>A plate of 90 × 72 × 2 mm with a hole of 24 mm, held at one end and pulled at the other.</summary>
+    /// <summary>A plate of 144 × 72 × 2 mm with a hole of 24 mm, held at one end and pulled at the other. A shorter one feels its ends.</summary>
     private const string Plate = """
-        [MaxSize(100, 80, 20)]
+        [MaxSize(150, 80, 20)]
         public sealed class PlateWithHole : IDesign
         {
             public Regions Regions { get; } = new();
 
             public Voxels Build(Library lib)
             {
-                var plate = new Plate(new(0, 0, 0), new(90, 72, 2));
+                var plate = new Plate(new(0, 0, 0), new(144, 72, 2));
                 Regions.Mark("root", plate.Face(lib, -Vector3.UnitX));
                 Regions.Mark("tip", plate.Face(lib, Vector3.UnitX));
                 var part = plate.Build(lib);
-                part.BoolSubtract(new BoltHole(new(45, 36, 0), Vector3.UnitZ, 24, 2).Build(lib));
+                part.BoolSubtract(new BoltHole(new(72, 36, 0), Vector3.UnitZ, 24, 2).Build(lib));
                 return part;
             }
         }
@@ -66,7 +68,7 @@ public sealed class ValidationTests
         // Peterson's Stress Concentration Factors, chart 4.1.
         const double left = 1 - (hole / wide);
         var expected = force / ((wide - hole) * thick) * (2 + (0.284 * left) - (0.600 * left * left) + (1.32 * left * left * left));
-        await Check(Plate, new Load { Name = "pull", Region = "tip", ForceN = [force, 0, 0] }, "root", expected, published: 0.030, agree: true);
+        await Check(Plate, new Load { Name = "pull", Region = "tip", ForceN = [force, 0, 0] }, "root", expected);
     }
 
     [Fact]
@@ -76,10 +78,10 @@ public sealed class ValidationTests
         var around = pressure * ((outer * outer) + (inner * inner)) / ((outer * outer) - (inner * inner));
         // Nothing holds it along its length, except at the foot.
         var expected = Math.Sqrt((around * around) + (around * pressure) + (pressure * pressure));
-        await Check(Pipe, new Load { Name = "burst", Region = "bore", PressureMpa = pressure }, "foot", expected, published: 0.041, agree: false, on: "middle");
+        await Check(Pipe, new Load { Name = "burst", Region = "bore", PressureMpa = pressure }, "foot", expected, on: "middle");
     }
 
-    private static async Task Check(string model, Load load, string held, double expectedMPa, double published, bool agree, string? on = null)
+    private static async Task Check(string model, Load load, string held, double expectedMPa, string? on = null, [CallerFilePath] string here = "")
     {
         await using var worker = await WorkerProcess.Start();
         worker.Requirements = new()
@@ -93,9 +95,14 @@ public sealed class ValidationTests
         Assert.True(found.Values.Count == 1, found.Explanation);
         var off = (found.Values[0] / expectedMPa) - 1;
         Assert.True(Math.Abs(off) <= Limit, $"{found.Values[0]:0.00} MPa instead of {expectedMPa:0.00}. {found.Explanation}");
-        Assert.Equal(published, off, MostDrift);
-        // The two voxel sizes agree or don't, and nothing sharp is near.
+        // The row in docs/simulation.md: the part, its voxels, how far off it is, and whether the two sizes agree.
+        var name = model == Plate ? "Plate, " : "Pipe, ";
+        var row = File.ReadAllLines(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(here)!, "../../../docs/simulation.md")))
+            .SkipWhile(it => it != "## Validation cases").Single(it => it.StartsWith($"| {name}", StringComparison.Ordinal))
+            .Trim('|').Split('|', StringSplitOptions.TrimEntries);
+        Assert.Equal(double.Parse(row[2].TrimEnd('%').Replace('−', '-'), CultureInfo.InvariantCulture) / 100, off, MostDrift);
+        // Either they agree or they don't, but they were compared. And nothing sharp is near.
+        Assert.Contains(row[3] == "Yes" ? "can't say yet whether that is enough" : "depends too much on the voxels", found.Explanation);
         Assert.DoesNotContain("can't be trusted", found.Explanation);
-        Assert.Equal(agree, !found.Explanation.Contains("depends too much on the voxels"));
     }
 }

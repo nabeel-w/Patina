@@ -1,10 +1,12 @@
 using System.Numerics;
+using Patina.Checks;
 
 namespace Patina.Solver.Tests;
 
 /// <summary>
 /// Problems with a known answer, solved and read the way Patina does it for a real part. Each gives how far off the answer is, as a
 /// share of the known one. The limits were set before the first result (docs/decisions.md, row 32) and are never loosened.
+/// A highest stress also comes with how much it differs from the answer of voxels twice the size, as Patina compares them.
 /// </summary>
 internal static class ValidationCases
 {
@@ -56,7 +58,7 @@ internal static class ValidationCases
     /// The highest stress at a small round hole in a large plate, which is 3 times the pull. The plate is cut off at 3 times the
     /// radius. What Kirsch's solution of 1898 gives there pushes on the cut, so the answer is that of a plate without an end.
     /// </summary>
-    public static double PlateWithHole(int voxelsAcross)
+    public static (double Off, double Difference) PlateWithHole(int voxelsAcross)
     {
         const double radius = 5, pull = 100;
         var size = 2 * radius / voxelsAcross;
@@ -76,28 +78,31 @@ internal static class ValidationCases
                 ((out_ - around) * s * c) + (shear * ((c * c) - (s * s))));
         }
 
-        var forces = new List<NodeForce>();
-        for (var layer = 0; layer < part.CountZ; layer++)
-            for (var i = 0; i < count; i++)
-                foreach (var side in new[] { 0, count })
-                {
-                    var facing = side == 0 ? -1 : 1;
-                    var alongX = Kirsch((side * size) - x0, ((i + 0.5) * size) - y0);
-                    var alongY = Kirsch(((i + 0.5) * size) - x0, (side * size) - y0);
-                    var share = size * size / 4 * facing;
-                    foreach (var (a, b) in new[] { (0, 0), (0, 1), (1, 0), (1, 1) })
+        StressProblem Pulled(VoxelGrid it)
+        {
+            var forces = new List<NodeForce>();
+            for (var layer = 0; layer < it.CountZ; layer++)
+                for (var i = 0; i < it.CountX; i++)
+                    foreach (var side in new[] { 0, it.CountX })
                     {
-                        forces.Add(new(new Node(side, i + a, layer + b), share * alongX.XX, share * alongX.XY, 0));
-                        forces.Add(new(new Node(i + a, side, layer + b), share * alongY.XY, share * alongY.YY, 0));
+                        var facing = side == 0 ? -1 : 1;
+                        var alongX = Kirsch((side * it.SizeMm) - x0, ((i + 0.5) * it.SizeMm) - y0);
+                        var alongY = Kirsch(((i + 0.5) * it.SizeMm) - x0, (side * it.SizeMm) - y0);
+                        var share = it.SizeMm * it.SizeMm / 4 * facing;
+                        foreach (var (a, b) in new[] { (0, 0), (0, 1), (1, 0), (1, 1) })
+                        {
+                            forces.Add(new(new Node(side, i + a, layer + b), share * alongX.XX, share * alongX.XY, 0));
+                            forces.Add(new(new Node(i + a, side, layer + b), share * alongY.XY, share * alongY.YY, 0));
+                        }
                     }
-                }
-        var reader = Read(part, new StressProblem(part, Parts.Steel, [.. Flat(part)], forces));
+            return new StressProblem(it, Parts.Steel, [.. Flat(it)], forces);
+        }
         // The plate can't get thinner, so there is also a stress through it: 0.3 of the one around the hole.
-        return Off(Peak(reader, Round((float)x0, (float)y0, radius, size, 2 * size)), Uneven(3 * pull, 0));
+        return Peak(part, Pulled, Round((float)x0, (float)y0, radius, size, 2 * size), Uneven(3 * pull, 0));
     }
 
     /// <summary>The highest stress inside a thick pipe under pressure, with radii of 5 and 10 mm. From Lamé's formulas.</summary>
-    public static double ThickCylinder(int voxelsThrough)
+    public static (double Off, double Difference) ThickCylinder(int voxelsThrough)
     {
         const double inner = 5, outer = 10, pressure = 10;
         var size = (outer - inner) / voxelsThrough;
@@ -107,10 +112,11 @@ internal static class ValidationCases
             Math.Abs(Math.Sqrt(((x - x0) * (x - x0)) + ((y - y0) * (y - y0))) - ((inner + outer) / 2)) - ((outer - inner) / 2));
         var all = Round((float)x0, (float)y0, inner, size, 0.5 * size).Concat(Round((float)x0, (float)y0, inner, size, 1.5 * size))
             .Concat(Round((float)x0, (float)y0, inner, size, 2.5 * size)).Concat(Round((float)x0, (float)y0, inner, size, 3.5 * size));
-        var problem = LoadCase.Create(part, Vector3.Zero, Parts.Steel, [new SurfaceRegion("inside", [.. all])], [], new RegionLoad("pressure", "inside", null, pressure));
-        var reader = Read(part, problem with { Supports = [.. Flat(part)] });
+        var inside = new SurfaceRegion("inside", [.. all]);
+        StressProblem Pressed(VoxelGrid it) =>
+            LoadCase.Create(it, Vector3.Zero, Parts.Steel, [inside], [], new RegionLoad("pressure", "inside", null, pressure)) with { Supports = [.. Flat(it)] };
         var around = pressure * ((outer * outer) + (inner * inner)) / ((outer * outer) - (inner * inner));
-        return Off(Peak(reader, Round((float)x0, (float)y0, inner, size, 2 * size)), Uneven(around, -pressure));
+        return Peak(part, Pressed, Round((float)x0, (float)y0, inner, size, 2 * size), Uneven(around, -pressure));
     }
 
     /// <summary>The largest error of any temperature in a wall that is 100 °C on one side and 20 °C on the other.</summary>
@@ -153,7 +159,14 @@ internal static class ValidationCases
                    select new SurfacePatch(new Vector3(x, y, (float)z) + (outwards * (float)radius), -outwards * area)];
     }
 
-    private static double Peak(StressReader reader, SurfacePatch[] surface) => reader.Peak(surface)!.Value.VonMisesMPa;
+    private static (double Off, double Difference) Peak(VoxelGrid part, Func<VoxelGrid, StressProblem> problem, SurfacePatch[] surface, double expected)
+    {
+        var larger = part.Coarser();
+        var (fine, coarse) = (Read(part, problem(part)).Read(surface), Read(larger, problem(larger)).Read(surface));
+        var (peak, rough) = (StressReader.Peak(surface, fine)!.Value, StressReader.Peak(surface, coarse)!.Value);
+        var both = TwoSizes.Compare(peak.VonMisesMPa, rough.VonMisesMPa, peak.AtMm, fine, coarse);
+        return (Off(peak.VonMisesMPa, expected), both.Coarse is null ? double.NaN : both.Difference);
+    }
 
     private static StressReader Read(VoxelGrid part, StressProblem problem) => new(part, Vector3.Zero, new VoxelStressSolver().Solve(problem));
 }
