@@ -40,6 +40,8 @@ A **reviewer** looks for gaps: a missing load, a material that doesn't fit, or s
 - **You decide.** The design agent doesn't see the concerns. Tell it which ones to act on. It still has to propose a changed requirement for you to approve.
 - Its tokens and cost count towards the conversation, and your limits apply. The concerns themselves aren't saved.
 
+Tried once in a real conversation, on Windows 11 in December 2026 with `qwen3:4b`: it named the load and the safety factor that we had left out of the requirements, and nothing else. No cloud model has been tried.
+
 Other agents, such as your own Claude Code, have no `/concerns`, because Patina can't ask their model for a separate opinion.
 
 ## Tools
