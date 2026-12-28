@@ -30,6 +30,8 @@ loads:
 supports:
   - region: bolt_holes
     fixed: all
+regions:
+  - { region: load_face, min_area_mm2: 1000, within_mm: [[0, 0, 40], [30, 40, 40]] }
 requirements:
   - { check: mass, max: 60, unit: g }
   - { check: size, max: [60, 40, 40], unit: mm }
@@ -90,6 +92,10 @@ export function requirementsGuide(materials: string[]): string {
     `- material is one of: ${materials.join(", ")}.`,
     "- size is along the model's own x, y and z, so model the part the same way round.",
     "- Leave out loads and supports unless a requirement names a load. Loads always need a support.",
+    "- regions holds a place where it is: its least area, up to the edges of its faces, and the lowest and highest corner",
+    "  of the box it has to stay in, along the model's x, y and z. Give a tenth less than the real area. If a region",
+    "  breaks its limits, no result that depends on it can pass or fail. Give one for each region with a load, a support",
+    "  or heat if the user said where it is. Otherwise leave it out: after a simulation, check gives the lines to propose.",
     "- max_temperature needs a top-level heat list, with one entry per region and exactly one of: temperature (kept at",
     "  it), heat_flow (heat going in, negative takes it out) or convection with fluid and fluid_unit (air or a liquid",
     "  flowing past), such as { region: heater, heat_flow: 15, unit: W }, { region: base, temperature: 25, unit: degC }",

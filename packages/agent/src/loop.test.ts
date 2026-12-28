@@ -73,6 +73,9 @@ function fakeCore(masses: number[]): Core & { checks: number; notCovered: string
     async render() {
       return { ok: false as const, message: "no" };
     },
+    async restoreBest() {
+      return { ok: true as const, file: "Part.cs", parameters: [], summary: "", voxelSizeMm: 0.5, replacedIn: "x" };
+    },
   };
   return core;
 }
@@ -159,6 +162,7 @@ describe("the loop", () => {
       "build",
       "check",
       "set_params",
+      "restore_best",
       "compare",
       "estimate",
       "render",
@@ -199,6 +203,24 @@ describe("the loop", () => {
     const model = scripted([reply("All requirements pass! The design is done.")]);
     const { agent } = await start(model, fakeCore([]));
     expect(await agent.send("Is it done?", live())).toEqual({ kind: "answered" });
+    await agent.close();
+  });
+
+  test.each([
+    [[], true],
+    [[{ id: "back", name: "restore_best", input: {} }], false],
+  ] as [ToolCall[], boolean][])("says that a better design is kept, unless it is back already", async (last, says) => {
+    const core = fakeCore([150, 160, 160, 160]);
+    const { check: plain } = core;
+    core.check = async (...request) => {
+      const checked = (await plain(...request)) as Checked;
+      return core.checks > 1 ? { ...checked, better: { summary: "The best.", voxelSizeMm: 0.5 } } : checked;
+    };
+    const steps = [[check()], [check()], [check()], [check(), ...last], []];
+    const { agent } = await start(scripted(steps.map((it) => reply("", it))), core);
+    const stop = await agent.send("Make it under 100 g", live());
+    expect(stop.kind).toBe("no_improvement");
+    expect(JSON.stringify(stop).includes("A design before this one did better. Patina kept it")).toBe(says);
     await agent.close();
   });
 

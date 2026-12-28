@@ -9,7 +9,7 @@ namespace Patina.Protocol;
 
 public static class ProtocolVersion
 {
-    public const int Current = 12;
+    public const int Current = 13;
 }
 
 public static class Methods
@@ -200,6 +200,35 @@ public sealed record HeatEntry
     public Convection? Convection { get; init; }
 }
 
+/// <summary>A position in mm.</summary>
+public sealed record Point
+{
+    [JsonPropertyName("x")]
+    public required double X { get; init; }
+
+    [JsonPropertyName("y")]
+    public required double Y { get; init; }
+
+    [JsonPropertyName("z")]
+    public required double Z { get; init; }
+}
+
+/// <summary>What a region has to keep to. If it doesn't, no result that depends on the region can pass or fail.</summary>
+public sealed record RegionLock
+{
+    [JsonPropertyName("region")]
+    public required string Region { get; init; }
+
+    [JsonPropertyName("minAreaMm2")]
+    public required double MinAreaMm2 { get; init; }
+
+    [JsonPropertyName("minMm")]
+    public required Point MinMm { get; init; }
+
+    [JsonPropertyName("maxMm")]
+    public required Point MaxMm { get; init; }
+}
+
 /// <summary>What the part has to meet. Read from the approved file, never supplied by a model or an agent.</summary>
 public sealed record Requirements
 {
@@ -225,6 +254,10 @@ public sealed record Requirements
     [JsonPropertyName("regions")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<string>? Regions { get; init; }
+
+    [JsonPropertyName("locks")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<RegionLock>? Locks { get; init; }
 }
 
 /// <summary>Only <c>pass</c> means that a requirement is met. <c>not_checked</c> means that Patina has no check for it yet.</summary>
@@ -242,19 +275,6 @@ public enum Outcome
 
     [JsonStringEnumMemberName("not_checked")]
     NotChecked,
-}
-
-/// <summary>A position in mm.</summary>
-public sealed record Point
-{
-    [JsonPropertyName("x")]
-    public required double X { get; init; }
-
-    [JsonPropertyName("y")]
-    public required double Y { get; init; }
-
-    [JsonPropertyName("z")]
-    public required double Z { get; init; }
 }
 
 /// <summary>A place on the part that a result is about, for an interface to show. Nothing decides a result by it.</summary>
@@ -401,6 +421,10 @@ public sealed record Region
 
     [JsonPropertyName("areaMm2")]
     public required double AreaMm2 { get; init; }
+
+    [JsonPropertyName("wholeAreaMm2")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? WholeAreaMm2 { get; init; }
 
     [JsonPropertyName("bounds")]
     public required Bounds Bounds { get; init; }

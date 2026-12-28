@@ -16,6 +16,7 @@ import {
   describeValues,
   LABELS,
   notCoveredBy,
+  openRegionsIn,
   requirementsFrom,
   sourcesOf,
   summarise,
@@ -140,6 +141,11 @@ async function read(folder: string): Promise<{ view: ProjectView; trouble: boole
           label: LABELS.not_checked,
           text: oneLine([it.check, describeLimit(it)].filter(Boolean).join(": ")),
         }));
+    const open = openRegionsIn(text);
+    if (open.length)
+      doubt(
+        `? The requirements don't hold ${open.join(", ")} in place, so a model could make a result better by shrinking or moving it.`,
+      );
     const uncovered = notCoveredBy(text);
     if (!uncovered)
       doubt("? The file doesn't say what no check covers, such as screw holes. Look at the part yourself.");

@@ -168,7 +168,7 @@ All of the parts in this table had at least 3 voxels across the limit. With 2 to
 - **A region that is all edge can't pass.** If hardly any of it is more than about a voxel from its edge, the result is inconclusive.
 - **More than a sliver has to be clear of the edge** for a fail: at least half the area of a square as wide as the wall is thick.
 - **Whether it is a wall or a sharp edge** is still judged on the whole place, because a piece of an edge can look like an even wall.
-- **The model marks the region, so an agent could shrink it.** The result therefore names the region and gives its area, and `patina compare` shows when the area changes.
+- **The model marks the region, so an agent could shrink it.** The result therefore names the region and gives its area, and `patina compare` shows when the area changes. The user can [hold it in place](simulation.md#holding-a-region-in-place).
 
 Tested at 0.5, 0.25 and 0.125 mm voxels on shapes with known widths. A region over the whole part gave the same results as no region.
 

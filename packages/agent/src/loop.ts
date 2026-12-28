@@ -50,6 +50,8 @@ Work in this loop: clarify what the part must do and propose requirements; estim
 Rules that the tools enforce, whatever you say:
 - Only the check tool decides whether a requirement passes. Never say a part passes because it looks right or because you calculated it.
 - Only the user can approve requirements. They do it themselves, in Patina's desktop app. You can't, and no tool does.
+- Patina keeps the design that came closest so far. If a change made the part worse, go back with restore_best and try something else.
+- Never shrink or move a region that carries a load or a support to get a better result. Regions that the requirements limit are held by the check.
 - A check with "parameters" given to it alone doesn't finish the design, because saving uses params.json. Use set_params, then check again.
 - Saving a version is the user's step.
 
@@ -282,6 +284,10 @@ export class Agent {
     let attempts = 0;
     let withoutImprovement = 0;
     let best: { score: Score; requirements: string | undefined } | undefined;
+    // Whether the last check was of a worse design than one before it, which Patina kept.
+    let isWorse = false;
+    const goBack = () =>
+      isWorse ? " A design before this one did better. Patina kept it, so ask me to go back to it." : "";
     try {
       for (let step = 0; step < this.limits.steps; step++) {
         if (signal.aborted) return { kind: "cancelled", message: "Stopped, as you asked." };
@@ -320,6 +326,7 @@ export class Agent {
           const checked = this.#checked as Checked | BuildFailed | undefined;
           if (!checked) {
             if (!LOOKS_ONLY.has(call.name)) passed = false;
+            if (call.name === "restore_best" && !result.isError) isWorse = false;
             continue;
           }
           if (!checked.ok) {
@@ -332,6 +339,7 @@ export class Agent {
           }
           attempts++;
           const results = checked.results ?? [];
+          isWorse = checked.better !== undefined;
           // Values given to this check only aren't what "patina save" would build.
           const overrides = call.input.parameters as Record<string, unknown> | undefined;
           passed = passesFinely(results, checked.voxelSizeMm) && !(overrides && Object.keys(overrides).length);
@@ -357,17 +365,17 @@ export class Agent {
         if (withoutImprovement >= this.limits.withoutImprovement)
           return await explain({
             kind: "no_improvement",
-            message: `${withoutImprovement} checks in a row brought no improvement.`,
+            message: `${withoutImprovement} checks in a row brought no improvement.${goBack()}`,
           });
         if (attempts >= this.limits.attempts)
           return await explain({
             kind: "attempts",
-            message: `It reached its limit of ${this.limits.attempts} checks for one request. Ask again to go on.`,
+            message: `It reached its limit of ${this.limits.attempts} checks for one request. Ask again to go on.${goBack()}`,
           });
       }
       return await explain({
         kind: "steps",
-        message: `It used ${this.limits.steps} steps without finishing.`,
+        message: `It used ${this.limits.steps} steps without finishing.${goBack()}`,
       });
     } catch (error) {
       if (signal.aborted) return { kind: "cancelled", message: "Stopped, as you asked." };

@@ -318,7 +318,7 @@ describe("patina agent", () => {
   test("gives the agent Patina's real tools, which it can call", async () => {
     const { shown } = await typing(["patina"]);
     expect(shown).toContain(
-      "read_project read_docs propose_requirements write_model build check set_params compare estimate render",
+      "read_project read_docs propose_requirements write_model build check set_params restore_best compare estimate render",
     );
     expect(shown).toContain("Offset");
   }, 30_000);

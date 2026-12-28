@@ -8,6 +8,7 @@ import {
   type ParseOptions,
   parseRequirements,
   type Quantity,
+  type RegionLock,
   type Requirement,
   type Requirements,
   type RequirementsError,
@@ -19,7 +20,7 @@ import {
 
 export interface Change {
   kind: "added" | "removed" | "changed";
-  section: "material" | "loads" | "supports" | "heat" | "requirements" | "not_covered";
+  section: "material" | "loads" | "supports" | "heat" | "regions" | "requirements" | "not_covered";
   /** The load, support or requirement affected, in words. */
   item: string;
   /** One line a person can read before approving. */
@@ -66,7 +67,7 @@ export type ProposeResult =
 export type ApproveResult =
   { ok: true; text: string; record: ApprovalRecord } | { ok: false; problem: string; fix: string };
 
-const empty: Requirements = { loads: [], supports: [], heat: [], requirements: [] };
+const empty: Requirements = { loads: [], supports: [], heat: [], regions: [], requirements: [] };
 
 export function hashText(text: string): string {
   return createHash("sha256").update(text, "utf8").digest("hex");
@@ -315,6 +316,18 @@ export function diffRequirements(before: Requirements, after: Requirements): Cha
     changes,
   );
 
+  compareLists(
+    before.regions,
+    after.regions,
+    (lock) => lock.region,
+    "limits on the region",
+    "regions",
+    describeLock,
+    lockDifferences,
+    { added: "stricter", removed: "looser" },
+    changes,
+  );
+
   const label = (requirement: Requirement) =>
     `${requirement.check}${describeSizes(requirement)}${requirement.load ? ` for "${requirement.load}"` : ""}${requirement.region ? ` on ${requirement.region}` : ""}`;
   // A check that counts can be listed for several sizes, so one that overlaps an old one is that one, changed.
@@ -545,6 +558,33 @@ function supportDifferences(a: Support, b: Support): Difference[] {
       direction: more ? "looser" : fewer ? "stricter" : "unclear",
     });
   }
+  if (a.source !== b.source) result.push({ text: `source changed from ${quoted(a.source)} to ${quoted(b.source)}` });
+  return result;
+}
+
+const corners = ({ min, max }: RegionLock["withinMm"]) => `from (${min.join(", ")}) to (${max.join(", ")}) mm`;
+
+function describeLock({ minAreaMm2, withinMm }: RegionLock): string {
+  return `at least ${minAreaMm2} mm², and inside the box ${corners(withinMm)}`;
+}
+
+/** A smaller area or a larger box leaves a design more room. A box that moves could make it easier or harder. */
+function lockDifferences(a: RegionLock, b: RegionLock): Difference[] {
+  const result: Difference[] = [];
+  if (a.minAreaMm2 !== b.minAreaMm2)
+    result.push({
+      text: `smallest area changed from ${a.minAreaMm2} to ${b.minAreaMm2} mm²`,
+      direction: b.minAreaMm2 < a.minAreaMm2 ? "looser" : "stricter",
+    });
+  const holds = (outer: RegionLock["withinMm"], inner: RegionLock["withinMm"]) =>
+    inner.min.every((at, axis) => at >= (outer.min[axis] as number)) &&
+    inner.max.every((at, axis) => at <= (outer.max[axis] as number));
+  const [wider, narrower] = [holds(b.withinMm, a.withinMm), holds(a.withinMm, b.withinMm)];
+  if (!(wider && narrower))
+    result.push({
+      text: `the box it has to stay in changed, ${corners(a.withinMm)} before and ${corners(b.withinMm)} now`,
+      direction: wider ? "looser" : narrower ? "stricter" : "unclear",
+    });
   if (a.source !== b.source) result.push({ text: `source changed from ${quoted(a.source)} to ${quoted(b.source)}` });
   return result;
 }

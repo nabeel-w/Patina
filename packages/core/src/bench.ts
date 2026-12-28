@@ -57,6 +57,8 @@ export const BENCH_USAGE = `       patina bench --model <name> [--url <server>] 
          --problem <01>    Only this problem. Repeat for more than one
          --repeat <n>      Go at each problem this many times. Default 1
          --minutes <n>     Time limit for one try. Default 30
+         --without-simulation
+                           Keep the simulated results from the agent, to compare with a run that shows them
          --note <text>     Kept with the run, such as which model Codex uses
          --out <folder>    Where the run is kept. Default bench/runs/<date and name>
 
@@ -81,6 +83,7 @@ type Start = {
   note: string;
   out: string | undefined;
   maxCostUsd: number | undefined;
+  withoutSimulation: boolean;
 };
 export type BenchCommand =
   | ({ kind: "start" } & Start)
@@ -105,6 +108,7 @@ const parse = (args: string[]) =>
       note: { type: "string" },
       out: { type: "string" },
       resume: { type: "string" },
+      "without-simulation": { type: "boolean" },
     },
   });
 type Values = ReturnType<typeof parse>["values"];
@@ -193,7 +197,7 @@ export function parseBench(args: string[]): BenchCommand {
     .map(([name]) => name);
   const [action, ...runs] = positionals;
   if (action === "reviewer" && !runs.length) {
-    const other = given.find((name) => ["agent", "note", "resume"].includes(name));
+    const other = given.find((name) => ["agent", "note", "resume", "without-simulation"].includes(name));
     if (other) throw new UsageError(`"patina bench reviewer" takes no --${other}.`);
     return { kind: "reviewer", start: startFrom({ ...values, minutes: values.minutes ?? "10" }) };
   }
@@ -228,6 +232,7 @@ function startFrom(values: Values): Start {
     note: values.note ?? "",
     out: values.out,
     maxCostUsd: amount(values["max-cost"]),
+    withoutSimulation: values["without-simulation"] ?? false,
   };
 }
 
@@ -318,6 +323,9 @@ export function beforeTheRun(run: Run, tries: number, maxCostUsd: number | undef
     "",
     ...lines.map((it) => `- ${it}`),
     "- Nobody is asked anything during the run. Starting it approves each problem's own requirements, in a fresh copy.",
+    ...(run.withoutSimulation
+      ? ["- The agent gets no simulated results. Patina still uses them to judge its final model."]
+      : []),
     "- Patina builds and checks each final model itself. What the agent says doesn't count.",
     "- Stop with Ctrl-C. You can carry on later.",
   ].join("\n");
@@ -423,7 +431,7 @@ function runName({ options, name }: Run["connection"], now: Date): string {
 }
 
 async function start(command: Start, deps: BenchDeps, signal: AbortSignal): Promise<number> {
-  const { connection, repeats, minutes, note, maxCostUsd } = command;
+  const { connection, repeats, minutes, note, maxCostUsd, withoutSimulation } = command;
   const problems = picked(await deps.problems(), command.problems);
   const setup = { ...(await deps.prepare()), Instructions: instructionsOf(connection) };
   const agent = await (deps.agent ?? ((it) => agentFor(it, deps)))(connection);
@@ -438,6 +446,7 @@ async function start(command: Start, deps: BenchDeps, signal: AbortSignal): Prom
     minutes,
     limits: isBuiltIn(connection) ? { ...DEFAULT_LIMITS } : {},
     maxCostUsd: maxCostUsd ?? null,
+    withoutSimulation,
     setup,
   };
   const folder = command.out ? resolve(command.out) : join(deps.runs, runName(connection, now));
