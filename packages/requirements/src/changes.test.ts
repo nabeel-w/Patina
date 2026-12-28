@@ -323,3 +323,49 @@ describe("approving", () => {
     expect(edited.changes).toEqual(proposal.changes);
   });
 });
+
+test("changes to what no check covers are shown, and taking one out needs a closer look", () => {
+  const read = (needs: string) => {
+    const result = parseRequirements(`requirements:\n  - { check: single_body }\nnot_covered: ${needs}\n`);
+    if (!result.ok) throw new Error(result.errors[0]?.problem);
+    return result.value;
+  };
+
+  expect(diffRequirements(read("[Two holes, Flat back]"), read("[Flat back, Logo]"))).toEqual([
+    {
+      kind: "removed",
+      section: "not_covered",
+      item: "Two holes",
+      description: "No longer listed as a need that no check covers: Two holes",
+      direction: "unclear",
+    },
+    {
+      kind: "added",
+      section: "not_covered",
+      item: "Logo",
+      description: "Listed as a need that no check covers: Logo",
+    },
+  ]);
+});
+
+test("a claim that the checks cover everything is shown, and so is taking it back", () => {
+  const read = (extra: string) => {
+    const result = parseRequirements(`requirements:\n  - { check: single_body }\n${extra}`);
+    if (!result.ok) throw new Error(result.errors[0]?.problem);
+    return result.value;
+  };
+  const described = (before: string, after: string) =>
+    diffRequirements(read(before), read(after)).map((it) => it.description);
+  const claim = "Says that the checks cover everything the part needs";
+
+  expect(described("", "not_covered: []\n")).toEqual([claim]);
+  expect(described("not_covered: [Two holes]\n", "not_covered: []\n")).toEqual([
+    "No longer listed as a need that no check covers: Two holes",
+    claim,
+  ]);
+  expect(described("not_covered: []\n", "")).toEqual([
+    "No longer says whether the checks cover everything the part needs",
+  ]);
+  expect(described("not_covered: []\n", "not_covered: []\n")).toEqual([]);
+  expect(described("", "")).toEqual([]);
+});

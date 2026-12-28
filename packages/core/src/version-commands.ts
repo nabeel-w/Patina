@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { explain, interruptible, parseNumber, parseParameters, printable, runBuild, UsageError } from "./build.ts";
-import { allPassed, describeResults, summarise } from "./requirements.ts";
+import { allPassed, describeNotCovered, describeResults, notCoveredBy, summarise } from "./requirements.ts";
 import { type Comparison, compareVersions, ProjectVersions, type SavedVersion } from "./versions.ts";
 import { PatinaError } from "./worker.ts";
 
@@ -131,13 +131,15 @@ export async function runVersionCommand(command: Command, args: string[]): Promi
     switch (command) {
       case "check": {
         modelPath = (await project.currentModel()).path;
-        const { checks } = await interruptible((signal) =>
+        const { checks, notCovered } = await interruptible((signal) =>
           project.check(options, (params) => runBuild(params, signal)),
         );
         console.log(printable(describeResults(checks)));
         console.log(
           `\n${summarise(checks)} This is about the part built with ${options.voxelSizeMm} mm voxels, and no other.`,
         );
+        const reminder = describeNotCovered(notCovered);
+        if (reminder) console.log(`\n${printable(reminder)}`);
         return allPassed(checks) ? 0 : 1;
       }
       case "save": {
@@ -148,7 +150,11 @@ export async function runVersionCommand(command: Command, args: string[]): Promi
         console.log(`Saved   version ${saved.number} in ${saved.folder}`);
         console.log(describeVersion(saved).trim());
         console.log(`Checks  ${summarise(saved.results.checks)}`);
-        if (saved.results.checks.length) console.log(printable(describeResults(saved.results.checks)));
+        if (saved.results.checks.length) {
+          console.log(printable(describeResults(saved.results.checks)));
+          const reminder = describeNotCovered(notCoveredBy(saved.requirements?.toString("utf8") ?? ""));
+          if (reminder) console.log(printable(reminder));
+        }
         return 0;
       }
       case "versions": {

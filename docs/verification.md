@@ -24,6 +24,8 @@ Simulated checks run at two voxel sizes. If the results differ by more than 10%,
 - **`patina save` keeps each result** in the version's `results.json`, with its values, method and voxel size. It doesn't record that the version as a whole passed. That will need the check at the fine voxel size described in the [agent document](agent.md#the-loop).
 - **The time and memory limits cover the checks too.** If the build runs out of either, there are no results.
 
+**A pass covers only what was checked.** No check notices whether a part still has its screw holes. So `requirements.yaml` can list such needs under `not_covered`. Every check repeats that list and asks you to look for yourself. It never changes a result. A check for holes is proposed in [#145](https://github.com/nabeel-w/Patina/issues/145).
+
 ## Level 1: geometry and printability
 
 | Check | Method |

@@ -22,6 +22,8 @@ requirements:
   - { check: single_body }
   - { check: min_wall, min: 2, unit: mm }
   - { check: safety_factor, min: 2, load: shelf }
+not_covered:
+  - Two 4.5 mm through holes for M4 screws, 24 mm apart
 `;
 
 function describeCheck(name: string): string {
@@ -56,5 +58,8 @@ export function requirementsGuide(materials: string[]): string {
     `- material is one of: ${materials.join(", ")}.`,
     "- size is along the model's own x, y and z, so model the part the same way round.",
     "- Leave out loads and supports unless a requirement names a load. Loads always need a support.",
+    "- not_covered lists what the user needs that no check above looks at, one short line each: holes and their",
+    "  positions, mounting faces, clearances, looks. A part can pass every check without them. Write [] if there is",
+    "  nothing. check repeats the list every time, so that nobody forgets it.",
   ].join("\n");
 }

@@ -12,7 +12,7 @@ Patina turns a C# model that uses PicoGK into a part, and checks it against the 
 3. **Write.** Call `read_docs` with "template" before the first model. Look up PicoGK names with `read_docs` instead of guessing. Then use `write_model`, with parameters for the sizes that are likely to change.
 4. **Build.** Use `build` with 0.5 mm voxels while the shape is changing.
 5. **Check.** Use `check`, and read the number, the limit and the position for each requirement that did not pass.
-6. **Look.** Use `render` to see that the shape is what the user asked for. It draws the part from the latest build or check, and says which one. After any change, build or check again before you render.
+6. **Look.** Use `render` to see that the shape is what the user asked for. It draws the part from the latest build or check, and says which one. After any change, build or check again before you render. Go through each thing under `not_covered`, because no check would notice if it was gone.
 7. **Revise.** Change parameters with `set_params`, or the model with `write_model`, then build and check again.
 8. **Confirm.** Check once more with smaller voxels, such as 0.25 mm, before telling the user about the result.
 
@@ -38,16 +38,20 @@ requirements:
   - { check: min_wall, min: 2, unit: mm }
   - { check: min_gap, min: 1, unit: mm }
   - { check: safety_factor, min: 2, load: shelf }
+not_covered:
+  - Two 4.5 mm through holes for M4 screws, 24 mm apart
 ```
 
 - `material` is an id from Patina's list. If one is wrong, the error suggests the closest.
 - `size` limits x, y and z in the model's own directions, so model the part the same way round.
 - Patina can check only `mass`, `size`, `single_body`, `min_wall` and `min_gap` so far. It also accepts `overhang_angle`, `trapped_powder`, `safety_factor`, `max_stress`, `deflection` and `stiffness`, and reports them as "Not checked". Include the ones the user needs anyway, and say that Patina can't confirm them yet. The last four need a load and a support.
+- `not_covered` lists what the user needs that no check looks at, such as holes, mounting faces and clearances. A part can pass every check without them. It is required when you propose, and `[]` means that there is nothing.
 
 ## Rules
 
 - **Only `check` decides whether a requirement passes.** Never say that a part passes because it looks right or because you calculated it. "Inconclusive" and "Not checked" are not passes. Always tell the user about them.
 - **A result belongs to one part.** After any change to the model, a parameter or the voxel size, check again.
 - **Never write to `requirements.yaml`, `requirements-history.jsonl`, `versions/` or `.patina/`,** not with your own file tools either. If a requirement can't be met, say so and propose a change.
+- **Never drop a feature silently.** If a change removes something that was there, such as a hole, ask first or say so clearly.
 - **Never compile or run the model yourself,** for example with `dotnet` in a shell. Patina runs it in a sandbox. Your shell is outside it.
 - **Saving is the user's step.** When a design is worth keeping, suggest `patina save`.

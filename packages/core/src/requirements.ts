@@ -21,6 +21,20 @@ export function requirementsFrom(text: string, path: string): Requirements | und
   return { material, list };
 }
 
+/** What the file says the part needs that no check looks at. Undefined when it doesn't say, or can't be read. */
+export function notCoveredBy(text: string): string[] | undefined {
+  const parsed = parseRequirements(text, { materials: materialIds() });
+  return parsed.ok ? parsed.value.notCovered : undefined;
+}
+
+/** For the terminal. It is about the part, not a result, so it never says that something passed or failed. */
+export function describeNotCovered(needs: string[] | undefined): string {
+  if (!needs)
+    return 'requirements.yaml doesn\'t say what no check covers, such as screw holes. Look at the part yourself, and list them under "not_covered".';
+  if (!needs.length) return "";
+  return ["No check covers these, so look at the part yourself:", ...needs.map((need) => `  - ${need}`)].join("\n");
+}
+
 /** Whether there is exactly one result for each requirement, so that one that was skipped can't go unnoticed. */
 export function answersAll(asked: Requirements | undefined, results: RequirementResult[]): boolean {
   const list = asked?.list ?? [];

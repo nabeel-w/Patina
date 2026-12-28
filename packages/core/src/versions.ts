@@ -16,7 +16,7 @@ import {
 } from "@patina/protocol";
 import { z } from "zod";
 import { readLimits } from "./project.ts";
-import { answersAll, requirementsFrom } from "./requirements.ts";
+import { answersAll, notCoveredBy, requirementsFrom } from "./requirements.ts";
 import { PatinaError } from "./worker.ts";
 
 /** Runs one build. Passed in, so that this file doesn't depend on how a build is started or shown. */
@@ -222,7 +222,7 @@ export class ProjectVersions {
   async check(
     options: { voxelSizeMm: number; parameters?: Parameters },
     build: RunBuild,
-  ): Promise<Omit<BuildResult, "stlPath" | "vdbPath">> {
+  ): Promise<Omit<BuildResult, "stlPath" | "vdbPath"> & { notCovered: string[] | undefined }> {
     await this.#refuseLinks();
     const model = await this.currentModel();
     const chosen = { ...(await this.currentParameters()), ...options.parameters };
@@ -238,7 +238,10 @@ export class ProjectVersions {
       chosen,
       options.voxelSizeMm,
       build,
-      async ({ result: { stlPath: _, vdbPath: __, ...rest } }) => rest,
+      async ({ result: { stlPath: _, vdbPath: __, ...rest } }) => ({
+        ...rest,
+        notCovered: notCoveredBy(requirements.text.toString("utf8")),
+      }),
       requirements.toCheck,
     );
   }

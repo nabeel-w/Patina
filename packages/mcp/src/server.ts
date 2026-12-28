@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type CallToolResult, McpServer, type ServerContext } from "@modelcontextprotocol/server";
 import { examplesFor, format, reference, search } from "@patina/reference";
-import { formatErrors, RequirementsStore } from "@patina/requirements";
+import { formatErrors, parseRequirements, RequirementsStore } from "@patina/requirements";
 import { z } from "zod";
 import manifest from "../package.json" with { type: "json" };
 import { type ParameterValues, readParameters, setParameters, ToolError, writeModel } from "./project.ts";
@@ -76,6 +76,8 @@ export type Checked = {
   described: string;
   summary: string;
   outcomes: ("pass" | "fail" | "inconclusive" | "not_checked")[];
+  /** What the approved requirements say the part needs that no check looks at. It never changes an outcome. Undefined when they don't say. */
+  notCovered: string[] | undefined;
   log: string;
 };
 
@@ -197,7 +199,7 @@ const ABOUT_MODELS = /\b(idesign|params?|paramattribute|maxsize(attribute)?|sdk|
 const MAYBE_ABOUT_MODELS = /\b(designs?|parameters?)\b/i;
 
 /** A query about requirements.yaml. Names with an underscore, such as "min_wall", are ours and never PicoGK's. */
-const ABOUT_REQUIREMENTS = /\b(requirements?|[a-z]+_(body|wall|gap|angle|powder|factor|stress))\b/i;
+const ABOUT_REQUIREMENTS = /\b(requirements?|not_covered|[a-z]+_(body|wall|gap|angle|powder|factor|stress))\b/i;
 /** Words that also fit PicoGK, so they get only a pointer when PicoGK has answers. */
 const MAYBE_ABOUT_REQUIREMENTS =
   /\b(checks?|limits?|materials?|loads?|supports?|mass|safety|stress|deflection|stiffness|walls?|gaps?|overhangs?|powder|single body)\b/i;
@@ -295,7 +297,8 @@ export function createServer({ project, core }: ServerOptions): McpServer {
       description:
         "Proposes a new requirements.yaml. Give the whole file and say why. Nothing changes until the user approves " +
         "it in Patina: no tool can approve it, and requirements.yaml is left as it is. Call read_docs with " +
-        '"requirements" first for the format.',
+        '"requirements" first for the format. The file must have "not_covered": what the user needs that no check ' +
+        "looks at, such as screw holes, or [] if there is nothing.",
       inputSchema: z.object({
         text: z.string().max(200_000),
         reason: z.string().trim().min(1).max(2_000),
@@ -304,6 +307,11 @@ export function createServer({ project, core }: ServerOptions): McpServer {
     },
     ({ text, reason }) =>
       answer(async () => {
+        const parsed = parseRequirements(text, requirements.options);
+        if (parsed.ok && !parsed.value.notCovered)
+          throw new ToolError(
+            'The file doesn\'t say what no check covers, so nothing was proposed. A part can pass every check without its screw holes.\nNext: add "not_covered:" with a list of what the user needs that no check looks at, or "not_covered: []" if there is nothing. Then propose it again.',
+          );
         const result = await requirements.propose(text, { proposedBy: "agent over MCP", reason });
         if (!result.ok) {
           const lines = [result.problem];
@@ -620,6 +628,17 @@ function blamedSavedValues(message: string, saved: ParameterValues, overrides: P
 function describeCheck(result: Checked): CallToolResult {
   const lines = [result.described, "", result.summary];
   lines.push(`This is about the part built with ${result.voxelSizeMm} mm voxels, and no other.`);
+  if (!result.notCovered)
+    lines.push(
+      'The approved requirements don\'t say what no check covers, such as screw holes. Tell the user, and propose adding "not_covered" with propose_requirements.',
+    );
+  else if (result.notCovered.length)
+    lines.push(
+      "",
+      "No check covers these, whatever the results above say. Look for each one with render, and tell the user if any is missing or has changed:",
+      ...result.notCovered.map((need) => `- ${need}`),
+      "",
+    );
   if (result.log.trim()) lines.push("The model printed:", result.log.trimEnd());
   const has = (outcome: Checked["outcomes"][number]) => result.outcomes.includes(outcome);
   // Worked out here from the worker's outcomes, so that nothing passes unless every requirement did.

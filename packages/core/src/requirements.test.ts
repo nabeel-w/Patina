@@ -2,7 +2,15 @@ import { expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Outcome, RequirementResult } from "@patina/protocol";
-import { allPassed, answersAll, describeResults, requirementsFrom, summarise } from "./requirements.ts";
+import {
+  allPassed,
+  answersAll,
+  describeNotCovered,
+  describeResults,
+  notCoveredBy,
+  requirementsFrom,
+  summarise,
+} from "./requirements.ts";
 
 const result = (outcome: Outcome, requirement: RequirementResult["requirement"]): RequirementResult => ({
   requirement,
@@ -106,4 +114,11 @@ test("shows an icon, a word, the limit and the reason", () => {
     "✓ Pass          single_body",
   ]);
   expect(text).toContain("\n                What was found.\n");
+});
+
+test("a file that doesn't say what no check covers gets a reminder, and an empty list doesn't", () => {
+  const list = "requirements:\n  - { check: single_body }\n";
+  expect(describeNotCovered(notCoveredBy(list))).toContain("doesn't say what no check covers");
+  expect(describeNotCovered(notCoveredBy(`${list}not_covered: []\n`))).toBe("");
+  expect(describeNotCovered(notCoveredBy(`${list}not_covered: [Two holes]\n`))).toEndWith("\n  - Two holes");
 });

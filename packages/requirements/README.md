@@ -22,11 +22,14 @@ requirements:
   - { check: safety_factor,   min: 2.0, load: shelf load }
   - { check: min_wall,        min: 1.5, unit: mm }
   - { check: overhang_angle,  min: 45,  unit: deg }
+not_covered:                      # optional
+  - Four 4 mm through holes near the corners
 ```
 
 - A load has either `force: [x, y, z]` or `pressure: …`, and always a `unit`. A positive pressure pushes into the surface, and a negative one pulls outwards, like suction.
 - Every limit has a `unit`, except a safety factor, which is a plain number.
 - `source` is optional free text on loads, supports and requirements, saying where a value came from.
+- `not_covered` lists what the part needs that no check looks at, such as screw holes, one short line each. It never changes a result. `patina check`, `patina save` and the `check` tool repeat it, so that nobody forgets to look. An agent must give it when it proposes a file, as a list or as `[]`.
 - Regions and materials are names only. A material is referred to by its id in the [material list](../../worker/src/Patina.Checks/Materials/materials.yaml). When the model's regions or the material ids are passed in, unknown names are errors, with the closest real names suggested.
 
 ### Checks
