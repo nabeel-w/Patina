@@ -108,6 +108,34 @@ export const PartMesh = z.union([
 ]);
 export type PartMesh = z.infer<typeof PartMesh>;
 
+/** A field marked [Param], as a slider (#55): its value in the part on screen, and the one in params.json. */
+export const Slider = z.object({
+  name: z.string().max(200),
+  label: z.string().max(500),
+  unit: z.string().max(50).optional(),
+  min: z.number().optional(),
+  max: z.number().optional(),
+  default: z.number(),
+  value: z.number(),
+  saved: z.number(),
+});
+export type Slider = z.infer<typeof Slider>;
+
+/** Slow work the window can start: a rough build while a slider moves, a check, or saving a version. */
+export const WorkKind = z.enum(["preview", "check", "save"]);
+export type WorkKind = z.infer<typeof WorkKind>;
+
+/** What slow work is doing now. */
+export const WorkStage = z.object({ id: z.number().int().positive(), kind: WorkKind, text: z.string() });
+export type WorkStage = z.infer<typeof WorkStage>;
+
+/** How slow work ended: what it came to, or why it didn't finish. */
+export const WorkDone = z.union([
+  z.object({ id: z.number().int().positive(), kind: WorkKind, ok: z.literal(true), text: z.string() }),
+  z.object({ id: z.number().int().positive(), kind: WorkKind, ok: z.literal(false), problem: z.string() }),
+]);
+export type WorkDone = z.infer<typeof WorkDone>;
+
 /** Each request: what it takes and what it gives back. */
 export const REQUESTS = {
   /** The first message. The core answers with its own version and the project it opened. */
@@ -149,6 +177,28 @@ export const REQUESTS = {
     params: z.object({ id: z.string().max(100), index: z.number().int().nonnegative() }),
     result: z.object({ data: z.string() }),
   },
+  /** The sliders, from the last build. */
+  "parameters.read": {
+    params: z.object({}),
+    result: z.union([
+      z.object({ sliders: z.array(Slider).max(500), voxelSizeMm: z.number() }),
+      z.object({ problem: z.string() }),
+    ]),
+  },
+  /**
+   * Starts slow work with these values, after stopping any that runs, and answers at once. "work.stage" and then
+   * "work.done" follow with the same id. A check or save here decides nothing that the same command wouldn't.
+   */
+  "work.start": {
+    params: z.object({
+      kind: WorkKind,
+      parameters: z.record(z.string().max(200), z.number().finite()),
+      note: z.string().max(2_000).optional(),
+    }),
+    result: z.object({ id: z.number().int().positive() }),
+  },
+  /** Stops the work that runs, if any. */
+  "work.stop": { params: z.object({}), result: z.object({}) },
   /** One saved version's results, and what changed from the one before. */
   "version.detail": {
     params: z.object({ number: z.number().int().positive() }),
@@ -163,6 +213,8 @@ export type Result<M extends Method> = z.infer<(typeof REQUESTS)[M]["result"]>;
 /** Messages the core sends by itself. */
 export const NOTIFICATIONS = {
   "project.changed": ProjectView,
+  "work.stage": WorkStage,
+  "work.done": WorkDone,
 } as const;
 export type Notification = keyof typeof NOTIFICATIONS;
 

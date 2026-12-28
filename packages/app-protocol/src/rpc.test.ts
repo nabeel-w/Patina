@@ -17,6 +17,9 @@ const handlers = (changes: Partial<Handlers> = {}): Handlers => ({
   "version.detail": async () => ({ title: "", text: "" }),
   "part.mesh": async () => ({ problem: "No part has been built yet. Build it first." }),
   "part.chunk": async () => ({ data: "" }),
+  "parameters.read": async () => ({ problem: "" }),
+  "work.start": async () => ({ id: 1 }),
+  "work.stop": async () => ({}),
   ...changes,
 });
 

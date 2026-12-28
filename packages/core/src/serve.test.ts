@@ -333,3 +333,9 @@ test("only the latest meshes are kept", async () => {
   expect(answers[4].error).toBeDefined();
   expect(answers[5].result.data.length).toBeGreaterThan(0);
 });
+
+test("shows no sliders before the first build, and stopping work that isn't running does nothing", async () => {
+  const { answers } = await serve(HELLO, request(1, "parameters.read"), request(2, "work.stop"));
+  expect(answers[1].result.problem).toContain("Build the part once");
+  expect(answers[2].result).toEqual({});
+});

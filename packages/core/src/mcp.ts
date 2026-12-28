@@ -41,7 +41,18 @@ const LastBuild = z.object({
   from: z.enum(["build", "check"]),
   voxelSizeMm: z.number(),
   sizeMm: z.array(z.number()).length(3),
-  parameters: z.array(z.object({ name: z.string(), value: z.number(), default: z.number() })),
+  /** With each slider's label, unit and limits, for the desktop app. Records from before these had only the numbers. */
+  parameters: z.array(
+    z.object({
+      name: z.string(),
+      value: z.number(),
+      default: z.number(),
+      label: z.string().optional(),
+      unit: z.string().optional(),
+      min: z.number().optional(),
+      max: z.number().optional(),
+    }),
+  ),
   modelSha256: z.string(),
   /** Beside last-build.stl in .patina, named last-build-stress-1.bin and so on. Missing if no load was simulated. */
   stress: z.array(KeptStress).optional(),
@@ -77,7 +88,15 @@ async function keepLastBuild(project: string, result: BuildResult, modelText: Bu
     from,
     voxelSizeMm: result.voxelSizeMm,
     sizeMm: [max.x - min.x, max.y - min.y, max.z - min.z],
-    parameters: result.parameters.map(({ name, value, default: fallback }) => ({ name, value, default: fallback })),
+    parameters: result.parameters.map(({ name, value, default: fallback, label, unit, min, max }) => ({
+      name,
+      value,
+      default: fallback,
+      label,
+      ...(unit === undefined ? {} : { unit }),
+      ...(min === undefined ? {} : { min }),
+      ...(max === undefined ? {} : { max }),
+    })),
     modelSha256: sha256(modelText),
     ...(stress.length ? { stress } : {}),
   };

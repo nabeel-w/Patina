@@ -1,0 +1,174 @@
+// Uses a stand-in for the build, so these run without the geometry worker.
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { BuildResult, Parameter, Stage } from "@patina/protocol";
+import { hashText, RequirementsStore } from "@patina/requirements";
+import { coarseVoxelMm, readSliders, workFor } from "./app-work.ts";
+import type { runBuild } from "./build.ts";
+import { PatinaError } from "./worker.ts";
+
+let folder: string;
+beforeEach(async () => {
+  folder = await mkdtemp(join(tmpdir(), "patina-work-"));
+  await mkdir(join(folder, "model"));
+  await writeFile(join(folder, "model", "Plate.cs"), "// a plate\n");
+});
+afterEach(() => rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
+
+const engine = { protocolVersion: 10, workerVersion: "0.0.0", dotnetVersion: "10.0.0", picogkVersion: "2.4.1" };
+const DEFINED = [
+  { name: "Thickness", label: "Plate thickness", unit: "mm", min: 2, max: 20, default: 5 },
+  { name: "Holes", label: "Holes", default: 4 },
+];
+
+type Call = { voxelSizeMm: number; parameters: Record<string, number> };
+const calls: Call[] = [];
+
+/** A plate as thick as asked. `wait` holds the build until it is stopped, as a slow one would be. */
+function standIn(options: { wait?: boolean; fail?: string } = {}): typeof runBuild {
+  return async (params, signal, onStage) => {
+    calls.push({ voxelSizeMm: params.voxelSizeMm, parameters: { ...params.parameters } });
+    (onStage as ((stage: Stage) => void) | undefined)?.("build");
+    if (options.fail) throw new PatinaError({ message: options.fail });
+    if (options.wait)
+      await new Promise((_, reject) => {
+        const cancelled = () => reject(new PatinaError({ message: "The build was cancelled." }));
+        if (signal.aborted) cancelled();
+        signal.addEventListener("abort", cancelled);
+      });
+    const parameters: Parameter[] = DEFINED.map((it) => ({ ...it, value: params.parameters[it.name] ?? it.default }));
+    const thickness = parameters[0]?.value ?? 5;
+    const stlPath = join(params.outputFolder, "part.stl");
+    const vdbPath = join(params.outputFolder, "part.vdb");
+    await writeFile(stlPath, new Uint8Array(84));
+    await writeFile(vdbPath, "voxels");
+    const result: BuildResult = {
+      volumeMm3: 6000 * thickness,
+      bounds: { min: { x: 0, y: 0, z: 0 }, max: { x: 120, y: 50, z: thickness } },
+      voxelSizeMm: params.voxelSizeMm,
+      parameters,
+      vdbPath,
+      stlPath,
+      timings: { compileSeconds: 0, buildSeconds: 0, measureSeconds: 0 },
+      regions: [],
+      checks: (params.requirements?.list ?? []).map((requirement) => ({
+        requirement,
+        outcome: "pass",
+        values: [0.1],
+        unit: "kg",
+        explanation: "The part is 100 g.",
+        method: "Volume × density",
+        voxelSizeMm: params.voxelSizeMm,
+      })),
+      log: "",
+    };
+    return { result, versions: engine };
+  };
+}
+
+type Notice = { method: string; params: { id: number; kind: string; ok?: boolean; text?: string; problem?: string } };
+
+function start(build: typeof runBuild) {
+  calls.length = 0;
+  const notices: Notice[] = [];
+  const work = workFor(folder, (line) => void notices.push(JSON.parse(line)), build);
+  /** The "work.done" for `id`, once it comes. */
+  const done = async (id: number) => {
+    for (let tries = 0; tries < 400; tries++) {
+      const found = notices.find((it) => it.method === "work.done" && it.params.id === id);
+      if (found) return found.params;
+      await Bun.sleep(5);
+    }
+    throw new Error(`No work.done for ${id}: ${JSON.stringify(notices)}`);
+  };
+  return { work, notices, done };
+}
+
+async function approve() {
+  const text = "material: pla-fdm\nrequirements:\n  - { check: mass, max: 1, unit: kg }\nnot_covered: []\n";
+  await writeFile(join(folder, "requirements.yaml"), text);
+  const result = await new RequirementsStore(folder).approveAsIs({ approvedBy: "user", shownTextHash: hashText(text) });
+  if (!result.ok) throw new Error(result.problem);
+}
+
+test("the rough build uses about 80 voxels along the part, and never ones finer than a check", () => {
+  expect(coarseVoxelMm(undefined)).toBe(1);
+  expect(coarseVoxelMm([60, 40, 5])).toBe(1);
+  expect(coarseVoxelMm([200, 40, 5])).toBe(2.5);
+  expect(coarseVoxelMm([Number.NaN, 120, 5])).toBe(1.5);
+});
+
+test("there are no sliders until the part has been built", async () => {
+  expect(await readSliders(folder)).toEqual({ problem: expect.stringContaining("Build the part once") });
+});
+
+test("a rough build while a slider moves says how it goes, and the sliders then show its values", async () => {
+  await writeFile(join(folder, "params.json"), JSON.stringify({ Holes: 6 }));
+  const { work, notices, done } = start(standIn());
+  const id = work.start("preview", { Thickness: 8 });
+  expect(await done(id)).toMatchObject({
+    kind: "preview",
+    ok: true,
+    text: expect.stringContaining("Nothing was checked"),
+  });
+  expect(notices[0]).toMatchObject({ method: "work.stage", params: { id, text: "Building, with 1 mm voxels…" } });
+  // The values in params.json are kept, and the slider's value is used over them.
+  expect(calls[0]).toEqual({ voxelSizeMm: 1, parameters: { Holes: 6, Thickness: 8 } });
+
+  const read = await readSliders(folder);
+  if ("problem" in read) throw new Error(read.problem);
+  expect(read.sliders).toEqual([
+    { name: "Thickness", label: "Plate thickness", unit: "mm", min: 2, max: 20, default: 5, value: 8, saved: 5 },
+    { name: "Holes", label: "Holes", default: 4, value: 6, saved: 6 },
+  ]);
+
+  // The next rough build is sized from the part just built, 120 mm long.
+  await done(work.start("preview", { Thickness: 9 }));
+  expect(calls[1]?.voxelSizeMm).toBe(1.5);
+});
+
+test("new work stops the work before it, so only the latest values are built", async () => {
+  const { work, done } = start(standIn({ wait: true }));
+  const first = work.start("preview", { Thickness: 3 });
+  const second = work.start("preview", { Thickness: 4 });
+  expect(await done(first)).toMatchObject({ ok: false, problem: "Stopped, because newer work started." });
+  work.stop();
+  expect(await done(second)).toMatchObject({ ok: false, problem: "Stopped." });
+});
+
+test("a build that fails says why", async () => {
+  const { work, done } = start(standIn({ fail: "The model doesn't compile. Fix line 3." }));
+  expect(await done(work.start("preview", {}))).toMatchObject({
+    ok: false,
+    problem: expect.stringContaining("line 3"),
+  });
+});
+
+test("a check needs approved requirements, as patina check does", async () => {
+  await writeFile(join(folder, "requirements.yaml"), "material: pla-fdm\nrequirements: []\n");
+  const { work, done } = start(standIn());
+  const result = await done(work.start("check", { Thickness: 6 }));
+  expect(result.ok).toBe(false);
+  expect(result.problem).toContain("approve");
+});
+
+test("a check runs at 0.5 mm and sums up the results, without saving anything", async () => {
+  await approve();
+  const { work, done } = start(standIn());
+  const result = await done(work.start("check", { Thickness: 6 }));
+  expect(result).toMatchObject({ ok: true, text: expect.stringContaining("0.5 mm voxels") });
+  expect(calls[0]).toEqual({ voxelSizeMm: 0.5, parameters: { Thickness: 6 } });
+  expect(existsSync(join(folder, "versions"))).toBe(false);
+});
+
+test("saving keeps a version with the slider's values, and says whether it passed", async () => {
+  await approve();
+  const { work, done } = start(standIn());
+  const result = await done(work.start("save", { Thickness: 7 }, "thicker"));
+  expect(result).toMatchObject({ ok: true, text: expect.stringContaining("Saved version 1.") });
+  expect(existsSync(join(folder, "versions", "0001"))).toBe(true);
+  expect(calls.every((it) => it.parameters.Thickness === 7)).toBe(true);
+});

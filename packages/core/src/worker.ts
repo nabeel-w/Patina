@@ -1,6 +1,6 @@
 // Starts the geometry worker and exchanges messages with it.
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import {
   type BuildParams,
   BuildResult,
@@ -45,6 +45,43 @@ export function packaged(folder: string): Installation {
   };
 }
 
+/**
+ * The checkout or packaged folder that holds `start`, looking up from it, as for the desktop app's core, which is one
+ * compiled program inside the app. Only the program's own place is used, never a setting.
+ */
+export function installationNear(start: string, levels = 8): Installation | undefined {
+  let folder = start;
+  for (let level = 0; level <= levels; level++) {
+    const fromCheckout = checkoutAt(folder);
+    if (existsSync(fromCheckout.program)) return fromCheckout;
+    const fromPackage = packaged(folder);
+    if (existsSync(fromPackage.program) && existsSync(fromPackage.dotnet)) return fromPackage;
+    const parent = dirname(folder);
+    if (parent === folder) return undefined;
+    folder = parent;
+  }
+  return undefined;
+}
+
+function checkoutAt(folder: string): Installation {
+  return {
+    program: join(folder, "worker/src/Patina.Worker/bin/Release/net10.0", exe("patina-worker")),
+    sandbox: join(folder, "sandbox/target/release", exe("patina-sandbox")),
+    dotnet: join(folder, ".tools/dotnet"),
+    repair: checkout.repair,
+  };
+}
+
+/**
+ * The checkout this file is in. Compiled into one program, the file has no folder on disk, so the installation is the
+ * one that holds the program.
+ */
+function installed(): Installation {
+  // Bun's own folder for a compiled program's files: /$bunfs on macOS and Linux, B:\~BUN on Windows.
+  const compiled = import.meta.dir.startsWith("/$bunfs") || import.meta.dir.includes("~BUN");
+  return (compiled && installationNear(dirname(process.execPath))) || checkout;
+}
+
 /** Something the user should see. The message says what happened and what to do next. */
 export class PatinaError extends Error {
   readonly details?: Failure;
@@ -81,7 +118,7 @@ export class GeometryWorker {
     this.#listen().catch((error) => this.#stopAll(error));
   }
 
-  static async start(installation = checkout): Promise<GeometryWorker> {
+  static async start(installation = installed()): Promise<GeometryWorker> {
     if (!existsSync(installation.program)) {
       throw new PatinaError({ message: `The geometry worker is missing. ${installation.repair}` });
     }

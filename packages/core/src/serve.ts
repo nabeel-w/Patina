@@ -16,7 +16,8 @@ import {
 import { materialIds } from "@patina/mcp";
 import { formatErrors, RequirementsStore } from "@patina/requirements";
 import type { ReviewStep } from "@patina/tui";
-import { UsageError } from "./build.ts";
+import { readSliders, workFor } from "./app-work.ts";
+import { runBuild, UsageError } from "./build.ts";
 import { chunksOf, PartMeshError, readPart, readStress, simplify } from "./part-mesh.ts";
 import { readProject, versionDetail, watchProject } from "./project-view.ts";
 import { parseReview, reviewInApp } from "./review.ts";
@@ -55,8 +56,9 @@ export const IN_THE_APP = "Patina's desktop app (patina serve)";
 const storeOf = (project: string) => new RequirementsStore(project, { materials: materialIds() });
 
 /** The answers to each request, for one project. `notify` writes a line the core sends by itself. */
-export function handlersFor(project: string, notify: (line: string) => void) {
+export function handlersFor(project: string, notify: (line: string) => void, build = runBuild) {
   let stopWatching: (() => void) | undefined;
+  const work = workFor(project, notify, build);
   /** The review the person started last. Its steps are looked at and decided by their place in it. */
   let review: ReviewStep[] = [];
   /** Meshes made ready for the window, as their pieces. */
@@ -153,6 +155,12 @@ export function handlersFor(project: string, notify: (line: string) => void) {
         stress,
       };
     },
+    "parameters.read": async () => readSliders(project),
+    "work.start": async ({ kind, parameters, note }) => ({ id: work.start(kind, parameters, note) }),
+    "work.stop": async () => {
+      work.stop();
+      return {};
+    },
     "part.chunk": async ({ id, index }) => {
       const data = meshes.get(id)?.[index];
       if (data === undefined)
@@ -160,7 +168,13 @@ export function handlersFor(project: string, notify: (line: string) => void) {
       return { data };
     },
   };
-  return { handlers, stop: () => stopWatching?.() };
+  return {
+    handlers,
+    stop: () => {
+      stopWatching?.();
+      work.stop();
+    },
+  };
 }
 
 /** A line too long to be a message. The server answers it with an error. */

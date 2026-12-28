@@ -1,8 +1,9 @@
 "use client";
 
 import type { ProjectView } from "@patina/app-protocol";
-import { Button } from "@patina/ui";
+import { Button, Panel } from "@patina/ui";
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { type ParametersApi, ParametersPanel } from "@/components/parameters-panel.tsx";
 import { RequirementsPanel } from "@/components/requirements-panel.tsx";
 import { type ReviewApi, ReviewPanel } from "@/components/review-panel.tsx";
 import { VersionsPanel } from "@/components/versions-panel.tsx";
@@ -126,7 +127,21 @@ export function Workbench() {
   }, [session]);
 
   const [focus, setFocus] = useState<Place>();
+  const [side, setSide] = useState<"requirements" | "parameters">("requirements");
+  /** Counts the work that ended, each of which may have built the part again. */
+  const [builds, setBuilds] = useState(0);
+  const built = useCallback(() => setBuilds((it) => it + 1), []);
   const loadPart = useMemo(() => session && (() => fetchPart(session)), [session]);
+  const parameters: ParametersApi | undefined = useMemo(
+    () =>
+      session && {
+        read: () => session.request("parameters.read", {}),
+        start: (kind, values, note) =>
+          session.request("work.start", { kind, parameters: values, ...(note ? { note } : {}) }),
+        onWork: session.onWork,
+      },
+    [session],
+  );
 
   const review: ReviewApi | undefined = useMemo(
     () =>
@@ -138,7 +153,7 @@ export function Workbench() {
     [session],
   );
 
-  if (!session || !review || !loadPart)
+  if (!session || !review || !loadPart || !parameters)
     return (
       <main className="p-6 text-sm text-ash">
         This page is Patina&apos;s desktop window. Open it with the Patina app, which starts the core beside it.
@@ -176,25 +191,56 @@ export function Workbench() {
         </p>
       ) : null}
       {view ? (
-        <main className="grid min-h-0 flex-1 grid-cols-1 gap-3 p-3 lg:grid-cols-[1fr_2fr_1fr]">
-          <div className="flex min-h-0 flex-col gap-3 lg:order-2">
-            <Viewer load={loadPart} version={partKey(view)} focus={focus} clearFocus={() => setFocus(undefined)} />
-          </div>
-          <div className="flex min-h-0 flex-col gap-3 lg:order-1">
-            <RequirementsPanel
-              ready={ready}
-              view={view}
-              readFile={() => session.request("requirements.read", {})}
-              propose={(text, reason) => session.request("requirements.propose", { text, reason })}
-              show={(row, places) => {
-                const [worst] = places;
-                if (worst) setFocus({ ...worst, label: row.text });
-              }}
+        <main className="grid min-h-0 flex-1 grid-cols-1 gap-3 p-3 lg:grid-cols-[2fr_1fr]">
+          <div className="flex min-h-0 flex-col gap-3">
+            <Viewer
+              load={loadPart}
+              version={`${partKey(view)}|${builds}`}
+              focus={focus}
+              clearFocus={() => setFocus(undefined)}
             />
-          </div>
-          <div className="flex min-h-0 flex-col gap-3 lg:order-3">
-            <ReviewPanel ready={ready} waiting={view.waiting} api={review} />
             <VersionsPanel versions={view.versions} open={(number) => session.request("version.detail", { number })} />
+          </div>
+          <div className="flex min-h-0 flex-col gap-3">
+            <div role="tablist" aria-label="Side panel" className="flex gap-1">
+              {(["requirements", "parameters"] as const).map((tab) => (
+                <Button
+                  key={tab}
+                  role="tab"
+                  id={`tab-${tab}`}
+                  aria-selected={side === tab}
+                  aria-controls={`side-${tab}`}
+                  variant={side === tab ? "secondary" : "ghost"}
+                  onClick={() => setSide(tab)}
+                >
+                  {tab === "requirements" ? "Requirements" : "Parameters"}
+                </Button>
+              ))}
+            </div>
+            <div
+              id="side-requirements"
+              role="tabpanel"
+              aria-labelledby="tab-requirements"
+              hidden={side !== "requirements"}
+            >
+              <RequirementsPanel
+                ready={ready}
+                view={view}
+                readFile={() => session.request("requirements.read", {})}
+                propose={(text, reason) => session.request("requirements.propose", { text, reason })}
+                show={(row, places) => {
+                  const [worst] = places;
+                  if (worst) setFocus({ ...worst, label: row.text });
+                }}
+              />
+            </div>
+            {/* Kept while hidden, so that values the person moved stay. */}
+            <div id="side-parameters" role="tabpanel" aria-labelledby="tab-parameters" hidden={side !== "parameters"}>
+              <Panel title="Parameters">
+                <ParametersPanel api={parameters} ready={ready} changed={`${partKey(view)}|${builds}`} built={built} />
+              </Panel>
+            </div>
+            <ReviewPanel ready={ready} waiting={view.waiting} api={review} />
           </div>
         </main>
       ) : (

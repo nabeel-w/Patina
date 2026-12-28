@@ -1,7 +1,10 @@
 import { expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { BuildResult } from "@patina/protocol";
 import { describe as describeResult, explain, parseBuild, printable } from "./build.ts";
-import { PatinaError, workerEnvironment } from "./worker.ts";
+import { installationNear, PatinaError, workerEnvironment } from "./worker.ts";
 
 test("reads options and fills in defaults", () => {
   const model = import.meta.path;
@@ -113,4 +116,36 @@ test("text from a model can't control the terminal", () => {
 test("the worker gets no keys or tokens", () => {
   const environment = workerEnvironment("/dotnet", { ANTHROPIC_API_KEY: "secret", GH_TOKEN: "secret", TMPDIR: "/tmp" });
   expect(Object.keys(environment).sort()).toEqual(["DOTNET_ROOT", "TMPDIR"]);
+});
+
+test("the compiled core finds the checkout or packaged folder it is in, looking up from itself", () => {
+  const exe = process.platform === "win32" ? ".exe" : "";
+  const folder = mkdtempSync(join(tmpdir(), "patina-installation-"));
+  try {
+    const deep = join(folder, "apps/desktop/src-tauri/target/debug");
+    mkdirSync(deep, { recursive: true });
+    expect(installationNear(deep, 3)).toBeUndefined();
+
+    // A packaged folder needs its own .NET as well as the worker.
+    mkdirSync(join(folder, "worker"));
+    writeFileSync(join(folder, "worker", `patina-worker${exe}`), "");
+    expect(installationNear(deep)).toBeUndefined();
+    mkdirSync(join(folder, "dotnet"));
+    expect(installationNear(deep)?.program).toBe(join(folder, "worker", `patina-worker${exe}`));
+
+    // A checkout, with the built worker in it, is found first.
+    const built = join(folder, "worker/src/Patina.Worker/bin/Release/net10.0");
+    mkdirSync(built, { recursive: true });
+    writeFileSync(join(built, `patina-worker${exe}`), "");
+    expect(installationNear(deep)).toEqual({
+      program: join(built, `patina-worker${exe}`),
+      sandbox: join(folder, "sandbox/target/release", `patina-sandbox${exe}`),
+      dotnet: join(folder, ".tools/dotnet"),
+      repair: 'Run "bun run setup", then "bun run build".',
+    });
+    // Too far up to look.
+    expect(installationNear(deep, 2)).toBeUndefined();
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
 });
