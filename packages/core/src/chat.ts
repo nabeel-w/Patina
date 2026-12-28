@@ -5,12 +5,15 @@ import { resolve } from "node:path";
 import { createInterface, type Interface } from "node:readline/promises";
 import { parseArgs } from "node:util";
 import { Agent, type AgentEvent, localModel, type Model, OLLAMA_URL, SessionStore } from "@patina/agent";
+import type { AppOptions, Colours } from "@patina/tui";
 import { printable, UsageError } from "./build.ts";
 import { projectCore } from "./mcp.ts";
 import { review } from "./review.ts";
 
 export const CHAT_USAGE = `       patina chat --model <name> [--url <server>] [--project <folder>] [--resume [<session>]]
                                        Design a part with Patina's own agent, using a local model such as one from Ollama
+                                       At a terminal this fills the screen. Add --plain for lines of text only, or
+                                       --colours full, 16 or none if the colours look wrong
        patina chat --sessions [--project <folder>]
                                        List the saved conversations`;
 
@@ -21,7 +24,13 @@ export type ChatOptions = {
   /** A session number, "latest", or undefined for a new one. */
   resume: number | "latest" | undefined;
   sessions: boolean;
+  /** Lines of text, even at a terminal. */
+  plain: boolean;
+  /** Undefined to choose by the terminal. */
+  colours: Colours | undefined;
 };
+
+const COLOURS: readonly string[] = ["full", "16", "none"] satisfies Colours[];
 
 export function parseChat(args: string[]): ChatOptions {
   let parsed: ReturnType<typeof parse>;
@@ -35,6 +44,8 @@ export function parseChat(args: string[]): ChatOptions {
         url: { type: "string", default: OLLAMA_URL },
         resume: { type: "boolean", default: false },
         sessions: { type: "boolean", default: false },
+        plain: { type: "boolean", default: false },
+        colours: { type: "string" },
       },
     });
   try {
@@ -65,11 +76,22 @@ export function parseChat(args: string[]): ChatOptions {
   const address = URL.canParse(values.url) ? new URL(values.url) : undefined;
   if (address?.username || address?.password)
     throw new UsageError("--url can't hold a user name or password, because Patina shows the address and saves it.");
-  return { project, model: values.model, url: values.url, resume, sessions: values.sessions };
+  const { colours } = values;
+  if (colours !== undefined && !COLOURS.includes(colours))
+    throw new UsageError(`--colours takes full, 16 or none, not "${colours}".`);
+  return {
+    project,
+    model: values.model,
+    url: values.url,
+    resume,
+    sessions: values.sessions,
+    plain: values.plain,
+    colours: colours as Colours | undefined,
+  };
 }
 
-/** What the user reads before the conversation starts. */
-export function beforeYouStart(model: string, url: string, project: string): string {
+/** What the user reads before the conversation starts. The app marks who is speaking in its own way. */
+export function beforeYouStart(model: string, url: string, project: string, inApp = false): string {
   const local = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?\//.test(url);
   return [
     `Patina's agent, with the model ${model} at ${url}, in ${project}.`,
@@ -83,10 +105,14 @@ export function beforeYouStart(model: string, url: string, project: string): str
       : `- The model isn't on this computer. Your messages, the model code, results and the requirements go to ${url}.`,
     ...(local || url.startsWith("https://") ? [] : ["- That address uses http, so what goes there isn't encrypted."]),
     "- The model works only through Patina's tools. Code decides whether a requirement passes and when to stop.",
-    '- Lines starting "agent>" are the model\'s words. Lines starting "[Patina]" are Patina\'s own.',
+    inApp
+      ? "- The words beside a line, under Agent, are the model's. The ones under Patina are Patina's own."
+      : '- Lines starting "agent>" are the model\'s words. Lines starting "[Patina]" are Patina\'s own.',
     "- Only you approve requirements. Type /review to see what the agent proposed.",
     "",
-    "Describe the part you need. Ctrl-C stops the agent's current work. /exit or Ctrl-D ends the conversation.",
+    inApp
+      ? "Describe the part you need. Ctrl-C stops the agent's current work, or leaves when there is none. Ctrl+K lists every command."
+      : "Describe the part you need. Ctrl-C stops the agent's current work. /exit or Ctrl-D ends the conversation.",
   ].join("\n");
 }
 
@@ -139,6 +165,7 @@ const said = (text: string) =>
 /** Shows the agent's work in words, never by colour alone. */
 function show(write: (text: string) => void) {
   return (event: AgentEvent) => {
+    // "words" are left out: a pipe or a plain terminal gets each reply whole.
     if (event.type === "text") write(said(event.text));
     else if (event.type === "tool") write(`  … ${toolName(event.name)}\n`);
     else if (event.type === "result" && event.isError)
@@ -157,6 +184,8 @@ export type ChatDeps = {
   core: typeof projectCore;
   /** Whether a person is at the terminal, which approving requirements needs. */
   interactive: boolean;
+  /** Fills the screen with the terminal app. Loaded only when it is used, because it brings a native library. */
+  app?: (options: AppOptions) => Promise<void>;
 };
 
 const terminal: ChatDeps = {
@@ -165,7 +194,35 @@ const terminal: ChatDeps = {
   model: (options) => localModel({ model: options.model ?? "", baseURL: options.url }),
   core: projectCore,
   interactive: Boolean(process.stdin.isTTY && process.stdout.isTTY),
+  app: async (options) => {
+    let app: typeof import("@patina/tui");
+    try {
+      app = await import("@patina/tui");
+    } catch (error) {
+      throw new Error(
+        `The full-screen chat can't run on this system. Add --plain to use lines of text. It said: ${error instanceof Error ? error.message : error}`,
+      );
+    }
+    await app.runApp(options);
+  },
 };
+
+/** "patina review" on the ordinary screen, while the app is away. Only the person at the terminal can answer it. */
+async function reviewAtTerminal(project: string, deps: ChatDeps) {
+  const lines = deps.open();
+  const reader = lineReader(lines);
+  lines.on("SIGINT", () => reader.cancel());
+  try {
+    const ask = (question: string) => {
+      reader.drop();
+      return reader.ask(question);
+    };
+    await review(project, ask, (line) => deps.write(`${line}\n`));
+    await ask("\nPress Enter to go back to the conversation. ");
+  } finally {
+    lines.close();
+  }
+}
 
 export async function runChat(args: string[], deps: ChatDeps = terminal): Promise<number> {
   const options = parseChat(args);
@@ -187,6 +244,28 @@ export async function runChat(args: string[], deps: ChatDeps = terminal): Promis
       return 1;
     }
     const model = deps.model(options);
+    // A "dumb" terminal can't move its cursor, so nothing could be drawn there.
+    if (deps.interactive && deps.app && !options.plain && process.env.TERM !== "dumb") {
+      await deps.app({
+        project: options.project,
+        model: model.name,
+        intro: beforeYouStart(model.name, options.url, options.project, true),
+        colours: options.colours,
+        ...(sessionId === undefined ? {} : { resume: sessionId }),
+        open: (id, onEvent) =>
+          Agent.start({
+            project: options.project,
+            core: deps.core(options.project),
+            model,
+            store,
+            onEvent,
+            ...(id === undefined ? {} : { sessionId: id }),
+          }),
+        sessions: () => store.list(),
+        review: () => reviewAtTerminal(options.project, deps),
+      });
+      return 0;
+    }
     deps.write(`${beforeYouStart(model.name, options.url, options.project)}\n`);
     let agent: Agent;
     try {
