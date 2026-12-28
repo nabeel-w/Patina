@@ -15,7 +15,8 @@ internal sealed class StressRun : ConjugateGradients
     private readonly double[] _stiffness;
     private readonly double _row;
 
-    public StressRun(StressProblem problem, ElementMesh mesh, BrickElement element, SolverOptions options, CancellationToken cancel)
+    public StressRun(
+        StressProblem problem, ElementMesh mesh, BrickElement element, MultigridPlan? plan, SolverOptions options, CancellationToken cancel)
         : base(problem.Part, mesh, 3, options)
     {
         _problem = problem;
@@ -25,6 +26,8 @@ internal sealed class StressRun : ConjugateGradients
         foreach (var support in problem.Supports)
             Hold(support);
         Holding.Check(mesh, Held, cancel);
+        if (plan is not null)
+            Multigrid = new Multigrid(problem.Part, mesh, plan, _stiffness, Held, Threads, cancel);
     }
 
     protected override string LoadWord => "load";

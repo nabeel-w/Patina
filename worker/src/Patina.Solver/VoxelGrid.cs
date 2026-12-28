@@ -120,6 +120,8 @@ public sealed class VoxelGrid
         return cleared;
     }
 
+    internal void SetFill(int x, int y, int z, byte fill) => _fill[x + CountX * (y + CountY * z)] = fill;
+
     internal ReadOnlySpan<byte> Row(int y, int z) => _fill.AsSpan(CountX * (y + CountY * z), CountX);
 
     private bool IsInside(int x, int y, int z) =>

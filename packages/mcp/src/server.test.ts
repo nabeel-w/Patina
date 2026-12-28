@@ -48,6 +48,11 @@ const CHECKED: Checked = {
   regions: ["load_face: 2400.0 mm² around (30.0, 20.0, 5.0)"],
   log: "",
 };
+const SIMULATED: Checked = {
+  ...CHECKED,
+  simulations: ["shelf: highest stress 143 MPa at (5.0, 20.0, 5.5) mm, at region back."],
+  progress: { since: 4, lines: ['safety_factor under "shelf": 1.3 → 1.6'] },
+};
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
 
 const built: Built = {
@@ -1284,6 +1289,18 @@ describe("check", () => {
     const empty = await call("check");
     expect(empty.text).toContain("there was nothing to check");
     expect(empty.text).not.toContain("saves nothing");
+  });
+
+  test("shows what the simulation found and what changed, but never as a result", async () => {
+    const without = (await call("check")).text;
+    expect(without).not.toContain("simulation found");
+    expect(without).not.toContain("Since version");
+    core.checkResult = async () => SIMULATED;
+    const { text } = await call("check");
+    expect(text).toContain("These aren't results:\n- shelf: highest stress 143 MPa at (5.0, 20.0, 5.5) mm");
+    expect(text).toContain('Since version 4, saved last:\n- safety_factor under "shelf": 1.3 → 1.6');
+    core.checkResult = async () => ({ ...SIMULATED, progress: { since: undefined, lines: [] } });
+    expect((await call("check")).text).not.toContain("Since version");
   });
 
   test("progress only goes up when Patina builds again, and says with which voxels", async () => {
