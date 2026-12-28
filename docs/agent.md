@@ -102,6 +102,20 @@ When someone uses Claude Code, Patina does not control the conversation. **So th
 
 An external agent also has its own tools, such as a shell, which run under that agent's permissions and outside Patina's sandbox. Patina tells the user this when they connect one.
 
+### Approving requirements
+
+**Built**, as a command. A panel for it comes with the terminal app.
+
+```sh
+bun run patina review --project /path/to/project
+```
+
+It shows each waiting proposal: the reason, the whole file, and every change. Those that affect whether a part passes are marked ▲ stricter, ▼ looser or ? unclear. You answer approve, reject or skip. Every decision is kept in `requirements-history.jsonl`.
+
+- **It needs a person at a terminal.** Started from an agent's shell, it shows the proposals and decides nothing.
+- **You approve what you saw.** If a proposal changed after it was shown, or `requirements.yaml` changed after it was made, approving it is refused.
+- **This stops accidents, not every trick.** An agent that you let run any command could imitate a terminal, or edit `requirements.yaml` itself. Noticing that is part of [#31](https://github.com/nabeel-w/Patina/issues/31). `patina connect claude` tells Claude to do neither, and you should not allow it to.
+
 ### Connecting your own Claude Code
 
 **Built**, as commands. Opening Claude Code in a panel comes with the desktop app.

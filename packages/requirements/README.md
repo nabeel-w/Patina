@@ -2,7 +2,7 @@
 
 Reads, validates and approves `requirements.yaml`, the contract every design is measured against ([#19](https://github.com/nabeel-w/Patina/issues/19)).
 
-The `propose_requirements` tool in [packages/mcp](../mcp/README.md) uses it to save an agent's proposals. Nothing can approve them yet: the terminal app ([#39](https://github.com/nabeel-w/Patina/issues/39)) will.
+The `propose_requirements` tool in [packages/mcp](../mcp/README.md) uses it to save an agent's proposals. The user approves or rejects them with [`patina review`](../../docs/agent.md#approving-requirements), and later in the terminal app ([#39](https://github.com/nabeel-w/Patina/issues/39)) as well.
 
 ## The file
 

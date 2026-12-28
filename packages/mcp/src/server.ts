@@ -300,7 +300,7 @@ export function createServer({ project, core }: ServerOptions): McpServer {
         return reply([
           `Proposal ${id} is waiting for the user's approval. requirements.yaml has not changed.`,
           ...(described.length ? ["Changes:", ...described] : ["It changes nothing the checks use."]),
-          "Next: tell the user what you proposed and why, and keep designing against the current requirements.",
+          `Next: tell the user what you proposed and why, and ask them to approve or reject it in their own terminal with: patina review --project "${project}". Until then, keep designing against the current requirements.`,
         ]);
       }),
   );
