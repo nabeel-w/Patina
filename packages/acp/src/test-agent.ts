@@ -7,6 +7,7 @@
  * With "--design" it takes any message as a request, asks to run a shell command, and writes and checks a model.
  * Anything else is echoed. "--modes a,b" offers those session modes, starting in the first, and "--stuck" makes it refuse
  * to change it. "--auth" makes it ask for a sign-in, and "--protocol N" sets its ACP version.
+ * "--stubborn" makes it ignore a polite stop and the end of its input, and "pid" says which process it is.
  */
 import { agent, methods, ndJsonStream, RequestError } from "@agentclientprotocol/sdk";
 import { Client } from "@modelcontextprotocol/client";
@@ -14,6 +15,11 @@ import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 
 const flags = process.argv.slice(2);
 const protocol = flags.includes("--protocol") ? Number(flags[flags.indexOf("--protocol") + 1]) : undefined;
+
+if (flags.includes("--stubborn")) {
+  process.on("SIGTERM", () => {}).on("SIGHUP", () => {});
+  setInterval(() => {}, 1000);
+}
 
 type Server = { name: string; command: string; args: string[] };
 let offered: { capabilities?: unknown; servers?: Server[]; mode?: string } = {};
@@ -132,6 +138,8 @@ const app = agent({ name: "test-agent" })
       await say("waiting");
       await new Promise<void>((resolve) => waiting.set(params.sessionId, resolve));
       return { stopReason: "cancelled" };
+    } else if (text === "pid") {
+      await say(`pid ${process.pid}.`);
     } else if (text === "crash") {
       console.error("Something went badly wrong.");
       process.exit(3);

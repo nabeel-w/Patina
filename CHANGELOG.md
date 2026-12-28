@@ -96,6 +96,7 @@ Use only the headings you need, in this order:
 
 ### Fixed
 
+- `patina agent` no longer leaves the agent running when Patina is ended from outside or its terminal window is closed, and a second Ctrl-C no longer hangs when the agent refuses to stop (#189).
 - `patina agent codex` no longer lets Codex change files in the project without asking. Patina sets Codex to its read-only mode first, so it now also asks before it uses Patina's tools that change something (#188).
 - `patina bench` with Codex in its read-only mode no longer refuses Patina's own tools (#188).
 - `patina agent` no longer hangs when an agent asks for permission for several steps at once. It asks about them one at a time (#190).
