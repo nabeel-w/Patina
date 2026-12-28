@@ -79,7 +79,7 @@ public sealed record ThinPlace(
 /// <param name="UnbridgedMm">
 /// The larger of the width and the reach, but only of what isn't on a bridge. A point is on a bridge if something holds the
 /// underside up on two opposite sides of it, no further apart than the longest bridge asked for. A ledge under two voxels wide beside a bridge isn't seen, so it is
-/// never less than that.
+/// never less than that, unless the whole underside is narrower.
 /// </param>
 /// <param name="PositionMm">A point near the middle.</param>
 /// <param name="AreaMm2">Along the surface.</param>

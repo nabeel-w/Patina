@@ -407,6 +407,8 @@ public sealed class GeometryTests : IDisposable
             Assert.Equal(0.2, overhang.UnbridgedMm, 0.001); // Two voxels, the least it can be.
         else
             Assert.InRange(overhang.UnbridgedMm, 0.45, 3);
+        // Allowing bridges never makes a strip count for more.
+        Assert.All(part.FindOverhangs(43, up, bridgeMm), it => Assert.InRange(it.UnbridgedMm, 0, Math.Max(it.WidthMm, it.ReachMm)));
         // Without bridges it is the whole strip.
         Assert.All(part.FindOverhangs(43, up), it => Assert.Equal(Math.Max(it.WidthMm, it.ReachMm), it.UnbridgedMm));
     }

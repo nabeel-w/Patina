@@ -105,7 +105,9 @@ public sealed class GyroidBlock(Vector3 min, Vector3 max, float cell, float wall
         /// <summary>Everything open that can't be reached from outside the box.</summary>
         private bool[] FindPockets()
         {
-            var isOpen = new bool[checked(_countX * _countY * _countZ)];
+            if ((long)_countX * _countY * _countZ > Array.MaxLength)
+                throw new ArgumentException($"This gyroid block is too large for {_voxel:0.###} mm voxels. Use larger voxels or a smaller block.");
+            var isOpen = new bool[_countX * _countY * _countZ];
             Parallel.For(0, _countZ, k =>
             {
                 for (var j = 0; j < _countY; j++)
@@ -115,30 +117,43 @@ public sealed class GyroidBlock(Vector3 min, Vector3 max, float cell, float wall
                 }
             });
             var inside = CountInside(isOpen);
-            // The first corner is outside the box.
-            var waiting = new Stack<(int I, int J, int K)>();
-            Visit(0, 0, 0);
-            while (waiting.TryPop(out var it))
+            // From the first corner, which is outside the box. A whole row at a time, because point by point the list of what is
+            // still to do took more memory than the part.
+            var waiting = new Stack<int>([0]);
+            while (waiting.TryPop(out var at))
             {
-                Visit(it.I - 1, it.J, it.K);
-                Visit(it.I + 1, it.J, it.K);
-                Visit(it.I, it.J - 1, it.K);
-                Visit(it.I, it.J + 1, it.K);
-                Visit(it.I, it.J, it.K - 1);
-                Visit(it.I, it.J, it.K + 1);
+                if (!isOpen[at])
+                    continue;
+                var row = at - (at % _countX);
+                var (first, last) = (at, at);
+                while (first > row && isOpen[first - 1])
+                    first--;
+                while (last < row + _countX - 1 && isOpen[last + 1])
+                    last++;
+                Array.Fill(isOpen, false, first, last - first + 1);
+                var (j, k) = (row / _countX % _countY, row / _countX / _countY);
+                if (j > 0)
+                    AddRow(-_countX);
+                if (j < _countY - 1)
+                    AddRow(_countX);
+                if (k > 0)
+                    AddRow(-_countX * _countY);
+                if (k < _countZ - 1)
+                    AddRow(_countX * _countY);
+
+                void AddRow(int away)
+                {
+                    for (var i = first + away; i <= last + away; i++)
+                    {
+                        if (isOpen[i] && (i == first + away || !isOpen[i - 1]))
+                            waiting.Push(i);
+                    }
+                }
             }
             var filled = CountInside(isOpen);
             if (filled > MostFilled * inside)
                 throw new ArgumentException($"Powder couldn't leave {100.0 * filled / inside:0}% of the space in this block, because its channels are too narrow for {_voxel:0.###} mm voxels. Use smaller voxels, thinner walls or a larger cell.");
             return isOpen;
-
-            void Visit(int i, int j, int k)
-            {
-                if (i < 0 || j < 0 || k < 0 || i >= _countX || j >= _countY || k >= _countZ || !isOpen[At(i, j, k)])
-                    return;
-                isOpen[At(i, j, k)] = false;
-                waiting.Push((i, j, k));
-            }
         }
 
         private int CountInside(bool[] isOpen)

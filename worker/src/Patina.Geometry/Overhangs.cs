@@ -170,7 +170,7 @@ internal sealed class Overhangs(DistanceField field)
                 if (away <= field.VoxelSizeMm || !IsBridged(middle, nearest, up, last.Plate, outwards, bridgeMm))
                     return MathF.Max(away, least);
                 // The walk starts this far in, so a ledge as narrow as this beside a bridge isn't seen.
-                least = InsideVoxels * field.VoxelSizeMm;
+                least = MathF.Min(InsideVoxels * field.VoxelSizeMm, widest);
             }
             return least;
         }
