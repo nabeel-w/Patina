@@ -4,6 +4,7 @@
     <OutputType>Exe</OutputType>
     <AssemblyName>patina-unprotected-worker</AssemblyName>
     <IsPackable>false</IsPackable>
+    <InvariantGlobalization>true</InvariantGlobalization> <!-- As in the real worker. Without it, a clean Linux needs libicu. -->
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Patina.Worker/Patina.Worker.csproj" />

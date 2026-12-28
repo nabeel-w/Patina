@@ -274,10 +274,21 @@ API keys are stored in the system keychain and never reach the geometry worker.
 | System | To download | Unpacked | Also needs |
 | --- | --- | --- | --- |
 | macOS ARM64 | 50 MB | 138 MB | macOS 15 or later |
-| Linux x64 | 46 MB | 120 MB | glibc 2.34 or later, and `libstdc++` |
-| Windows x64 | 49 MB | 120 MB | The Microsoft Visual C++ runtime, which a new computer may not have |
+| Linux x64 | 46 MB | 120 MB | glibc 2.34 or later, `libstdc++` and OpenSSL (`libssl`) |
+| Windows x64 | 49 MB | 120 MB | The Microsoft Visual C++ runtime, which a new computer may not have. The installer will add it ([#64](https://github.com/nabeel-w/Patina/issues/64)) |
 
-The macOS and Linux needs are what PicoGK's files ask for. The tests copy the folder elsewhere, and check that .NET and PicoGK are loaded from it. They run on GitHub's computers, which have many tools installed, so **no package has been tried on a truly clean computer yet**.
+The macOS and Linux needs are what PicoGK's files ask for, and .NET needs OpenSSL to compile a model on Linux. The tests copy the folder elsewhere, and check that .NET and PicoGK are loaded from it. They run on GitHub's computers, which have many tools installed.
+
+So when the package's contents change, `.github/workflows/clean-computer.yml` also unpacks the download where neither .NET nor our other tools are present, and builds the example bracket. It gives the same volume everywhere:
+
+| Tried on | Result |
+| --- | --- |
+| Ubuntu 22.04 and AlmaLinux 9, as bare containers with no network | Builds |
+| Debian 12 slim, in the same way | Builds once `libssl3` is installed, the only thing missing |
+| Windows Server Core 2022, as a container with no network | Builds with the Visual C++ runtime. Without it, PicoGK can't load |
+| A GitHub Mac, with Xcode, Homebrew and .NET moved away | Builds, in the sandbox |
+
+On Linux and Windows the real worker starts and refuses to build, because there is no sandbox yet, so the test worker does the build with the same files. **Not tried:** a new Mac or a home edition of Windows, as someone would unpack them. macOS may also block a downloaded copy until it is signed.
 
 ## Depending on PicoGK
 

@@ -1,0 +1,124 @@
+name: Clean computer
+
+# Tries the package where neither .NET nor our other tools are installed. Only when something that could break it
+# changes, because it takes a while.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/clean-computer.yml
+      - scripts/clean-computer.ts
+      - scripts/package.ts
+      - global.json
+      - worker/**/*.csproj
+      - worker/**/packages.lock.json
+      - sandbox/Cargo.lock
+
+permissions:
+  contents: read
+
+concurrency:
+  group: clean-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  package:
+    name: Package for ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, target: macos-arm64 }
+          - { os: windows-latest, target: windows-x64 }
+          - { os: ubuntu-latest, target: linux-x64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - run: bun run setup
+      - run: bun run build
+      - run: bun run package
+      - name: Put the download, a model and the test program together
+        run: |
+          mkdir clean
+          tar -xzf dist/patina-${{ matrix.target }}.tar.gz -C clean
+          mv clean/patina-${{ matrix.target }} clean/patina
+          cp examples/bracket/model/Bracket.cs clean/
+          bun build --compile scripts/clean-computer.ts --outfile clean/try
+          if [ "$RUNNER_OS" != macOS ]; then
+            cp worker/tests/Patina.UnprotectedWorker/bin/Release/net10.0/patina-unprotected-worker* clean/patina/worker/
+          fi
+          tar -cf clean.tar clean # Keeps the permissions, which an artifact doesn't.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: clean-${{ matrix.target }}
+          path: clean.tar
+          retention-days: 1
+
+  linux:
+    name: Try on ${{ matrix.image }}
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { image: "debian:12-slim", needs: "apt-get update && apt-get install -y --no-install-recommends libssl3" }
+          - { image: "ubuntu:22.04", needs: "true" }
+          - { image: "almalinux:9", needs: "true" }
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: clean-linux-x64
+      - run: tar -xf clean.tar
+      - name: Install only what the documents say Linux needs
+        run: |
+          docker run --name prepared ${{ matrix.image }} sh -c "${{ matrix.needs }}"
+          docker commit prepared ready
+      - run: docker run --rm --network none -v "$PWD/clean:/clean:ro" ready /clean/try /clean/patina /clean/Bracket.cs
+
+  windows:
+    name: Try on Windows Server Core with the Visual C++ runtime
+    needs: package
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: clean-windows-x64
+      - run: tar -xf clean.tar
+      # PicoGK can't load without this runtime. The Windows installer will add it (#64).
+      - shell: pwsh
+        run: |
+          # Docker is sometimes still starting when the job begins.
+          for ($i = 0; $i -lt 30; $i++) { Start-Service docker -ErrorAction SilentlyContinue; docker info *> $null; if ($?) { break }; Start-Sleep 5 }
+          Invoke-WebRequest https://aka.ms/vs/17/release/vc_redist.x64.exe -OutFile clean\vc_redist.x64.exe
+          docker run --rm --network none -v "${PWD}\clean:C:\clean" mcr.microsoft.com/windows/servercore:ltsc2022 cmd /c "C:\clean\vc_redist.x64.exe /install /quiet /norestart & C:\clean\try.exe C:\clean\patina C:\clean\Bracket.cs"
+
+  macos:
+    name: Try on macOS without developer tools
+    needs: package
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: clean-macos-arm64
+      - run: tar -xf clean.tar
+      - name: Move the developer tools out of reach
+        run: |
+          sudo mkdir /private/hidden
+          for path in /Applications/Xcode*.app /Library/Developer /opt/homebrew /usr/local/share/dotnet ~/.dotnet ~/.nuget; do
+            if [ -e "$path" ]; then sudo mv "$path" "/private/hidden/$(uuidgen)" && echo "Moved $path"; fi
+          done
+      - run: env -i HOME="$HOME" TMPDIR="$TMPDIR" PATH=/usr/bin:/bin:/usr/sbin:/sbin clean/try clean/patina clean/Bracket.cs

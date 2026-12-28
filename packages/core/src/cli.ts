@@ -3,11 +3,14 @@ import { BUILD_USAGE, build, parseBuild, UsageError } from "./build.ts";
 import { CONNECT_USAGE, isConnectCommand, runConnectCommand } from "./connect.ts";
 import { versions } from "./index.ts";
 import { MCP_USAGE, serveMcp } from "./mcp.ts";
+import { REVIEW_USAGE, runReview } from "./review.ts";
 import { isVersionCommand, runVersionCommand, VERSION_USAGE } from "./version-commands.ts";
 
 const USAGE = `${BUILD_USAGE}
 
 ${VERSION_USAGE}
+
+${REVIEW_USAGE}
 
 ${CONNECT_USAGE}
 
@@ -23,6 +26,7 @@ export async function run([command, ...rest]: string[]): Promise<number> {
     if (command === "build") return await build(parseBuild(rest));
     if (isVersionCommand(command)) return await runVersionCommand(command, rest);
     if (isConnectCommand(command)) return await runConnectCommand(command, rest);
+    if (command === "review") return await runReview(rest);
     if (command === "mcp") return await serveMcp(rest);
     if (command === "--version" && !rest.length) {
       console.log(`patina ${versions.patina} (protocol ${versions.protocol})`);

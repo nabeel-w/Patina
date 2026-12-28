@@ -8,7 +8,21 @@ Start it with `patina mcp`, in a project folder or with `--project <folder>`. It
 bun /path/to/patina/packages/core/src/cli.ts mcp --project /path/to/project
 ```
 
-`build` runs the model, so like `patina build` it works only on macOS for now. The automated tests use the MCP SDK's own client and a stand-in for the geometry worker. On 27 December 2026 it was also checked by hand on an Apple Silicon Mac, with Claude Code 2.1.345 and the real worker ([results](https://github.com/nabeel-w/Patina/pull/115#issuecomment-8132526201)). The changes since then, the model guide, the clearer advice after a failed build, and `check`, `estimate` and `render`, have not been checked with Claude Code. `packages/core/src/mcp.e2e.ts` tests `estimate` and `render` with the real worker on every system, and `build`, `render` and `check` of the example bracket on macOS.
+For example, with OpenAI's Codex:
+
+```sh
+codex mcp add patina -- bun /path/to/patina/packages/core/src/cli.ts mcp --project /path/to/project
+codex mcp remove patina
+```
+
+Codex adds it for all your projects, so add it again when you move to another. It doesn't get the design instructions that `patina connect claude` adds.
+
+`build` runs the model, so like `patina build` it works only on macOS for now. The automated tests use the MCP SDK's own client and a stand-in for the geometry worker. `packages/core/src/mcp.e2e.ts` tests `estimate` and `render` with the real worker on every system, and `build`, `render` and `check` of the example bracket on macOS.
+
+It was also tried by hand on an Apple Silicon Mac with the real worker, on 27 and 28 December 2026:
+
+- **Claude Code 2.1.345** designed several parts, from the request to a passed check. Between them, the sessions used every tool except `compare`, which was called only through Codex.
+- **Codex 0.180.0-alpha.5.1** listed and called all nine tools, including a compile error, a failed check and images. The calls were made through Codex's own MCP client, without signing in, so **no OpenAI model has designed a part with Patina yet**. Progress and cancelling weren't tried with Codex.
 
 ## Tools
 
@@ -31,7 +45,7 @@ A successful reply ends with a suggested next step, and a refusal says what went
 ## Rules the tools enforce
 
 - They write only inside the project folder: `model/`, `params.json`, `.patina/proposals/`, `.patina/last-build.stl` and `.patina/last-build.json`. They refuse to read or write those, or `requirements.yaml`, through a link. Like `patina build`, a build also reads `patina.yaml` from the project or a folder above it, for its limits.
-- Requirements change only when the user approves a proposal. There is no command for that yet.
+- Requirements change only when the user approves a proposal, with [`patina review`](../../docs/agent.md#approving-requirements).
 - One build runs at a time.
 - Text from the model is cleaned of control characters before it is returned.
 

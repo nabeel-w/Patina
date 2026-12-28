@@ -114,6 +114,18 @@ describe("the requirements store", () => {
     expect((await store.history())[0]?.changes).toEqual([]);
   });
 
+  test("the requirements don't change when the decision can't be recorded", async () => {
+    const proposal = await proposeOne();
+    await mkdir(join(folder, historyFile)); // So that nothing can be added to it.
+
+    const approving = store.approve(proposal.id, { approvedBy: "user", shownTextHash: proposal.textHash });
+
+    await expect(approving).rejects.toThrow();
+    expect(await readFile(join(folder, approvedFile), "utf8")).toBe(approved);
+    expect((await readdir(folder)).filter((name) => name.endsWith(".tmp"))).toEqual([]);
+    expect(await store.proposals()).toEqual([proposal]);
+  });
+
   test("a proposal whose id doesn't match its file name is refused", async () => {
     const proposal = await proposeOne();
     const path = join(folder, proposalsFolder, `${proposal.id}.json`);
