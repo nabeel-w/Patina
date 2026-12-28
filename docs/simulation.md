@@ -149,7 +149,7 @@ The [example bracket](architecture.md#a-patina-model) has a volume of about 39,6
 | 0.5 mm | about 317,000 | 3.2 |
 | 0.25 mm | about 2.5 million | 6.4 |
 
-Halving the voxel size gives eight times as many elements. Under our own rule of [at least four voxels across a wall](verification.md#limits-to-be-honest-about), the coarse run could not give a trusted lattice stress for this part. It would only guide the search. Solver time and memory will be measured in [#49](https://github.com/nabeel-w/Patina/issues/49).
+Halving the voxel size gives eight times as many elements. Under our own rule of [at least four voxels across a wall](verification.md#limits-to-be-honest-about), the coarse run could not give a trusted lattice stress for this part. It would only guide the search. See [speed and memory](#speed-and-memory).
 
 ## Validation cases
 
@@ -234,15 +234,7 @@ Solvers sit behind one small interface inside the geometry worker, so one can be
 - **The forces have to balance,** to a hundred-millionth of the load, or to a hundred-thousandth in long, thin parts where rounding allows no better. If they don't, it stops with an error, which is not a judgement on the design.
 - **Memory is estimated first,** and a run that needs more than is allowed doesn't start.
 
-Measured on Windows with 16 threads, on an L-shaped bracket of 60 × 30 × 60 mm:
-
-| Voxel size | Elements | Memory | Time |
-| --- | --- | --- | --- |
-| 1 mm | 20,520 | 3 MB | 0.6 s |
-| 0.5 mm | 164,160 | 23 MB | 3 s |
-| 0.25 mm | 1,313,280 | 179 MB | 54 s |
-
-These are single runs, and the memory is the estimate for the solver alone. [#49](https://github.com/nabeel-w/Patina/issues/49) measures all three systems. Slender parts held at small holes take longer: the benchmark's camera arm, 60 mm long, didn't finish at 0.25 mm voxels within the usual time limit.
+How long it takes is under [speed and memory](#speed-and-memory).
 
 ### The heat solver
 
@@ -261,7 +253,30 @@ How it compares with the formulas:
 | A thick pipe, heated inside and cooled by a fluid outside, 0.125 to 1 mm voxels | At most 0.7% |
 | A cooling fin, at 4 voxels through its thickness | Less than 0.5% |
 
-On the bracket above, on Windows with 16 threads, it took 0.1 s at 1 mm, 0.5 s at 0.5 mm and 3.5 s at 0.25 mm, with 101 MB of memory for the last. These are single runs.
+### Speed and memory
+
+Measured for [#49](https://github.com/nabeel-w/Patina/issues/49), on three parts: an L-shaped bracket, the benchmark's camera arm without its fillets, and a lattice. These are the solver's own times for one load. Building the part, and solving it again with voxels twice the size, come on top.
+
+| Stress | Voxels | Elements | Steps | macOS, 3 threads | Windows, 4 threads | Linux, 4 threads | Windows PC, 16 threads |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Bracket, 60 × 30 × 60 mm | 0.5 mm | 164,160 | 1,184 | 9.6 s | 6.9 s | 6.4 s | 2.8 s |
+| | 0.25 mm | 1,313,280 | 2,363 | 148 s | 117 s | 115 s | 50 s |
+| Camera arm, 70 × 30 × 30 mm | 0.5 mm | 130,336 | 1,190 | 11 s | 5.8 s | 5.5 s | 2.4 s |
+| | 0.25 mm | 1,041,888 | 2,399 | 124 s | 86 s | 89 s | 37 s |
+| Lattice, 30 mm cube | 0.5 mm | 144,648 | 1,327 | 26 s | 6.6 s | 6.9 s | 2.7 s |
+| | 0.25 mm | 1,019,808 | 2,757 | 144 s | 119 s | 109 s | 48 s |
+
+The first three are GitHub's computers, which are slower than most people's and shared with others, so their times vary. The last has an AMD Ryzen 7 5700X. At 1 mm voxels, every part took at most 1.7 s.
+
+- **Halving the voxels takes 11 to 18 times as long.** There are eight times as many elements, and twice as many steps. The lattice on macOS is the exception, because its run at 0.5 mm was unusually slow.
+- **0.25 mm is too slow, or nearly so, for the usual time limit** of 120 s on the smaller computers, and leaves little room on the faster one. A part with several loads needs that time for each.
+- **Memory is not the problem.** At 0.25 mm the parts needed 143 to 200 MB for stress. In every run it was at most 20 MB more than the estimate.
+- **More threads soon stop helping.** With 3 or 4 threads the bracket at 0.5 mm was 2.1 to 2.4 times as fast as with one, and with 16 threads 4.2 to 4.5 times.
+- **Heat is 9 to 16 times as fast.** At 0.25 mm it took 6 to 11 s on GitHub's computers and 3 to 4 s on the PC, with 82 to 121 MB.
+
+**Decided: no GPU for now** ([decision 34](decisions.md)). A GPU makes each step faster, but takes as many. Multigrid ([#206](https://github.com/nabeel-w/Patina/issues/206)) should need far fewer, and comes first. We haven't tried it yet.
+
+`worker/tools/Patina.SolverSpeed` measures this again, and the **Solver speed** workflow runs it on all three systems when someone starts it. Of up to three runs it shows the middle one.
 
 ## Material properties
 
