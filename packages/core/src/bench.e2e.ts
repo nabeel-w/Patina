@@ -1,0 +1,79 @@
+// One benchmark problem with the real worker and a stand-in model in place of a real one. Building needs the sandbox,
+// so the run itself is only on macOS. It needs "bun run build" first. See "test" in scripts/dev.ts.
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { existsSync, readFileSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Model, Reply } from "@patina/agent";
+import { loadProblems, RunStore } from "@patina/bench";
+import { type BenchDeps, runBenchCommand } from "./bench.ts";
+import { judgeWith } from "./bench-judge.ts";
+
+const root = join(import.meta.dir, "../../..");
+let folder: string;
+beforeAll(async () => {
+  folder = await mkdtemp(join(tmpdir(), "patina-bench-e2e-"));
+});
+afterAll(() => rm(folder, { recursive: true, force: true }));
+
+test("the command refuses, before anything starts, where Patina can't build", async () => {
+  if (process.platform === "darwin") return;
+  const out = join(folder, "refused");
+  const cli = join(import.meta.dir, "cli.ts");
+  // An address where nothing listens, so that a mistake here can't reach a model.
+  const args = ["bench", "--model", "m", "--url", "http://127.0.0.1:9/v1", "--out", out];
+  const running = Bun.spawn([process.execPath, cli, ...args], { stdout: "pipe", stderr: "pipe" });
+  const [errors, code] = await Promise.all([new Response(running.stderr).text(), running.exited]);
+  expect(code).toBe(1);
+  expect(errors).toContain("Nothing was started");
+  expect(existsSync(out)).toBe(false);
+}, 30_000);
+
+test.if(process.platform === "darwin")(
+  "a try with the example bracket is built, judged by Patina and built again with finer voxels",
+  async () => {
+    const code = readFileSync(join(root, "examples/bracket/model/Bracket.cs"), "utf8");
+    const reply = (text: string, name?: string, input: Record<string, unknown> = {}): Reply => ({
+      text,
+      toolCalls: name ? [{ id: name, name, input }] : [],
+      usage: { inputTokens: 1, outputTokens: 1 },
+    });
+    const replies = [
+      reply("Writing.", "write_model", { file: "Bracket.cs", code }),
+      reply("Checking.", "check", { voxelSizeMm: 0.5 }),
+    ];
+    const model: Model = { name: "stand-in", generate: async () => replies.shift() ?? reply("Done, it all passes.") };
+    const out = join(folder, "run");
+    let shown = "";
+    const deps: BenchDeps = {
+      write: (text) => {
+        shown += text;
+      },
+      problems: () => loadProblems(join(root, "bench", "problems")),
+      runs: folder,
+      prepare: async () => ({ System: "test" }),
+      model: async () => model,
+      findAgents: () => [],
+      findClaude: () => null,
+      hasKey: () => false,
+      judge: judgeWith(),
+    };
+    expect(await runBenchCommand(["--model", "stand-in", "--problem", "01", "--out", out], deps)).toBe(0);
+    const [tried] = await (await RunStore.open(out)).tries();
+    const { judged } = tried ?? {};
+    expect(tried).toMatchObject({ ended: { kind: "finished" }, checks: 1 });
+    if (judged?.kind !== "built") throw new Error(`It wasn't built: ${JSON.stringify(judged)}`);
+    const outcomes = Object.fromEntries(judged.checks.map((it) => [it.requirement.check, it.outcome]));
+    // Patina has no check for a safety factor, so the problem can't be solved, whatever the model said.
+    expect(outcomes).toMatchObject({
+      safety_factor: "not_checked",
+      single_body: "pass",
+    });
+    expect(judged.passed).toBe(false);
+    expect(judged.passedChecked).toBe(Object.values(outcomes).every((it) => it === "pass" || it === "not_checked"));
+    expect(judged.confirmation !== undefined).toBe(judged.passedChecked);
+    expect(shown).toMatch(/\| Solved +\| 0 of 1 /);
+  },
+  900_000,
+);

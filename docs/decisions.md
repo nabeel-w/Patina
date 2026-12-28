@@ -30,6 +30,7 @@
 | 24 | OpenTUI stays at 0.8.0 for now | It is the last version under MIT alone. Later ones include FFmpeg, under LGPL-2.1, for video that Patina doesn't use. Chosen by the maintainer (#38) |
 | 25 | The through hole check asks for at least a number of holes within a range of diameters that the user gives | Patina doesn't assume a tolerance, because we couldn't confirm the values in the current ISO 2768. "At least" is enough to notice a lost hole. Positions aren't checked. See [through holes](verification.md#through-holes) (#145) |
 | 26 | Flat strips up to 0.5 mm wide, and bridges up to 2 mm, are allowed unless `requirements.yaml` says otherwise. An agent can only propose other widths, and wider is shown as looser. The part is built along z | Chosen by the maintainer. The default widths are advice for metal, and are used for every material because we have no source for plastic. The model can be turned instead of the build direction. See [overhangs](verification.md#overhangs) (#135) |
+| 27 | The benchmark runs only what a provider allows without a person there: local models, API keys with a cost limit, and Codex | Chosen by the maintainer (#40). A Claude plan waits for Anthropic's answer. See [the benchmark](../bench/README.md#which-agents-it-runs) |
 
 ## Proposed
 
@@ -56,6 +57,7 @@ These are not final. Each is confirmed or changed when its work begins.
 | Final name. `patina` and `patina-cli` are taken on npm, and several projects share the name | Keep as the working name | Before the first public release |
 | Can we use ChatGPT plan sign-in? OpenAI's pages disagree on who has access | Build it now and ask OpenAI. Fall back to Codex over ACP or MCP | First public release |
 | Does opening Claude Code inside Patina meet Anthropic's terms? The docs don't cover this exact case | Build it now and ask Anthropic. Fall back to the user adding our MCP server themselves | First public release |
+| May a Claude plan be used for the benchmark? Anthropic's page says limits assume "ordinary, individual usage" | Ask Anthropic. Until then, Claude is measured with an API key only | Before we publish solve rates |
 | Is the CPU solver fast enough? | Measure first | Milestone 2 |
 | Which lattice prints without supports at any cell size? An ordinary gyroid has level strips about 0.3 of a cell wide | We will probably need a modified lattice. Nothing is designed yet | Not decided |
 | Light theme? | Dark only at launch | After release |

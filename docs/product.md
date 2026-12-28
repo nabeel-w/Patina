@@ -70,7 +70,7 @@ Ordered by how much we expect each to help:
 
 ## How we will know it works
 
-These are measured with the benchmark from the first milestone onward:
+These are measured with [the benchmark](../bench/README.md) from the first milestone onward. It is built, but no real model has been measured yet:
 
 - **Solve rate:** share of benchmark problems that end with every requirement passing
 - **False pass rate:** share of reported passes that an independent, finer analysis overturns. This is the number we care about most.

@@ -31,6 +31,6 @@ Ten bracket problems for the benchmark ([#41](https://github.com/nabeel-w/Patina
 - **No known workable designs yet.** #41 asks for one per problem, as a Patina model. That needs the building blocks from #21, so the hand checks stand in for now.
 - **Not reviewed by an engineer.** The loads and materials were chosen to be realistic for home and light workshop use, but nobody other than the author has reviewed them.
 - **One convention for directions:** z is up and is also the build direction, so the overhang limit is measured from the xy plane. x points away from the wall or frame. Regions are named here, but no model defines them yet (#20).
-- `patina bench` (#40) doesn't run these yet.
+- **No real model has tried them yet.** [`patina bench`](../README.md) runs them, but only on macOS.
 
-Each problem's `requirements.yaml` has no approval in `requirements-history.jsonl`, so Patina treats it as never approved (#31). A benchmark runner will have to approve it first, as `patina review` would, before a check over MCP or a passing version can use it.
+Each problem's `requirements.yaml` has no approval in `requirements-history.jsonl`, so Patina treats it as never approved (#31). `patina bench` approves it in the fresh copy it makes for each try. Agents can read `request.md` and `requirements.yaml`, so neither may say whether a problem can be solved. A test checks this.

@@ -276,7 +276,7 @@ function show(write: (text: string) => void) {
 
 /** The model to talk to. A cloud model's key comes from the keychain, and stays in this process. */
 export async function openModel(
-  options: ChatOptions,
+  options: Pick<ChatOptions, "model" | "provider" | "url">,
   secrets: Secrets,
   fetch: typeof globalThis.fetch = globalThis.fetch,
 ): Promise<OpenedModel> {
