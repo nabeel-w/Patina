@@ -98,7 +98,10 @@ public class SandboxTests
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
         var pipeName = $"patina-test-{Guid.NewGuid():N}";
-        using var pipe = new NamedPipeServerStream(pipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        // Only the attacks on Windows use it, and the name is too long for macOS.
+        using var pipe = OperatingSystem.IsWindows()
+            ? new NamedPipeServerStream(pipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous)
+            : null;
 
         using var shared = OperatingSystem.IsWindows() ? new SharedName(pipeName) : null;
 

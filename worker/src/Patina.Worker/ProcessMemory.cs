@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 
@@ -18,14 +19,53 @@ internal static partial class ProcessMemory
                 return Group(process.Id).Append(process.Id).Distinct().Sum(Footprint);
             if (OperatingSystem.IsLinux())
                 return LinuxGroup(process.Id).Append(process.Id).Distinct().Sum(LinuxUsed);
-            process.Refresh();
-            return process.PrivateMemorySize64;
+            return WindowsUsed(process);
         }
         catch (Exception error) when (error is InvalidOperationException or IOException or UnauthorizedAccessException)
         {
             return 0; // It has just ended.
         }
     }
+
+    /// <summary>
+    /// Its own memory, and memory that it could share with others, which counts apart. Without that, a model could fill the
+    /// computer with it.
+    /// </summary>
+    private static unsafe long WindowsUsed(Process process)
+    {
+        var counters = new Counters { Size = (uint)sizeof(Counters) };
+        if (K32GetProcessMemoryInfo(process.SafeHandle, ref counters, counters.Size))
+            return (long)(counters.Private + counters.Shared);
+        // Before version 22H2, Windows doesn't know the last two. What is in memory now includes the shared part.
+        counters.Size -= 2 * sizeof(ulong);
+        if (K32GetProcessMemoryInfo(process.SafeHandle, ref counters, counters.Size))
+            return (long)Math.Max(counters.Private, counters.InMemory);
+        var problem = new Win32Exception();
+        return process.HasExited ? 0 : throw problem;
+    }
+
+    // PROCESS_MEMORY_COUNTERS_EX2, from psapi.h.
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Counters
+    {
+        public uint Size;
+        public uint Faults;
+        public nuint PeakInMemory;
+        public nuint InMemory;
+        public nuint PeakPagedPool;
+        public nuint PagedPool;
+        public nuint PeakOtherPool;
+        public nuint OtherPool;
+        public nuint PageFile;
+        public nuint PeakPageFile;
+        public nuint Private;
+        public nuint PrivateInMemory;
+        public ulong Shared;
+    }
+
+    [LibraryImport("kernel32", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool K32GetProcessMemoryInfo(SafeHandle process, ref Counters counters, uint size);
 
     private const int BytesPerId = sizeof(int);
 

@@ -12,7 +12,7 @@ use std::ptr::{null, null_mut};
 
 use windows_sys::Win32::Foundation::{
     CloseHandle, ERROR_SUCCESS, GetLastError, HANDLE, HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE,
-    LocalFree, SetHandleInformation, WAIT_OBJECT_0,
+    LocalFree, SetHandleInformation, WAIT_ABANDONED, WAIT_OBJECT_0,
 };
 use windows_sys::Win32::Security::Authorization::{
     ConvertSidToStringSidW, EXPLICIT_ACCESS_W, GRANT_ACCESS, GetNamedSecurityInfoW,
@@ -36,21 +36,25 @@ use windows_sys::Win32::System::Com::CoTaskMemFree;
 use windows_sys::Win32::System::Console::{
     GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
 };
+use windows_sys::Win32::System::Diagnostics::Debug::{
+    SEM_FAILCRITICALERRORS, SEM_NOGPFAULTERRORBOX, SetErrorMode,
+};
 use windows_sys::Win32::System::JobObjects::{
-    CreateJobObjectW, JOB_OBJECT_LIMIT_ACTIVE_PROCESS, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-    JOBOBJECT_BASIC_UI_RESTRICTIONS, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-    JobObjectBasicUIRestrictions, JobObjectExtendedLimitInformation, SetInformationJobObject,
+    CreateJobObjectW, JOB_OBJECT_LIMIT_ACTIVE_PROCESS, JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION,
+    JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_BASIC_UI_RESTRICTIONS,
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectBasicUIRestrictions,
+    JobObjectExtendedLimitInformation, SetInformationJobObject,
 };
 use windows_sys::Win32::System::SystemServices::SE_GROUP_ENABLED;
 use windows_sys::Win32::System::Threading::{
-    CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, CreateProcessW, DETACHED_PROCESS,
+    CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, CreateMutexW, CreateProcessW, DETACHED_PROCESS,
     DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT, GetExitCodeProcess, INFINITE,
     InitializeProcThreadAttributeList, OpenProcessToken,
     PROC_THREAD_ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY,
     PROC_THREAD_ATTRIBUTE_CHILD_PROCESS_POLICY, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
     PROC_THREAD_ATTRIBUTE_JOB_LIST, PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES,
-    PROCESS_INFORMATION, ResumeThread, STARTF_USESTDHANDLES, STARTUPINFOEXW, TerminateProcess,
-    UpdateProcThreadAttribute, WaitForSingleObject,
+    PROCESS_INFORMATION, ReleaseMutex, ResumeThread, STARTF_USESTDHANDLES, STARTUPINFOEXW,
+    TerminateProcess, UpdateProcThreadAttribute, WaitForSingleObject,
 };
 
 use crate::Request;
@@ -68,6 +72,8 @@ const WRITE: u32 = FILE_GENERIC_READ | FILE_GENERIC_WRITE | DELETE;
 
 /// The exit code of the program, or why it was not started.
 pub fn run(request: &Request) -> Result<u32, String> {
+    // SAFETY: only changes what happens after a crash. The program starts with the same setting.
+    unsafe { SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX) };
     let container = Container::new()?;
     let program_files = capability(PROGRAM_FILES)?;
 
@@ -92,12 +98,51 @@ fn open_program_files(folder: &Path, sid: PSID) -> Result<(), String> {
     if allows(folder, sid)? {
         return Ok(());
     }
-    // .NET looks whether the folder above exists. This shows that, but not what is in it. It goes first, so that a run
-    // that is stopped here does both the next time.
+    // Two first builds at once would get in each other's way here.
+    let _turn = Turn::wait()?;
+    if allows(folder, sid)? {
+        return Ok(());
+    }
+    // .NET looks whether the folder above exists. This shows that, but not what is in it.
     if let Some(parent) = folder.parent() {
         change(parent, sid, Some(FILE_READ_ATTRIBUTES | SYNCHRONIZE), false)?;
     }
+    // Last, because Windows changes everything in the folder first and then the folder itself. So a run that is stopped here
+    // leaves it without the entry, and the next one does it again.
     change(folder, sid, Some(READ), true)
+}
+
+/// Lets one launcher at a time change permissions, because each reads a list, adds to it and writes it back. Windows ends the
+/// turn of one that is stopped. A launcher that has the turn can take it again.
+struct Turn(HANDLE);
+
+impl Turn {
+    fn wait() -> Result<Self, String> {
+        // SAFETY: the name ends with a zero, and the handle is used only if there is one.
+        unsafe {
+            let lock = CreateMutexW(null(), 0, wide("Local\\patina-permissions").as_ptr());
+            if lock.is_null() {
+                return Err(failed("wait for another build"));
+            }
+            match WaitForSingleObject(lock, 60_000) {
+                WAIT_OBJECT_0 | WAIT_ABANDONED => Ok(Self(lock)),
+                _ => {
+                    CloseHandle(lock);
+                    Err("Another build is still changing the permissions of Patina's folder. Try again in a minute.".into())
+                }
+            }
+        }
+    }
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        // SAFETY: this program has the turn, and doesn't use the handle again.
+        unsafe {
+            ReleaseMutex(self.0);
+            CloseHandle(self.0);
+        }
+    }
 }
 
 fn random() -> u64 {
@@ -281,7 +326,17 @@ fn allows(folder: &Path, sid: PSID) -> Result<bool, String> {
 
 /// Gives these rights, with `inherit` also to everything in the folder. None takes them away.
 fn change(path: &Path, sid: PSID, rights: Option<u32>, inherit: bool) -> Result<(), String> {
+    let _turn = Turn::wait()?;
     let (old, owner) = access_list(path)?;
+    if old.is_null() {
+        // Then everyone may do everything. A list with only our entry would shut everyone else out.
+        // SAFETY: Windows allocated it for us, and nothing uses it after this.
+        unsafe { LocalFree(owner) };
+        return Err(format!(
+            "{} has no list of who may use it. Set its permissions in Explorer, under Properties, Security, then try again.",
+            path.display()
+        ));
+    }
     let entry = EXPLICIT_ACCESS_W {
         grfAccessPermissions: rights.unwrap_or(0),
         grfAccessMode: if rights.is_some() {
@@ -483,14 +538,16 @@ fn environment(writable: &[PathBuf]) -> Vec<u16> {
 }
 
 /// Stops the program when this one ends, for any reason, and keeps it from starting others, the clipboard and the screen.
+/// A crash ends it at once. Otherwise Windows Server waits for its crash reporter, which can't start here.
 fn job() -> Result<HANDLE, String> {
     // SAFETY: each structure is plain numbers, and outlives the call that reads it. The job stays open until this
     // program ends.
     unsafe {
         let job = CreateJobObjectW(null(), null());
         let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
-        limits.BasicLimitInformation.LimitFlags =
-            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_ACTIVE_PROCESS;
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+            | JOB_OBJECT_LIMIT_ACTIVE_PROCESS
+            | JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION;
         limits.BasicLimitInformation.ActiveProcessLimit = 1;
         let screen = JOBOBJECT_BASIC_UI_RESTRICTIONS {
             UIRestrictionsClass: 0xFF,

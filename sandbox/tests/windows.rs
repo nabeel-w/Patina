@@ -6,9 +6,12 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
+use std::time::Duration;
 
 use windows_sys::Win32::Foundation::{HANDLE_FLAG_INHERIT, SetHandleInformation};
+use windows_sys::Win32::Security::Authorization::{SE_FILE_OBJECT, SetNamedSecurityInfoW};
+use windows_sys::Win32::Security::DACL_SECURITY_INFORMATION;
 
 const LAUNCHER: &str = env!("CARGO_BIN_EXE_patina-sandbox");
 const REFUSED: Option<i32> = Some(90);
@@ -18,8 +21,8 @@ struct Folder(PathBuf);
 
 impl Folder {
     fn new(name: &str) -> Self {
-        let path =
-            std::env::temp_dir().join(format!("patina-sandbox-{}-{name}", std::process::id()));
+        let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+        let _ = fs::remove_dir_all(&path); // From a test that was stopped.
         for folder in ["out", "other"] {
             fs::create_dir_all(path.join(folder)).unwrap();
         }
@@ -117,6 +120,62 @@ fn its_permissions_end_with_it() {
     assert!(folder.run(&["exit", "0"]).status.success());
 
     assert_eq!(["allowed", "out"].map(|it| folder.users(it)), before);
+}
+
+/// Patina's own program folders keep theirs. The first run can be stopped while Windows still changes their files.
+#[test]
+fn a_first_run_that_was_stopped_is_finished_by_the_next() {
+    let folder = Folder::new("stopped");
+    fs::create_dir_all(folder.at("app/files")).unwrap();
+    for number in 0..1000 {
+        fs::write(folder.at(&format!("app/files/{number:03}")), "library").unwrap();
+    }
+    let run = |file: &str| {
+        let mut command = Command::new(LAUNCHER);
+        command
+            .current_dir(folder.0.join("out"))
+            .args(["--read", &folder.at("look.exe")])
+            .args(["--read", &folder.at("app/files")])
+            .args(["--write", &folder.at("out"), "--", &folder.at("look.exe")])
+            .args(["read", &folder.at(&format!("app/files/{file}"))]);
+        command
+    };
+
+    let mut first = run("000").stdout(Stdio::null()).spawn().unwrap();
+    std::thread::sleep(Duration::from_millis(50)); // On one computer, 1000 files took 120 ms.
+    first.kill().unwrap();
+    first.wait().unwrap();
+
+    for file in ["000", "500", "999"] {
+        let output = run(file).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&output.stdout), "library");
+    }
+}
+
+#[test]
+fn never_shuts_others_out_of_a_file_without_a_list() {
+    let folder = Folder::new("list");
+    let allowed = folder.at("allowed");
+    let name: Vec<u16> = allowed.encode_utf16().chain([0]).collect();
+    // SAFETY: the name ends with a zero. Without a list, everyone may do everything with the file.
+    let result = unsafe {
+        SetNamedSecurityInfoW(
+            name.as_ptr(),
+            SE_FILE_OBJECT,
+            DACL_SECURITY_INFORMATION,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null(),
+            std::ptr::null(),
+        )
+    };
+    assert_eq!(result, 0);
+
+    let refused = folder.run(&["exit", "0"]);
+
+    assert_eq!(refused.status.code(), REFUSED);
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("has no list"));
+    assert_eq!(fs::read_to_string(allowed).unwrap(), "allowed");
 }
 
 #[test]

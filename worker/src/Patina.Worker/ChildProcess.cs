@@ -29,6 +29,9 @@ internal sealed partial class ChildProcess(ISandbox sandbox, double memoryMb)
     /// Less often on Linux, where each check has to look at every process.</summary>
     private static readonly TimeSpan MemoryCheck = TimeSpan.FromMilliseconds(OperatingSystem.IsLinux() ? 100 : 25);
 
+    // STATUS_DLL_INIT_FAILED, from ntstatus.h: Windows stopped the program before any of its own code ran.
+    private const int CouldNotStart = unchecked((int)0xC0000142);
+
     // The runtime we are using is in <root>/shared/Microsoft.NETCore.App/<version>.
     private static readonly string DotnetRoot =
         Path.GetFullPath(Path.Combine(Path.GetDirectoryName(typeof(object).Assembly.Location)!, "../../.."));
@@ -101,6 +104,8 @@ internal sealed partial class ChildProcess(ISandbox sandbox, double memoryMb)
             printed = printed[StartMarker.Line.Length..];
         else if (process.ExitCode == Sandbox.Refused)
             throw Sandbox.Unavailable(errors.ToString().Replace("Refusing to run without a sandbox. ", "").Trim());
+        else if (launched is not null && process.ExitCode == CouldNotStart)
+            throw Sandbox.Unavailable("Windows couldn't start the program in the sandbox. That happens inside a Windows container. Run Patina on Windows itself.");
         if (cancel.IsCancellationRequested)
             throw new StoppedException(printed + errors, cancel);
         return new ChildResult(process.ExitCode, printed, errors.ToString(), outOfMemory);

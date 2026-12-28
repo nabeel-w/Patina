@@ -362,7 +362,7 @@ const real: BenchDeps = {
   runs: RUNS,
   async prepare() {
     if (!hasSandbox())
-      throw new PatinaError({ message: `${NO_SANDBOX} So the benchmark can't run here, and nothing was started.` });
+      throw new PatinaError({ message: `${NO_SANDBOX} Nothing was started.` });
     const worker = await GeometryWorker.start();
     const { picogkVersion, workerVersion, dotnetVersion } = worker.versions;
     await worker.close();
