@@ -196,7 +196,8 @@ Patina starts an agent you have installed, over the [Agent Client Protocol](http
 - **Patina's tools are passed when the session starts,** as its MCP server. Patina offers the agent no file system or terminal of its own.
 - **Each agent handles its own login.** Patina never signs in for it. If the agent asks for a sign-in, Patina names the agent's own command for it and stops.
 - **You answer every permission request.** Patina shows what the agent wants to do and its choices, and anything but one of them refuses. If the agent gives no details, Patina says so. The agent's own settings decide when it asks: in the trials below, Codex used Patina's tools without asking.
-- **Codex can change your project without asking.** With its default settings on macOS, it ran a shell command that wrote to the project folder, and Patina had no question to show ([#188](https://github.com/nabeel-w/Patina/issues/188)). Set Codex to read-only first if you don't want that.
+- **Codex runs in its read-only mode.** With its usual settings it can write to the project folder without asking, so Patina sets this mode before the first message, whatever your Codex settings say. If your version of the adapter doesn't offer it, no conversation starts ([#188](https://github.com/nabeel-w/Patina/issues/188)). In this mode Codex can still read files, and it asks before it uses the Patina tools that change something.
+- **"Always allow" lasts.** An agent can save that answer in its own settings. Codex did, and ran the same command without asking in later conversations, also in read-only mode. "Allow once" is the safe choice.
 - **The agent's own shell and file tools run outside Patina's sandbox,** under that agent's permissions, as with Claude Code. Patina says so before the conversation starts.
 
 Tried by hand on Windows 11 x64 in December 2026, on a copy of the example bracket:
@@ -219,7 +220,7 @@ Tried on macOS on Apple Silicon in December 2026, on copies of the example brack
 | Account | ChatGPT plan, default settings | GitHub account | None, with a pretend model | None |
 | Proposes requirements from a plain request | ✓ Works | ✓ Works | – Not tried | – Not tried |
 | Designs, builds and checks the part after approval | ✓ Works, in about 85 seconds | ✓ Works, in about 4 minutes | – Not tried | – Not tried |
-| Its own shell command | ✕ Ran without asking | ✓ Asked, and didn't run when refused | ✓ Asked, as it was set to | – Not tried |
+| Its own shell command | ✕ Ran without asking, before Patina set the read-only mode | ✓ Asked, and didn't run when refused | ✓ Asked, as it was set to | – Not tried |
 | Ctrl-C during an answer | ✓ Stops the turn | ✓ Stops the turn | ✓ Stops the turn | – Not tried |
 | Ctrl-C while a question is open | – It asked nothing | ✓ Stops the turn | ✓ Stops the turn | – Not tried |
 | Not signed in | ✓ Patina names the command | ✓ Patina names the command | Needs no sign-in to start | ✓ Patina names the command |
@@ -231,6 +232,8 @@ Tried on macOS on Apple Silicon in December 2026, on copies of the example brack
 - **OpenCode 2** reaches Patina's tools through its own `execute` tool. It connected to all ten, but no model has used them that way yet.
 - **Copilot** also uses a GitHub CLI login if there is one, without `/login`. If your plan or organisation doesn't allow Copilot CLI, Patina shows only "not authorized to use this Copilot feature".
 - **The sign-in commands** that Patina names exist in each program. Nobody signed in with them during the trial.
+
+**The read-only mode** was tried afterwards with the same version of Codex and a pretend model on the same computer, with and without the change. Without it, a shell command created a file in the project. With it, Codex's own sandbox stopped the command, and Codex asked when the model wanted to go further. Patina's `write_model` was asked about, and ran when allowed. Then, on a ChatGPT plan, Codex designed a second bracket in this mode in about 90 seconds. Its own shell command was stopped, it asked only before `write_model`, and the part passed the same checks as the first, at 0.0625 mm voxels. In both designs, Codex's summary named a larger voxel size than Patina had used, so go by Patina's own results.
 
 Not tested yet: a design with OpenCode or Gemini CLI on macOS.
 

@@ -63,6 +63,9 @@ export function beforeYouStart(agent: FoundAgent, project: string): string {
     "- Patina runs the models the agent writes in a sandbox, with no network and no access to your files.",
     `- ${agent.name}'s own tools, such as its shell and file editing, are NOT in that sandbox. They follow`,
     `  ${agent.name}'s own permissions. When it asks Patina, you choose, so read what it wants to run first.`,
+    ...(agent.askFirstMode
+      ? [`- Patina sets ${agent.name} to its "${agent.askFirstMode}" mode, so that it asks before it changes a file.`]
+      : []),
     `- ${agent.name} handles your login and your plan's usage. Patina never sees either.`,
     "",
     "Describe the part you need. Ctrl-C stops the agent's current turn, and Ctrl-D or /exit ends the conversation.",

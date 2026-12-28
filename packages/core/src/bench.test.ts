@@ -351,6 +351,13 @@ describe("agents", () => {
     expect(answerFor({ title: "patina: build", kind: "execute", options })).toBeUndefined();
     expect(answerFor({ title: "patina: build", options: options.slice(0, 1) })).toBeUndefined();
     expect(isPatinaTool("patina: build\nwhoami")).toBe(false);
+    // Codex calls every step "execute", and names the tool apart from the title.
+    const codex = (server: string, name: string, title = "patina: build") =>
+      answerFor({ title, kind: "execute", tool: { server, name }, options });
+    expect(codex("patina", "write_model")).toBe("once");
+    expect(codex("patina", "approve")).toBeUndefined();
+    expect(codex("other", "write_model")).toBeUndefined();
+    expect(codex("patina", "build; whoami")).toBeUndefined();
   });
 
   test("Patina's own agent works through the tools, with the run's budget", async () => {
