@@ -43,10 +43,12 @@ const COLOURS = { part: "#c98a5b", background: "#12100e", marker: "#ef5b5b", cut
 export function Viewer({
   load,
   focus,
+  clearFocus,
   version,
 }: {
   load: () => Promise<LoadedPart | { problem: string }>;
   focus?: Place;
+  clearFocus?: () => void;
   /** Changes when the part does, so that it is fetched again. */
   version: string;
 }) {
@@ -104,7 +106,7 @@ export function Viewer({
     if (!it || !part) return;
     if (!focus) {
       it.marker.visible = false;
-      it.draw();
+      look(it, "isometric", centreOf(part.box), radiusOf(part.box));
       return;
     }
     const radius = Math.max(focus.radiusMm, radiusOf(part.box) / 40);
@@ -148,6 +150,19 @@ export function Viewer({
           <p className="text-sm text-ash">Reading the part…</p>
         ) : (
           <>
+            {focus ? (
+              <p role="status" className="flex flex-wrap items-center gap-2 text-sm text-bone">
+                <span>
+                  Showing {focus.label}, marked with a red ring, about {focus.radiusMm.toFixed(1)} mm across from its
+                  middle.
+                </span>
+                {clearFocus ? (
+                  <Button variant="ghost" onClick={clearFocus}>
+                    Show the whole part
+                  </Button>
+                ) : null}
+              </p>
+            ) : null}
             <p className="text-xs text-ash">
               {describe(part)}. Drag to turn it, scroll to zoom, and right-drag to move it. It shows the shape only, not
               whether it passes.

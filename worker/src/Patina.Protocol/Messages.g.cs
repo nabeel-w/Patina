@@ -9,7 +9,7 @@ namespace Patina.Protocol;
 
 public static class ProtocolVersion
 {
-    public const int Current = 9;
+    public const int Current = 10;
 }
 
 public static class Methods
@@ -210,6 +210,29 @@ public enum Outcome
     NotChecked,
 }
 
+/// <summary>A position in mm.</summary>
+public sealed record Point
+{
+    [JsonPropertyName("x")]
+    public required double X { get; init; }
+
+    [JsonPropertyName("y")]
+    public required double Y { get; init; }
+
+    [JsonPropertyName("z")]
+    public required double Z { get; init; }
+}
+
+/// <summary>A place on the part that a result is about, for an interface to show. Nothing decides a result by it.</summary>
+public sealed record ResultPlace
+{
+    [JsonPropertyName("atMm")]
+    public required Point AtMm { get; init; }
+
+    [JsonPropertyName("radiusMm")]
+    public required double RadiusMm { get; init; }
+}
+
 /// <summary>What the worker found for one requirement. It applies only to the part from this build.</summary>
 public sealed record RequirementResult
 {
@@ -237,6 +260,10 @@ public sealed record RequirementResult
     [JsonPropertyName("finerVoxelSizeMm")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? FinerVoxelSizeMm { get; init; }
+
+    [JsonPropertyName("places")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ResultPlace>? Places { get; init; }
 }
 
 /// <summary>Compiles a model, builds it, measures the result and checks it against any requirements.</summary>
@@ -260,19 +287,6 @@ public sealed record BuildParams
     [JsonPropertyName("requirements")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Requirements? Requirements { get; init; }
-}
-
-/// <summary>A position in mm.</summary>
-public sealed record Point
-{
-    [JsonPropertyName("x")]
-    public required double X { get; init; }
-
-    [JsonPropertyName("y")]
-    public required double Y { get; init; }
-
-    [JsonPropertyName("z")]
-    public required double Z { get; init; }
 }
 
 /// <summary>The box around a part, in mm.</summary>

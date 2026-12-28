@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 
 import { RequirementsPanel } from "@/components/requirements-panel.tsx";
 import { type ReviewApi, ReviewPanel } from "@/components/review-panel.tsx";
 import { VersionsPanel } from "@/components/versions-panel.tsx";
-import { type LoadedPart, Viewer } from "@/components/viewer.tsx";
+import { type LoadedPart, type Place, Viewer } from "@/components/viewer.tsx";
 import { type CoreState, Session } from "@/lib/session.ts";
 import { coreStatus, inWindow, openProject, restartCore, tauriBridge } from "@/lib/tauri.ts";
 import { decodeChunks } from "@/lib/view.ts";
@@ -114,6 +114,7 @@ export function Workbench() {
     };
   }, [session]);
 
+  const [focus, setFocus] = useState<Place>();
   const loadPart = useMemo(() => session && (() => fetchPart(session)), [session]);
 
   const review: ReviewApi | undefined = useMemo(
@@ -166,7 +167,7 @@ export function Workbench() {
       {view ? (
         <main className="grid min-h-0 flex-1 grid-cols-1 gap-3 p-3 lg:grid-cols-[1fr_2fr_1fr]">
           <div className="flex min-h-0 flex-col gap-3 lg:order-2">
-            <Viewer load={loadPart} version={partKey(view)} />
+            <Viewer load={loadPart} version={partKey(view)} focus={focus} clearFocus={() => setFocus(undefined)} />
           </div>
           <div className="flex min-h-0 flex-col gap-3 lg:order-1">
             <RequirementsPanel
@@ -174,6 +175,10 @@ export function Workbench() {
               view={view}
               readFile={() => session.request("requirements.read", {})}
               propose={(text, reason) => session.request("requirements.propose", { text, reason })}
+              show={(row, places) => {
+                const [worst] = places;
+                if (worst) setFocus({ ...worst, label: row.text });
+              }}
             />
           </div>
           <div className="flex min-h-0 flex-col gap-3 lg:order-3">

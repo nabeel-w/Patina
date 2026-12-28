@@ -3,7 +3,7 @@
 import { lstat, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { materialIds } from "@patina/mcp";
-import type { Outcome, RequirementResult } from "@patina/protocol";
+import type { Outcome, RequirementResult, ResultPlace } from "@patina/protocol";
 import { FINE_VOXEL_MM, RequirementsStore } from "@patina/requirements";
 import type { Mark, ProjectView, Row, VersionDetail } from "@patina/tui";
 import { printable } from "./build.ts";
@@ -32,6 +32,11 @@ const oneLine = (text: string) => printable(text).replace(/\s+/g, " ").trim();
 const when = (iso: string) => `${iso.slice(0, 16).replace("T", " ")} UTC`;
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
+const placeOf = ({ atMm, radiusMm }: ResultPlace) => ({
+  atMm: [atMm.x, atMm.y, atMm.z] as [number, number, number],
+  radiusMm,
+});
+
 /** `source` is where the requirement's limit came from, as requirements.yaml says. */
 function resultRow(result: RequirementResult, source?: string): Row {
   const { requirement, outcome, explanation, method, voxelSizeMm } = result;
@@ -44,6 +49,7 @@ function resultRow(result: RequirementResult, source?: string): Row {
     ...(method
       ? { facts: { method: oneLine(method), voxelSizeMm, ...(source ? { source: oneLine(source) } : {}) } }
       : {}),
+    ...(result.places?.length ? { places: result.places.slice(0, 5).map(placeOf) } : {}),
   };
 }
 

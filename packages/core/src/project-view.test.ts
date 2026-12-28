@@ -143,6 +143,20 @@ test("each result says how it was found and where its limit came from, as the fi
   expect(size?.facts).toEqual({ method: "Measured", voxelSizeMm: 0.25 });
 });
 
+test("a result says where on the part its problem is, when the check knows", async () => {
+  await approve(FILE);
+  await new ProjectVersions(folder).check({ voxelSizeMm: 0.25 }, async (params) => {
+    const built = await build("fail")(params);
+    const checks = built.result.checks.map((it) =>
+      it.requirement.check === "mass" ? it : { ...it, places: [{ atMm: { x: 1, y: 2, z: 3 }, radiusMm: 0.5 }] },
+    );
+    return { ...built, result: { ...built.result, checks } };
+  });
+  const [mass, size] = (await readProject(folder)).requirements;
+  expect(mass?.places).toBeUndefined();
+  expect(size?.places).toEqual([{ atMm: [1, 2, 3], radiusMm: 0.5 }]);
+});
+
 test("a result with no method has no facts, because nothing was checked", async () => {
   await approve(FILE);
   await new ProjectVersions(folder).check({ voxelSizeMm: 0.25 }, async (params) => {

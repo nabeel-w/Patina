@@ -97,7 +97,8 @@ public static class SimulationChecks
         var factor = yield / peak.MPa.Fine;
         return Inconclusive(check, "",
             $"Under the load \"{on.Load}\", the simulation gives a safety factor of {Number(factor)}, with a stress of {Number(peak.MPa.Fine)} MPa at " +
-            $"{At(peak.MPa.PositionMm)}. At least {Number(min)} is asked for.{Why(on, peak)}", method, factor);
+            $"{At(peak.MPa.PositionMm)}. At least {Number(min)} is asked for.{Why(on, peak)}", method, factor) with
+        { Places = PlacesOf(on, peak) };
     }
 
     public static CheckResult MaxStress(SimulatedLoad on, PeakStress peak, double maxMPa)
@@ -108,7 +109,8 @@ public static class SimulationChecks
             return Inconclusive(check, "MPa", doubt, method);
         return Inconclusive(check, "MPa",
             $"Under the load \"{on.Load}\", the simulation gives a stress of {Number(peak.MPa.Fine)} MPa at {At(peak.MPa.PositionMm)}. " +
-            $"At most {Number(maxMPa)} MPa is asked for.{Why(on, peak)}", method, peak.MPa.Fine);
+            $"At most {Number(maxMPa)} MPa is asked for.{Why(on, peak)}", method, peak.MPa.Fine) with
+        { Places = PlacesOf(on, peak) };
     }
 
     /// <param name="movedMm">The largest movement of what the requirement asks about.</param>
@@ -120,7 +122,8 @@ public static class SimulationChecks
             return Inconclusive(check, "mm", doubt, method);
         return Inconclusive(check, "mm",
             $"Under the load \"{on.Load}\", the simulation gives a movement of {Number(movedMm.Fine)} mm at {At(movedMm.PositionMm)}. At most " +
-            $"{Number(maxMm)} mm is asked for.{Why(on, movedMm, "mm")}", method, movedMm.Fine);
+            $"{Number(maxMm)} mm is asked for.{Why(on, movedMm, "mm")}", method, movedMm.Fine) with
+        { Places = PlacesOf(on, movedMm.PositionMm) };
     }
 
     /// <param name="forceN">The total force of the load.</param>
@@ -138,8 +141,20 @@ public static class SimulationChecks
         var stiffness = forceN / movedMm.Fine;
         return Inconclusive(check, "N/mm",
             $"Under the load \"{on.Load}\", the simulation gives a stiffness of {Number(stiffness)} N/mm: {Number(forceN)} N moves the loaded region " +
-            $"by {Number(movedMm.Fine)} mm. At least {Number(minNPerMm)} N/mm is asked for.{Why(on, movedMm, "mm")}", method, stiffness);
+            $"by {Number(movedMm.Fine)} mm. At least {Number(minNPerMm)} N/mm is asked for.{Why(on, movedMm, "mm")}", method, stiffness) with
+        { Places = PlacesOf(on, movedMm.PositionMm) };
     }
+
+    // How far round a place of the simulation to show: the reach of a stress fit and the voxel it is in.
+    private const double PlaceVoxels = 3;
+
+    /// <summary>The highest stress first, then a sharp corner or a support edge beside it, if there is one.</summary>
+    private static IReadOnlyList<CheckPlace> PlacesOf(SimulatedLoad on, PeakStress peak) => CheckResult.Listed(
+        new[] { peak.MPa.PositionMm, peak.CornerMm, peak.SupportMm }.OfType<Vector3>().Distinct()
+            .Select(it => new CheckPlace(it, PlaceVoxels * on.VoxelSizeMm)), on.VoxelSizeMm);
+
+    private static IReadOnlyList<CheckPlace> PlacesOf(SimulatedLoad on, Vector3 at) =>
+        CheckResult.Listed([new CheckPlace(at, PlaceVoxels * on.VoxelSizeMm)], on.VoxelSizeMm);
 
     /// <summary>For a load without an answer, such as a part that isn't held.</summary>
     public static CheckResult NoAnswer(string check, string why) => Inconclusive(check, "", why, "Simulation on voxels");

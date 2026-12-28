@@ -19,6 +19,13 @@ export const ResultFacts = z.object({
 });
 export type ResultFacts = z.infer<typeof ResultFacts>;
 
+/** A place on the part that a result is about, in mm. Only for showing it. */
+export const ResultPlace = z.object({
+  atMm: z.tuple([z.number(), z.number(), z.number()]),
+  radiusMm: z.number().nonnegative(),
+});
+export type ResultPlace = z.infer<typeof ResultPlace>;
+
 export const Row = z.object({
   mark: Mark,
   label: z.string(),
@@ -28,6 +35,8 @@ export const Row = z.object({
   version: z.number().int().positive().optional(),
   /** Set on a requirement's row when it has a result. */
   facts: ResultFacts.optional(),
+  /** Where its problem or doubt is, the worst first, when the check knows. */
+  places: z.array(ResultPlace).max(5).optional(),
 });
 export type Row = z.infer<typeof Row>;
 

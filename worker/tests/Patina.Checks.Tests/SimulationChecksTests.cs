@@ -17,6 +17,18 @@ public sealed class SimulationChecksTests
     private static ThinPlace Wall(double mm, bool isParallel = true) =>
         new(mm, mm, mm, new Vector3(1, 2, 3), Vector3.Zero, Vector3.One, 100, isParallel);
 
+    [Fact]
+    public void A_simulation_names_its_highest_stress_and_any_sharp_corner_beside_it()
+    {
+        var plain = SimulationChecks.MaxStress(On(), Peak, 100);
+        Assert.Equal([new CheckPlace(new Vector3(5, 20, 5.5f), 1.5)], plain.Places);
+        var corner = SimulationChecks.SafetyFactor(On(), Peak with { CornerMm = new Vector3(6, 20, 5) }, Easy, 2);
+        Assert.Equal([new Vector3(5, 20, 5.5f), new Vector3(6, 20, 5)], corner.Places.Select(it => it.PositionMm));
+        var moved = SimulationChecks.Deflection(On(), Same(0.2, new Vector3(1, 2, 3)), 0.5);
+        Assert.Equal(new Vector3(1, 2, 3), Assert.Single(moved.Places).PositionMm);
+        Assert.Empty(SimulationChecks.NoAnswer("max_stress", "No.").Places);
+    }
+
     // The simulation has not been compared with known answers, so a number never decides anything, however good or bad it is.
     [Theory]
     [InlineData(1e-6)]

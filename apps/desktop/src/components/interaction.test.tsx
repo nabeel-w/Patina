@@ -154,3 +154,38 @@ test("an edit is proposed with its reason, and a refusal says what is wrong", as
   expect(container.querySelector("textarea")).toBeNull();
   expect(container.textContent).toContain("Your change waits in the review.");
 });
+
+test("a result with places offers to show where, and passes on the worst first", async () => {
+  const { RequirementsPanel } = await import("./requirements-panel.tsx");
+  const shown: [string, number[]][] = [];
+  const view = {
+    waiting: 0,
+    notes: [],
+    versions: [],
+    requirements: [
+      {
+        mark: "fail" as const,
+        label: "✕ Fail",
+        text: "min_wall: 0.5 mm, at least 1.5 mm",
+        places: [
+          { atMm: [1, 2, 3] as [number, number, number], radiusMm: 2 },
+          { atMm: [4, 5, 6] as [number, number, number], radiusMm: 1 },
+        ],
+      },
+      { mark: "pass" as const, label: "✓ Pass", text: "mass: 20 g, at most 30 g" },
+    ],
+  };
+  const container = await show(
+    <RequirementsPanel
+      view={view}
+      readFile={async () => ({ text: "", exists: false, approved: false })}
+      propose={async () => ({ ok: true })}
+      show={(row, places) => void shown.push([row.text, places.map((it) => it.atMm[0])])}
+    />,
+  );
+  const buttons = [...container.querySelectorAll("button")].filter((it) => it.textContent?.startsWith("Show where"));
+  expect(buttons).toHaveLength(1);
+  expect(buttons[0]?.textContent).toBe("Show where on the part (2 places)");
+  await click(container, "Show where on the part (2 places)");
+  expect(shown).toEqual([["min_wall: 0.5 mm, at least 1.5 mm", [1, 4]]]);
+});
