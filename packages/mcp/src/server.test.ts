@@ -231,6 +231,7 @@ describe("read_docs", () => {
       expect(text).toStartWith("How to write requirements.yaml.");
       for (const name of Object.keys(checks)) expect(text).toContain(`- ${name}: `);
       expect(text).toContain("alsi10mg-lpbf-as-built, ");
+      expect(text).toContain("not to this project");
     }
     for (const query of ["offset voxels", "Voxels.CalculateProperties", "fSignedDistance", "voxBoolAdd"])
       expect((await call("read_docs", { query })).text).not.toContain("How to write requirements.yaml");
