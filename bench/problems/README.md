@@ -32,7 +32,7 @@ Ten bracket problems for the benchmark ([#41](https://github.com/nabeel-w/Patina
 Each `design.cs` is a Patina model with the [building blocks](../../worker/src/Patina.Sdk), and marks every region that its problem names. They show that a problem can be solved. They aren't the best answers, and a model isn't compared with them.
 
 - **Checked by Patina:** mass, size, minimum wall, overhang, trapped powder and single body, whichever the problem asks for. `bun run test` builds all eight on macOS and checks them again.
-- **Checked only by hand:** safety factor and movement, in each `notes.md`. That uses beam theory and leaves out the higher stress at holes and inside corners. The lowest safety factor is 3.7, where 2 is asked for. For how the back plates bend around their screws, it assumes a strip about twice as wide as the distance to the arm.
+- **Checked by hand:** safety factor and movement, in each `notes.md`. Patina simulates them too, but [can't always decide](../../docs/verification.md#when-a-simulation-passes-or-fails). The hand check uses beam theory and leaves out the higher stress at holes and inside corners. The lowest safety factor is 3.7, where 2 is asked for. For how the back plates bend around their screws, it assumes a strip about twice as wide as the distance to the arm.
 - **Not printed, and not tested under load.**
 
 The benchmark never gives a design or the notes to an agent. An agent with file tools of its own [could still find them](../README.md#which-agents-it-runs).

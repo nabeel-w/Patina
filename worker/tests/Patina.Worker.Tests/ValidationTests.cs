@@ -68,7 +68,13 @@ public sealed class ValidationTests
         // Peterson's Stress Concentration Factors, chart 4.1.
         const double left = 1 - (hole / wide);
         var expected = force / ((wide - hole) * thick) * (2 + (0.284 * left) - (0.600 * left * left) + (1.32 * left * left * left));
-        await Check(Plate, new Load { Name = "pull", Region = "tip", ForceN = [force, 0, 0] }, "root", expected);
+        var pull = new Load { Name = "pull", Region = "tip", ForceN = [force, 0, 0] };
+        // Nothing here is sharp, and the two sizes agree, so limits on either side of the handbook's stress are decided.
+        Requirement Most(double times) => new() { Check = "max_stress", Max = [expected * times], Load = pull.Name };
+        Requirement Factor(double times) => new() { Check = "safety_factor", Min = [1120 / expected * times], Load = pull.Name };
+        var checks = await Check(Plate, pull, "root", expected, more: [Most(1.2), Most(0.8), Most(1), Factor(0.8), Factor(1.2), Factor(1)]);
+        Assert.Equal(
+            [Outcome.Pass, Outcome.Fail, Outcome.Inconclusive, Outcome.Pass, Outcome.Fail, Outcome.Inconclusive], checks.Skip(1).Select(it => it.Outcome));
     }
 
     [Fact]
@@ -81,7 +87,8 @@ public sealed class ValidationTests
         await Check(Pipe, new Load { Name = "burst", Region = "bore", PressureMpa = pressure }, "foot", expected, on: "middle");
     }
 
-    private static async Task Check(string model, Load load, string held, double expectedMPa, string? on = null, [CallerFilePath] string here = "")
+    private static async Task<IReadOnlyList<RequirementResult>> Check(
+        string model, Load load, string held, double expectedMPa, string? on = null, Requirement[]? more = null, [CallerFilePath] string here = "")
     {
         await using var worker = await WorkerProcess.Start();
         worker.Limits = worker.Limits with { TimeSeconds = 600 }; // This is about accuracy. CI's computers are slow, and run other tests at the same time.
@@ -90,9 +97,10 @@ public sealed class ValidationTests
             Material = "ti-6al-4v-lpbf-as-built",
             Loads = [load],
             Supports = [new Support { Region = held, Fixed = [Axis.X, Axis.Y, Axis.Z] }],
-            List = [new() { Check = "max_stress", Max = [1000], Load = load.Name, Region = on }],
+            List = [new() { Check = "max_stress", Max = [1000], Load = load.Name, Region = on }, .. more ?? []],
         };
-        var found = Assert.Single((await worker.Build(model, 0.5)).Checks);
+        var checks = (await worker.Build(model, 0.5)).Checks;
+        var found = checks[0];
         Assert.True(found.Values.Count == 1, found.Explanation);
         var off = (found.Values[0] / expectedMPa) - 1;
         Assert.True(Math.Abs(off) <= Limit, $"{found.Values[0]:0.00} MPa instead of {expectedMPa:0.00}. {found.Explanation}");
@@ -103,7 +111,9 @@ public sealed class ValidationTests
             .Trim('|').Split('|', StringSplitOptions.TrimEntries);
         Assert.Equal(double.Parse(row[2].TrimEnd('%').Replace('−', '-'), CultureInfo.InvariantCulture) / 100, off, MostDrift);
         // Either they agree or they don't, but they were compared. And nothing sharp is near.
-        Assert.Contains(row[3] == "Yes" ? "can't say yet whether that is enough" : "depends too much on the voxels", found.Explanation);
+        Assert.Equal(row[3] == "Yes" ? Outcome.Pass : Outcome.Inconclusive, found.Outcome);
+        Assert.Equal(row[3] != "Yes", found.Explanation.Contains("depends too much on the voxels"));
         Assert.DoesNotContain("can't be trusted", found.Explanation);
+        return checks;
     }
 }

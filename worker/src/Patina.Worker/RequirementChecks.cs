@@ -141,7 +141,7 @@ internal static class RequirementChecks
                 return Answer(it, limits.Heat
                     ? SimulatedHeat(it, part, simulation!, requirements)
                     : limits.Load
-                    ? Simulated(it, part, simulation!, requirements)
+                    ? Simulated(it, part, size, simulation!, requirements)
                     : Check(it, part, size, pieces, requirements.Material, Marked(it.Region)));
             }
             catch (PartException error)
@@ -219,7 +219,7 @@ internal static class RequirementChecks
         };
     }
 
-    private static CheckResult Simulated(Requirement it, IPrintablePart part, Simulation simulation, Requirements requirements)
+    private static CheckResult Simulated(Requirement it, IPrintablePart part, PartSize size, Simulation simulation, Requirements requirements)
     {
         if (requirements.Material is null || MaterialList.Starter.Find(requirements.Material) is not { } material)
             return SimulationChecks.NoAnswer(it.Check, "requirements.yaml names no material that Patina knows, so its stiffness isn't known. Add one, such as \"material: ti-6al-4v-lpbf-as-built\".");
@@ -233,12 +233,17 @@ internal static class RequirementChecks
                 return SimulationChecks.NoAnswer(it.Check, tooFine);
             var solved = simulation.Solve(requirements, it.Load!, new ElasticMaterial(modulus, ratio.Value));
             var on = new SimulatedLoad(it.Load!, Rounded(part.VoxelSizeMm), solved.Solver);
+            var sides = size.MaxMm - size.MinMm;
+            var highest = simulation.HighestStress(solved);
+            var whole = new WholePart(
+                highest?.VonMisesMPa ?? 0, highest?.AtMm ?? default, highest?.UnreadShare ?? 1, solved.Fine.Movement().Mm,
+                Math.Max(sides.X, Math.Max(sides.Y, sides.Z)), material.YieldStrengthMPa);
             if (it.Check is "safety_factor" or "max_stress")
             {
                 var peak = Peak(solved, it.Region is null ? simulation.Surface : simulation.Region(it.Region).Patches, simulation, requirements);
                 return it.Check == "safety_factor"
-                    ? SimulationChecks.SafetyFactor(on, peak, material, it.Min![0])
-                    : SimulationChecks.MaxStress(on, peak, it.Max![0]);
+                    ? SimulationChecks.SafetyFactor(on, peak, whole, material, it.Min![0])
+                    : SimulationChecks.MaxStress(on, peak, whole, it.Max![0]);
             }
             var region = (it.Check == "stiffness" ? requirements.Loads!.First(load => load.Name == it.Load).Region : it.Region) is { } name
                 ? simulation.Region(name)
@@ -246,8 +251,8 @@ internal static class RequirementChecks
             var moved = Movement(solved.Fine);
             var both = Compare();
             return it.Check == "deflection"
-                ? SimulationChecks.Deflection(on, both, it.Max![0])
-                : SimulationChecks.Stiffness(on, solved.ForceN, solved.PushesN, both, it.Min![0]);
+                ? SimulationChecks.Deflection(on, both, whole, it.Max![0])
+                : SimulationChecks.Stiffness(on, solved.ForceN, solved.PushesN, both, whole, it.Min![0]);
 
             TwoSizes Compare()
             {

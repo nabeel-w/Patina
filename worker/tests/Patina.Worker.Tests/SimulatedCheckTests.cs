@@ -54,7 +54,6 @@ public sealed class SimulatedCheckTests
         worker.Requirements = asked;
         var checks = (await worker.Build(Bar, voxelSizeMm, parameters)).Checks;
         Assert.Equal(asked.List.Select(it => it.Check), checks.Select(it => it.Requirement.Check));
-        Assert.DoesNotContain(checks, it => it.Outcome is Outcome.Pass or Outcome.Fail); // Until #46 and #47.
         return checks;
     }
 
@@ -77,9 +76,38 @@ public sealed class SimulatedCheckTests
         Assert.Equal(1120 / checks[5].Values[0], checks[4].Values[0], 1e-9);
         Assert.Contains("Under the load \"push\"", checks[4].Explanation);
         Assert.Contains("on voxels of 0.5 mm, compared with 1 mm (Patina voxel solver 2)", checks[4].Method);
-        // Movement hardly depends on the voxels. The stress is highest where the bar is held, where it never settles.
-        Assert.All(checks.Take(3), it => Assert.Contains("simulation is still being tested", it.Explanation));
+        // Movement hardly depends on the voxels, and the stress of the pull is the same nearly everywhere.
+        Assert.All(checks.Take(3), it => Assert.Equal(Outcome.Pass, it.Outcome));
+        // The other stresses are highest where the bar is held, where they never settle.
         Assert.All(checks.Skip(4), it => Assert.Contains("at the edge of what a support holds", it.Explanation));
+        Assert.All(checks.Skip(4), it => Assert.Equal(Outcome.Inconclusive, it.Outcome));
+    }
+
+    // Beam theory says 0.16 mm, so 1256 N/mm.
+    [Fact]
+    public async Task A_cantilever_passes_and_fails_as_beam_theory_says()
+    {
+        var moved = (200 * 216_000 / (3 * 110_000 * (10_000 / 12.0))) + (1.2 * 200 * 60 / (110_000 / 2.622 * 100));
+        var checks = await Check(Asked(
+            Need("deflection", max: moved * 1.17), Need("deflection", max: moved * 0.85), Need("deflection", max: moved),
+            Need("stiffness", min: 200 / moved * 0.85), Need("stiffness", min: 200 / moved * 1.17), Need("stiffness", min: 200 / moved)));
+        Assert.Equal(
+            [Outcome.Pass, Outcome.Fail, Outcome.Inconclusive, Outcome.Pass, Outcome.Fail, Outcome.Inconclusive], checks.Select(it => it.Outcome));
+    }
+
+    [Fact]
+    public async Task A_bar_that_would_bend_for_good_or_very_far_does_not_pass()
+    {
+        Requirements Pushed(double newtons, params Requirement[] list) =>
+            Asked(list) with { Loads = [new Load { Name = "push", Region = "tip", ForceN = [0, 0, -newtons] }] };
+        // Titanium yields at 1120 MPa. The held end reaches 6 × 60 × 4000 / 1000 = 1440 MPa, while the tip moves by 3 mm.
+        var bent = await Check(Pushed(4000, Need("deflection", max: 5), Need("deflection", max: 1)));
+        Assert.Equal([Outcome.Inconclusive, Outcome.Fail], bent.Select(it => it.Outcome));
+        Assert.Contains("the material may bend for good from 1120 MPa", bent[0].Explanation);
+        // The tip moves by 8 mm, of a bar of 60 mm.
+        var far = Assert.Single(await Check(Pushed(10_000, Need("deflection", max: 1))));
+        Assert.Equal(Outcome.Inconclusive, far.Outcome);
+        Assert.Contains("more than 10% of its longest side of 6", far.Explanation);
     }
 
     [Fact]

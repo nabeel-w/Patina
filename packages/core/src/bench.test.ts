@@ -189,7 +189,7 @@ describe("Patina's judgement", () => {
     expect(confirm([{ outcome: "pass" } as RequirementResult], [], 0.1).outcome).toBe("not_confirmed");
   });
 
-  test("a simulated check that can't pass yet doesn't hide what the others say", async () => {
+  test("a simulated check that couldn't decide doesn't hide what the others say", async () => {
     const simulated = standInBuild((check) => (check === "safety_factor" ? "inconclusive" : "pass"));
     expect(await judgeWith(simulated)(shelf, await project(), join(folder, "a"), signal())).toMatchObject({
       passed: false,

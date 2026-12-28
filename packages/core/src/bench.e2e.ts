@@ -72,7 +72,8 @@ test.if(process.platform === "darwin")(
     expect(tried).toMatchObject({ ended: { kind: "finished" }, checks: 1 });
     if (judged?.kind !== "built") throw new Error(`It wasn't built: ${JSON.stringify(judged)}`);
     const outcomes = Object.fromEntries(judged.checks.map((it) => [it.requirement.check, it.outcome]));
-    // A simulated check can't pass yet, so the problem can't be solved, whatever the model said.
+    // The highest stress is beside a held screw hole or a tight corner, where a simulation can't be trusted. So the problem isn't
+    // solved, whatever the model said.
     expect(outcomes).toMatchObject({
       safety_factor: "inconclusive",
       single_body: "pass",

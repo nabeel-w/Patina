@@ -144,7 +144,7 @@ describe("the report", () => {
     const text = report(aRun(), [attempt({ judged: overturned }), attempt({ problem: "02-b", judged: failed })]);
     expect(text).toMatch(/\| Solved +\| 0 of 1 /);
     expect(text).toMatch(
-      /\| Passed every check Patina has +\| 1 of 1 +\| Not solved: Patina can't decide safety_factor/,
+      /\| Passed every check Patina has +\| 1 of 1 +\| Not solved: Patina couldn't always decide safety_factor/,
     );
     expect(text).toMatch(/\| False passes +\| 1 of 1 /);
     expect(text).toMatch(/\| Problems that can't be solved +\| 1 of 1 not solved /);

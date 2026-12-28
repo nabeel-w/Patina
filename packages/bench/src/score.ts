@@ -5,7 +5,7 @@ import { countedTries, isCutShort, type Run, type Try } from "./record.ts";
 export type Scored = {
   /** Every requirement passed, by the rule that passes a saved version. */
   solved: boolean;
-  /** Every requirement that Patina can decide passed. Also true for a solved one. */
+  /** Every requirement that Patina could decide passed. Also true for a solved one. */
   passedChecked: boolean;
   /** A pass that a finer build overturned, or that a hand check says can't be. */
   falsePass: boolean;
@@ -81,11 +81,14 @@ export function countTries(run: Run, tries: Try[], problems: string[]): Counts {
   };
 }
 
-/** Whether Patina can't decide this requirement yet, whatever the part is like. A simulated one shows a number, but no more. */
+/**
+ * Whether Patina couldn't decide this requirement. A simulated one that is inconclusive counts too: that is often about what the
+ * simulation can't be trusted with, such as the edge of a held screw hole, and not a mistake in the design.
+ */
 export const isUnchecked = ({ outcome, requirement }: { outcome: string; requirement: { check: string } }): boolean =>
   outcome === "not_checked" || (outcome === "inconclusive" && isSimulated(requirement.check));
 
-/** The requirements that no try could have met, such as safety_factor. */
+/** The requirements that Patina couldn't decide in at least one try, such as safety_factor. */
 export function uncheckedIn(tries: Try[]): string[] {
   const names = tries.flatMap(({ judged }) => (judged?.kind === "built" ? judged.checks.filter(isUnchecked) : []));
   return [...new Set(names.map((it) => it.requirement.check))].sort();

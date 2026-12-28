@@ -169,8 +169,20 @@ public sealed record HottestTemperature(TwoSizes RiseK, double ReferenceCelsius,
 public sealed record PeakStress(TwoSizes MPa, double UnreadShare, Vector3? CornerMm = null, Vector3? SupportMm = null);
 
 /// <summary>
-/// The checks that need a simulation. Their results are always inconclusive for now, whatever the numbers say: which of
-/// them may pass isn't decided yet. docs/simulation.md shows how far off they can be.
+/// The whole part under a load, whatever the requirement asks about. The simulation assumes that the part springs back and hardly
+/// moves, so a result holds only if both are true everywhere.
+/// </summary>
+/// <param name="HighestMPa">The highest stress anywhere on the surface, sharp places included.</param>
+/// <param name="UnreadShare">The share of the surface where there were too few voxels to read a stress.</param>
+/// <param name="MovedMm">The largest movement anywhere.</param>
+/// <param name="LongestSideMm">Of the box around the part.</param>
+/// <param name="YieldMPa">Of the material, or null if it has none with a source.</param>
+public sealed record WholePart(double HighestMPa, Vector3 HighestAtMm, double UnreadShare, double MovedMm, double LongestSideMm, double? YieldMPa);
+
+/// <summary>
+/// The checks that need a simulation. A number passes or fails only where it can be trusted, and only with
+/// <see cref="Spare"/>: see decision 37. A temperature is always inconclusive for now. docs/simulation.md shows how far off they
+/// can be.
 /// </summary>
 public static class SimulationChecks
 {
@@ -189,6 +201,18 @@ public static class SimulationChecks
     /// <summary>An inside corner with a smaller radius than this many voxels counts as sharp. The solver uses the same number.</summary>
     public const double LeastRadiusVoxels = 3;
 
+    /// <summary>
+    /// A number passes only if one this many times worse would still meet the limit, and fails only if one this many times better
+    /// would still miss it. Chosen by the maintainer (#218). Trusted stresses were at most 6% off in docs/simulation.md.
+    /// </summary>
+    public const double Spare = 1.1;
+
+    /// <summary>
+    /// The largest movement that counts as small, as a share of the part's longest side. The exact theory of a bent strip (Bisshopp
+    /// and Drucker, Large deflection of cantilever beams, 1945) moves 1% less there than the simulation assumes.
+    /// </summary>
+    public const double MostMovement = 0.1;
+
     // PicoGK's surface lies a little inside the shape: a plate of 2 mm measures 1.92 mm at 0.5 mm voxels. A gap measures a little
     // wider for the same reason, so it gets no allowance.
     private const double WallErrorVoxels = 0.25;
@@ -196,14 +220,14 @@ public static class SimulationChecks
     /// <summary>The most of the surface that may be left unread. An edge or two can be too sharp, but more could hide the peak.</summary>
     public const double MostUnread = 0.01;
 
-    private const string NotTrusted =
+    private const string NotDecidedYet =
         " Patina can't say yet whether that is enough, because its simulation is still being tested. Don't rely on this number.";
 
     public static double WallsToFind(double voxelSizeMm) => (LeastVoxelsAcross - WallErrorVoxels) * voxelSizeMm;
 
     public static double GapsToFind(double voxelSizeMm) => LeastVoxelsApart * voxelSizeMm;
 
-    public static CheckResult SafetyFactor(SimulatedLoad on, PeakStress peak, Material material, double min)
+    public static CheckResult SafetyFactor(SimulatedLoad on, PeakStress peak, WholePart whole, Material material, double min)
     {
         const string check = "safety_factor";
         var method = $"Yield strength ÷ highest von Mises stress on the surface. {Method(on)}";
@@ -213,41 +237,41 @@ public static class SimulationChecks
         if (Doubt(on, peak) is { } doubt)
             return Inconclusive(check, "", doubt, method);
         var factor = yield / peak.MPa.Fine;
-        return Inconclusive(check, "",
+        return Decided(check, "", factor, min, isMost: false, whole, Reason(on, peak),
             $"Under the load \"{on.Load}\", the simulation gives a safety factor of {Number(factor)}, with a stress of {Number(peak.MPa.Fine)} MPa at " +
-            $"{At(peak.MPa.PositionMm)}. At least {Number(min)} is asked for.{Why(on, peak)}", method, factor) with
+            $"{At(peak.MPa.PositionMm)}. At least {Number(min)} is asked for.", method) with
         { Places = PlacesOf(on, peak) };
     }
 
-    public static CheckResult MaxStress(SimulatedLoad on, PeakStress peak, double maxMPa)
+    public static CheckResult MaxStress(SimulatedLoad on, PeakStress peak, WholePart whole, double maxMPa)
     {
         const string check = "max_stress";
         var method = $"Highest von Mises stress on the surface. {Method(on)}";
         if (Doubt(on, peak) is { } doubt)
             return Inconclusive(check, "MPa", doubt, method);
-        return Inconclusive(check, "MPa",
+        return Decided(check, "MPa", peak.MPa.Fine, maxMPa, isMost: true, whole, Reason(on, peak),
             $"Under the load \"{on.Load}\", the simulation gives a stress of {Number(peak.MPa.Fine)} MPa at {At(peak.MPa.PositionMm)}. " +
-            $"At most {Number(maxMPa)} MPa is asked for.{Why(on, peak)}", method, peak.MPa.Fine) with
+            $"At most {Number(maxMPa)} MPa is asked for.", method) with
         { Places = PlacesOf(on, peak) };
     }
 
     /// <param name="movedMm">The largest movement of what the requirement asks about.</param>
-    public static CheckResult Deflection(SimulatedLoad on, TwoSizes movedMm, double maxMm)
+    public static CheckResult Deflection(SimulatedLoad on, TwoSizes movedMm, WholePart whole, double maxMm)
     {
         const string check = "deflection";
         var method = $"Largest movement, in any direction. {Method(on)}";
         if (Doubt(movedMm) is { } doubt)
             return Inconclusive(check, "mm", doubt, method);
-        return Inconclusive(check, "mm",
+        return Decided(check, "mm", movedMm.Fine, maxMm, isMost: true, whole, Reason(on, movedMm, "mm"),
             $"Under the load \"{on.Load}\", the simulation gives a movement of {Number(movedMm.Fine)} mm at {At(movedMm.PositionMm)}. At most " +
-            $"{Number(maxMm)} mm is asked for.{Why(on, movedMm, "mm")}", method, movedMm.Fine) with
+            $"{Number(maxMm)} mm is asked for.", method) with
         { Places = PlacesOf(on, movedMm.PositionMm) };
     }
 
     /// <param name="forceN">The total force of the load.</param>
     /// <param name="pushesN">The sizes of all its forces, added up. Much more than the total if they push against each other.</param>
     /// <param name="movedMm">The largest movement of the loaded region.</param>
-    public static CheckResult Stiffness(SimulatedLoad on, double forceN, double pushesN, TwoSizes movedMm, double minNPerMm)
+    public static CheckResult Stiffness(SimulatedLoad on, double forceN, double pushesN, TwoSizes movedMm, WholePart whole, double minNPerMm)
     {
         const string check = "stiffness";
         var method = $"Total force ÷ largest movement of the loaded region. {Method(on)}";
@@ -257,11 +281,58 @@ public static class SimulationChecks
             return Inconclusive(check, "N/mm",
                 $"The load \"{on.Load}\" pushes in several directions, so one stiffness says little about it. Ask for a largest deflection instead.", method);
         var stiffness = forceN / movedMm.Fine;
-        return Inconclusive(check, "N/mm",
+        return Decided(check, "N/mm", stiffness, minNPerMm, isMost: false, whole, Reason(on, movedMm, "mm"),
             $"Under the load \"{on.Load}\", the simulation gives a stiffness of {Number(stiffness)} N/mm: {Number(forceN)} N moves the loaded region " +
-            $"by {Number(movedMm.Fine)} mm. At least {Number(minNPerMm)} N/mm is asked for.{Why(on, movedMm, "mm")}", method, stiffness) with
+            $"by {Number(movedMm.Fine)} mm. At least {Number(minNPerMm)} N/mm is asked for.", method) with
         { Places = PlacesOf(on, movedMm.PositionMm) };
     }
+
+    /// <summary>The only place where a simulated number becomes a pass or a fail.</summary>
+    /// <param name="isMost">True if the limit is the most allowed, false if it is the least.</param>
+    /// <param name="doubt">Why the number can't be trusted, or null.</param>
+    /// <param name="found">What was found and what is asked for, in words.</param>
+    private static CheckResult Decided(
+        string check, string unit, double value, double limit, bool isMost, WholePart whole, string? doubt, string found, string method)
+    {
+        var (outcome, why) = Decide();
+        return new(check, outcome, [value], unit, $"{found} {why}", method);
+
+        (Outcome, string) Decide()
+        {
+            if (doubt is not null)
+                return (Outcome.Inconclusive, $"{doubt} Don't rely on this number.");
+            if (!double.IsFinite(whole.MovedMm) || !(whole.LongestSideMm > 0))
+                return (Outcome.Inconclusive, "How far the whole part moves isn't known. Build the part again.");
+            if (whole.MovedMm > whole.LongestSideMm * MostMovement)
+                return (Outcome.Inconclusive,
+                    $"The part moves by {Number(whole.MovedMm)} mm, more than {Number(MostMovement * 100)}% of its longest side of {Number(whole.LongestSideMm)} mm. The simulation " +
+                    "assumes small movements, so this number can't be trusted. Make the part stiffer.");
+            // Written so that a number that isn't one never passes or fails.
+            var passes = isMost ? value * Spare <= limit : value >= limit * Spare;
+            var fails = isMost ? value >= limit * Spare : value * Spare <= limit;
+            if (fails)
+                return (Outcome.Fail, $"It misses that by more than the {Number((Spare - 1) * 100)}% that Patina allows for the simulation being off.");
+            if (!passes)
+                return (Outcome.Inconclusive,
+                    $"That is too close to call: the simulation can be off, so Patina wants {Number((Spare - 1) * 100)}% to spare. Change the part so that it clearly meets the limit.");
+            return BendsForGood() is { } bends ? (Outcome.Inconclusive, bends) : (Outcome.Pass, Passed);
+        }
+
+        string? BendsForGood()
+        {
+            if (whole.YieldMPa is not { } yield)
+                return "It can't pass, because the material has no yield strength with a source. Without one, Patina can't tell whether the part springs back, which the simulation assumes. Add one to a material file.";
+            if (!(whole.UnreadShare <= MostUnread))
+                return $"It can't pass, because the stress can't be read on {Number(whole.UnreadShare * 100)}% of the whole surface, so Patina can't tell whether the part springs back. It needs smaller voxels, or a thicker part.";
+            return whole.HighestMPa * Spare <= yield
+                ? null
+                : $"It can't pass, because the stress reaches {Number(whole.HighestMPa)} MPa at {At(whole.HighestAtMm)}, and the material may bend for good from {Number(yield)} MPa. " +
+                    $"The simulation assumes that the part springs back, so Patina wants {Number((Spare - 1) * 100)}% to spare. Make the part stronger there, or add a fillet if the corner is sharp.";
+        }
+    }
+
+    private const string Passed =
+        "It meets that with over 10% to spare, which Patina asks for because the simulation can be off. Printed material varies more than that, and buckling, repeated loads and impact aren't included.";
 
     // How far round a place of the simulation to show: the reach of a stress fit and the voxel it is in.
     private const double PlaceVoxels = 3;
@@ -299,7 +370,7 @@ public static class SimulationChecks
             ? $"The temperature can't be read on {Number(hottest.UnreadShare * 100)}% of the surface, because the part is too thin there for {Number(on.VoxelSizeMm)} mm voxels. It needs smaller voxels, or a thicker part."
             : double.IsFinite(hottest.Celsius + (hottest.RiseK.Coarse ?? 0) + hottest.RiseK.Difference) ? null : "The simulation gave no usable number. Build the part again.";
 
-    private static string Why(SimulatedHeat on, HottestTemperature hottest) => Reason(on, hottest) is { } reason ? $" {reason}{NotYet}" : NotTrusted;
+    private static string Why(SimulatedHeat on, HottestTemperature hottest) => Reason(on, hottest) is { } reason ? $" {reason}{NotYet}" : NotDecidedYet;
 
     private static string? Reason(SimulatedHeat on, HottestTemperature hottest) =>
         hottest.RiseK.Coarse is not { } coarse
@@ -345,10 +416,6 @@ public static class SimulationChecks
         usable = none is null;
         return none ?? Reason(on, movedMm, "mm");
     }
-
-    private static string Why(SimulatedLoad on, PeakStress peak) => Reason(on, peak) is { } reason ? $" {reason}{NotYet}" : NotTrusted;
-
-    private static string Why(SimulatedLoad on, TwoSizes found, string unit) => Reason(on, found, unit) is { } reason ? $" {reason}{NotYet}" : NotTrusted;
 
     // What to do is said for the corner first: with smaller voxels alone, its stress would only grow.
     private static string? Reason(SimulatedLoad on, PeakStress peak) =>

@@ -303,6 +303,10 @@ describe("read_docs", () => {
       /- min_gap: .*region \(optional\)\. With a region, only the gaps directly in front of its surface count\./,
     );
     expect(text).toMatch(/- max_stress: .* load, region \(optional\)\./);
+    const [decided = "", never = ""] = text.split("Patina simulates this one too");
+    expect(decided).toContain("- safety_factor:");
+    expect(never).toContain("- max_temperature:");
+    expect(never).not.toContain("- safety_factor:");
   });
 
   test("the example requirements are accepted as they are", async () => {
@@ -1342,11 +1346,11 @@ describe("check", () => {
     expect((await call("check", { voxelSizeMm: 0.125 })).text).not.toContain("with voxelSizeMm 0.03, which");
   });
 
-  test("a simulated check never sends an agent back to a model that is finished", async () => {
+  test("a check that can never pass yet doesn't send an agent back to a model that is finished", async () => {
     const outcomes: Checked["outcomes"] = ["pass", "inconclusive"];
-    core.checkResult = async () => ({ ...CHECKED, outcomes, unconfirmed: ["safety_factor"] });
+    core.checkResult = async () => ({ ...CHECKED, outcomes, unconfirmed: ["max_temperature"] });
     const { text } = await call("check");
-    expect(text).toContain("tell the user that Patina can't confirm safety_factor yet");
+    expect(text).toContain("tell the user that Patina can't confirm max_temperature yet");
     expect(text).toContain("Don't change the model or the voxel size only to settle this");
     expect(text).not.toContain("Smaller voxels");
     expect(text).not.toContain("saves nothing");
@@ -1354,11 +1358,26 @@ describe("check", () => {
     core.checkResult = async () => ({
       ...CHECKED,
       outcomes: [...outcomes, "inconclusive"],
-      unconfirmed: ["deflection"],
+      unconfirmed: ["max_temperature"],
     });
     const mixed = (await call("check")).text;
     expect(mixed).toContain("do what the explanation of each inconclusive result says");
-    expect(mixed).toContain("Patina can't confirm deflection yet");
+    expect(mixed).toContain("Patina can't confirm max_temperature yet");
+  });
+
+  test("a simulated check that couldn't decide says when to stop trying", async () => {
+    const unsure = (check: string) => ({ outcome: "inconclusive", requirement: { check } });
+    const withResults = async (...names: string[]) => {
+      const results = names.map(unsure) as unknown as Checked["results"];
+      core.checkResult = async () => ({ ...CHECKED, outcomes: names.map(() => "inconclusive"), results });
+      return (await call("check")).text;
+    };
+    const alone = await withResults("safety_factor");
+    expect(alone).toContain("use smaller voxels only if its explanation names a size");
+    expect(alone).toContain("stop there and tell the user");
+    expect(alone).not.toContain("Smaller voxels wouldn't settle");
+    expect(await withResults("safety_factor", "min_wall")).toContain("Smaller voxels wouldn't settle the others");
+    expect(await withResults("min_wall")).not.toContain("For a simulated one");
   });
 
   test("doesn't suggest smaller voxels when they can't settle the result, as for a sharp edge", async () => {

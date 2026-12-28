@@ -1,6 +1,6 @@
 # Simulation-driven design
 
-> **Status: being built, for milestone [M2](roadmap.md#m2-simulation). The [material list](#material-properties), the [stress solver](#the-stress-solver), the [heat solver](#the-heat-solver) and [loads and supports](#boundary-conditions) are built, and `patina check` [shows what the stress solver finds](#reading-stress-and-movement), and the [heat solver's highest temperature](#reading-the-temperature). It can't pass or fail anything with them yet.** The rest of this page is a plan. For what works today, see the [README](../README.md#what-works-today).
+> **Status: being built, for milestone [M2](roadmap.md#m2-simulation). The [material list](#material-properties), the [stress solver](#the-stress-solver), the [heat solver](#the-heat-solver) and [loads and supports](#boundary-conditions) are built, and `patina check` [shows what the stress solver finds](#reading-stress-and-movement), and the [heat solver's highest temperature](#reading-the-temperature). Stress and movement [can pass or fail](verification.md#when-a-simulation-passes-or-fails). Temperature can't yet.** The rest of this page is a plan. For what works today, see the [README](../README.md#what-works-today).
 
 Finite Element Analysis (FEA) divides a part into small elements and calculates how it responds to loads. This page plans how Patina will use FEA to improve a design, not only to approve or reject it.
 
@@ -62,7 +62,7 @@ The agent is best at changing the design's shape, such as adding a rib. Numerica
 
 Mass, wall thickness and printability come from [level 1 checks](verification.md#level-1-geometry-and-printability). Every refinement is judged on all requirements, so fixing stress by doubling the mass still fails.
 
-**The first four are built** ([#44](https://github.com/nabeel-w/Patina/issues/44)), and always **inconclusive** for now. `patina check` gives the number, the place and the load, and the [validation cases](#validation-cases) show how far off it can be. Which results may pass isn't decided yet.
+**The first four are built** ([#44](https://github.com/nabeel-w/Patina/issues/44)). `patina check` gives the number, the place and the load, and the [validation cases](#validation-cases) show how far off it can be. They pass or fail [only where the number can be trusted](verification.md#when-a-simulation-passes-or-fails), with 10% to spare.
 
 There is no number at all if:
 
@@ -121,7 +121,7 @@ How the 10% compares with the real error, on a plate with a hole and a thick pip
 
 Wherever the two agreed, the finer was at most 6% off, also with the pipe loaded in another way. These shapes lie on the voxels, and only the highest stress of each was compared. In the [validation cases](#validation-cases) they lie off the voxels and are compared place by place, as real parts are, so the two sizes differ by more there. That is within the 10% allowed for these two cases, so the limit stays at 10%. A test checks this.
 
-**Most real parts are inconclusive under these rules.** In all five benchmark designs that we tried at 0.5 mm voxels, in titanium, the highest stress is beside a tight inside corner or at the edge of a held screw hole, although their safety factors are 25 to 271.
+**The stress of most real parts is inconclusive under these rules.** In all five benchmark designs that we tried at 0.5 mm voxels, in titanium, the highest stress is beside a tight inside corner or at the edge of a held screw hole, although their safety factors are 25 to 271.
 
 ## How it connects to PicoGK
 
