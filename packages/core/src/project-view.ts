@@ -5,10 +5,20 @@ import { join } from "node:path";
 import { materialIds } from "@patina/mcp";
 import type { Outcome, RequirementResult } from "@patina/protocol";
 import { FINE_VOXEL_MM, RequirementsStore } from "@patina/requirements";
-import type { Mark, ProjectView, Row } from "@patina/tui";
+import type { Mark, ProjectView, Row, VersionDetail } from "@patina/tui";
 import { printable } from "./build.ts";
-import { answersAll, describeLimit, describeValues, LABELS, notCoveredBy, requirementsFrom } from "./requirements.ts";
-import { LAST_CHECK, ProjectVersions } from "./versions.ts";
+import {
+  answersAll,
+  describeLimit,
+  describeResults,
+  describeValues,
+  LABELS,
+  notCoveredBy,
+  requirementsFrom,
+  summarise,
+} from "./requirements.ts";
+import { describeComparison } from "./version-commands.ts";
+import { compareVersions, LAST_CHECK, ProjectVersions } from "./versions.ts";
 
 const MARKS: Record<Outcome, Mark> = { pass: "pass", fail: "fail", inconclusive: "doubt", not_checked: "none" };
 /** Older versions are in "patina versions". */
@@ -39,6 +49,7 @@ async function versionRows(folder: string): Promise<Row[]> {
       mark: passed ? "pass" : "none",
       label: passed ? "✓ Passed" : "– Not passed",
       text: [`v${it.number}`, when(it.results.createdAt), oneLine(it.results.note)].filter(Boolean).join("  "),
+      version: it.number,
     };
   });
   const older = all.length - rows.length;
@@ -119,6 +130,34 @@ async function read(folder: string): Promise<{ view: ProjectView; trouble: boole
     doubt(`? ${messageOf(error)}`);
   }
   return { view, trouble };
+}
+
+/**
+ * One version for the terminal app (#177): its results, with what was found under each, and what changed from the
+ * version before it, as "patina compare" says. It only reads. Nothing here can restore or approve anything.
+ */
+export async function versionDetail(folder: string, number: number): Promise<VersionDetail> {
+  const versions = new ProjectVersions(folder);
+  const it = await versions.read(number);
+  const { results } = it;
+  const lines = [
+    `Saved ${when(results.createdAt)}${results.note ? `: ${oneLine(results.note)}` : "."}`,
+    `${results.volumeMm3.toFixed(1)} mm³, built with ${results.voxelSizeMm} mm voxels.`,
+    results.verdict
+      ? `${results.verdict.passed ? "✓ Passed." : "– Not passed."} ${oneLine(results.verdict.reason)}`
+      : "– Not passed. Patina didn't decide whether it passed.",
+    "",
+    results.checks.length ? `Results: ${summarise(results.checks)}` : "There were no requirements to check.",
+    ...(results.checks.length ? [printable(describeResults(results.checks))] : []),
+    "",
+  ];
+  // The version before it is the newest one with a smaller number, which may not be number - 1.
+  const earlier = (await versions.list()).filter((other) => other.number < number).at(-1);
+  if (!earlier) lines.push("It is the first version, so there is nothing to compare it with.");
+  else if ("problem" in earlier)
+    lines.push(`Version ${earlier.number}, the one before it, can't be read: ${oneLine(earlier.problem)}`);
+  else lines.push(`What changed from version ${earlier.number}:`, describeComparison(compareVersions(earlier, it)));
+  return { title: `Version ${number}`, text: lines.join("\n") };
 }
 
 /** Changes whenever a file that the view depends on does. Watching for events works differently on each system. */

@@ -29,6 +29,7 @@ type Extra = Partial<
 > & {
   /** As "patina chat" opens it without --model, to pick one from the list. */
   noModel?: boolean;
+  version?: AppOptions["version"];
   view?: ProjectView;
   /** As "patina watch" opens it. */
   watchOnly?: boolean;
@@ -38,7 +39,7 @@ type Extra = Partial<
 };
 
 async function app(send: Send = async () => answered, extra: Extra = {}) {
-  const { width = 100, height = 30, saved = {}, view, watchOnly, review, colours, noModel, ...chat } = extra;
+  const { width = 100, height = 30, saved = {}, view, watchOnly, review, colours, noModel, version, ...chat } = extra;
   screen = await createTestRenderer({ width, height, exitOnCtrlC: false });
   const sent: string[] = [];
   const closed: number[] = [];
@@ -71,6 +72,7 @@ async function app(send: Send = async () => answered, extra: Extra = {}) {
       };
     },
     review: review ?? (async () => nothing),
+    ...(version ? { version } : {}),
     renderer: screen.renderer,
     ...(watchOnly
       ? {}
@@ -1156,5 +1158,66 @@ describe("colours", () => {
     expect(chooseColours({ TERM: "xterm-256color", WT_SESSION: "x" }, "win32")).toBe("full");
     expect(chooseColours({ TERM: "xterm" }, "win32")).toBe("16");
     expect(chooseColours({ NO_COLOR: "1", COLORTERM: "truecolor" }, "linux")).toBe("none");
+  });
+});
+
+describe("opening a version", () => {
+  const withVersions: ProjectView = {
+    ...empty,
+    versions: [
+      { mark: "pass", label: "✓ Passed", text: "v2  2026-12-28 07:00 UTC  Thicker", version: 2 },
+      { mark: "doubt", label: "? Not readable", text: "v1  results.json is damaged" },
+    ],
+  };
+  const reader = (asked: number[]) => async (number: number) => {
+    asked.push(number);
+    return { title: `Version ${number}`, text: "✓ Passed.\nWhat changed from version 1:\nVolume 1200.0 → 1300.0 mm³" };
+  };
+
+  const withVersion = (extra: Extra) => app(undefined, { ...extra, view: withVersions });
+
+  test("/versions lists the versions that can be opened, and Enter opens one", async () => {
+    const asked: number[] = [];
+    const { shows, keys, say } = await withVersion({ version: reader(asked) });
+    await say("/versions");
+    const list = await shows("Type to filter");
+    expect(list).toContain("✓ Passed       v2  2026-12-28 07:00 UTC  Thicker");
+    expect(list).not.toContain("results.json is damaged");
+    keys.pressEnter();
+    const frame = await shows("What changed from version 1:");
+    expect(frame).toContain(" Version 2 ");
+    expect(asked).toEqual([2]);
+    keys.pressEscape();
+    await Bun.sleep(100);
+    await screen.waitForFrame((it) => !it.includes("What changed from version 1:"));
+  });
+
+  test("says when a version can't be read", async () => {
+    const { shows, keys } = await withVersion({
+      version: async () => {
+        throw new Error("Version 2 is incomplete.");
+      },
+    });
+    keys.pressKey("y", { ctrl: true });
+    await shows("Type to filter");
+    keys.pressEnter();
+    await shows("Version 2 can't be read. Version 2 is incomplete.");
+  });
+
+  test("works without a conversation", async () => {
+    const asked: number[] = [];
+    const { shows, keys } = await withVersion({ version: reader(asked), watchOnly: true });
+    keys.pressKey("y", { ctrl: true });
+    await shows("Type to filter");
+    keys.pressEnter();
+    await shows("What changed from version 1:");
+    expect(asked).toEqual([2]);
+  });
+
+  test("isn't offered without a way to read versions", async () => {
+    const { keys } = await app(undefined, { view: withVersions });
+    keys.pressKey("k", { ctrl: true });
+    await screen.waitForFrame((it) => it.includes(" Commands "));
+    expect(screen.captureCharFrame()).not.toContain("/versions");
   });
 });

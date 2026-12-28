@@ -20,9 +20,10 @@ import { Banner } from "./banner.ts";
 import { Conversation, clean, toolName } from "./conversation.ts";
 import { Panels, WIDE } from "./panels.ts";
 import { type DrawPreview, PreviewScreen } from "./preview.ts";
-import type { ProjectView, Review } from "./project.ts";
+import type { ProjectView, Review, VersionDetail } from "./project.ts";
 import { ReviewScreen } from "./review.ts";
 import { type Colours, chooseColours, type Theme, themeFor } from "./theme.ts";
+import { VersionScreen } from "./version.ts";
 
 /** The part of the agent that the app uses. */
 export type AppAgent = {
@@ -78,6 +79,8 @@ export type AppOptions = {
   review(): Promise<Review>;
   /** Draws the last part built. Without it, the app shows no part. */
   preview?: DrawPreview;
+  /** One saved version's results, and what changed from the one before. Without it, versions can't be opened. */
+  version?: (number: number) => Promise<VersionDetail>;
   /** For tests. */
   renderer?: CliRenderer;
 };
@@ -160,6 +163,8 @@ class App {
   #busy: string | undefined;
   /** The part, over the conversation. */
   #preview: PreviewScreen | undefined;
+  /** A saved version, over everything else. */
+  #version: VersionScreen | undefined;
   #menu: { box: BoxRenderable; list: SelectRenderable; items: MenuItem[]; shown: MenuItem[] } | undefined;
   /** The slash commands that match what is typed, above the message box. */
   readonly #hints: TextRenderable;
@@ -269,6 +274,7 @@ class App {
     this.#panels.place(this.options.chat ? (wide ? "beside" : "below") : "alone");
     this.#fitBanner();
     this.#placePreview();
+    this.#version?.place(this.renderer.width, this.renderer.height);
     this.#review?.resized();
   };
 
@@ -310,16 +316,23 @@ class App {
   }
 
   get #actions(): Action[] {
-    if (!this.options.chat) return this.#watchActions;
+    if (!this.options.chat)
+      return this.#watchActions.filter(
+        (it) => (it.key !== "Ctrl+G" || this.options.preview) && (it.key !== "Ctrl+Y" || this.options.version),
+      );
     // Without a list of models, the model can't be changed here, and without a way to draw it, there is no part.
     return this.#chatActions.filter(
-      (it) => (it.slash !== "/model" || this.options.chat?.models) && (it.slash !== "/view" || this.options.preview),
+      (it) =>
+        (it.slash !== "/model" || this.options.chat?.models) &&
+        (it.slash !== "/view" || this.options.preview) &&
+        (it.slash !== "/versions" || this.options.version),
     );
   }
 
   readonly #watchActions: Action[] = [
     { name: "List every command", key: "Ctrl+K", run: () => this.#commands() },
     { name: "Show the part, or hide it", key: "Ctrl+G", run: () => this.#togglePreview() },
+    { name: "Open a saved version", key: "Ctrl+Y", run: () => this.#pickVersion() },
     { name: "Review the changes that wait for you", key: "Ctrl+R", run: () => this.#startReview() },
     { name: "Scroll up", key: "PageUp", run: () => this.#panels.scroll(-1) },
     { name: "Scroll down", key: "PageDown", run: () => this.#panels.scroll(1) },
@@ -335,6 +348,7 @@ class App {
     { name: "Scroll the requirements and versions down", key: "Alt+Down", run: () => this.#panels.scroll(0.5) },
     { name: "Choose the model", key: "Ctrl+O", slash: "/model", run: () => this.#pickModel() },
     { name: "Show the part, or draw it again", key: "Ctrl+G", slash: "/view", run: () => this.#showPreview() },
+    { name: "Open a saved version", key: "Ctrl+Y", slash: "/versions", run: () => this.#pickVersion() },
     { name: "Open a saved conversation", key: "Ctrl+L", slash: "/sessions", run: () => this.#pickSession() },
     { name: "Start a new conversation", key: "Ctrl+N", slash: "/new", run: () => this.#open(undefined) },
     { name: "Open or close every tool step", key: "Ctrl+T", run: () => this.#conversation.toggleAll() },
@@ -363,6 +377,13 @@ class App {
       else if (name === "pagedown") act(() => this.#review?.scroll(1));
       return;
     }
+    if (this.#version) {
+      // An open version has the keys, apart from Ctrl-C, which still stops the agent or leaves.
+      if (name === "escape" || name === "ctrl+y") return act(() => this.#closeVersion());
+      if (name === "pageup" || name === "up") return act(() => this.#version?.scroll(name === "up" ? -0.2 : -1));
+      if (name === "pagedown" || name === "down") return act(() => this.#version?.scroll(name === "down" ? 0.2 : 1));
+      if (name !== "ctrl+c") return key.preventDefault();
+    }
     if (name === "ctrl+c") return act(() => this.#interrupt());
     if (this.#menu) {
       // The open menu has the keys: typing filters it, the arrows move and Enter picks.
@@ -385,6 +406,7 @@ class App {
     if (name === "ctrl+k") return act(() => this.#commands());
     if (name === "ctrl+r") return act(() => this.#startReview());
     if (name === "ctrl+g") return act(() => this.#togglePreview());
+    if (name === "ctrl+y") return act(() => this.#pickVersion());
     if (this.#preview) {
       const preview = this.#preview;
       if (name === "escape") return act(() => this.#closePreview());
@@ -779,6 +801,42 @@ class App {
     this.#menu.box.destroyRecursively();
     this.#menu = undefined;
     this.#input.focus();
+  }
+
+  /** The saved versions, from the panel, to pick one to open. */
+  #pickVersion() {
+    if (!this.options.version) return;
+    const rows = this.#panels.versions;
+    if (!rows.length) return this.#drawStatus("No versions are saved yet.");
+    this.#openMenu(
+      " Versions ",
+      rows.map((row) => ({
+        name: `${clean(row.label).padEnd(14)} ${clean(row.text)}`,
+        run: () => (row.version === undefined ? undefined : this.#openVersion(row.version)),
+      })),
+    );
+  }
+
+  async #openVersion(number: number) {
+    const read = this.options.version;
+    if (!read) return;
+    this.#closeVersion();
+    const screen = new VersionScreen(this.renderer, this.#theme, `Version ${number}`);
+    screen.place(this.renderer.width, this.renderer.height);
+    this.#version = screen;
+    this.#root.add(screen.box);
+    let text: string;
+    try {
+      text = (await read(number)).text;
+    } catch (error) {
+      text = `Version ${number} can't be read. ${message(error)}`;
+    }
+    if (this.#version === screen && !this.renderer.isDestroyed) screen.show(text);
+  }
+
+  #closeVersion() {
+    this.#version?.close();
+    this.#version = undefined;
   }
 
   #togglePreview() {

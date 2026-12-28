@@ -4,7 +4,7 @@ import { parseArgs } from "node:util";
 import type { AppOptions, Colours } from "@patina/tui";
 import { UsageError } from "./build.ts";
 import { previewFor } from "./preview.ts";
-import { watchProject } from "./project-view.ts";
+import { versionDetail, watchProject } from "./project-view.ts";
 import { parseReview, reviewInApp } from "./review.ts";
 
 export const WATCH_USAGE = `       patina watch [--project <folder>] [--colours full|16|none]
@@ -33,11 +33,12 @@ export function parseWatch(args: string[]): { project: string; colours: Colours 
 }
 
 /** What the app needs to show a project and let the person decide on proposals, with or without a conversation. */
-export const appFor = (project: string): Pick<AppOptions, "project" | "watch" | "review" | "preview"> => ({
+export const appFor = (project: string): Pick<AppOptions, "project" | "watch" | "review" | "preview" | "version"> => ({
   project,
   watch: (show) => watchProject(project, show),
   review: () => reviewInApp(project),
   preview: previewFor(project),
+  version: (number) => versionDetail(project, number),
 });
 
 export async function runWatch(args: string[]): Promise<number> {

@@ -97,6 +97,11 @@ export class Panels {
     return this.#shown?.waiting ?? 0;
   }
 
+  /** The rows of the versions that can be opened, newest first. */
+  get versions(): Row[] {
+    return (this.#shown?.versions ?? []).filter((it) => it.version !== undefined);
+  }
+
   scroll(pages: number) {
     this.view.scrollBy(Math.trunc(pages * Math.max(1, this.view.viewport.height - 1)));
   }
