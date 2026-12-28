@@ -102,6 +102,8 @@ export const Run = z.object({
   /** The built-in agent's own limits, or empty for another agent. */
   limits: z.record(z.string(), z.number()),
   maxCostUsd: z.number().positive().nullable(),
+  /** The agent got no simulated results, to measure what they are worth. Patina judged with them all the same. */
+  withoutSimulation: z.boolean().default(false),
   /** Of everything that isn't the agent: Patina, PicoGK, the instructions and the system. */
   setup: z.record(z.string(), z.string()),
 });

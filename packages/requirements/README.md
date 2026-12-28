@@ -75,6 +75,31 @@ requirements:
 - Something has to set the temperature: at least one region kept at a `temperature` or cooled by `convection`. Otherwise the part could be at any temperature.
 - Changes to the list are described like other changes. Less heat going in, or a colder place or fluid, is looser, and the opposite stricter. A changed heat transfer coefficient is unclear, because it cools the part with a cold fluid and heats it with a hot one. So is an entry added or removed, or one that changes kind, because it can warm one place and cool another.
 
+### Regions
+
+A model marks its own regions, so an agent could get a better result by shrinking or moving the place that a load acts on. The `regions` list holds a region where it is:
+
+```yaml
+loads:
+  - { name: shelf load, region: load_face, force: [0, 0, -500], unit: N }
+supports:
+  - { region: bolt_holes, fixed: all }
+regions:
+  - region: load_face
+    min_area_mm2: 2100                      # the least surface it may have
+    within_mm: [[0, 0, 50], [60, 40, 50]]   # the lowest and the highest corner of the box it stays in
+    source: The drawing                     # optional
+requirements:
+  - { check: safety_factor, min: 2, load: shelf load }
+```
+
+- The numbers are always in mm² and mm, along the model's own x, y and z. A flat face can have a box without thickness.
+- Give a little less than the real area, such as a tenth. [How it is measured](../../docs/simulation.md#holding-a-region-in-place) isn't exact.
+- Every region in the list has to be used by a load, a support, a heat entry or a requirement. Otherwise a limit with a spelling mistake would do nothing.
+- If a region doesn't keep to its limits, every result that depends on it is inconclusive.
+- The list is optional. Without it, results count, and Patina warns that nothing holds the regions.
+- Less area or a larger box is looser, and the opposite stricter. A box that moves is unclear.
+
 ### Units
 
 Values are converted to Patina's working units in one place, [`units.ts`](src/units.ts), using exact factors from NIST Special Publication 811. Temperatures are kept in °C, as the heat solver takes them, so K and °F are converted with an offset as well as a factor.

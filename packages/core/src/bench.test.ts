@@ -21,6 +21,7 @@ import {
   isPatinaTool,
   sourceOf,
   TOOLS,
+  toolsFor,
 } from "./bench-agents.ts";
 import { confirm, judgeWith } from "./bench-judge.ts";
 import { type runBuild, UsageError } from "./build.ts";
@@ -392,6 +393,31 @@ describe("agents", () => {
     });
     expect(readdirSync(it.checksFolder).sort()).toEqual(["0001.cs", "0001.json"]);
     expect(it.logged.map((entry) => entry.type)).toContain("result");
+  });
+
+  test("a run can keep the simulation from every agent, and says so", async () => {
+    const seen: BuildParams[] = [];
+    const replies: Reply[] = [
+      { text: "", toolCalls: [{ id: "1", name: "check", input: {} }], usage: { inputTokens: 1, outputTokens: 1 } },
+      { text: "Done.", toolCalls: [], usage: { inputTokens: 1, outputTokens: 1 } },
+    ];
+    const model: Model = { name: "stand-in", generate: async () => replies.shift() as Reply };
+    const it = await task({ withoutSimulation: true });
+    const { requirements: text } = shelf;
+    await writeFile(join(it.project, "model", "Part.cs"), "// part\n");
+    await new RequirementsStore(it.project).approveAsIs({ approvedBy: "x", shownTextHash: hashText(text) });
+    await builtInAgent(model, (path, _build, _worker, without) =>
+      projectCore(path, standInBuild(outcomeOf, seen), undefined, without),
+    ).work(it);
+    expect(text).toContain("safety_factor");
+    expect(seen[0]?.requirements?.list.map((asked) => asked.check)).not.toContain("safety_factor");
+
+    const { project, checksFolder } = it;
+    expect(toolsFor({ project, checksFolder, withoutSimulation: true })).toContain("--without-simulation");
+    expect(toolsFor({ project, checksFolder })).not.toContain("--without-simulation");
+    expect(parseBench(["--model", "m", "--without-simulation"])).toMatchObject({ withoutSimulation: true });
+    expect(parseBench(["--model", "m"])).toMatchObject({ withoutSimulation: false });
+    expect(() => parseBench(["reviewer", "--model", "m", "--without-simulation"])).toThrow(UsageError);
   });
 
   test("a first request that fails costs nothing", async () => {

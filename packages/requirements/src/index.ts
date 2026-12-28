@@ -10,6 +10,7 @@ export type {
   ParseResult,
   PressureLoad,
   Quantity,
+  RegionLock,
   Requirement,
   Requirements,
   RequirementsError,
@@ -18,6 +19,7 @@ export type {
   VectorQuantity,
 } from "./parse.ts";
 export { formatErrors, parseRequirements, requirementKey } from "./parse.ts";
+export { carryingRegions, openRegions } from "./regions.ts";
 export type { ApprovalPlanResult, ApprovalState, UnreadableProposal } from "./store.ts";
 export {
   approvedFile,

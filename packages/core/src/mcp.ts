@@ -10,11 +10,12 @@ import { type Core, createServer, type DrawnPart, type Stopped, serveStdio } fro
 import type { BuildResult } from "@patina/protocol";
 import { isNeverDecided, RequirementsStore } from "@patina/requirements";
 import { z } from "zod";
+import { REPLACED } from "./best.ts";
 import { explain, runBuild, UsageError } from "./build.ts";
 import { KeptTemperature, keptTemperature } from "./kept-fields.ts";
 import { readLimits } from "./project.ts";
 import { recordChecks } from "./record-checks.ts";
-import { describeRegions } from "./regions.ts";
+import { describeRegions, limitsFor } from "./regions.ts";
 import { describeResults, requirementsFrom, summarise } from "./requirements.ts";
 import { describeProgress, describeSimulations, measuredIn } from "./simulations.ts";
 import { describeComparison } from "./version-commands.ts";
@@ -161,13 +162,22 @@ async function describeLastBuild(record: LastBuild, versions: ProjectVersions): 
   };
 }
 
-export function parseMcp(args: string[]): { project: string; recordChecks?: string } {
-  let values: { project: string; "record-checks"?: string | undefined };
+export function parseMcp(args: string[]): { project: string; recordChecks?: string; withoutSimulation?: boolean } {
+  let values: {
+    project: string;
+    "record-checks"?: string | undefined;
+    "without-simulation"?: boolean | undefined;
+  };
   try {
     ({ values } = parseArgs({
       args,
-      // "record-checks" is for the benchmark, which starts this itself, so the usage doesn't list it.
-      options: { project: { type: "string", default: "." }, "record-checks": { type: "string" } },
+      // The other two are for the benchmark, which starts this itself, so the usage doesn't list them. Neither can make
+      // anything pass: a check without a simulation stays open.
+      options: {
+        project: { type: "string", default: "." },
+        "record-checks": { type: "string" },
+        "without-simulation": { type: "boolean" },
+      },
     }));
   } catch (error) {
     throw new UsageError(error instanceof Error ? error.message : String(error));
@@ -178,7 +188,11 @@ export function parseMcp(args: string[]): { project: string; recordChecks?: stri
   const record = values["record-checks"];
   if (record !== undefined && !statSync(record, { throwIfNoEntry: false })?.isDirectory())
     throw new UsageError(`There is no folder at ${record}.`);
-  return { project, ...(record === undefined ? {} : { recordChecks: resolve(record) }) };
+  return {
+    project,
+    ...(record === undefined ? {} : { recordChecks: resolve(record) }),
+    ...(values["without-simulation"] ? { withoutSimulation: true } : {}),
+  };
 }
 
 /** A project may come from someone else, so a link could point anywhere. */
@@ -258,6 +272,8 @@ export function projectCore(
   project: string,
   build: typeof runBuild = runBuild,
   startWorker: () => Promise<FormulaWorker> = () => GeometryWorker.start(),
+  /** Leaves every simulated check open, for a benchmark run that measures what the simulation is worth. */
+  withoutSimulation = false,
 ): Core {
   const versions = new ProjectVersions(project);
   return {
@@ -268,7 +284,9 @@ export function projectCore(
       if (refused) return { ok: false, ...refused, codes: [] };
       let modelPath = "The model";
       try {
-        modelPath = (await versions.currentModel()).path;
+        const current = await versions.currentModel();
+        modelPath = current.path;
+        let checkedModel = current.text;
         const notes: string[] = [];
         let stopped: Stopped | undefined;
         const result = await versions.check(
@@ -281,7 +299,9 @@ export function projectCore(
               stopped = why;
             },
             // So that render shows the part that was checked, which isn't always the last one built.
+            withoutSimulation,
             keep: async (part, code) => {
+              checkedModel = code;
               if (!signal.aborted) await keepLastBuild(project, part, code, "check");
             },
           },
@@ -293,6 +313,18 @@ export function projectCore(
         if (after.state !== "approved" || after.hash !== result.requirementsSha256)
           return { ok: false, message: UNAPPROVED, kind: "unapproved", codes: [] };
         const last = await versions.latest();
+        const better = await versions.keepBest({
+          requirementsSha256: result.requirementsSha256,
+          modelFile: current.file,
+          model: checkedModel,
+          parameters: result.parameters.map(({ name, value, default: fallback }) => ({
+            name,
+            value,
+            default: fallback,
+          })),
+          voxelSizeMm: result.voxelSizeMm,
+          checks: result.checks,
+        });
         return {
           ok: true,
           voxelSizeMm: result.voxelSizeMm,
@@ -308,6 +340,11 @@ export function projectCore(
           requirementsSha256: result.requirementsSha256,
           notCovered: result.notCovered,
           regions: describeRegions(result.regions),
+          openRegions: result.openRegions.map((name) => {
+            const region = result.regions.find((it) => it.name === name);
+            return { name, limits: region && limitsFor(region, result.bounds, result.voxelSizeMm) };
+          }),
+          ...(better ? { better: { summary: summarise(better.checks), voxelSizeMm: better.voxelSizeMm } } : {}),
           simulations: describeSimulations(result.simulations ?? [], result.heat),
           progress: {
             since: last?.number,
@@ -411,6 +448,22 @@ export function projectCore(
         await rm(folder, { recursive: true, force: true });
       }
     },
+    async restoreBest() {
+      try {
+        const { best, replaced } = await versions.restoreBest();
+        return {
+          ok: true,
+          file: best.modelFile,
+          parameters: best.parameters.map(({ name, value }) => ({ name, value })),
+          summary: summarise(best.checks),
+          voxelSizeMm: best.voxelSizeMm,
+          ...(replaced ? { replacedIn: REPLACED.replaceAll("\\", "/") } : {}),
+        };
+      } catch (error) {
+        if (!(error instanceof PatinaError)) throw error;
+        return { ok: false, message: error.message };
+      }
+    },
     async compare(from, to) {
       return describeComparison(compareVersions(await versions.read(from), await versions.read(to)));
     },
@@ -419,8 +472,9 @@ export function projectCore(
 
 /** Serves until the agent closes the connection. Nothing may print to standard output meanwhile. */
 export async function serveMcp(args: string[]): Promise<number> {
-  const { project, recordChecks: folder } = parseMcp(args);
-  const core = folder === undefined ? projectCore(project) : recordChecks(projectCore(project), project, folder);
+  const { project, recordChecks: folder, withoutSimulation } = parseMcp(args);
+  const tools = projectCore(project, undefined, undefined, withoutSimulation);
+  const core = folder === undefined ? tools : recordChecks(tools, project, folder);
   console.error(`Patina is serving its tools over MCP for ${project}. Close standard input to stop.`);
   await serveStdio(() => createServer({ project, core }));
   return 0;

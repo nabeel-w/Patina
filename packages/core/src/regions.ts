@@ -13,6 +13,32 @@ const place = (region: Region) =>
 const size = ({ bounds: { min, max } }: Region) =>
   [max.x - min.x, max.y - min.y, max.z - min.z].map((length) => length.toFixed(1)).join(" × ");
 
+/** Marks stay clear of the edges of a face by at most this many voxels, so a measured box is that much too small. */
+const CLEAR_VOXELS = 1.5;
+/** A tenth less than was measured, because another voxel size can measure a small hole that much smaller. */
+const AREA_SHARE = 0.9;
+
+/**
+ * A line for "regions" in requirements.yaml that holds a region as it is now, for an agent to propose. Undefined if its
+ * whole area wasn't measured. The user decides whether it is right.
+ */
+export function limitsFor(region: Region, part: Region["bounds"], voxelSizeMm: number): string | undefined {
+  if (!region.wholeAreaMm2) return undefined;
+  const { min, max } = region.bounds;
+  const axes = (["x", "y", "z"] as const).map((axis) => {
+    // A flat face has no thickness, and must not get room to move that way.
+    const wider = max[axis] - min[axis] < voxelSizeMm / 2 ? 0 : CLEAR_VOXELS * voxelSizeMm;
+    const tenths = (value: number, round: (it: number) => number) => round(Number((value * 10).toFixed(3))) / 10 + 0;
+    return [
+      tenths(Math.max(part.min[axis], min[axis] - wider), Math.floor),
+      tenths(Math.min(part.max[axis], max[axis] + wider), Math.ceil),
+    ] as const;
+  });
+  const corner = (end: 0 | 1) => `[${axes.map((it) => it[end]).join(", ")}]`;
+  const area = Number((region.wholeAreaMm2 * AREA_SHARE).toPrecision(3));
+  return `{ region: ${region.name}, min_area_mm2: ${area}, within_mm: [${corner(0)}, ${corner(1)}] }`;
+}
+
 /** One line for each region, with its area and the middle of the box around it. */
 export const describeRegions = (regions: Region[]): string[] =>
   regions.map((it) => `${it.name}: ${area(it)} around ${place(it)}`);

@@ -8,7 +8,7 @@ import { RequirementsStore } from "@patina/requirements";
 import { loadProblems, type Problem, pickProblems } from "./problems.ts";
 import { type Judged, type Run, RunStore, spentOn, type Try } from "./record.ts";
 import { compareRuns, differences, report, table } from "./report.ts";
-import { type BenchAgent, type Judge, runBench, type Worked } from "./run.ts";
+import { type BenchAgent, type Judge, promptFor, runBench, type Worked } from "./run.ts";
 import { countTries, describeTry, median, scoreTry } from "./score.ts";
 
 const REAL = join(import.meta.dir, "../../../bench/problems");
@@ -67,6 +67,7 @@ const aRun = (more: Partial<Run> = {}): Run => ({
   minutes: 30,
   limits: { attempts: 10 },
   maxCostUsd: 5,
+  withoutSimulation: false,
   setup: { PicoGK: "2.4.1" },
   ...more,
 });
@@ -218,6 +219,18 @@ describe("comparing", () => {
     const text = compareRuns({ run: aRun(), tries: [attempt()] }, { run: other, tries: [attempt()] });
     expect(text).toContain("no problem in common");
     expect(differences(aRun(), aRun())).toEqual([]);
+  });
+
+  test("a run without the simulation says so, alone and beside one with it", () => {
+    const without = aRun({ withoutSimulation: true });
+    expect(differences(aRun(), without)).toEqual([expect.stringContaining("Only run A gave the agent the simulated")]);
+    expect(differences(without, aRun())).toEqual([expect.stringContaining("Only run B gave the agent the simulated")]);
+    expect(report(without, [attempt()])).toContain("The agent got no simulated results.");
+    expect(report(aRun(), [attempt()])).not.toContain("no simulated results");
+    const [problem] = real as [Problem];
+    expect(promptFor(problem)).toContain("They pass only with 10% to spare");
+    expect(promptFor(problem, true)).toContain("gives you no simulated results in this run");
+    expect(promptFor(problem, true)).not.toContain('stays "Inconclusive"');
   });
 });
 

@@ -32,17 +32,27 @@ flowchart LR
 6. **Refine.** The agent changes parameters or geometry, and the loop repeats.
 7. **Confirm** at the fine voxel size. Only this can mark a version as passed.
 
-The best version so far is always kept. The loop stops under the [same rules](agent.md#the-loop) as the rest of the design loop.
+The best design so far is always kept, by Patina's code and for every agent: after each `check`, the model and its parameters go to `.patina/best.json` if they came closer to the requirements than any before. More passes is closer, then a smaller distance to the limits that failed. `check` says when an earlier design did better, and the `restore_best` tool goes back to it. What it replaces is kept in `.patina/replaced`. Other requirements start again. The loop stops under the [same rules](agent.md#the-loop) as the rest of the design loop.
 
 ### What the agent may change
 
 | Allowed | Not allowed |
 | --- | --- |
 | Parameters within their limits | Loads, supports and requirement limits |
-| Shape, thickness, ribs, fillets and lattice | Material, unless the user allows alternatives |
-| Voxel size, within the user's budget | Shrinking or moving a region that carries a load or support |
+| Shape, thickness, ribs, fillets and lattice | Material |
+| Voxel size, within the user's budget | Shrinking or moving a [region that the requirements hold in place](#holding-a-region-in-place) |
 
-The last rule matters. Without it, an agent could lower the stress by quietly moving the load. As with every rule, it is [enforced in the tools](agent.md#what-this-means-for-the-design), so it also holds for external agents such as Claude Code.
+The last rule matters. Without it, an agent could lower the stress by quietly moving the load. As with every rule, it is [enforced in the tools](agent.md#what-this-means-for-the-design), so it also holds for external agents such as Claude Code. An agent can propose any of these changes, and only the user can approve them.
+
+#### Holding a region in place
+
+**Built** ([#89](https://github.com/nabeel-w/Patina/issues/89)). A model marks its own regions, so approving a load isn't enough: the place it acts on could still move. The [`regions` list](../packages/requirements/README.md#regions) of `requirements.yaml` gives a region's least area and the box that it has to stay in. The worker measures both in every build that is checked.
+
+- **If a region doesn't keep to its limits, every result that depends on it is inconclusive,** without a number: those of a load on it, of every load if it is a support, of the temperature if heat goes in or out there, and of any check limited to it. The explanation gives what was measured and what was approved, and says to put the region back or ask the user.
+- **The area counts up to the edges of the face.** Marks stay clear of the edges, so the marked area alone gets smaller with larger voxels: 49 mm² at 1 mm voxels and 72 mm² at 0.5 mm, for a face of 100 mm². The same correction as for a [pressure](#boundary-conditions) puts that right, to about 3% on a flat face. Where that says that it gives too much, a region could shrink by as much unnoticed.
+- **The box has a voxel of room on each side,** and marks stay up to 1.5 voxels clear of the edges. So a move of up to about 2.5 voxels, 0.6 mm at 0.25 mm voxels, can go unnoticed.
+- **Without limits, results still count, with a warning** in `check`, `patina check`, `patina save`, the report and the apps. After a simulation, `check` gives the agent the lines that would hold each region where it is now, with a tenth less area than was measured, to propose to the user.
+- **It holds the place, not the size of the part.** Nothing here stops an agent from adding material beside a region.
 
 ### Agent or optimiser
 
@@ -439,7 +449,7 @@ Since version 4, saved last:
 - **Change since the last version** shows whether the last edit helped. Only the same requirement is compared, under the same load, supports and material, so an easier one can't look like progress. The agent is told if the voxel size, or the version of PicoGK, the worker or the solver, is another one.
 - **An error isn't a judgement on the design,** and the agent is told so.
 
-Showing where material could be removed, and pictures of the stress, are planned with [#89](https://github.com/nabeel-w/Patina/issues/89).
+Showing where material could be removed, and pictures of the stress, aren't built yet.
 
 People see the same data as [overlays in the desktop app](design.md#desktop), planned for M3.
 
@@ -458,7 +468,7 @@ People see the same data as [overlays in the desktop app](design.md#desktop), pl
 
 The solver must pass its validation cases before the refinement loop is used for real designs. An agent guided by a wrong solver would confidently produce a bad part.
 
-**We will know it works** when the benchmark shows that simulation feedback solves more problems than the same agent without it, with no increase in false passes.
+**We will know it works** when the benchmark shows that simulation feedback solves more problems than the same agent without it, with no increase in false passes. `patina bench --without-simulation` [measures that](../bench/README.md#what-the-simulation-is-worth). Nobody has run it with a real model yet.
 
 ## Open questions
 

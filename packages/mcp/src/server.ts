@@ -95,6 +95,8 @@ export interface Core {
     onStage: (stage: Stage, voxelSizeMm: number) => void,
     signal: AbortSignal,
   ): Promise<Checked | BuildFailed>;
+  /** Makes the best design so far current again: its model and its parameters. It never touches the requirements. */
+  restoreBest(): Promise<RestoredBest | Refused>;
   /** Runs a formula, or lists them all when `formula` is undefined. */
   estimate(formula: string | undefined, inputs: Record<string, number>): Promise<Estimated | Refused>;
   /** Draws the part from the latest build. */
@@ -140,6 +142,10 @@ export type Checked = {
   notCovered: string[] | undefined;
   /** Each region that the model marks, with its measured area and position. */
   regions: string[];
+  /** Those that carry a load, a support or heat, and that the requirements let a model shrink or move, with a line that would hold each. */
+  openRegions?: { name: string; limits: string | undefined }[];
+  /** An earlier design that came closer to the same requirements. Missing when this one is the best so far. */
+  better?: { summary: string; voxelSizeMm: number };
   /** What each load did to the whole part, one line each, or why it has no answer. */
   simulations?: string[];
   /** How the measured numbers changed since the version saved last. */
@@ -165,6 +171,17 @@ export type Estimated = {
   formula?: FormulaSummary;
   value?: number;
   inconclusiveReason?: string;
+};
+
+/** The design that is current again. What it replaced is in `replacedIn`, or nothing was replaced. */
+export type RestoredBest = {
+  ok: true;
+  file: string;
+  parameters: { name: string; value: number }[];
+  /** What its check found. */
+  summary: string;
+  voxelSizeMm: number;
+  replacedIn?: string;
 };
 
 /** `message` says what was wrong and what to do. */
@@ -670,6 +687,37 @@ export function createServer({ project, core }: ServerOptions): McpServer {
   );
 
   server.registerTool(
+    "restore_best",
+    {
+      title: "Go back to the best design",
+      description:
+        "Puts back the model and parameters of the design that came closest to the approved requirements so far. " +
+        "Patina keeps it after each check. Use it when a change made the part worse, and then try something else.",
+      inputSchema: z.object({}),
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    },
+    () =>
+      answer(async () => {
+        if (building)
+          return reply(["Another build is still running. Wait for it to finish, or cancel it, and try again."], true);
+        const work = writing.then(() => core.restoreBest());
+        writing = work.catch(() => {});
+        const result = await work;
+        if (!result.ok) return reply([result.message, "Next: check the part as it is now."], true);
+        const { file, parameters, summary, voxelSizeMm, replacedIn } = result;
+        const found = `Its check at ${voxelSizeMm} mm voxels: ${summary}`;
+        if (!replacedIn)
+          return reply([`The project already has the best design so far. ${found}`, "Next: try another change."]);
+        const values = valuesText(Object.fromEntries(parameters.map((it) => [it.name, it.value])));
+        return reply([
+          `model/${file} and params.json are again the best design so far, with ${values}. ${found}`,
+          `What was there before is in ${replacedIn}, in case the user had changed it.`,
+          "Next: call read_project to see the model, then try another change than the one that didn't help.",
+        ]);
+      }),
+  );
+
+  server.registerTool(
     "compare",
     {
       title: "Compare two versions",
@@ -917,6 +965,16 @@ function describeCheck(result: Checked, askedMm: number, command: string): CallT
     );
   if (result.progress?.lines.length)
     lines.push(`Since version ${result.progress.since}, saved last:`, ...result.progress.lines.map((it) => `- ${it}`));
+  if (result.better)
+    lines.push(
+      `An earlier design did better, with a check at ${result.better.voxelSizeMm} mm voxels: ${result.better.summary} If this change didn't help, go back to that one with restore_best, and try something else.`,
+    );
+  if (result.openRegions?.length) {
+    lines.push(
+      'The requirements let a model shrink or move these regions, although they carry a load, a support or heat. The results count, but never change one to get a better result. If they are where the user wants them, propose these lines under "regions" with propose_requirements, and tell the user why:',
+      ...result.openRegions.map(({ name, limits }) => `- ${limits ?? `${name}, whose area couldn't be measured yet`}`),
+    );
+  }
   lines.push(`This is about the part built with ${result.voxelSizeMm} mm voxels, and no other.`);
   if (!result.notCovered)
     lines.push(

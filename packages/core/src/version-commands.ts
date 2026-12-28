@@ -9,7 +9,15 @@ import { describeVerdict, exportPath, exportVersion, FORMATS, nameOf, verdictOfV
 import { readStartVoxel } from "./project.ts";
 import { describeRegionChange, describeRegions } from "./regions.ts";
 import { REPORT_FORMATS, writeReport } from "./report.ts";
-import { allPassed, describeNotCovered, describeResults, notCoveredBy, summarise } from "./requirements.ts";
+import {
+  allPassed,
+  describeNotCovered,
+  describeOpenRegions,
+  describeResults,
+  notCoveredBy,
+  openRegionsIn,
+  summarise,
+} from "./requirements.ts";
 import { approvalOf, type Comparison, compareVersions, ProjectVersions, type SavedVersion } from "./versions.ts";
 import { PatinaError } from "./worker.ts";
 
@@ -169,14 +177,14 @@ export async function runVersionCommand(command: Command, args: string[]): Promi
     switch (command) {
       case "check": {
         modelPath = (await project.currentModel()).path;
-        const { checks, regions, voxelSizeMm, notCovered, requirementsSha256 } = await interruptible((signal) =>
-          project.check({ ...options, signal, refine }, (params) => runBuild(params, signal)),
+        const { checks, regions, openRegions, voxelSizeMm, notCovered, requirementsSha256 } = await interruptible(
+          (signal) => project.check({ ...options, signal, refine }, (params) => runBuild(params, signal)),
         );
         console.log(printable(describeResults(checks)));
         showRegions(regions);
         console.log(`\n${summarise(checks)} This is about the part built with ${voxelSizeMm} mm voxels, and no other.`);
-        const reminder = describeNotCovered(notCovered);
-        if (reminder) console.log(`\n${printable(reminder)}`);
+        for (const reminder of [describeOpenRegions(openRegions), describeNotCovered(notCovered)])
+          if (reminder) console.log(`\n${printable(reminder)}`);
         // A pass against requirements nobody approved here is doubtful, so it isn't reported as a success.
         // Of the very text that was checked, so a file swapped during the build can't count as approved.
         const state = await approvalOf(options.project);
@@ -199,8 +207,9 @@ export async function runVersionCommand(command: Command, args: string[]): Promi
         showRegions(saved.results.regions ?? []);
         if (saved.results.checks.length) {
           console.log(printable(describeResults(saved.results.checks)));
-          const reminder = describeNotCovered(notCoveredBy(saved.requirements?.toString("utf8") ?? ""));
-          if (reminder) console.log(printable(reminder));
+          const text = saved.requirements?.toString("utf8") ?? "";
+          for (const reminder of [describeOpenRegions(openRegionsIn(text)), describeNotCovered(notCoveredBy(text))])
+            if (reminder) console.log(printable(reminder));
         }
         if (saved.results.verdict)
           console.log(

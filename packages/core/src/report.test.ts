@@ -213,6 +213,15 @@ test("says whether the requirements were approved, then and now", async () => {
   expect(markdownOf(reportOf(approved), "")).toContain("Not recorded whether they were approved");
 });
 
+test("says which regions are held in place, and which aren't", async () => {
+  const held =
+    '\nregions:\n  - { region: load_face, min_area_mm2: 2100, within_mm: [[0, 0, 5], [60, 40, 5]], source: "The drawing" }\n';
+  const report = await markdown(buildWith({ material }), REQUIREMENTS + held);
+  expect(report).toContain("| load_face | 2100 mm² | (0, 0, 5) and (60, 40, 5) mm | The drawing |");
+  expect(report).toContain("The requirements don't hold bolt_holes in place.");
+  expect(await markdown(buildWith({ material }))).toContain("don't hold load_face, bolt_holes in place");
+});
+
 test("says where heat goes, and what a temperature takes for granted", async () => {
   const text = `material: ti-6al-4v-lpbf-as-built
 heat:

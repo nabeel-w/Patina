@@ -20,11 +20,20 @@ import {
 } from "@patina/protocol";
 import { RequirementsStore } from "@patina/requirements";
 import { z } from "zod";
+import { BEST, BestDesign, isBetter, isSameDesign, pickBest, REPLACED } from "./best.ts";
 import { keptTemperature } from "./kept-fields.ts";
 import { readLimits } from "./project.ts";
 import { buildUntilSure, type Refine, Untrusted } from "./refine.ts";
 import { compareRegions, type RegionChange } from "./regions.ts";
-import { answersAll, notCoveredBy, requirementsFrom, verdictOf } from "./requirements.ts";
+import {
+  answersAll,
+  notCoveredBy,
+  openRegionsIn,
+  requirementsFrom,
+  verdictOf,
+  withoutSimulated,
+  withSimulatedOpen,
+} from "./requirements.ts";
 import { PatinaError } from "./worker.ts";
 
 /** Runs one build. Passed in, so that this file doesn't depend on how a build is started or shown. */
@@ -308,7 +317,8 @@ export class ProjectVersions {
   /**
    * Builds the current model and checks it against requirements.yaml. Keeps nothing, so there are no files to point to.
    * With `refine`, the voxel size is only the first to try, and `refine` is told about every other. `keep` can copy
-   * the files of the part that was checked, and gets the model it was built from.
+   * the files of the part that was checked, and gets the model it was built from. `withoutSimulation` leaves every
+   * simulated check open without running it, so nothing can pass by it.
    * `requirementsSha256` is of the text that was checked, so a caller can tell whether that text was approved.
    */
   async check(
@@ -318,11 +328,14 @@ export class ProjectVersions {
       refine?: Refine | undefined;
       signal?: AbortSignal;
       keep?: (result: BuildResult, model: Buffer) => Promise<void>;
+      withoutSimulation?: boolean;
     },
     build: RunBuild,
   ): Promise<
     Omit<BuildResult, "stlPath" | "vdbPath"> & {
       notCovered: string[] | undefined;
+      /** Those that carry a load, a support or heat, and that a model may shrink or move. */
+      openRegions: string[];
       requirementsSha256: string;
       requirements: Requirements;
       picogkVersion: string;
@@ -347,18 +360,23 @@ export class ProjectVersions {
       build,
       async ({ result, versions }) => {
         await options.keep?.(result, model.text);
-        if (!options.signal?.aborted) await this.#keepLastCheck(result, model.text, requirements.text);
+        const checks = options.withoutSimulation
+          ? withSimulatedOpen(toCheck, result.checks, result.voxelSizeMm)
+          : result.checks;
+        if (!options.signal?.aborted) await this.#keepLastCheck({ ...result, checks }, model.text, requirements.text);
         const { stlPath: _, vdbPath: __, ...rest } = result;
         return {
           ...rest,
+          checks,
           notCovered: notCoveredBy(requirements.text.toString("utf8")),
+          openRegions: options.withoutSimulation ? [] : openRegionsIn(requirements.text.toString("utf8")),
           requirementsSha256: sha256(requirements.text),
           requirements: toCheck,
           picogkVersion: versions.picogkVersion,
           workerVersion: versions.workerVersion,
         };
       },
-      toCheck,
+      options.withoutSimulation ? withoutSimulated(toCheck) : toCheck,
       { say: options.refine, signal: options.signal },
     );
   }
@@ -608,17 +626,24 @@ export class ProjectVersions {
         "The current model or its parameters have changes that are not in any version. Save them first, or discard them.",
       );
     }
+    await this.#putBack(version.results.modelFile, version.model, version.parameters, version.results.parameters);
+    const requirements = await readIfPresent(join(this.folder, "requirements.yaml"));
+    return { requirementsDiffer: !same(requirements, version.requirements) };
+  }
+
+  /** Makes this the current model, with these parameters. If a step fails, everything is as it was. */
+  async #putBack(modelFile: string, model: Buffer, parameters: Parameters, definitions: BestDesign["parameters"]) {
     const folder = join(this.folder, "model");
     const parametersFile = join(this.folder, "params.json");
     const oldParameters = await readIfPresent(parametersFile);
     await mkdir(folder, { recursive: true });
-    const target = join(folder, version.results.modelFile);
+    const target = join(folder, modelFile);
     const id = randomUUID();
     const fresh = join(folder, `${id}.new`);
     const aside: { path: string; keptAs: string }[] = [];
     let placed = false;
     try {
-      await writeFile(fresh, version.model);
+      await writeFile(fresh, model);
       // Moved aside instead of deleted, so that they can be put back if a later step fails.
       for (const file of await this.#modelFiles()) {
         const path = join(folder, file);
@@ -628,7 +653,7 @@ export class ProjectVersions {
       }
       await move(fresh, target);
       placed = true;
-      await this.#writeParameters(version.parameters, version.results.parameters);
+      await this.#writeParameters(parameters, definitions);
     } catch (error) {
       await remove(fresh);
       if (placed) await remove(target);
@@ -638,9 +663,76 @@ export class ProjectVersions {
       throw error;
     }
     for (const { keptAs } of aside)
-      await remove(keptAs).catch(warn(`The version was restored, but ${keptAs} is left over.`));
+      await remove(keptAs).catch(warn(`The model was put back, but ${keptAs} is left over.`));
+  }
+
+  async #readBest(): Promise<BestDesign | undefined> {
+    await refuseLink(join(this.folder, ".patina"));
+    await refuseLink(join(this.folder, BEST));
+    const data = await readIfPresent(join(this.folder, BEST));
+    if (!data) return undefined;
+    try {
+      const parsed = BestDesign.safeParse(JSON.parse(data.toString("utf8")));
+      return parsed.success ? parsed.data : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * Remembers a design that was just checked, if it is the best one so far for these requirements. Returns an earlier
+   * one that did better. Undefined if there is none, or it can't be kept: the check itself must not fail for that.
+   */
+  async keepBest(design: Omit<BestDesign, "format" | "checkedAt" | "model"> & { model: Buffer }) {
+    const model = design.model.toString("utf8");
+    // Going back must give the very same file, so one that isn't UTF-8 isn't kept.
+    if (!Buffer.from(model).equals(design.model)) return undefined;
+    const next: BestDesign = { ...design, format: 1, checkedAt: new Date().toISOString(), model };
+    try {
+      const before = await this.#readBest();
+      const best = pickBest(next, before);
+      if (best === next) await replaceFile(join(this.folder, BEST), json(next));
+      return best !== next && isBetter(best, next) ? best : undefined;
+    } catch (error) {
+      console.error(`The best design so far couldn't be kept. ${messageOf(error)}`);
+      return undefined;
+    }
+  }
+
+  /**
+   * Makes the best design so far current again. What it replaces goes to .patina/replaced, because the user may have
+   * changed it. `replaced` is false when the project already has the best one.
+   */
+  async restoreBest(): Promise<{ best: BestDesign; replaced: boolean }> {
+    await this.#refuseLinks();
+    const best = await this.#readBest();
+    if (!best) throw failed("No design is kept yet. Patina keeps the best one each time a part is checked.");
     const requirements = await readIfPresent(join(this.folder, "requirements.yaml"));
-    return { requirementsDiffer: !same(requirements, version.requirements) };
+    if (!requirements || sha256(requirements) !== best.requirementsSha256)
+      throw failed(
+        "The best design so far was found for other requirements, so it may not be the best one now. Check the current design first.",
+      );
+    const current = await this.currentModel().catch(() => undefined);
+    const saved = await this.currentParameters().catch(() => undefined);
+    const model = Buffer.from(best.model);
+    if (
+      current?.file === best.modelFile &&
+      current.text.equals(model) &&
+      saved &&
+      !valuesDiffer(best.parameters, saved)
+    )
+      return { best, replaced: false };
+    const aside = join(this.folder, REPLACED);
+    await refuseLink(aside);
+    await mkdir(aside, { recursive: true });
+    for (const name of ["model.cs", "params.json"]) await refuseLink(join(aside, name));
+    if (current) await replaceFile(join(aside, "model.cs"), current.text);
+    const parameters = await readIfPresent(join(this.folder, "params.json"));
+    if (parameters) await replaceFile(join(aside, "params.json"), parameters);
+    else await remove(join(aside, "params.json"));
+    const values = Object.fromEntries(best.parameters.map((it) => [it.name, it.value]));
+    await this.#putBack(best.modelFile, model, values, best.parameters);
+    return { best, replaced: true };
   }
 
   /**
@@ -816,7 +908,7 @@ export class ProjectVersions {
   }
 
   /** Leaves out defaults, so that a later change to a default in the model still takes effect. */
-  async #writeParameters(values: Parameters, definitions: Parameter[]) {
+  async #writeParameters(values: Parameters, definitions: BestDesign["parameters"]) {
     const path = join(this.folder, "params.json");
     const defaults = new Map(definitions.map((it) => [it.name, it.default]));
     const changed = Object.entries(values).filter(([name, value]) => value !== defaults.get(name));

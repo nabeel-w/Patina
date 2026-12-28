@@ -13,7 +13,9 @@
 7. **Revise.** Return the failed numbers and where on the part they occurred, then go to step 3.
 8. **Confirm.** Rerun every check at the fine voxel size. Only this run can mark a version as passed.
 
-Simulation joins this loop in M2. The proposed [simulation-driven design](simulation.md) page covers what the agent sees and what it may change.
+Simulated results are part of the checks. [Simulation-driven design](simulation.md) covers what the agent sees and [what it may change](simulation.md#what-the-agent-may-change).
+
+Patina keeps the design that came closest so far, so an agent can go back to it with `restore_best` after a change that made the part worse.
 
 The loop stops when everything passes, when it reaches your attempt or cost limit, or when three attempts in a row bring no improvement. In the last two cases it explains what is blocking it and offers choices, such as a thicker plate or a different material.
 
@@ -57,6 +59,7 @@ Other agents, such as your own Claude Code, have no `/concerns`, because Patina 
 | `render` | Returns images from chosen angles and section cuts, for models that accept images |
 | `check` | Runs the checks for every approved requirement and returns each outcome with its values. Locations on the part are planned |
 | `set_params` | Changes parameters without editing code |
+| `restore_best` | Goes back to the best design so far. What it replaces is kept |
 | `compare` | Reports differences between versions |
 
 The same tools are offered over MCP, which is how Claude Code uses them.
@@ -131,6 +134,7 @@ When someone uses Claude Code, Patina does not control the conversation. **So th
 
 - Tools refuse to change a requirement without the user's approval in Patina.
 - Only a check at the fine voxel size, 0.25 mm, can mark a version as passed, when the user saves it. See [passing a version](verification.md#passing-a-version).
+- A region that the requirements [hold in place](simulation.md#holding-a-region-in-place) can't shrink or move without the user's approval, or the results that depend on it have no answer.
 - Every tool reply includes the failed numbers and a suggested next step, so any capable agent can follow the loop.
 - The built-in agent uses the same tools and gets no special powers.
 

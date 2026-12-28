@@ -59,6 +59,13 @@ internal static class RequirementChecks
                     $"The heat on the region \"{it.Region}\" can't be used: it needs exactly one of a temperature above absolute zero, a heat " +
                     "flow that isn't zero, and convection with a coefficient over zero. Correct it in requirements.yaml and try again.");
         }
+        foreach (var it in requirements?.Locks ?? [])
+        {
+            if (!RegionLocks.IsUsable(it))
+                throw new BuildException(FailureKind.InvalidParameter,
+                    $"The limits on the region \"{it.Region}\" can't be used: they need an area over zero, and a box whose first corner is " +
+                    "the lowest. Correct them in requirements.yaml and try again.");
+        }
         foreach (var it in requirements?.List ?? [])
         {
             if (Built.TryGetValue(it.Check, out var limits) && !Fits(it, limits))
@@ -91,7 +98,9 @@ internal static class RequirementChecks
     /// <summary>One result for each requirement, in the same order.</summary>
     /// <param name="simulation">For the checks that need one. It does nothing until one asks for a load.</param>
     /// <param name="regionsPath">The regions that the model saved, or null if it marked none.</param>
-    public static IReadOnlyList<RequirementResult> Run(IPrintablePart part, PartSize size, Requirements? requirements, Simulation? simulation = null, string? regionsPath = null)
+    /// <param name="regions">The same regions, measured. A region with limits that isn't among them doesn't keep to them.</param>
+    public static IReadOnlyList<RequirementResult> Run(
+        IPrintablePart part, PartSize size, Requirements? requirements, Simulation? simulation = null, string? regionsPath = null, IReadOnlyList<PartRegion>? regions = null)
     {
         if (requirements is not { List.Count: > 0 })
             return [];
@@ -138,6 +147,9 @@ internal static class RequirementChecks
                 return Unanswered(it, Outcome.Inconclusive, $"Not simulated, because {other} needs smaller voxels first.");
             try
             {
+                // Before anything is measured, because a load that acts on another place is another question.
+                if (RegionLocks.Problem(it, requirements, limits.Heat, regions ?? [], name => simulation?.WholeAreaMm2(name), part.VoxelSizeMm) is { } moved)
+                    return Unanswered(it, Outcome.Inconclusive, moved);
                 return Answer(it, limits.Heat
                     ? SimulatedHeat(it, part, simulation!, requirements)
                     : limits.Load

@@ -29,6 +29,8 @@ export type Task = {
   /** Aborts at the time limit, or when the user stops the run. */
   signal: AbortSignal;
   budgetUsd: number | undefined;
+  /** The tools leave out every simulated result. */
+  withoutSimulation?: boolean;
   log(entry: unknown): void;
 };
 
@@ -45,12 +47,17 @@ export type BenchAgent = { work(task: Task): Promise<Worked> };
 /** Builds and checks what is in `project`, keeps the model it judged in `keep`, and never believes the agent. */
 export type Judge = (problem: Problem, project: string, keep: string, signal: AbortSignal) => Promise<Judged>;
 
+const ABOUT_SIMULATION =
+  '- Patina simulates safety_factor, max_stress, deflection and stiffness. They pass only with 10% to spare, and a stress that is highest beside a sharp inside corner or at the edge of a support stays "Inconclusive". Try to move it away from there, with a fillet or more material, but don\'t keep changing a model only for that.';
+const NO_SIMULATION =
+  '- Patina gives you no simulated results in this run, so safety_factor, max_stress, deflection and stiffness stay "Not checked". It still simulates them when it judges, and they pass only with 10% to spare. Size the part with estimate and your own judgement.';
+
 export const INSTRUCTIONS = `You are designing a part with Patina, in the project that its tools show you. Nobody is at the keyboard, so don't ask questions: make sensible choices and say what you assumed.
 
 - requirements.yaml already holds the requirements of this request, and they are approved. Don't propose changes, because nobody will answer.
 - Use only Patina's tools. Any other tool may be refused.
 - Write the model, build it, check it and improve it from the numbers. Before you finish, check it at 0.25 mm voxels, with the values you want saved in params.json.
-- Patina simulates safety_factor, max_stress, deflection and stiffness. They pass only with 10% to spare, and a stress that is highest beside a sharp inside corner or at the edge of a support stays "Inconclusive". Try to move it away from there, with a fillet or more material, but don't keep changing a model only for that.
+${ABOUT_SIMULATION}
 - Patina judges the model that is in the project when you finish, not what you say about it.
 - If the requirements can't be met, say so and explain why.
 
@@ -58,7 +65,10 @@ The request:
 
 `;
 
-export const promptFor = (problem: Problem) => `${INSTRUCTIONS}${problem.request.trim()}\n`;
+export const promptFor = (problem: Problem, withoutSimulation = false) => {
+  const instructions = withoutSimulation ? INSTRUCTIONS.replace(ABOUT_SIMULATION, () => NO_SIMULATION) : INSTRUCTIONS;
+  return `${instructions}${problem.request.trim()}\n`;
+};
 
 /** Why a run ended before its last try. */
 export type EndedEarly = { kind: "stopped" | "cost" | "errors"; message: string };
@@ -138,11 +148,12 @@ export async function runBench(options: {
       try {
         worked = await agent.work({
           project,
-          prompt: promptFor(problem),
+          prompt: promptFor(problem, store.run.withoutSimulation),
           checksFolder,
           scratch,
           signal: AbortSignal.any([signal, limit.signal]),
           budgetUsd: left,
+          withoutSimulation: store.run.withoutSimulation,
           log: logTo(record.folder),
         });
       } catch (error) {
