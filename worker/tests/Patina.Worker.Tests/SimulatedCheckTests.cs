@@ -76,7 +76,10 @@ public sealed class SimulatedCheckTests
         Assert.Equal(6.0 * 200 * 56 / 1000, checks[5].Values[0], 67 * 0.05);
         Assert.Equal(1120 / checks[5].Values[0], checks[4].Values[0], 1e-9);
         Assert.Contains("Under the load \"push\"", checks[4].Explanation);
-        Assert.Contains("on 0.5 mm voxels (Patina voxel solver 1)", checks[4].Method);
+        Assert.Contains("on voxels of 0.5 mm, compared with 1 mm (Patina voxel solver 1)", checks[4].Method);
+        // Movement hardly depends on the voxels. The stress is highest where the bar is held, where it never settles.
+        Assert.All(checks.Take(3), it => Assert.Contains("hasn't yet shown how far off", it.Explanation));
+        Assert.All(checks.Skip(4), it => Assert.Contains("at the edge of what a support holds", it.Explanation));
     }
 
     [Fact]
@@ -126,8 +129,33 @@ public sealed class SimulatedCheckTests
         Assert.Equal(1, part.Cut);
     }
 
-    /// <summary>10 voxels of 1 mm wide, without PicoGK.</summary>
-    private sealed class Cube : Geometry.IPrintablePart, Geometry.ISolidPart
+    [Fact]
+    public void A_load_that_only_the_larger_voxels_can_not_place_still_has_a_number()
+    {
+        // At 2 mm voxels, too much of this load lands on what the support holds.
+        var part = new Cube();
+        var asked = Asked(Need("deflection", max: 1, load: "press")) with { Loads = [new Load { Name = "press", Region = "side", ForceN = [0, 0, -100] }] };
+        var it = Assert.Single(RequirementChecks.Run(part, new(1000, default, new(10)), asked, new Simulation(part, "regions")));
+        Assert.Single(it.Values);
+        Assert.Equal(Outcome.Inconclusive, it.Outcome);
+        Assert.Contains("couldn't be compared with 2 mm voxels", it.Explanation);
+        Assert.Contains("a support holds still", it.Explanation);
+    }
+
+    [Fact]
+    public void A_region_that_only_the_larger_voxels_can_not_find_still_has_a_number()
+    {
+        var part = new Cube(hasPin: true);
+        var it = Assert.Single(RequirementChecks.Run(
+            part, new(1040, default, new(10)), Asked(Need("deflection", max: 1, region: "pin")), new Simulation(part, "regions")));
+        Assert.Single(it.Values);
+        Assert.Equal(Outcome.Inconclusive, it.Outcome);
+        Assert.Contains("couldn't be compared with 2 mm voxels", it.Explanation);
+        Assert.Contains("the region pin", it.Explanation);
+    }
+
+    /// <summary>10 voxels of 1 mm wide, without PicoGK. It can have a pin on top that is one voxel thick and 4 mm high.</summary>
+    private sealed class Cube(bool hasPin = false) : Geometry.IPrintablePart, Geometry.ISolidPart
     {
         public int Cut { get; private set; }
 
@@ -136,10 +164,17 @@ public sealed class SimulatedCheckTests
         public Geometry.SolidCubes FindSolid(long mostBytes = long.MaxValue, CancellationToken cancel = default)
         {
             Cut++;
-            return new(10, 10, 10, default, [.. Enumerable.Repeat(byte.MaxValue, 1000)]);
+            byte[] cube = [.. Enumerable.Repeat(byte.MaxValue, 1000)];
+            if (!hasPin)
+                return new(10, 10, 10, default, cube);
+            var fill = new byte[1400];
+            cube.CopyTo(fill, 0);
+            for (var z = 10; z < 14; z++)
+                fill[5 + (10 * (5 + (10 * z)))] = byte.MaxValue;
+            return new(10, 10, 14, default, fill);
         }
 
-        public IReadOnlyList<Geometry.RegionSurface> FindRegionSurfaces(string vdbPath) => [Face("root", 0, -1), Face("tip", 10, 1)];
+        public IReadOnlyList<Geometry.RegionSurface> FindRegionSurfaces(string vdbPath) => [Face("root", 0, -1), Face("tip", 10, 1), Side(), new("pin", [(new(5.5f, 5.5f, 14), System.Numerics.Vector3.UnitZ)], 0)];
 
         public IReadOnlyList<Geometry.PartPiece> FindPieces() => [new(1000, default, new(10))];
         public Geometry.PartSize Measure() => throw new NotSupportedException();
@@ -151,6 +186,10 @@ public sealed class SimulatedCheckTests
         public IReadOnlyList<Geometry.PartPiece> FindSealedVoids() => throw new NotSupportedException();
         public void SaveStl(string path) => throw new NotSupportedException();
         public void Dispose() { }
+
+        // The top, with only half of the strip beside the root.
+        private static Geometry.RegionSurface Side() => new("side",
+            [.. from x in Enumerable.Range(0, 10) from y in Enumerable.Range(0, 10) where x > 0 || y < 5 select (new System.Numerics.Vector3(x + 0.5f, y + 0.5f, 10), System.Numerics.Vector3.UnitZ)], 0);
 
         private static Geometry.RegionSurface Face(string name, float x, int side) => new(name,
             [.. from y in Enumerable.Range(0, 10) from z in Enumerable.Range(0, 10) select (new System.Numerics.Vector3(x, y + 0.5f, z + 0.5f), new System.Numerics.Vector3(side, 0, 0))], 0);

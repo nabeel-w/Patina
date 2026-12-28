@@ -59,13 +59,27 @@ public sealed class SimulationTests : IDisposable
             it => Assert.Equal(Math.Sign((it.Node.X * voxel) - 10), Math.Sign(it.XN)));
     }
 
+    // PicoGK's triangles are uneven along an edge, which can look like a corner.
+    [Theory]
+    [InlineData(0.5f)]
+    [InlineData(0.3f)]
+    public void The_rim_of_a_hole_is_not_a_sharp_corner(float voxel)
+    {
+        using var part = Plate(voxel);
+        var cubes = part.FindSolid(cancel: TestContext.Current.CancellationToken);
+        SurfacePatch[] surface = [.. part.FindSurface().Select(it => new SurfacePatch(it.MiddleMm, it.AreaMm2))];
+        var places = new SharpPlaces(
+            new VoxelGrid(cubes.CountX, cubes.CountY, cubes.CountZ, voxel, cubes.Fill), cubes.OriginMm, surface, [], TestContext.Current.CancellationToken);
+        Assert.Null(places.Find(surface, [.. surface.Select(_ => 1.0)]));
+    }
+
     [Fact]
     public void The_supports_push_back_with_the_whole_load()
     {
         // Held only by the hole near one end, so the other end goes down.
         using var part = Plate(0.5f);
         var problem = new Simulation(part, Path.Combine(_folder, "regions.vdb")).Create(
-            Asked with { Supports = [Asked.Supports![1]] }, "push", Material, TestContext.Current.CancellationToken);
+            Asked with { Supports = [Asked.Supports![1]] }, "push", Material);
         Assert.Equal((80, 60, 10), (problem.Part.CountX, problem.Part.CountY, problem.Part.CountZ));
 
         var solution = new VoxelStressSolver().Solve(problem, cancel: TestContext.Current.CancellationToken);
@@ -80,7 +94,7 @@ public sealed class SimulationTests : IDisposable
     {
         using var part = Plate(1);
         var loose = Asked with { Supports = [new Support { Region = "hole", Fixed = [Axis.X, Axis.Y] }] };
-        var problem = new Simulation(part, Path.Combine(_folder, "regions.vdb")).Create(loose, "push", Material, TestContext.Current.CancellationToken);
+        var problem = new Simulation(part, Path.Combine(_folder, "regions.vdb")).Create(loose, "push", Material);
         var error = Assert.Throws<SolverException>(() => new VoxelStressSolver().Solve(problem, cancel: TestContext.Current.CancellationToken));
         Assert.StartsWith("The supports don't hold the part still, so it can slide or turn.", error.Message);
     }
@@ -90,13 +104,13 @@ public sealed class SimulationTests : IDisposable
     {
         using var part = Plate(1);
         string Refused(Requirements asked, string load) => Assert.Throws<SolverException>(() =>
-            new Simulation(part, Path.Combine(_folder, "regions.vdb")).Create(asked, load, Material, TestContext.Current.CancellationToken)).Message;
+            new Simulation(part, Path.Combine(_folder, "regions.vdb")).Create(asked, load, Material)).Message;
 
         Assert.Contains("no load called \"pull\"", Refused(Asked, "pull"));
         Assert.Contains("either a force", Refused(Asked with { Loads = [new Load { Name = "none", Region = "top" }] }, "none"));
         Assert.Contains("doesn't mark the region side", Refused(Asked with { Loads = [new Load { Name = "a", Region = "side", PressureMpa = 1 }] }, "a"));
         Assert.Contains("doesn't mark the region top", Assert.Throws<SolverException>(() =>
-            new Simulation(part, null).Create(Asked with { Supports = [] }, "push", Material, TestContext.Current.CancellationToken)).Message);
+            new Simulation(part, null).Create(Asked with { Supports = [] }, "push", Material)).Message);
     }
 
     private static readonly Requirements Asked = new()
@@ -115,7 +129,7 @@ public sealed class SimulationTests : IDisposable
     {
         // A pressure in the hole can't be tested on a hole that is held.
         var asked = load == "burst" ? Asked with { Supports = [Asked.Supports![0]] } : Asked;
-        return new Simulation(part, Path.Combine(_folder, "regions.vdb")).Create(asked, load, Material, TestContext.Current.CancellationToken);
+        return new Simulation(part, Path.Combine(_folder, "regions.vdb")).Create(asked, load, Material);
     }
 
     /// <summary>A plate of 40 × 30 × 5 mm with a 6 mm hole at (10, 15), saved and opened again as a build does.</summary>
