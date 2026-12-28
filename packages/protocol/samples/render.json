@@ -1,0 +1,25 @@
+{
+  "envelope": "Request",
+  "body": "RenderParams",
+  "message": {
+    "jsonrpc": "2.0",
+    "id": 4,
+    "method": "render",
+    "params": {
+      "stlPath": "/projects/bracket/.patina/last-build.stl",
+      "outputFolder": "/tmp/patina-render",
+      "views": [
+        {
+          "azimuthDeg": 45,
+          "elevationDeg": 35.264
+        }
+      ],
+      "section": {
+        "axis": "x",
+        "positionMm": 20
+      },
+      "widthPx": 800,
+      "heightPx": 600
+    }
+  }
+}

@@ -60,6 +60,7 @@ Use only the headings you need, in this order:
 - `patina build` suggests real PicoGK names under a compile error about one that doesn't exist, and shows the real signatures when a method is called wrongly (#29).
 - `patina mcp` offers Patina's tools to your own agent, such as Claude Code, over MCP: search the PicoGK reference, propose requirements for your approval, write the model, build it with progress and cancelling, set parameters, and compare versions. Successful replies end with a suggested next step, and refusals say what to change (#30).
 - Agents connected over MCP can ask how to write a Patina model and get a working example, and a failed build now names `params.json` when a saved value no longer fits the model (#30).
+- Agents connected over MCP can check the part against your requirements with `check`, run a structural formula with `estimate`, and see the latest build from any angle, with a section cut, with `render`. An estimate says when it applies and where it comes from, and never passes a requirement (#30).
 - `patina connect claude` gives your own, unmodified Claude Code Patina's tools in one project, with instructions for designing a part. `patina disconnect claude` removes both. Patina never reads your Claude login (#32).
 
 ### Fixed

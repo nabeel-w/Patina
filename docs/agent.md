@@ -1,6 +1,6 @@
 # Agent
 
-> **Status:** mostly planned. The [PicoGK reference](#helping-models-write-picogk-code) and the [list of what a model can use](#what-a-model-can-use) are built, and six of the [tools](#tools), all but `estimate`, `render` and `check`, are offered over MCP by `patina mcp` ([packages/mcp](../packages/mcp/README.md)). You can [connect your own Claude Code](#connecting-your-own-claude-code) with one command. The rest is not. See [what works today](../README.md#what-works-today).
+> **Status:** mostly planned. The [PicoGK reference](#helping-models-write-picogk-code) and the [list of what a model can use](#what-a-model-can-use) are built, and all nine [tools](#tools) are offered over MCP by `patina mcp` ([packages/mcp](../packages/mcp/README.md)). You can [connect your own Claude Code](#connecting-your-own-claude-code) with one command. The rest is not. See [what works today](../README.md#what-works-today).
 
 ## The loop
 
@@ -39,7 +39,7 @@ A second **reviewer** prompt reads each finished design and looks for gaps: a mi
 | `write_model` | Creates or edits model code |
 | `build` | Compiles and voxelises, returning errors or measurements |
 | `render` | Returns images from chosen angles and section cuts, for models that accept images |
-| `check` | Runs named checks and returns values, limits and locations |
+| `check` | Runs the checks for every approved requirement and returns each outcome with its values. Locations on the part are planned |
 | `set_params` | Changes parameters without editing code |
 | `compare` | Reports differences between versions |
 

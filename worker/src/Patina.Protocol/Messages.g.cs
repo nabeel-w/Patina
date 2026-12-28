@@ -9,7 +9,7 @@ namespace Patina.Protocol;
 
 public static class ProtocolVersion
 {
-    public const int Current = 4;
+    public const int Current = 5;
 }
 
 public static class Methods
@@ -18,6 +18,8 @@ public static class Methods
     public const string Build = "build";
     public const string Progress = "progress";
     public const string Cancel = "cancel";
+    public const string Estimate = "estimate";
+    public const string Render = "render";
 }
 
 public static class ErrorCodes
@@ -283,6 +285,141 @@ public sealed record BuildResult
 
     [JsonPropertyName("log")]
     public required string Log { get; init; }
+}
+
+/// <summary>A formula from the verification library, with what a report needs to say about it.</summary>
+public sealed record FormulaInfo
+{
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+
+    [JsonPropertyName("name")]
+    public required string Name { get; init; }
+
+    [JsonPropertyName("expression")]
+    public required string Expression { get; init; }
+
+    [JsonPropertyName("unit")]
+    public required string Unit { get; init; }
+
+    [JsonPropertyName("validRange")]
+    public required string ValidRange { get; init; }
+
+    [JsonPropertyName("assumptions")]
+    public required string Assumptions { get; init; }
+
+    [JsonPropertyName("source")]
+    public required string Source { get; init; }
+
+    [JsonPropertyName("inputs")]
+    public required IReadOnlyList<string> Inputs { get; init; }
+}
+
+/// <summary>Runs one formula. Leave out the formula to list them all.</summary>
+public sealed record EstimateParams
+{
+    [JsonPropertyName("formula")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Formula { get; init; }
+
+    [JsonPropertyName("inputs")]
+    public required IReadOnlyDictionary<string, double> Inputs { get; init; }
+}
+
+/// <summary>Never a pass. Comparing the value with a limit is a separate step, and an inconclusive estimate meets none.</summary>
+public sealed record EstimateResult
+{
+    [JsonPropertyName("formulas")]
+    public required IReadOnlyList<FormulaInfo> Formulas { get; init; }
+
+    [JsonPropertyName("formula")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public FormulaInfo? Formula { get; init; }
+
+    [JsonPropertyName("value")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? Value { get; init; }
+
+    [JsonPropertyName("inconclusiveReason")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? InconclusiveReason { get; init; }
+}
+
+/// <summary>An axis of the part. Z is up.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<Axis>))]
+public enum Axis
+{
+    [JsonStringEnumMemberName("x")]
+    X,
+
+    [JsonStringEnumMemberName("y")]
+    Y,
+
+    [JsonStringEnumMemberName("z")]
+    Z,
+}
+
+/// <summary>Where to look from. Azimuth 0 looks from the front (-y), 90 from the right (+x). Elevation 90 looks down.</summary>
+public sealed record RenderView
+{
+    [JsonPropertyName("azimuthDeg")]
+    public required double AzimuthDeg { get; init; }
+
+    [JsonPropertyName("elevationDeg")]
+    public required double ElevationDeg { get; init; }
+}
+
+/// <summary>A flat cut across an axis, at a position in mm. The side nearer the viewer is removed.</summary>
+public sealed record RenderSection
+{
+    [JsonPropertyName("axis")]
+    public required Axis Axis { get; init; }
+
+    [JsonPropertyName("positionMm")]
+    public required double PositionMm { get; init; }
+}
+
+/// <summary>Draws images of a part from its STL file. Runs no model code.</summary>
+public sealed record RenderParams
+{
+    [JsonPropertyName("stlPath")]
+    public required string StlPath { get; init; }
+
+    [JsonPropertyName("outputFolder")]
+    public required string OutputFolder { get; init; }
+
+    [JsonPropertyName("views")]
+    public required IReadOnlyList<RenderView> Views { get; init; }
+
+    [JsonPropertyName("section")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RenderSection? Section { get; init; }
+
+    [JsonPropertyName("widthPx")]
+    public required int WidthPx { get; init; }
+
+    [JsonPropertyName("heightPx")]
+    public required int HeightPx { get; init; }
+}
+
+/// <summary>One PNG image. There is no perspective, so one pixel is the same size everywhere on it.</summary>
+public sealed record RenderImage
+{
+    [JsonPropertyName("path")]
+    public required string Path { get; init; }
+
+    [JsonPropertyName("view")]
+    public required RenderView View { get; init; }
+
+    [JsonPropertyName("mmPerPixel")]
+    public required double MmPerPixel { get; init; }
+}
+
+/// <summary>The images, in the order of the views.</summary>
+public sealed record RenderResult
+{
+    [JsonPropertyName("images")]
+    public required IReadOnlyList<RenderImage> Images { get; init; }
 }
 
 /// <summary>What a build is doing.</summary>

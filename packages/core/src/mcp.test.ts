@@ -7,10 +7,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
-import type { BuildParams, Stage } from "@patina/protocol";
+import type { BuildParams, EstimateParams, RenderParams, Stage } from "@patina/protocol";
 import type { runBuild } from "./build.ts";
 import { UsageError } from "./build.ts";
-import { LAST_BUILD, parseMcp, projectCore } from "./mcp.ts";
+import { type FormulaWorker, LAST_BUILD, LAST_BUILD_INFO, parseMcp, projectCore } from "./mcp.ts";
 import { PatinaError } from "./worker.ts";
 
 let folder: string;
@@ -203,6 +203,361 @@ describe("builds for the MCP tools", () => {
 
   test("compare says when a version doesn't exist", async () => {
     await expect(projectCore(folder, fakeBuild()).compare(1, 2)).rejects.toThrow(PatinaError);
+  });
+});
+
+/** A worker that records what it was asked and whether it was closed. */
+function fakeWorker(options: { fail?: PatinaError; slow?: boolean } = {}) {
+  const asked: (EstimateParams | RenderParams)[] = [];
+  const state = { closed: 0, cancelled: 0 };
+  const worker: FormulaWorker = {
+    async estimate(params) {
+      asked.push(params);
+      if (options.fail) throw options.fail;
+      return { formulas: [], value: 12.5 };
+    },
+    render(params) {
+      asked.push(params);
+      const result = (async () => {
+        if (options.fail) throw options.fail;
+        if (options.slow) await Bun.sleep(50);
+        const images = await Promise.all(
+          params.views.map(async (view, index) => {
+            const path = join(params.outputFolder, `view-${index + 1}.png`);
+            await writeFile(path, `png ${index}`);
+            return { path, view, mmPerPixel: 0.25 };
+          }),
+        );
+        return { images };
+      })();
+      return { result, cancel: () => state.cancelled++ };
+    },
+    async close() {
+      state.closed++;
+    },
+  };
+  return { worker, asked, state, start: async () => worker };
+}
+
+const view = { azimuthDeg: 45, elevationDeg: 35.264 };
+
+describe("checks for the MCP tools", () => {
+  const mass = "requirements:\n  - { check: mass, max: 120, unit: g }\n";
+
+  test("check builds with the approved requirements and writes out the worker's outcomes", async () => {
+    await writeFile(join(folder, "requirements.yaml"), `material: pla-fdm\n${mass}`);
+    const seen: BuildParams[] = [];
+    const stages: Stage[] = [];
+    const checking: typeof runBuild = async (params, signal, onStage) => {
+      const built = await fakeBuild(seen)(params, signal, onStage);
+      const requirement = params.requirements?.list[0] ?? { check: "mass" };
+      const result = {
+        requirement,
+        outcome: "fail" as const,
+        values: [0.1312],
+        unit: "kg",
+        explanation: "It weighs 131.2 g, over the 120 g limit.",
+        method: "volume × density",
+        voxelSizeMm: params.voxelSizeMm,
+      };
+      return { ...built, result: { ...built.result, checks: [result] } };
+    };
+    const result = await projectCore(folder, checking).check(request, (it) => stages.push(it), live());
+    expect(result).toMatchObject({ ok: true, voxelSizeMm: 0.5, outcomes: ["fail"] });
+    if (!result.ok) throw new Error(result.message);
+    expect(result.described).toContain("It weighs 131.2 g");
+    expect(result.summary).toBe("0 of 1 requirements passed: 1 failed.");
+    expect(seen[0]?.requirements).toMatchObject({ material: "pla-fdm", list: [{ check: "mass" }] });
+    expect(stages).toEqual(["compile", "build", "measure"]);
+    // Kept, so that render shows the part that was checked.
+    expect(await readFile(join(folder, LAST_BUILD), "utf8")).toBe("solid part");
+    expect(JSON.parse(await readFile(join(folder, LAST_BUILD_INFO), "utf8"))).toMatchObject({
+      from: "check",
+      voxelSizeMm: 0.5,
+    });
+  });
+
+  test("check says there is nothing to check without requirements, as a requirements problem", async () => {
+    const seen: BuildParams[] = [];
+    const result = await projectCore(folder, fakeBuild(seen)).check(request, () => {}, live());
+    expect(result).toEqual({
+      ok: false,
+      message: "There are no approved requirements, so there is nothing to check.",
+      kind: "requirements",
+      codes: [],
+    });
+    await writeFile(join(folder, "requirements.yaml"), "# nothing yet\n");
+    expect(await projectCore(folder, fakeBuild(seen)).check(request, () => {}, live())).toMatchObject({
+      kind: "requirements",
+    });
+    expect(seen).toEqual([]);
+  });
+
+  test("check names the mistake in the approved file, without telling the agent to correct it", async () => {
+    await writeFile(join(folder, "requirements.yaml"), "requirements:\n  - { check: mass, max: 120 }\n");
+    const result = await projectCore(folder, fakeBuild()).check(request, () => {}, live());
+    expect(result).toMatchObject({ ok: false, kind: "requirements" });
+    if (result.ok) throw new Error("It should have failed.");
+    expect(result.message).toStartWith("The approved requirements.yaml has a mistake, so nothing was checked.");
+    expect(result.message).toContain("requirements.yaml:2");
+    expect(result.message).not.toContain("Correct it");
+  });
+
+  test("check refuses a requirements file that is a link", async () => {
+    const outside = await mkdtemp(join(tmpdir(), "patina-outside-"));
+    try {
+      await writeFile(join(outside, "r.yaml"), mass);
+      await symlink(join(outside, "r.yaml"), join(folder, "requirements.yaml"));
+      const result = await projectCore(folder, fakeBuild()).check(request, () => {}, live());
+      expect(result).toMatchObject({ ok: false, kind: "requirements", message: expect.stringContaining("is a link") });
+    } finally {
+      await rm(outside, { recursive: true, force: true });
+    }
+  });
+
+  test("check reports a cancel instead of results", async () => {
+    await writeFile(join(folder, "requirements.yaml"), mass);
+    const controller = new AbortController();
+    const cancelling: typeof runBuild = async (params, signal, onStage) => {
+      const built = await fakeBuild()(params, signal, onStage);
+      controller.abort();
+      const checks = (params.requirements?.list ?? []).map((requirement) => ({
+        requirement,
+        outcome: "pass" as const,
+        values: [0.1],
+        unit: "kg",
+        explanation: "",
+        method: "volume × density",
+        voxelSizeMm: params.voxelSizeMm,
+      }));
+      return { ...built, result: { ...built.result, checks } };
+    };
+    const result = await projectCore(folder, cancelling).check(request, () => {}, controller.signal);
+    expect(result).toMatchObject({ ok: false, message: "The check was cancelled." });
+  });
+
+  test("check passes on a compile error with its hints", async () => {
+    await writeFile(join(folder, "requirements.yaml"), mass);
+    const error = new PatinaError({
+      message: "The model didn't compile.",
+      data: {
+        kind: "compile",
+        diagnostics: [
+          { line: 3, column: 9, code: "CS1061", message: "'Voxels' does not contain a definition for 'Offsett'" },
+        ],
+      },
+    });
+    const result = await projectCore(folder, failing(error)).check(request, () => {}, live());
+    expect(result).toMatchObject({ ok: false, kind: "compile", codes: ["CS1061"] });
+  });
+});
+
+describe("estimates and images for the MCP tools", () => {
+  test("estimate asks the worker and closes it", async () => {
+    const { asked, state, start } = fakeWorker();
+    const result = await projectCore(folder, fakeBuild(), start).estimate("AxialStress", { forceN: 1 });
+    expect(result).toEqual({ ok: true, formulas: [], value: 12.5 });
+    expect(asked).toEqual([{ formula: "AxialStress", inputs: { forceN: 1 } }]);
+    expect(state.closed).toBe(1);
+  });
+
+  test("estimate with no formula asks for the list", async () => {
+    const { asked, start } = fakeWorker();
+    await projectCore(folder, fakeBuild(), start).estimate(undefined, {});
+    expect(asked).toEqual([{ inputs: {} }]);
+  });
+
+  test("estimate turns the worker's refusal into a message", async () => {
+    const fail = new PatinaError({ message: 'There is no formula called "X".', data: { kind: "invalid_parameter" } });
+    const { state, start } = fakeWorker({ fail });
+    const result = await projectCore(folder, fakeBuild(), start).estimate("X", {});
+    expect(result).toEqual({ ok: false, message: 'There is no formula called "X".' });
+    expect(state.closed).toBe(1);
+  });
+
+  test("render says to build first when there is no part", async () => {
+    const { asked, start } = fakeWorker();
+    const result = await projectCore(folder, fakeBuild(), start).render(
+      { views: [view], widthPx: 800, heightPx: 600 },
+      live(),
+    );
+    expect(result).toEqual({ ok: false, message: "There is no part to draw yet. Build or check it first." });
+    expect(asked).toEqual([]);
+  });
+
+  test("render draws the latest build and leaves no folder behind", async () => {
+    const core = projectCore(folder, fakeBuild(), fakeWorker().start);
+    await core.build(request, () => {}, live());
+    const { asked, state, start } = fakeWorker();
+    const result = await projectCore(folder, fakeBuild(), start).render(
+      { views: [view, view], section: { axis: "x", positionMm: 3 }, widthPx: 400, heightPx: 300 },
+      live(),
+    );
+    if (!result.ok) throw new Error(result.message);
+    expect(result.images.map((it) => Buffer.from(it.png).toString())).toEqual(["png 0", "png 1"]);
+    // A copy in the call's own folder is drawn, so a build that finishes meanwhile can't swap the part.
+    const params = asked[0] as RenderParams;
+    expect(params.stlPath).toBe(join(params.outputFolder, "part.stl"));
+    expect(params).toMatchObject({ section: { axis: "x", positionMm: 3 }, widthPx: 400 });
+    expect(existsSync((asked[0] as RenderParams).outputFolder)).toBe(false);
+    expect(state.closed).toBe(1);
+  });
+
+  test("render passes a cancel on to the worker", async () => {
+    await projectCore(folder, fakeBuild(), fakeWorker().start).build(request, () => {}, live());
+    const { state, start } = fakeWorker({ slow: true });
+    const controller = new AbortController();
+    const drawing = projectCore(folder, fakeBuild(), start).render(
+      { views: [view], widthPx: 400, heightPx: 300 },
+      controller.signal,
+    );
+    await Bun.sleep(10);
+    controller.abort();
+    await drawing;
+    expect(state.cancelled).toBe(1);
+  });
+
+  test("render refuses a .patina folder that is a link", async () => {
+    const outside = await mkdtemp(join(tmpdir(), "patina-outside-"));
+    try {
+      await writeFile(join(outside, "last-build.stl"), "solid secret");
+      await symlink(outside, join(folder, ".patina"));
+      const { asked, start } = fakeWorker();
+      const result = await projectCore(folder, fakeBuild(), start).render(
+        { views: [view], widthPx: 400, heightPx: 300 },
+        live(),
+      );
+      expect(result).toMatchObject({ ok: false, message: expect.stringContaining("is a link") });
+      expect(asked).toEqual([]);
+    } finally {
+      await rm(outside, { recursive: true, force: true });
+    }
+  });
+
+  test("render does nothing when already cancelled", async () => {
+    await projectCore(folder, fakeBuild(), fakeWorker().start).build(request, () => {}, live());
+    const { asked, start } = fakeWorker();
+    const controller = new AbortController();
+    controller.abort();
+    const result = await projectCore(folder, fakeBuild(), start).render(
+      { views: [view], widthPx: 400, heightPx: 300 },
+      controller.signal,
+    );
+    expect(result).toEqual({ ok: false, message: "Drawing the images was cancelled." });
+    expect(asked).toEqual([]);
+  });
+
+  test("render reads no file outside its own folder, whatever the worker says", async () => {
+    await projectCore(folder, fakeBuild(), fakeWorker().start).build(request, () => {}, live());
+    const { worker } = fakeWorker();
+    const lying: FormulaWorker = {
+      ...worker,
+      render: (params) => ({
+        result: Promise.resolve({
+          images: [{ path: join(folder, "model", "Part.cs"), view: params.views[0] ?? view, mmPerPixel: 1 }],
+        }),
+        cancel: () => {},
+      }),
+    };
+    const result = await projectCore(folder, fakeBuild(), async () => lying).render(
+      { views: [view], widthPx: 400, heightPx: 300 },
+      live(),
+    );
+    expect(result).toMatchObject({ ok: false, message: expect.stringContaining("outside its folder") });
+  });
+
+  test("render says which build made the part, and what changed since", async () => {
+    const render = () =>
+      projectCore(folder, fakeBuild(), fakeWorker().start).render(
+        { views: [view], widthPx: 400, heightPx: 300 },
+        live(),
+      );
+    await writeFile(join(folder, "params.json"), JSON.stringify({ Plate: 5 }));
+    await projectCore(folder, fakeBuild(), fakeWorker().start).build(request, () => {}, live());
+    expect(await render()).toMatchObject({
+      ok: true,
+      part: {
+        from: "build",
+        voxelSizeMm: 0.5,
+        sizeMm: [60, 40, 5],
+        parameters: [{ name: "Plate", value: 5 }],
+        changedFrom: [],
+      },
+    });
+    await writeFile(join(folder, "params.json"), JSON.stringify({ Plate: 7 }));
+    expect(await render()).toMatchObject({ part: { changedFrom: ["params.json"] } });
+    await writeFile(join(folder, "model", "Part.cs"), "// changed\n");
+    expect(await render()).toMatchObject({ part: { changedFrom: ["the model", "params.json"] } });
+  });
+
+  test("render notices a value removed from params.json, or given to that build only", async () => {
+    const render = () =>
+      projectCore(folder, fakeBuild(), fakeWorker().start).render(
+        { views: [view], widthPx: 400, heightPx: 300 },
+        live(),
+      );
+    await writeFile(join(folder, "params.json"), JSON.stringify({ Plate: 5 }));
+    await projectCore(folder, fakeBuild(), fakeWorker().start).build(request, () => {}, live());
+    // The next build would use the default, 4, not the 5 that was drawn.
+    await writeFile(join(folder, "params.json"), "{}");
+    expect(await render()).toMatchObject({ part: { changedFrom: ["params.json"] } });
+    // Plate=5 given to this build only, while params.json has nothing.
+    await projectCore(folder, fakeBuild(), fakeWorker().start).build(request, () => {}, live());
+    expect(await render()).toMatchObject({ part: { changedFrom: ["params.json"] } });
+    // A value the drawn part doesn't know about.
+    await writeFile(join(folder, "params.json"), JSON.stringify({ Plate: 5, Width: 3 }));
+    expect(await render()).toMatchObject({ part: { changedFrom: ["params.json"] } });
+  });
+
+  test("render ignores a record that doesn't fit", async () => {
+    await projectCore(folder, fakeBuild(), fakeWorker().start).build(request, () => {}, live());
+    const render = () =>
+      projectCore(folder, fakeBuild(), fakeWorker().start).render(
+        { views: [view], widthPx: 400, heightPx: 300 },
+        live(),
+      );
+    await writeFile(join(folder, LAST_BUILD_INFO), JSON.stringify({ from: "check", sizeMm: ["a"] }));
+    const result = await render();
+    expect(result.ok && result.part).toBeUndefined();
+  });
+
+  test("a build never writes the part's record through a link", async () => {
+    const outside = join(folder, "outside.json");
+    await writeFile(outside, "keep");
+    await mkdir(join(folder, ".patina"));
+    await symlink(outside, join(folder, LAST_BUILD_INFO));
+    const result = await projectCore(folder, fakeBuild(), fakeWorker().start).build(request, () => {}, live());
+    expect(result.ok).toBe(false);
+    expect(await readFile(outside, "utf8")).toBe("keep");
+  });
+
+  test("render admits it doesn't know which build made a part with no record", async () => {
+    await mkdir(join(folder, ".patina"));
+    await writeFile(join(folder, LAST_BUILD), "solid part");
+    const result = await projectCore(folder, fakeBuild(), fakeWorker().start).render(
+      { views: [view], widthPx: 400, heightPx: 300 },
+      live(),
+    );
+    expect(result).toMatchObject({ ok: true });
+    expect(result.ok && result.part).toBeUndefined();
+  });
+
+  test("render never reads a part through a link", async () => {
+    const outside = await mkdtemp(join(tmpdir(), "patina-outside-"));
+    try {
+      await writeFile(join(outside, "secret.stl"), "solid secret");
+      await mkdir(join(folder, ".patina"));
+      await symlink(join(outside, "secret.stl"), join(folder, LAST_BUILD));
+      const { asked, start } = fakeWorker();
+      const result = await projectCore(folder, fakeBuild(), start).render(
+        { views: [view], widthPx: 400, heightPx: 300 },
+        live(),
+      );
+      expect(result).toMatchObject({ ok: false, message: expect.stringContaining("is a link") });
+      expect(asked).toEqual([]);
+    } finally {
+      await rm(outside, { recursive: true, force: true });
+    }
   });
 });
 

@@ -1,0 +1,22 @@
+{
+  "envelope": "Response",
+  "body": "EstimateResult",
+  "message": {
+    "jsonrpc": "2.0",
+    "id": 3,
+    "result": {
+      "formulas": [],
+      "formula": {
+        "id": "AxialStress",
+        "name": "Axial stress",
+        "expression": "σ = F / A",
+        "unit": "MPa",
+        "validRange": "At least one section width from the nearest load, support, hole or change of shape",
+        "assumptions": "The load acts through the centre of the section. Buckling is a separate check.",
+        "source": "Mechanics of Materials, sections 2.1 and 5.2",
+        "inputs": ["forceN", "areaMm2", "widthMm", "distanceMm"]
+      },
+      "value": 12.5
+    }
+  }
+}

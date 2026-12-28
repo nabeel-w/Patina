@@ -75,6 +75,9 @@
           "PicoGK": "[2.4.1, 2.4.1]"
         }
       },
+      "patina.preview": {
+        "type": "Project"
+      },
       "patina.protocol": {
         "type": "Project"
       },

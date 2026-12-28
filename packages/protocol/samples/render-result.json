@@ -1,0 +1,20 @@
+{
+  "envelope": "Response",
+  "body": "RenderResult",
+  "message": {
+    "jsonrpc": "2.0",
+    "id": 4,
+    "result": {
+      "images": [
+        {
+          "path": "/tmp/patina-render/view-1.png",
+          "view": {
+            "azimuthDeg": 45,
+            "elevationDeg": 35.264
+          },
+          "mmPerPixel": 0.125
+        }
+      ]
+    }
+  }
+}

@@ -8,7 +8,7 @@ Start it with `patina mcp`, in a project folder or with `--project <folder>`. It
 bun /path/to/patina/packages/core/src/cli.ts mcp --project /path/to/project
 ```
 
-`build` runs the model, so like `patina build` it works only on macOS for now. The automated tests use the MCP SDK's own client and a stand-in for the geometry worker. On 27 December 2026 it was also checked by hand on an Apple Silicon Mac, with Claude Code 2.1.345 and the real worker ([results](https://github.com/nabeel-w/Patina/pull/115#issuecomment-8132526201)). The changes since then, the model guide and the clearer advice after a failed build, have not been checked with Claude Code.
+`build` runs the model, so like `patina build` it works only on macOS for now. The automated tests use the MCP SDK's own client and a stand-in for the geometry worker. On 27 December 2026 it was also checked by hand on an Apple Silicon Mac, with Claude Code 2.1.345 and the real worker ([results](https://github.com/nabeel-w/Patina/pull/115#issuecomment-8132526201)). The changes since then, the model guide, the clearer advice after a failed build, and `check`, `estimate` and `render`, have not been checked with Claude Code. `packages/core/src/mcp.e2e.ts` tests `estimate` and `render` with the real worker on every system, and `build`, `render` and `check` of the example bracket on macOS.
 
 ## Tools
 
@@ -18,16 +18,19 @@ bun /path/to/patina/packages/core/src/cli.ts mcp --project /path/to/project
 | `propose_requirements` | Saves a proposed `requirements.yaml` for the user to approve. It never changes the approved file, and no tool can approve it |
 | `write_model` | Creates or changes the one C# file in `model/`, as a whole file or as exact edits |
 | `build` | Compiles and builds the model, with progress and cancelling. Returns compile errors with real PicoGK names, or the volume and size. The part goes to `.patina/last-build.stl` |
+| `check` | Builds the model and checks it against the approved `requirements.yaml`, with progress and cancelling. Each requirement passes, fails, is inconclusive or isn't checked yet, as Patina's code decides. It saves no version, but keeps the part for `render` |
 | `set_params` | Changes values in `params.json`. `null` goes back to the model's default |
 | `compare` | Reports what changed between two saved versions |
+| `estimate` | Runs a structural formula from the verification library, such as `AxialStress`, with its valid range, assumptions and source. With no formula, lists them all. An estimate never passes a requirement, and it's inconclusive outside the formula's range |
+| `render` | Draws the part from the latest `build` or `check` as PNG images, from named views or angles, with an optional section cut. Up to 6 images, returned in the reply. It says which part it drew, and whether the model or `params.json` has changed since |
 
-A successful reply ends with a suggested next step, and a refusal says what went wrong and what to change. After a failed build, the advice depends on why: real PicoGK names for a compile error, what a model may use for `PATINA006`, and `params.json` for a parameter the model no longer has. The server also gives connecting agents a short note on how to start. A build only measures: nothing is checked against the requirements yet, and the reply says so.
+A successful reply ends with a suggested next step, and a refusal says what went wrong and what to change. After a failed build, the advice depends on why: real PicoGK names for a compile error, what a model may use for `PATINA006`, and `params.json` for a parameter the model no longer has. The server also gives connecting agents a short note on how to start. `build` only measures, and its reply says nothing was checked. `check` gives each requirement's outcome, for the voxel size it was built at.
 
-Not offered yet: `check`, `estimate` and `render`. `patina check` runs the checks, and `check` on `ProjectVersions` in `packages/core` is there for the tool to call. The formulas and preview images exist as C# libraries, but the geometry worker has no message to run them yet. Saving a version is done by the user with `patina save`.
+`estimate` and `render` use the geometry worker's `estimate` and `render` messages. Neither runs model code, so unlike `build` they work on every system. The `LatticeStiffness` formula isn't offered, because it needs a calibration that isn't a plain number. `check` builds the model and runs the checks against the approved `requirements.yaml`, through `check` on `ProjectVersions` in `packages/core`, the same as `patina check`. Saving a version is done by the user with `patina save`.
 
 ## Rules the tools enforce
 
-- They write only inside the project folder: `model/`, `params.json`, `.patina/proposals/` and `.patina/last-build.stl`. They refuse to read or write those, or `requirements.yaml`, through a link. Like `patina build`, a build also reads `patina.yaml` from the project or a folder above it, for its limits.
+- They write only inside the project folder: `model/`, `params.json`, `.patina/proposals/`, `.patina/last-build.stl` and `.patina/last-build.json`. They refuse to read or write those, or `requirements.yaml`, through a link. Like `patina build`, a build also reads `patina.yaml` from the project or a folder above it, for its limits.
 - Requirements change only when the user approves a proposal. There is no command for that yet.
 - One build runs at a time.
 - Text from the model is cleaned of control characters before it is returned.

@@ -32,7 +32,7 @@ export type Built = {
  * `message` already says what went wrong, with any compile errors and their hints. `kind` is the worker's reason, such
  * as "compile" or "invalid_parameter", and `codes` the compile error codes, such as "CS1061" or "PATINA006".
  */
-export type BuildFailed = { ok: false; message: string; kind?: FailureKind; codes: string[] };
+export type BuildFailed = { ok: false; message: string; kind?: FailureKind | "requirements"; codes: string[] };
 
 /** Why the worker refused a build. The same names as FailureKind in packages/protocol. */
 export type FailureKind =
@@ -56,7 +56,87 @@ export interface Core {
   build(request: BuildRequest, onStage: (stage: Stage) => void, signal: AbortSignal): Promise<Built | BuildFailed>;
   /** Text describing what changed between two saved versions. Throws an error that says what to do if it can't. */
   compare(from: number, to: number): Promise<string>;
+  /**
+   * Builds the project's current model and checks it against the approved requirements.yaml. The worker decides
+   * every outcome. Throws only for a mistake in Patina itself.
+   */
+  check(request: BuildRequest, onStage: (stage: Stage) => void, signal: AbortSignal): Promise<Checked | BuildFailed>;
+  /** Runs a formula, or lists them all when `formula` is undefined. */
+  estimate(formula: string | undefined, inputs: Record<string, number>): Promise<Estimated | Refused>;
+  /** Draws the part from the latest build. */
+  render(request: RenderRequest, signal: AbortSignal): Promise<Rendered | Refused>;
 }
+
+/** What the worker found, already written out. Only "pass" in `outcomes` means a requirement is met. */
+export type Checked = {
+  ok: true;
+  voxelSizeMm: number;
+  /** One entry per requirement, with its outcome, values and what to do. */
+  described: string;
+  summary: string;
+  outcomes: ("pass" | "fail" | "inconclusive" | "not_checked")[];
+  log: string;
+};
+
+export type FormulaSummary = {
+  id: string;
+  name: string;
+  expression: string;
+  unit: string;
+  validRange: string;
+  assumptions: string;
+  source: string;
+  inputs: string[];
+};
+
+/** Never a pass. `value` is missing when the formula can't give a trustworthy answer, and the reason says why. */
+export type Estimated = {
+  ok: true;
+  formulas: FormulaSummary[];
+  formula?: FormulaSummary;
+  value?: number;
+  inconclusiveReason?: string;
+};
+
+/** `message` says what was wrong and what to do. */
+export type Refused = { ok: false; message: string };
+
+export type RenderView = { azimuthDeg: number; elevationDeg: number };
+export type RenderRequest = {
+  views: RenderView[];
+  section?: { axis: "x" | "y" | "z"; positionMm: number };
+  widthPx: number;
+  heightPx: number;
+};
+/** The part that was drawn: which build or check made it, and what has changed since. */
+export type DrawnPart = {
+  from: "build" | "check";
+  voxelSizeMm: number;
+  sizeMm: number[];
+  parameters: { name: string; value: number }[];
+  /** What no longer matches the part, such as "the model" or "params.json". Empty when it is up to date. */
+  changedFrom: string[];
+};
+export type Rendered = {
+  ok: true;
+  images: { png: Uint8Array; view: RenderView; mmPerPixel: number }[];
+  /** Missing when Patina has no record of which build made the part. */
+  part?: DrawnPart;
+};
+
+/** The largest side an image model takes without shrinking it, which also keeps six images to a sensible size. */
+export const MAX_IMAGE_PX = 1568;
+
+/** Named views, as in Patina.Preview. Z is up, and azimuth 0 looks from the front. */
+export const VIEWS: Record<string, RenderView> = {
+  front: { azimuthDeg: 0, elevationDeg: 0 },
+  right: { azimuthDeg: 90, elevationDeg: 0 },
+  back: { azimuthDeg: 180, elevationDeg: 0 },
+  left: { azimuthDeg: 270, elevationDeg: 0 },
+  top: { azimuthDeg: 0, elevationDeg: 90 },
+  bottom: { azimuthDeg: 0, elevationDeg: -90 },
+  isometric: { azimuthDeg: 45, elevationDeg: 35.264 },
+};
 
 export type ServerOptions = {
   /** The project folder. The tools never read or write outside it, apart from Patina's own reference files. */
@@ -282,6 +362,38 @@ export function createServer({ project, core }: ServerOptions): McpServer {
   );
 
   server.registerTool(
+    "check",
+    {
+      title: "Check against the requirements",
+      description:
+        "Builds the model and checks the part against the approved requirements.yaml: each requirement passes, fails, " +
+        "is inconclusive, or isn't checked yet because Patina has no check for it. Patina's code decides every " +
+        'outcome. Uses params.json, with "parameters" overriding it for this check only. Reports progress, and stops ' +
+        "if cancelled. It doesn't save or mark a version.",
+      inputSchema: z.object({
+        voxelSizeMm: z.number().positive().max(100).optional(),
+        parameters: z.record(z.string(), z.number()).optional(),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    ({ voxelSizeMm, parameters }, context) =>
+      answer(async () => {
+        if (building)
+          return reply(["Another build is still running. Wait for it to finish, or cancel it, and try again."], true);
+        building = true;
+        try {
+          const saved = await readParameters(project);
+          const request = { voxelSizeMm: voxelSizeMm ?? DEFAULT_VOXEL_MM, parameters: parameters ?? {} };
+          const result = await core.check(request, progress(context), context.mcpReq.signal);
+          if (!result.ok) return describeBuild(result, saved, parameters ?? {});
+          return describeCheck(result);
+        } finally {
+          building = false;
+        }
+      }),
+  );
+
+  server.registerTool(
     "set_params",
     {
       title: "Set parameters",
@@ -326,8 +438,134 @@ export function createServer({ project, core }: ServerOptions): McpServer {
     },
   );
 
+  server.registerTool(
+    "estimate",
+    {
+      title: "Estimate with a formula",
+      description:
+        "Runs a structural formula from Patina's verification library, such as AxialStress or CantileverDeflection, " +
+        'to size a part before building it. Leave out "formula" to list every formula and its inputs. Each input\'s ' +
+        "name ends with its unit if it has one, such as forceN or lengthMm. The answer is an estimate, never a pass, and it is " +
+        "inconclusive outside the formula's valid range.",
+      inputSchema: z.object({
+        formula: z.string().trim().min(1).max(100).optional(),
+        inputs: z.record(z.string(), z.number()).optional(),
+      }),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async ({ formula, inputs }) => {
+      const result = await core.estimate(formula, inputs ?? {});
+      if (!result.ok)
+        return reply([result.message, "Next: call estimate with no formula to see each one and its inputs."], true);
+      if (!result.formula) {
+        const lines = result.formulas.map(
+          (it) => `- ${it.id}: ${it.name}, ${it.expression}, in ${it.unit}. Inputs: ${it.inputs.join(", ")}`,
+        );
+        return reply([
+          `${result.formulas.length} formulas:`,
+          ...lines,
+          'Next: call estimate with "formula" and every input it lists.',
+        ]);
+      }
+      const it = result.formula;
+      const given = Object.entries(inputs ?? {})
+        .map(([name, value]) => `${name}=${value}`)
+        .join(" ");
+      const answer =
+        result.value === undefined
+          ? [`${it.name}: no value. ${result.inconclusiveReason ?? "The formula can't answer this."}`]
+          : [`${it.name}: ${it.expression} = ${formatNumber(result.value)} ${it.unit}`];
+      return reply([
+        ...answer,
+        `Inputs      ${given}`,
+        `Valid when  ${it.validRange}`,
+        `Assumes     ${it.assumptions}`,
+        `Source      ${it.source}`,
+        "This is an estimate from a formula, never a pass. Only Patina's checks can pass a design.",
+        result.value === undefined
+          ? "Next: change the inputs as the reason says, or build the part and check it instead."
+          : "Next: use it to size the model, then build it.",
+      ]);
+    },
+  );
+
+  server.registerTool(
+    "render",
+    {
+      title: "Draw the part",
+      description:
+        "Draws the part from the latest build as PNG images, for models that accept images. Give named views " +
+        "(front, right, back, left, top, bottom, isometric) or angles, and optionally a section cut across x, y or z " +
+        "at a position in mm, which removes the side nearer the viewer. Up to 6 images. Build first.",
+      inputSchema: z.object({
+        views: z
+          .array(
+            z.union([
+              z.enum(Object.keys(VIEWS) as [string, ...string[]]),
+              z.object({ azimuthDeg: z.number(), elevationDeg: z.number().min(-90).max(90) }),
+            ]),
+          )
+          .min(1)
+          .max(6)
+          .optional(),
+        section: z.object({ axis: z.enum(["x", "y", "z"]), positionMm: z.number() }).optional(),
+        widthPx: z.number().int().min(64).max(MAX_IMAGE_PX).optional(),
+        heightPx: z.number().int().min(64).max(MAX_IMAGE_PX).optional(),
+      }),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async ({ views, section, widthPx, heightPx }, context) => {
+      const chosen = (views ?? ["isometric"]).map((view) =>
+        typeof view === "string" ? (VIEWS[view] as RenderView) : view,
+      );
+      const request = {
+        views: chosen,
+        ...(section ? { section } : {}),
+        widthPx: widthPx ?? 800,
+        heightPx: heightPx ?? 600,
+      };
+      const result = await core.render(request, context.mcpReq.signal);
+      if (!result.ok)
+        return reply([result.message, "Next: build the part, or choose other views, then draw it again."], true);
+      const cut = section ? `, cut across ${section.axis} at ${section.positionMm} mm` : "";
+      const content: CallToolResult["content"] = [{ type: "text", text: printable(describePart(result.part)) }];
+      for (const image of result.images) {
+        const { azimuthDeg, elevationDeg } = image.view;
+        content.push({
+          type: "text",
+          text: `Azimuth ${azimuthDeg}°, elevation ${elevationDeg}°${cut}. ${formatNumber(image.mmPerPixel)} mm per pixel.`,
+        });
+        content.push({ type: "image", data: Buffer.from(image.png).toString("base64"), mimeType: "image/png" });
+      }
+      content.push({
+        type: "text",
+        text: "These show the shape only. Next: change the model if something looks wrong, and build again.",
+      });
+      return { content };
+    },
+  );
+
   return server;
 }
+
+/** Says which part the images show, so that an agent can't mistake an old part for the one it just checked. */
+function describePart(part: DrawnPart | undefined): string {
+  if (!part)
+    return "Patina has no record of which build made this part, so it may be out of date. Build or check again to be sure.";
+  const size = part.sizeMm.map((length) => length.toFixed(1)).join(" × ");
+  const values = part.parameters.map((it) => `${it.name}=${it.value}`).join(" ");
+  const lines = [
+    `This is the part from the last ${part.from}, at ${part.voxelSizeMm} mm voxels: ${size} mm${values ? `, ${values}` : ""}.`,
+  ];
+  if (part.changedFrom.length)
+    lines.push(
+      `It may not be the current part: ${part.changedFrom.join(" and ")} no longer ${part.changedFrom.length > 1 ? "match" : "matches"} it. Build or check again to draw the current part.`,
+    );
+  return lines.join(" ");
+}
+
+/** Four significant figures, without a trail of zeros. */
+const formatNumber = (value: number) => String(Number(value.toPrecision(4)));
 
 /** Sends a progress notification for each stage, when the client asked for them. */
 function progress(context: ServerContext): (stage: Stage) => void {
@@ -360,8 +598,38 @@ function blamedSavedValues(message: string, saved: ParameterValues, overrides: P
   return Object.fromEntries(Object.entries(saved).filter(([name]) => !Object.hasOwn(overrides, name) && named(name)));
 }
 
+function describeCheck(result: Checked): CallToolResult {
+  const lines = [result.described, "", result.summary];
+  lines.push(`This is about the part built with ${result.voxelSizeMm} mm voxels, and no other.`);
+  if (result.log.trim()) lines.push("The model printed:", result.log.trimEnd());
+  const has = (outcome: Checked["outcomes"][number]) => result.outcomes.includes(outcome);
+  // Worked out here from the worker's outcomes, so that nothing passes unless every requirement did.
+  const passed = result.outcomes.length > 0 && result.outcomes.every((outcome) => outcome === "pass");
+  const unchecked = has("not_checked") ? " Also tell the user which requirements Patina can't check yet." : "";
+  if (passed)
+    lines.push(
+      'Next: this saves nothing. Ask the user to save this version with "patina save", ideally at a smaller voxel size to confirm.',
+    );
+  else if (has("fail"))
+    lines.push(
+      `Next: change the model or parameters to fix what failed, using the numbers above, then check again.${unchecked}`,
+    );
+  else if (has("inconclusive"))
+    lines.push(
+      `Next: check again with smaller voxels, as the explanation says, or change the model so the result is clear.${unchecked}`,
+    );
+  else if (has("not_checked"))
+    lines.push("Next: tell the user which requirements Patina can't check yet. They need another way to confirm them.");
+  else lines.push("Next: there was nothing to check. Ask the user what the part has to meet.");
+  return reply(lines);
+}
+
 /** The next step for a failed build, which depends on why it failed. */
 function nextAfterFailure(result: BuildFailed, saved: ParameterValues, overrides: ParameterValues): string[] {
+  if (result.kind === "requirements")
+    return [
+      "Next: suggest requirements with propose_requirements and ask the user to approve them. Don't edit requirements.yaml yourself: only the user can change it.",
+    ];
   if (result.kind === "compile") {
     if (result.codes.includes("PATINA006"))
       return ['Next: use only what a model may use, which read_docs "template" lists. Then build again.'];
@@ -398,7 +666,7 @@ function describeBuild(
   if (result.log.trim()) lines.push("The model printed:", result.log.trimEnd());
   lines.push(
     NOT_CHECKED,
-    'Next: change the model or parameters and build again, or ask the user to save this version with "patina save".',
+    "Next: check it against the requirements with check, or change the model or parameters and build again.",
   );
   return reply(lines);
 }

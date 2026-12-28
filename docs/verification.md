@@ -1,6 +1,6 @@
 # Verification
 
-> **Status:** partly built. The [mass, size, single body, minimum wall and minimum gap](#level-1-geometry-and-printability) checks run with [`patina check`](#checking-a-part). The [overhang](#overhangs) and [trapped powder](#trapped-powder) checks and the structural [formulas](#level-2-formulas) are built as libraries that nothing calls yet. See [what works today](../README.md#what-works-today).
+> **Status:** partly built. The [mass, size, single body, minimum wall and minimum gap](#level-1-geometry-and-printability) checks run with [`patina check`](#checking-a-part), and agents can run them over MCP with the `check` tool. The [overhang](#overhangs) and [trapped powder](#trapped-powder) checks are built as libraries that nothing calls yet. Agents can run the structural [formulas](#level-2-formulas) over MCP with `estimate`, as estimates that never pass a requirement. See [what works today](../README.md#what-works-today).
 
 This is the part of Patina that has to be right. Every check runs as ordinary, tested code, and every result says how it was obtained.
 

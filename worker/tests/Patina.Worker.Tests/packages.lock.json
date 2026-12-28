@@ -201,6 +201,7 @@
           "Microsoft.CodeAnalysis.CSharp": "[5.13.0, )",
           "Patina.Checks": "[0.0.0, )",
           "Patina.Geometry": "[0.0.0, )",
+          "Patina.Preview": "[0.0.0, )",
           "Patina.Protocol": "[0.0.0, )",
           "Patina.Sdk": "[0.0.0, )",
           "patina-runner": "[0.0.0, )"
@@ -217,6 +218,9 @@
         "dependencies": {
           "PicoGK": "[2.4.1, 2.4.1]"
         }
+      },
+      "patina.preview": {
+        "type": "Project"
       },
       "patina.protocol": {
         "type": "Project"

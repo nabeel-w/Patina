@@ -69,12 +69,26 @@ public sealed class Server(TextReader input, TextWriter output, ISandbox sandbox
                 return StartBuild(request);
             else if (request.Method == Methods.Cancel)
                 Cancel(Read<CancelParams>(request));
+            else if (request.Method == Methods.Estimate)
+                Reply(request.Id, Estimator.Estimate(Read<EstimateParams>(request)));
+            else if (request.Method == Methods.Render)
+                return StartRender(request);
             else
                 Fail(request.Id, ErrorCodes.MethodNotFound, $"There is no method called \"{request.Method}\".");
         }
         catch (JsonException error)
         {
             Fail(request.Id, ErrorCodes.InvalidParams, $"The parameters of \"{request.Method}\" are not valid. {error.Message}");
+        }
+        catch (BuildException error)
+        {
+            Fail(request.Id, error.ToError());
+        }
+        catch (Exception error)
+        {
+            // A request answered here runs in the read loop, so a mistake in Patina mustn't end the worker.
+            Console.Error.WriteLine(error);
+            Fail(request.Id, ErrorCodes.InternalError, $"Patina could not answer \"{request.Method}\". {error.Message} Try again.");
         }
         return null;
     }
@@ -137,6 +151,42 @@ public sealed class Server(TextReader input, TextWriter output, ISandbox sandbox
                 answer = () => Fail(id, ErrorCodes.InternalError, $"Patina could not finish the build. {error.Message} Check that the output folder can be written to, then build again.");
             }
             _running.TryRemove(id, out _); // Before answering, so the core can use the id again.
+            answer();
+        });
+    }
+
+    /// <summary>Drawing takes a moment for a large part, so it runs aside and can be cancelled like a build.</summary>
+    private Task? StartRender(Request request)
+    {
+        var parameters = Read<RenderParams>(request);
+        var source = new CancellationTokenSource();
+        if (request.Id is not { } id || !_running.TryAdd(id, source))
+        {
+            Fail(request.Id, ErrorCodes.InvalidRequest, "A render needs an id that no other running request uses.");
+            return null;
+        }
+        return Task.Run(() =>
+        {
+            Action answer;
+            try
+            {
+                var result = Renderer.Render(parameters, source.Token);
+                answer = () => Reply(id, result);
+            }
+            catch (OperationCanceledException)
+            {
+                answer = () => Fail(id, new BuildException(FailureKind.Cancelled, "Drawing the images was cancelled.").ToError());
+            }
+            catch (BuildException error)
+            {
+                answer = () => Fail(id, error.ToError());
+            }
+            catch (Exception error)
+            {
+                Console.Error.WriteLine(error);
+                answer = () => Fail(id, ErrorCodes.InternalError, $"Patina could not draw the images. {error.Message} Check that the output folder can be written to, then try again.");
+            }
+            _running.TryRemove(id, out _);
             answer();
         });
     }

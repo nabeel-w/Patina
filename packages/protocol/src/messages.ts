@@ -6,7 +6,7 @@
 import { z } from "zod";
 
 /** Both sides must use the same version. `initialize` checks it. */
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 5;
 
 /** Checks have no method of their own. They run as part of a build, on the same part that it saves. */
 export const METHODS = {
@@ -14,6 +14,8 @@ export const METHODS = {
   build: "build",
   progress: "progress",
   cancel: "cancel",
+  estimate: "estimate",
+  render: "render",
 } as const;
 
 /** The first five are set by JSON-RPC. `failed` covers everything Patina reports, with the reason in `data.kind`. */
@@ -180,6 +182,91 @@ export const BuildResult = define(
   }),
 );
 export type BuildResult = z.infer<typeof BuildResult>;
+
+export const FormulaInfo = define(
+  "FormulaInfo",
+  "A formula from the verification library, with what a report needs to say about it.",
+  z.object({
+    id: z.string().describe("The name to ask for, such as `AxialStress`."),
+    name: z.string(),
+    expression: z.string(),
+    unit: z.string().describe("Unit of the result."),
+    validRange: z.string().describe("When it applies. Outside this, the result is inconclusive."),
+    assumptions: z.string().describe("What the code can't check, so the reader has to."),
+    source: z.string(),
+    inputs: z
+      .array(z.string())
+      .describe("Each input's name, which ends with its unit if it has one, such as `forceN`."),
+  }),
+);
+export type FormulaInfo = z.infer<typeof FormulaInfo>;
+
+export const EstimateParams = define(
+  "EstimateParams",
+  "Runs one formula. Leave out the formula to list them all.",
+  z.object({
+    formula: z.string().optional(),
+    inputs: z.record(z.string(), z.number()).describe("Every input the formula takes, by name."),
+  }),
+);
+export type EstimateParams = z.infer<typeof EstimateParams>;
+
+export const EstimateResult = define(
+  "EstimateResult",
+  "Never a pass. Comparing the value with a limit is a separate step, and an inconclusive estimate meets none.",
+  z.object({
+    formulas: z.array(FormulaInfo).describe("Every formula, when none was named. Otherwise empty."),
+    formula: FormulaInfo.optional().describe("The formula that ran."),
+    value: z.number().optional().describe("The result in the formula's unit. Missing when inconclusive."),
+    inconclusiveReason: z.string().optional().describe("What was wrong and what to do about it."),
+  }),
+);
+export type EstimateResult = z.infer<typeof EstimateResult>;
+
+export const Axis = define("Axis", "An axis of the part. Z is up.", z.enum(["x", "y", "z"]));
+export type Axis = z.infer<typeof Axis>;
+
+export const RenderView = define(
+  "RenderView",
+  "Where to look from. Azimuth 0 looks from the front (-y), 90 from the right (+x). Elevation 90 looks down.",
+  z.object({ azimuthDeg: z.number(), elevationDeg: z.number() }),
+);
+export type RenderView = z.infer<typeof RenderView>;
+
+export const RenderSection = define(
+  "RenderSection",
+  "A flat cut across an axis, at a position in mm. The side nearer the viewer is removed.",
+  z.object({ axis: Axis, positionMm: z.number() }),
+);
+export type RenderSection = z.infer<typeof RenderSection>;
+
+export const RenderParams = define(
+  "RenderParams",
+  "Draws images of a part from its STL file. Runs no model code.",
+  z.object({
+    stlPath: z.string().describe("Absolute path of an STL file that the worker wrote."),
+    outputFolder: z.string().describe("Absolute path of a folder for the images."),
+    views: z.array(RenderView).describe("One image for each, from 1 to 6."),
+    section: RenderSection.optional(),
+    widthPx: z.int32(),
+    heightPx: z.int32(),
+  }),
+);
+export type RenderParams = z.infer<typeof RenderParams>;
+
+export const RenderImage = define(
+  "RenderImage",
+  "One PNG image. There is no perspective, so one pixel is the same size everywhere on it.",
+  z.object({ path: z.string(), view: RenderView, mmPerPixel: z.number() }),
+);
+export type RenderImage = z.infer<typeof RenderImage>;
+
+export const RenderResult = define(
+  "RenderResult",
+  "The images, in the order of the views.",
+  z.object({ images: z.array(RenderImage) }),
+);
+export type RenderResult = z.infer<typeof RenderResult>;
 
 export const Stage = define("Stage", "What a build is doing.", z.enum(["compile", "build", "measure"]));
 export type Stage = z.infer<typeof Stage>;

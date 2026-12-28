@@ -124,7 +124,7 @@ Measured on one Apple Silicon Mac, two or three builds each.
 
 ## Preview images
 
-**Built** as a library, `Patina.Preview`. The worker has no message for it yet, so nothing calls it.
+**Built**, `Patina.Preview`. The worker's `render` message uses it, and agents reach it over MCP with the `render` tool.
 
 It reads the STL from a build and draws a PNG in plain C#, without PicoGK or a graphics library. It therefore needs no window, display or graphics card, and works the same on every platform.
 

@@ -48,14 +48,14 @@ Patina closes that loop. You state what the part must do, the agent writes a Pic
 | `patina build`: turn a C# model into a measured STL, from a [source checkout](#try-it) | **Built** on macOS, with time and memory limits, a sandbox, and clear errors for calls a model can't use. Linux ([#61](https://github.com/nabeel-w/Patina/issues/61)) and Windows ([#62](https://github.com/nabeel-w/Patina/issues/62)) refuse to build until they have one |
 | Saving versions, and listing, comparing, restoring and rebuilding them | **Built**, as [commands](docs/architecture.md#versions). Saving and rebuilding run the model, so they work only on macOS for now |
 | Running PicoGK without a window, on macOS, Windows and Linux | **Built**, as a test only |
-| Preview images from any angle, with section cuts and failed areas marked | **Built**, but nothing calls it yet |
+| Preview images from any angle, with section cuts and failed areas marked | **Built**. Agents can ask for them over MCP with `render` |
 | Searchable PicoGK reference for agents, with compiled examples | **Built**. `patina build` uses it to suggest real names under compile errors |
 | Starter material list, with a source for every value | **Built**, and used by the mass check |
 | Mass, size, single body, minimum wall and minimum gap checks | **Built**, as [`patina check`](docs/verification.md#checking-a-part), which also lists the requirements that Patina can't check yet. macOS only for now, because it runs the model |
 | Overhang and trapped powder checks, and suggested limits for metal powder bed printing | **Built**, as a library with tests. `patina check` doesn't run them yet, and lists them as not checked |
-| Structural formulas, tested against published examples | **Built**, not yet used by any check |
+| Structural formulas, tested against published examples | **Built**. Agents can run them over MCP with `estimate`, but no check uses them yet |
 | Reading, validating and approving `requirements.yaml` | **Built**. `patina check` and `patina save` read it. Agents can propose changes over MCP, but there is no command to approve them yet |
-| Agent tools over MCP, for Claude Code and other agents | **Started**. `patina mcp` offers six of the nine tools, tested by hand with Claude Code and the real worker on macOS, before the model guide was added |
+| Agent tools over MCP, for Claude Code and other agents | **Built**. `patina mcp` offers all nine tools in the agent document. The first six were tested by hand with Claude Code and the real worker on macOS, before the model guide was added. `estimate`, `render` and `check` haven't been tried with Claude Code yet |
 | A folder with the geometry worker and .NET, so that .NET need not be installed | **Built**, but the `patina` command is not in it yet and there is nothing to download |
 | Connecting your own Claude Code | **Built**, as [`patina connect claude`](docs/agent.md#connecting-your-own-claude-code). It never sees your login |
 | Design loop, the other checks and the other AI connections | Planned, [M1](docs/roadmap.md#m1-design-loop) |

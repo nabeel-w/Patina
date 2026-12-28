@@ -4,11 +4,15 @@ import { join } from "node:path";
 import {
   type BuildParams,
   BuildResult,
+  type EstimateParams,
+  EstimateResult,
   type Failure,
   InitializeResult,
   METHODS,
   PROTOCOL_VERSION,
   ProgressParams,
+  type RenderParams,
+  RenderResult,
   Request,
   Response,
   type RpcError,
@@ -101,6 +105,17 @@ export class GeometryWorker {
 
   build(params: BuildParams, onStage?: (stage: Stage) => void): { result: Promise<BuildResult>; cancel: () => void } {
     const { id, answer } = this.#ask(METHODS.build, params, BuildResult, onStage);
+    return { result: answer, cancel: () => this.#send({ method: METHODS.cancel, params: { requestId: id } }) };
+  }
+
+  /** Runs a formula from the verification library, or lists them all when no formula is named. */
+  estimate(params: EstimateParams): Promise<EstimateResult> {
+    return this.#ask(METHODS.estimate, params, EstimateResult).answer;
+  }
+
+  /** Draws images of a part from its STL file. Runs no model code. */
+  render(params: RenderParams): { result: Promise<RenderResult>; cancel: () => void } {
+    const { id, answer } = this.#ask(METHODS.render, params, RenderResult);
     return { result: answer, cancel: () => this.#send({ method: METHODS.cancel, params: { requestId: id } }) };
   }
 

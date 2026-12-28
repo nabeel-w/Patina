@@ -1,0 +1,18 @@
+{
+  "envelope": "Request",
+  "body": "EstimateParams",
+  "message": {
+    "jsonrpc": "2.0",
+    "id": 3,
+    "method": "estimate",
+    "params": {
+      "formula": "AxialStress",
+      "inputs": {
+        "forceN": 1000,
+        "areaMm2": 80,
+        "widthMm": 10,
+        "distanceMm": 30
+      }
+    }
+  }
+}

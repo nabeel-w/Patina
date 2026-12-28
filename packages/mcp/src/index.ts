@@ -1,4 +1,20 @@
 export { MAX_MODEL_BYTES, ToolError } from "./project.ts";
-export type { BuildFailed, BuildRequest, Built, Core, FailureKind, ServerOptions, Stage } from "./server.ts";
-export { createServer, materialIds } from "./server.ts";
+export type {
+  BuildFailed,
+  BuildRequest,
+  Built,
+  Checked,
+  Core,
+  DrawnPart,
+  Estimated,
+  FailureKind,
+  FormulaSummary,
+  Refused,
+  Rendered,
+  RenderRequest,
+  RenderView,
+  ServerOptions,
+  Stage,
+} from "./server.ts";
+export { createServer, materialIds, VIEWS } from "./server.ts";
 export { serveStdio } from "./stdio.ts";
