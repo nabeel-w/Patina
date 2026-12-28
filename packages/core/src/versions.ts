@@ -10,6 +10,7 @@ import {
   type BuildParams,
   type BuildResult,
   type InitializeResult,
+  MaterialUsed,
   Parameter,
   Region,
   RequirementResult,
@@ -56,6 +57,8 @@ const Results = z.object({
   voxelsSha256: Sha256,
   /** Empty if there were no requirements, or the version was saved before Patina ran checks. */
   checks: z.array(RequirementResult),
+  /** Its values and sources as they were. Missing if no material was named, or in versions saved before #66. */
+  material: MaterialUsed.optional(),
   /**
    * Whether the version passed as a whole, worked out by verdictOf when it was saved. Missing in versions saved before
    * Patina decided this, which count as not passed.
@@ -377,6 +380,7 @@ export class ProjectVersions {
           surfaceSha256: await sha256OfFile(result.stlPath),
           voxelsSha256: await hashOfVoxels(result.vdbPath),
           checks: result.checks,
+          material: result.material,
           verdict: verdictOf(result.checks, result.voxelSizeMm, isApproved),
           resultsHash: sha256(""), // Replaced below.
         });

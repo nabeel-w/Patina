@@ -19,7 +19,7 @@ beforeEach(async () => {
 });
 afterEach(() => rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
 
-const engine = { protocolVersion: 11, workerVersion: "0.0.0", dotnetVersion: "10.0.0", picogkVersion: "2.4.1" };
+const engine = { protocolVersion: 12, workerVersion: "0.0.0", dotnetVersion: "10.0.0", picogkVersion: "2.4.1" };
 const DEFINED = [
   { name: "Thickness", label: "Plate thickness", unit: "mm", min: 2, max: 20, default: 5 },
   { name: "Holes", label: "Holes", default: 4 },

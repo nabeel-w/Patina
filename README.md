@@ -49,6 +49,7 @@ Patina closes that loop. You state what the part must do, the agent writes a Pic
 | Saving versions, and listing, comparing, restoring and rebuilding them | **Built**, as [commands](docs/architecture.md#versions). A saved version says [whether it passed](docs/verification.md#passing-a-version), which needs 0.25 mm voxels. Saving and rebuilding run the model, so they work only on macOS for now |
 | Running PicoGK without a window, on macOS, Windows and Linux | **Built**, as a test only |
 | Exporting a saved version as 3MF, VDB or STL | **Built**, as [`patina export`](docs/architecture.md#exporting-a-part). A 3MF or VDB says which version it is and what passed. Adding that to a VDB needs the sandbox, so for now it is macOS only |
+| A report of a saved version, as Markdown or PDF, that another engineer can follow and repeat | **Built**, as [`patina report`](docs/verification.md#reports) |
 | Preview images from any angle, with section cuts and failed areas marked | **Built**. Agents can ask for them over MCP with `render` |
 | Searchable PicoGK reference for agents, with compiled examples | **Built**. `patina build` uses it to suggest real names under compile errors |
 | Starter material list, with a source for every value | **Built**, and used by the mass check |

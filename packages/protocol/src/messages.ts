@@ -6,7 +6,7 @@
 import { z } from "zod";
 
 /** Both sides must use the same version. `initialize` checks it. */
-export const PROTOCOL_VERSION = 11;
+export const PROTOCOL_VERSION = 12;
 
 /** Checks have no method of their own. They run as part of a build, on the same part that it saves. */
 export const METHODS = {
@@ -253,6 +253,27 @@ export const StressFieldFile = define(
 );
 export type StressFieldFile = z.infer<typeof StressFieldFile>;
 
+export const MaterialProperty = define(
+  "MaterialProperty",
+  "One value from the material list, as its source gives it.",
+  z.object({
+    name: z.string().describe("As in the list, such as `youngs_modulus`."),
+    value: z.number(),
+    unit: z.string(),
+    condition: z.string().describe("What was tested, and how."),
+    source: z.string(),
+    url: z.string().optional(),
+  }),
+);
+export type MaterialProperty = z.infer<typeof MaterialProperty>;
+
+export const MaterialUsed = define(
+  "MaterialUsed",
+  "The material that the checks used, as the list had it then. The list may change later, so a report needs this.",
+  z.object({ id: z.string(), name: z.string(), properties: z.array(MaterialProperty) }),
+);
+export type MaterialUsed = z.infer<typeof MaterialUsed>;
+
 export const BuildResult = define(
   "BuildResult",
   "Measured by the worker from the saved voxels, never reported by the model.",
@@ -266,6 +287,7 @@ export const BuildResult = define(
     timings: Timings,
     regions: z.array(Region).describe("Empty if the model marks none."),
     checks: z.array(RequirementResult).describe("One for each requirement, in the same order."),
+    material: MaterialUsed.optional().describe("Missing if the requirements name none."),
     stressFields: z
       .array(StressFieldFile)
       .optional()

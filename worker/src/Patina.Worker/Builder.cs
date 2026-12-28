@@ -106,6 +106,7 @@ public static class Builder
                 },
                 Regions = found,
                 Checks = checks,
+                Material = MaterialRecord.Of(request.Requirements?.Material),
                 StressFields = stressFields.Count == 0 ? null : stressFields,
                 Log = log,
             };

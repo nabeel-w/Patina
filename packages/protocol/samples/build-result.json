@@ -88,6 +88,21 @@
           "voxelSizeMm": 0.5
         }
       ],
+      "material": {
+        "id": "ti-6al-4v-lpbf-as-built",
+        "name": "Ti-6Al-4V",
+        "properties": [
+          {
+            "name": "density",
+            "value": 4.41,
+            "unit": "g/cm3",
+            "condition": "As built",
+            "source": "Data sheet, page 2",
+            "url": "https://example.com/ti64.pdf"
+          },
+          { "name": "poissons_ratio", "value": 0.34, "unit": "", "condition": "As built", "source": "Handbook" }
+        ]
+      },
       "log": "Überhang geprüft\n"
     }
   }

@@ -9,7 +9,7 @@ namespace Patina.Protocol;
 
 public static class ProtocolVersion
 {
-    public const int Current = 11;
+    public const int Current = 12;
 }
 
 public static class Methods
@@ -370,6 +370,42 @@ public sealed record StressFieldFile
     public required double HighestMpa { get; init; }
 }
 
+/// <summary>One value from the material list, as its source gives it.</summary>
+public sealed record MaterialProperty
+{
+    [JsonPropertyName("name")]
+    public required string Name { get; init; }
+
+    [JsonPropertyName("value")]
+    public required double Value { get; init; }
+
+    [JsonPropertyName("unit")]
+    public required string Unit { get; init; }
+
+    [JsonPropertyName("condition")]
+    public required string Condition { get; init; }
+
+    [JsonPropertyName("source")]
+    public required string Source { get; init; }
+
+    [JsonPropertyName("url")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Url { get; init; }
+}
+
+/// <summary>The material that the checks used, as the list had it then. The list may change later, so a report needs this.</summary>
+public sealed record MaterialUsed
+{
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+
+    [JsonPropertyName("name")]
+    public required string Name { get; init; }
+
+    [JsonPropertyName("properties")]
+    public required IReadOnlyList<MaterialProperty> Properties { get; init; }
+}
+
 /// <summary>Measured by the worker from the saved voxels, never reported by the model.</summary>
 public sealed record BuildResult
 {
@@ -399,6 +435,10 @@ public sealed record BuildResult
 
     [JsonPropertyName("checks")]
     public required IReadOnlyList<RequirementResult> Checks { get; init; }
+
+    [JsonPropertyName("material")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public MaterialUsed? Material { get; init; }
 
     [JsonPropertyName("stressFields")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

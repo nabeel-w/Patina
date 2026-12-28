@@ -127,6 +127,15 @@ onMac(
     expect(regions.map((it: { name: string }) => it.name)).toEqual(["bolt_holes", "load_face"]);
     expect(checks.map((it: { outcome: string }) => it.outcome)).toEqual(["pass", "fail", "inconclusive"]);
     expect(checks[0]).toMatchObject({ unit: "kg", voxelSizeMm: 0.5, method: expect.stringContaining("AlSi10Mg") });
+
+    for (const format of ["md", "pdf"])
+      expect((await patina("report", "3", "--format", format)).output).toContain("Not passed. It didn't pass.");
+    const report = await Bun.file(join(folder, "Bracket-v3-report.md")).text();
+    // The values and sources are those of the material list.
+    expect(report).toContain("| density | 2.67 g/cm3 | As built, EOS M 290,");
+    expect(report).toContain("| Requirements | Approved in Patina when the version was saved |");
+    expect(Bun.file(join(folder, "Bracket-v3-report.png")).size).toBeGreaterThan(5_000);
+    expect(await Bun.file(join(folder, "Bracket-v3-report.pdf")).slice(0, 5).text()).toBe("%PDF-");
     await rm(join(folder, "requirements.yaml"));
     await rm(join(folder, "requirements-history.jsonl"));
   },
