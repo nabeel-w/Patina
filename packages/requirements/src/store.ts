@@ -3,7 +3,7 @@
 //   requirements.yaml               approved by the user. Only approve() writes it.
 //   requirements-history.jsonl      one line per approval or rejection, never rewritten
 //   .patina/proposals/<id>.json     waiting for the user's decision
-import { appendFile, lstat, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { appendFile, lstat, mkdir, readdir, readFile, rename, rm, stat, truncate, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   type ApprovalRecord,
@@ -22,6 +22,13 @@ export const historyFile = "requirements-history.jsonl";
 export const proposalsFolder = join(".patina", "proposals");
 
 const idPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** A file among the proposals that can't be shown. A link has to be deleted by hand; anything else can be rejected. */
+export interface UnreadableProposal {
+  id: string;
+  problem: string;
+  isLink: boolean;
+}
 
 export class RequirementsStore {
   constructor(
@@ -81,20 +88,30 @@ export class RequirementsStore {
 
   /** Proposals waiting for a decision, oldest first. */
   async proposals(): Promise<Proposal[]> {
+    return (await this.waiting()).proposals;
+  }
+
+  /** As `proposals`, with the files that can't be read, so that nobody is told that nothing is waiting. */
+  async waiting(): Promise<{ proposals: Proposal[]; unreadable: UnreadableProposal[] }> {
     let names: string[];
     try {
       names = await readdir(join(this.folder, proposalsFolder));
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return { proposals: [], unreadable: [] };
       throw error;
     }
     const ids = names.filter((name) => name.endsWith(".json")).map((name) => name.slice(0, -5));
-    const proposals = await Promise.all(
-      ids.filter((id) => idPattern.test(id)).map((id) => this.proposal(id).catch(() => undefined)),
-    );
-    return proposals
-      .filter((p): p is Proposal => p !== undefined)
-      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    const proposals: Proposal[] = [];
+    const unreadable: UnreadableProposal[] = [];
+    for (const id of ids.filter((id) => idPattern.test(id)).sort()) {
+      const link = await this.linkProblem(id);
+      const found = link ?? (await this.load(id).catch((error) => ({ ok: false as const, problem: `${error}` })));
+      if (!found) continue; // Decided on in the meantime.
+      if (found.ok) proposals.push(found.proposal);
+      else unreadable.push({ id, problem: found.problem, isLink: link !== undefined });
+    }
+    proposals.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    return { proposals, unreadable };
   }
 
   /** A waiting proposal, or undefined if there is none with this id. Throws if its file is damaged. */
@@ -136,9 +153,17 @@ export class RequirementsStore {
     if (!result.ok) return result;
     const path = join(this.folder, approvedFile);
     const temporary = `${path}.${proposal.id}.tmp`;
-    await writeFile(temporary, result.text);
-    await rename(temporary, path);
-    await this.record(result.record);
+    try {
+      await writeFile(temporary, result.text);
+      // Recorded first, so that the requirements never change without a record. If they then can't change, it is undone.
+      const undo = await this.record(result.record);
+      await rename(temporary, path).catch(async (error) => {
+        await undo();
+        throw error;
+      });
+    } finally {
+      await rm(temporary, { force: true });
+    }
     await rm(this.proposalPath(id));
     return result;
   }
@@ -177,8 +202,15 @@ export class RequirementsStore {
       .map((line) => JSON.parse(line) as ApprovalRecord);
   }
 
-  private async record(record: ApprovalRecord) {
-    await appendFile(join(this.folder, historyFile), `${JSON.stringify(record)}\n`);
+  /** Returns a way to take the record back. */
+  private async record(record: ApprovalRecord): Promise<() => Promise<void>> {
+    const path = join(this.folder, historyFile);
+    const size = await stat(path).then(
+      (it) => it.size,
+      () => 0,
+    );
+    await appendFile(path, `${JSON.stringify(record)}\n`);
+    return () => truncate(path, size);
   }
 
   private proposalPath(id: string): string {

@@ -54,7 +54,7 @@ Patina closes that loop. You state what the part must do, the agent writes a Pic
 | Mass, size, single body, minimum wall and minimum gap checks | **Built**, as [`patina check`](docs/verification.md#checking-a-part), which also lists the requirements that Patina can't check yet. macOS only for now, because it runs the model |
 | Overhang and trapped powder checks, and suggested limits for metal powder bed printing | **Built**, as a library with tests. `patina check` doesn't run them yet, and lists them as not checked |
 | Structural formulas, tested against published examples | **Built**. Agents can run them over MCP with `estimate`, but no check uses them yet |
-| Reading, validating and approving `requirements.yaml` | **Built**. `patina check` and `patina save` read it. Agents can propose changes over MCP, but there is no command to approve them yet |
+| Reading, validating and approving `requirements.yaml` | **Built**. `patina check` and `patina save` read it. Agents can propose changes over MCP, and [`patina review`](docs/agent.md#approving-requirements) lets you approve or reject them |
 | Agent tools over MCP, for Claude Code and other agents | **Built**. `patina mcp` offers all nine tools in the agent document. The first six were tested by hand with Claude Code and the real worker on macOS, before the model guide was added. `estimate`, `render` and `check` haven't been tried with Claude Code yet |
 | A folder with the geometry worker and .NET, so that .NET need not be installed | **Built**, but the `patina` command is not in it yet and there is nothing to download |
 | Connecting your own Claude Code | **Built**, as [`patina connect claude`](docs/agent.md#connecting-your-own-claude-code). It never sees your login |

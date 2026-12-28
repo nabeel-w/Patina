@@ -248,6 +248,11 @@ export function readProposal(
     if (typeof record[key] !== "string") return fail(`"${key}" is missing or isn't text`);
   }
   if (!Array.isArray(record.changes)) return fail('"changes" is missing or isn\'t a list');
+  const directions = [undefined, "looser", "stricter", "unclear"];
+  for (const change of record.changes) {
+    if (typeof change?.description !== "string" || !directions.includes(change.direction))
+      return fail("one of its changes can't be read");
+  }
   if (record.id !== expectedId) return fail("the id inside it doesn't match its file name");
   return { ok: true, proposal: record as unknown as Proposal };
 }
@@ -268,6 +273,8 @@ export function diffRequirements(before: Requirements, after: Requirements): Cha
           : kind === "added"
             ? `Material set to ${after.material}`
             : `Material ${before.material} removed`,
+      // Another material can be stronger or lighter, so a person should look closely. With none before, nothing passed.
+      ...(kind === "added" ? {} : { direction: "unclear" as const }),
     });
   }
 

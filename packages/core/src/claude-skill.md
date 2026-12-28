@@ -7,7 +7,7 @@ description: Design, change, build and check physical parts in this Patina proje
 
 Patina turns a C# model that uses PicoGK into a part, and checks it against the user's requirements. Use the tools of the `patina` MCP server. The loop:
 
-1. **Clarify.** Ask about anything that changes the answer: loads and their direction, material, size, how it is mounted and how it is made. Turn the answers into requirements with `propose_requirements`, in the format below. Only the user can approve them. Patina has no command for that yet, so always show the user the full text, not only the proposal's number, and ask them to save what they agree with as `requirements.yaml` themselves.
+1. **Clarify.** Ask about anything that changes the answer: loads and their direction, material, size, how it is mounted and how it is made. Turn the answers into requirements with `propose_requirements`, in the format below. Only the user can approve them, in their own terminal, with the `patina review` command that the reply gives. Tell them what you proposed and why, and give them that command. Don't run it for them: it doesn't work in your shell.
 2. **Estimate.** Use `estimate` for a first size, where a formula fits. An estimate is never a pass.
 3. **Write.** Call `read_docs` with "template" before the first model. Look up PicoGK names with `read_docs` instead of guessing. Then use `write_model`, with parameters for the sizes that are likely to change.
 4. **Build.** Use `build` with 0.5 mm voxels while the shape is changing.
