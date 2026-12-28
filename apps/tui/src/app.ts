@@ -6,6 +6,8 @@ import {
   BoxRenderable,
   type CliRenderer,
   createCliRenderer,
+  InputRenderable,
+  InputRenderableEvents,
   type KeyEvent,
   SelectRenderable,
   SelectRenderableEvents,
@@ -59,7 +61,12 @@ export type AppOptions = {
   renderer?: CliRenderer;
 };
 
-type Action = { name: string; key: string; run: () => void | Promise<void> };
+/** One command, with its key, its slash command, or both. Ctrl+K and the hints above the message box both list these. */
+type Action = { name: string; key?: string; slash?: string; run: () => void | Promise<void> };
+type MenuItem = { name: string; run: () => void | Promise<void> };
+
+/** How many slash commands the hints above the message box show at once. */
+const HINTS = 5;
 
 /** How long leaving waits for the agent to stop and save its work. */
 const LEAVE_MS = 5000;
@@ -116,7 +123,10 @@ class App {
   #working: { stop: AbortController; since: number; done: Promise<void> } | undefined;
   /** Opening a conversation, or away for a review. Nothing else may start meanwhile. */
   #busy: string | undefined;
-  #menu: BoxRenderable | undefined;
+  #menu: { box: BoxRenderable; list: SelectRenderable; items: MenuItem[]; shown: MenuItem[] } | undefined;
+  /** The slash commands that match what is typed, above the message box. */
+  readonly #hints: TextRenderable;
+  #hinted: Action[] = [];
   readonly #clock: ReturnType<typeof setInterval>;
   readonly #theme: Theme;
   readonly #colours: Colours;
@@ -167,6 +177,7 @@ class App {
         { name: "return", meta: true, action: "newline" },
       ],
       onSubmit: () => this.#entered(),
+      onContentChange: () => this.#hint(),
       placeholder: "Describe the part you need",
       placeholderColor: theme.secondary,
       textColor: theme.text,
@@ -175,13 +186,21 @@ class App {
       focusedBackgroundColor: theme.background,
     });
     box.add(this.#input);
+    this.#hints = new TextRenderable(renderer, {
+      fg: theme.secondary,
+      flexShrink: 0,
+      paddingLeft: 1,
+      wrapMode: "none",
+      visible: false,
+    });
     this.#status = new TextRenderable(renderer, {
       fg: theme.secondary,
       height: 1,
       flexShrink: 0,
       wrapMode: "none",
     });
-    for (const part of [header, this.#middle, ...(options.chat ? [box] : []), this.#status]) root.add(part);
+    for (const part of [header, this.#middle, ...(options.chat ? [this.#hints, box] : []), this.#status])
+      root.add(part);
     renderer.root.add(root);
     renderer.keyInput.on("keypress", this.#key);
     renderer.once("destroy", this.#leave);
@@ -245,6 +264,7 @@ class App {
   }
 
   readonly #watchActions: Action[] = [
+    { name: "List every command", key: "Ctrl+K", run: () => this.#commands() },
     { name: "Review the changes that wait for you", key: "Ctrl+R", run: () => this.#startReview() },
     { name: "Scroll up", key: "PageUp", run: () => this.#panels.scroll(-1) },
     { name: "Scroll down", key: "PageDown", run: () => this.#panels.scroll(1) },
@@ -253,12 +273,13 @@ class App {
 
   readonly #chatActions: Action[] = [
     { name: "Stop the agent, or leave when it isn't working", key: "Ctrl+C", run: () => this.#interrupt() },
-    { name: "Review the changes that wait for you, as /review does", key: "Ctrl+R", run: () => this.#startReview() },
+    { name: "List every command", key: "Ctrl+K", slash: "/help", run: () => this.#commands() },
+    { name: "Review the changes that wait for you", key: "Ctrl+R", slash: "/review", run: () => this.#startReview() },
     { name: "Hide or show the requirements and versions", key: "Ctrl+P", run: () => this.#togglePanels() },
     { name: "Scroll the requirements and versions up", key: "Alt+Up", run: () => this.#panels.scroll(-0.5) },
     { name: "Scroll the requirements and versions down", key: "Alt+Down", run: () => this.#panels.scroll(0.5) },
-    { name: "Open a saved conversation", key: "Ctrl+L", run: () => this.#pickSession() },
-    { name: "Start a new conversation", key: "Ctrl+N", run: () => this.#open(undefined) },
+    { name: "Open a saved conversation", key: "Ctrl+L", slash: "/sessions", run: () => this.#pickSession() },
+    { name: "Start a new conversation", key: "Ctrl+N", slash: "/new", run: () => this.#open(undefined) },
     { name: "Open or close every tool step", key: "Ctrl+T", run: () => this.#conversation.toggleAll() },
     {
       name: "Move through the tool steps, and Enter to open one",
@@ -268,7 +289,7 @@ class App {
     { name: "Scroll up", key: "PageUp", run: () => this.#conversation.scroll(-1) },
     { name: "Scroll down", key: "PageDown", run: () => this.#conversation.scroll(1) },
     { name: "Start a new line in the message", key: "Alt+Enter", run: () => this.#input.insertText("\n") },
-    { name: "Leave", key: "/exit", run: () => this.#leave() },
+    { name: "Leave", slash: "/exit", run: () => this.#leave() },
   ];
 
   readonly #key = (key: KeyEvent) => {
@@ -287,8 +308,14 @@ class App {
     }
     if (name === "ctrl+c") return act(() => this.#interrupt());
     if (this.#menu) {
-      // The open menu has the keys, apart from the ones that close it.
+      // The open menu has the keys: typing filters it, the arrows move and Enter picks.
+      const { list } = this.#menu;
       if (name === "escape" || name === "ctrl+k") act(() => {});
+      else if (name === "up") key.preventDefault(), list.moveUp();
+      else if (name === "down") key.preventDefault(), list.moveDown();
+      else if (name === "pageup") key.preventDefault(), list.moveUp(5);
+      else if (name === "pagedown") key.preventDefault(), list.moveDown(5);
+      else if (name === "return" || name === "kpenter") key.preventDefault(), list.selectCurrent();
       return;
     }
     if (name === "ctrl+k") return act(() => this.#commands());
@@ -305,6 +332,7 @@ class App {
     else if (name === "ctrl+l") act(() => this.#pickSession());
     else if (name === "ctrl+n") act(() => this.#open(undefined));
     else if (name === "ctrl+t") act(() => this.#conversation.toggleAll());
+    else if (name === "tab" && this.#hinted.length) act(() => this.#complete());
     else if (name === "tab") act(() => this.#conversation.move("older"));
     else if (name === "shift+tab") act(() => this.#conversation.move("newer"));
     else if (name === "pageup") act(() => this.#conversation.scroll(-1));
@@ -317,21 +345,51 @@ class App {
   #entered() {
     const text = this.#input.plainText.trim();
     if (!text) return;
-    const commands: Record<string, () => void | Promise<void>> = {
-      "/exit": () => this.#leave(),
-      "/review": () => this.#startReview(),
-      "/sessions": () => this.#pickSession(),
-      "/new": () => this.#open(undefined),
-      "/help": () => this.#commands(),
-    };
-    const command = Object.hasOwn(commands, text) ? commands[text] : undefined;
-    if (command) {
+    // A message that starts with "/" is a command, so a mistyped one isn't sent to the model. "//" sends one "/".
+    if (text.startsWith("/") && !text.startsWith("//")) {
+      const command = this.#actions.find((it) => it.slash === text);
+      if (!command) {
+        const word = clean(text.split(/\s/)[0] ?? text).slice(0, 30);
+        this.#drawStatus(
+          `${word} isn't a command. Ctrl+K lists them. Start with // to send a message that begins with /.`,
+        );
+        return;
+      }
       this.#input.setText("");
-      void command();
+      void command.run();
     } else if (this.#isFree()) {
       this.#input.setText("");
-      this.#send(text);
+      this.#send(text.startsWith("//") ? text.slice(1) : text);
     }
+  }
+
+  /** Lists the slash commands that start with what is typed, while it is one word that starts with "/". */
+  #hint() {
+    const text = this.#input.plainText;
+    this.#hinted =
+      /^\/[^\s/]*$/.test(text) && this.options.chat
+        ? this.#actions.filter((it) => it.slash?.startsWith(text) && it.slash !== text)
+        : [];
+    this.#hints.visible = this.#hinted.length > 0;
+    const width = Math.max(...this.#hinted.map((it) => it.slash?.length ?? 0), 0) + 2;
+    this.#hints.content = this.#hinted
+      .slice(0, HINTS)
+      .map((it, index) => `${index ? " " : "›"} ${(it.slash ?? "").padEnd(width)}${it.name}`)
+      .concat(
+        this.#hinted.length > HINTS
+          ? [`  and ${this.#hinted.length - HINTS} more. Tab completes.`]
+          : ["  Tab completes."],
+      )
+      .join("\n");
+  }
+
+  /** Completes the first slash command that the hints show. */
+  #complete() {
+    const [first] = this.#hinted;
+    if (!first?.slash) return;
+    this.#input.setText(first.slash);
+    this.#input.cursorOffset = first.slash.length;
+    this.#hint();
   }
 
   /** Whether something new may start. If not, it says why, and what was typed stays in the box. */
@@ -458,9 +516,13 @@ class App {
   }
 
   #commands() {
+    const slashes = this.options.chat ? 10 : 0;
     this.#openMenu(
       " Commands ",
-      this.#actions.map((it) => ({ name: `${it.key.padEnd(9)} ${it.name}`, run: it.run })),
+      this.#actions.map((it) => ({
+        name: `${(it.key ?? "").padEnd(9)} ${slashes ? (it.slash ?? "").padEnd(slashes) : ""}${it.name}`,
+        run: it.run,
+      })),
     );
   }
 
@@ -479,7 +541,8 @@ class App {
     );
   }
 
-  #openMenu(title: string, items: { name: string; run: () => void | Promise<void> }[]) {
+  /** A list to pick from, with a box above it that filters it as the person types. */
+  #openMenu(title: string, items: MenuItem[]) {
     this.#closeMenu();
     const theme = this.#theme;
     const menu = new BoxRenderable(this.renderer, {
@@ -488,15 +551,33 @@ class App {
       left: 2,
       right: 2,
       top: 2,
-      height: Math.min(items.length + 2, Math.max(4, this.renderer.height - 4)),
+      height: Math.min(items.length + 4, Math.max(6, this.renderer.height - 4)),
       border: true,
       borderColor: theme.accent,
       backgroundColor: theme.raised,
+      flexDirection: "column",
       title,
+    });
+    const filter = new InputRenderable(this.renderer, {
+      width: "100%",
+      flexShrink: 0,
+      placeholder: "Type to filter",
+      placeholderColor: theme.secondary,
+      textColor: theme.text,
+      focusedTextColor: theme.text,
+      backgroundColor: theme.raised,
+      focusedBackgroundColor: theme.raised,
+    });
+    const nothing = new TextRenderable(this.renderer, {
+      content: "Nothing matches.",
+      fg: theme.secondary,
+      flexShrink: 0,
+      visible: false,
     });
     const list = new SelectRenderable(this.renderer, {
       width: "100%",
-      height: "100%",
+      flexGrow: 1,
+      marginTop: 1,
       options: items.map(({ name }) => ({ name, description: "" })),
       showDescription: false,
       showScrollIndicator: true,
@@ -508,19 +589,27 @@ class App {
       selectedBackgroundColor: theme.raised,
       selectedTextColor: theme.accent,
     });
+    const state = { box: menu, list, items, shown: items };
     list.on(SelectRenderableEvents.ITEM_SELECTED, (index: number) => {
+      const chosen = state.shown[index];
       this.#closeMenu();
-      void items[index]?.run();
+      void chosen?.run();
     });
-    menu.add(list);
-    this.#menu = menu;
+    filter.on(InputRenderableEvents.INPUT, () => {
+      state.shown = matching(items, filter.plainText);
+      list.options = state.shown.map(({ name }) => ({ name, description: "" }));
+      list.setSelectedIndex(0);
+      nothing.visible = !state.shown.length;
+    });
+    for (const part of [filter, nothing, list]) menu.add(part);
+    this.#menu = state;
     this.#root.add(menu);
-    list.focus();
+    filter.focus();
   }
 
   #closeMenu() {
     if (!this.#menu) return;
-    this.#menu.destroyRecursively();
+    this.#menu.box.destroyRecursively();
     this.#menu = undefined;
     this.#input.focus();
   }
@@ -557,3 +646,9 @@ class App {
 }
 
 const tokensOf = (usage: Usage) => usage.inputTokens + usage.outputTokens;
+
+/** The items whose text has every word typed, in any order and case. */
+export function matching<T extends { name: string }>(items: T[], typed: string): T[] {
+  const words = typed.toLowerCase().split(/\s+/).filter(Boolean);
+  return items.filter((it) => words.every((word) => it.name.toLowerCase().includes(word)));
+}

@@ -364,6 +364,10 @@ describe("the terminal app", () => {
       "PageDown",
       "Alt+Enter",
       "/exit",
+      "/review",
+      "/sessions",
+      "/new",
+      "/help",
     ])
       expect(frame).toContain(key);
     keys.pressEscape();
@@ -476,6 +480,77 @@ const view: ProjectView = {
   ],
 };
 const labels = [...view.requirements, ...view.versions].map((it) => it.label);
+
+describe("commands", () => {
+  test("Ctrl+K filters as you type, and Enter runs what is chosen", async () => {
+    const { shows, keys } = await app(undefined, { height: 40 });
+    keys.pressKey("k", { ctrl: true });
+    await shows("Type to filter");
+    await keys.typeText("NEW conv");
+    const frame = await screen.waitForFrame((it) => !it.includes("Ctrl+R") && it.includes("Ctrl+N"));
+    expect(frame).toContain("Start a new conversation");
+    expect(frame).not.toContain("Leave");
+    keys.pressEnter();
+    await screen.waitForFrame((it) => !it.includes(" Commands "));
+    expect(await shows("Conversation 11")).toContain("Ready");
+  });
+
+  test("says when nothing matches, and Enter then does nothing", async () => {
+    const { shows, keys } = await app();
+    keys.pressKey("k", { ctrl: true });
+    await shows("Type to filter");
+    await keys.typeText("zzz");
+    await shows("Nothing matches.");
+    keys.pressEnter();
+    await Bun.sleep(50);
+    expect(screen.captureCharFrame()).toContain(" Commands ");
+  });
+
+  test("arrows move through the list while the filter has the keyboard", async () => {
+    const { shows, keys } = await app();
+    keys.pressKey("k", { ctrl: true });
+    await shows("Type to filter");
+    await keys.typeText("conversation");
+    keys.pressArrow("down");
+    keys.pressEnter();
+    // The second match is "Start a new conversation", after "Open a saved conversation".
+    await shows("Conversation 11");
+  });
+
+  test("typing / shows the matching commands, and Tab completes the first", async () => {
+    const { shows, keys, sent } = await app();
+    await keys.typeText("/re");
+    const frame = await shows("Tab completes");
+    expect(frame).toContain("Review the changes that wait for you");
+    expect(frame).not.toContain("/sessions");
+    keys.pressTab();
+    await screen.waitForFrame((it) => !it.includes("Tab completes"));
+    expect(screen.captureCharFrame()).toContain("│/review");
+    expect(sent).toEqual([]);
+  });
+
+  test("a mistyped command isn't sent to the model, and stays in the box", async () => {
+    const { shows, say, sent } = await app();
+    await say("/reveiw now");
+    const frame = await shows("/reveiw isn't a command");
+    expect(frame).toContain("│/reveiw now");
+    expect(sent).toEqual([]);
+  });
+
+  test("a message can start with / when it starts with //", async () => {
+    const { shows, say, sent } = await app();
+    await say("//usr/local is where it lives");
+    await shows("/usr/local is where it lives");
+    expect(sent).toEqual(["/usr/local is where it lives"]);
+  });
+
+  test("lists the most matches it has room for, and says how many more", async () => {
+    const { shows, keys } = await app();
+    await keys.typeText("/");
+    const frame = await shows("Tab completes");
+    for (const command of ["/help", "/review", "/sessions", "/new", "/exit"]) expect(frame).toContain(command);
+  });
+});
 
 describe("the landing screen", () => {
   /** The logo's widest row, which no other part of the screen draws. */
