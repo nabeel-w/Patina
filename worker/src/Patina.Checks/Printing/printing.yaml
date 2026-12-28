@@ -1,0 +1,53 @@
+# Default limits for printing.
+#
+# They are starting points, not requirements. A limit only counts once the user has approved it in requirements.yaml.
+# Rules for this file:
+# - Every value is copied from its source, in mm or degrees. Nothing is estimated.
+# - A printer, a material or a supplier may need other values. Put yours in your own file, in the same format, with new ids.
+#
+# overhang_angle:  smallest angle to the build plate that prints without supports. 90 is an upright wall.
+# overhang_width:  flat strips up to this wide print without supports, if something holds them up. 0 allows none.
+# min_wall:        thinner walls are likely to have defects.
+
+presets:
+  - id: metal-powder-bed
+    name: "Metal, laser powder bed fusion"
+    overhang_angle:
+      value: 45
+      unit: deg
+      condition: "Self-supported features, all metals except 316L stainless steel and CuNi2SiCr copper"
+      source: "Protolabs, Designing for Metal 3D Printing, \"Self-Supporting Angles\""
+      url: https://www.protolabs.com/media/bn1dvyuy/pl_3dp_dmls_design_guide_en.pdf
+    overhang_width:
+      value: 0.5
+      unit: mm
+      condition: "Abrupt overhangs, general advice for metals"
+      source: "Protolabs, How to Design and Manufacture Metal 3D-Printed Parts, \"Overhangs\""
+      url: https://www.protolabs.com/resources/design-tips/how-to-design-and-manufacture-metal-3d-printed-parts/
+    min_wall:
+      value: 1
+      unit: mm
+      condition: "Depending on geometry, thinner walls have a high risk of build defects"
+      source: "Protolabs, Designing for Metal 3D Printing, \"Wall Thickness\""
+      url: https://www.protolabs.com/media/bn1dvyuy/pl_3dp_dmls_design_guide_en.pdf
+
+  - id: metal-powder-bed-316l
+    name: "316L stainless steel or CuNi2SiCr copper, laser powder bed fusion"
+    overhang_angle:
+      value: 55
+      unit: deg
+      condition: "Self-supported features in 316L stainless steel and CuNi2SiCr copper"
+      source: "Protolabs, Designing for Metal 3D Printing, \"Self-Supporting Angles\""
+      url: https://www.protolabs.com/media/bn1dvyuy/pl_3dp_dmls_design_guide_en.pdf
+    overhang_width:
+      value: 0.5
+      unit: mm
+      condition: "Abrupt overhangs, general advice for metals"
+      source: "Protolabs, How to Design and Manufacture Metal 3D-Printed Parts, \"Overhangs\""
+      url: https://www.protolabs.com/resources/design-tips/how-to-design-and-manufacture-metal-3d-printed-parts/
+    min_wall:
+      value: 1
+      unit: mm
+      condition: "Depending on geometry, thinner walls have a high risk of build defects"
+      source: "Protolabs, Designing for Metal 3D Printing, \"Wall Thickness\""
+      url: https://www.protolabs.com/media/bn1dvyuy/pl_3dp_dmls_design_guide_en.pdf

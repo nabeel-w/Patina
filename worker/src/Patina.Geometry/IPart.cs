@@ -26,6 +26,19 @@ public interface IPart : IDisposable
     /// <summary>Gaps, slots and holes narrower than the limit, largest first.</summary>
     IReadOnlyList<ThinPlace> FindNarrowGaps(double limitMm);
 
+    /// <summary>
+    /// Undersides flatter than an angle to the build plate, largest first. What stands on the plate is left out.
+    /// </summary>
+    /// <param name="limitDegrees">0 is a level ceiling and 90 an upright wall.</param>
+    /// <param name="up">Points away from the build plate. Any length.</param>
+    IReadOnlyList<Overhang> FindOverhangs(double limitDegrees, Vector3 up);
+
+    /// <summary>
+    /// Spaces that nothing connects to the outside, largest first. Powder inside can't get out. PicoGK also leaves bubbles
+    /// smaller than a voxel where curved surfaces meet, and these are included.
+    /// </summary>
+    IReadOnlyList<PartPiece> FindSealedVoids();
+
     /// <summary>Writes the surface as a binary STL in mm.</summary>
     void SaveStl(string path);
 }
@@ -50,3 +63,14 @@ public sealed class PartException(string message, Exception? inner = null) : Exc
 public sealed record ThinPlace(
     double TypicalMm, double NarrowMm, double WideMm, Vector3 PositionMm, Vector3 MinMm, Vector3 MaxMm,
     double AreaMm2, bool IsParallel);
+
+/// <summary>An underside flatter than an angle to the build plate.</summary>
+/// <param name="AngleDegrees">To the build plate. A tenth of the area is flatter.</param>
+/// <param name="WidthMm">Across its narrowest direction, twice the distance from the middle to the nearest edge.</param>
+/// <param name="ReachMm">
+/// The furthest any of it is from an edge that rests on something lower. Infinite if there is none, as at the tip of
+/// something that hangs down, which would start in mid-air.
+/// </param>
+/// <param name="PositionMm">A point near the middle.</param>
+/// <param name="AreaMm2">Along the surface.</param>
+public sealed record Overhang(double AngleDegrees, double WidthMm, double ReachMm, Vector3 PositionMm, double AreaMm2);

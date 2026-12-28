@@ -23,6 +23,16 @@ public sealed record ThinPlace(
     double TypicalMm, double NarrowMm, double WideMm, Vector3 PositionMm, Vector3 MinMm, Vector3 MaxMm,
     double AreaMm2, bool IsParallel);
 
+/// <summary>An underside flatter than an angle to the build plate.</summary>
+/// <param name="AngleDegrees">To the build plate. A tenth of the area is flatter.</param>
+/// <param name="WidthMm">Across its narrowest direction.</param>
+/// <param name="ReachMm">
+/// The furthest any of it is from an edge that rests on something lower. Infinite if there is none, as at the tip of
+/// something that hangs down, which would start in mid-air.
+/// </param>
+/// <param name="PositionMm">A point near the middle.</param>
+public sealed record Overhang(double AngleDegrees, double WidthMm, double ReachMm, Vector3 PositionMm);
+
 /// <summary>
 /// Checks on the exported part. They apply only to that file: another voxel size gives another file, which needs its own
 /// checks. See "Level 1" in docs/verification.md.
@@ -49,6 +59,27 @@ public static class PartChecks
 
     // An edge widens until it reaches the limit. Something that stops short of it, by this share, is a thin wall.
     private const double LeastReach = 0.7;
+
+    // Angles on curved surfaces are read within about this much.
+    private const double AngleErrorDegrees = 2;
+
+    // Flat faces are read far more exactly, so a face made at exactly the limit passes.
+    private const double AngleRoundingDegrees = 0.1;
+
+    // Voxels round the edges of a flat strip, so it reads narrower than it is, by up to 2.2 voxels. Slopes within 15° of the
+    // limit lose more, up to 3.3, because their rounded edges pass the limit sooner. It hardly ever reads too wide.
+    private const double NarrowVoxels = 2.25;
+    private const double NarrowVoxelsNearLimit = 4;
+    private const double NearLimitDegrees = 15;
+    private const double WideVoxels = 0.5;
+
+    // Voxels round off the peak of a teardrop hole, which leaves a strip up to this wide that the design doesn't have.
+    private const double RoundedPeakVoxels = 4;
+
+    // Narrower strips can't be seen, so a pass needs voxels small enough to see one just over the allowed width. No voxel is
+    // small enough to prove that there are none at all, so with 0 allowed the pass says how wide a strip could be missed.
+    private const double NarrowestSeenVoxels = 2.5;
+    private const double StripToSeeMm = 0.5;
 
     private const int MostPiecesListed = 5;
 
@@ -219,6 +250,121 @@ public static class PartChecks
         var listed = places.OrderBy(place => place.TypicalMm).Take(MostPiecesListed).Select(place =>
             $"about {Rounded(place.TypicalMm)} mm at ({Rounded(place.PositionMm.X)}, {Rounded(place.PositionMm.Y)}, {Rounded(place.PositionMm.Z)}) mm");
         var more = places.Count - MostPiecesListed;
+        return $"{string.Join("; ", listed)}{(more > 0 ? $"; and {more} more" : "")}";
+    }
+
+    /// <param name="find">Finds every underside flatter than an angle in degrees. It is called with two angles.</param>
+    /// <param name="minDegrees">0 is a level ceiling and 90 an upright wall.</param>
+    /// <param name="allowedMm">Flat strips up to this wide pass, if something holds them up. 0 allows none.</param>
+    public static CheckResult OverhangAngle(
+        Func<double, IReadOnlyList<Overhang>> find, double voxelSizeMm, double minDegrees, double allowedMm)
+    {
+        Limit(voxelSizeMm, nameof(voxelSizeMm));
+        if (!(minDegrees is > AngleErrorDegrees and <= 90))
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(minDegrees), minDegrees, $"An overhang limit must be over {AngleErrorDegrees}° and at most 90°.");
+        }
+        if (!double.IsFinite(allowedMm) || allowedMm < 0)
+            throw new ArgumentOutOfRangeException(nameof(allowedMm), allowedMm, "The allowed width must be 0 or more.");
+
+        var method = $"Angle between each underside and the build plate in the exported part, built with {Number(voxelSizeMm)} mm " +
+            $"voxels, without supports. Flat strips up to {Number(allowedMm)} mm wide are allowed if something holds them up. " +
+            "What stands on the plate is left out.";
+        CheckResult Result(Outcome outcome, IReadOnlyList<Overhang> about, string explanation) => new(
+            "overhang_angle", outcome, about.Count > 0 ? [about.Min(it => it.AngleDegrees)] : [], "deg", explanation, method);
+
+        var all = find(minDegrees - AngleRoundingDegrees);
+        if (all.Any(it => !double.IsFinite(it.AngleDegrees + it.WidthMm) || it.WidthMm < 0 || !(it.ReachMm >= 0)))
+            return Result(Outcome.Inconclusive, [], "An overhang could not be measured. Build the part again.");
+
+        var limit = $"the limit of {Number(minDegrees)}°";
+        var certainMm = Math.Max(allowedMm + WideVoxels * voxelSizeMm, RoundedPeakVoxels * voxelSizeMm);
+        var steep = all.Count > 0 ? find(minDegrees - AngleErrorDegrees) : [];
+        var too = steep.Where(it => it.WidthMm > certainMm || (it.ReachMm > certainMm && it.WidthMm > voxelSizeMm)).ToList();
+        if (too.Count > 0)
+        {
+            var midAir = too.Any(it => double.IsInfinity(it.ReachMm))
+                ? " Whatever starts in mid-air needs something under it."
+                : "";
+            return Result(Outcome.Fail, too,
+                $"{Count(too.Count, "underside")} flatter than {limit}: {List(too)}. Add a straight slope of at least " +
+                $"{Number(minDegrees)}° under {(too.Count == 1 ? "it" : "them")}, not a round fillet, or turn the part.{midAir}");
+        }
+        double WidestMm(Overhang it) => Math.Max(it.WidthMm, it.ReachMm) + voxelSizeMm *
+            (it.AngleDegrees > minDegrees - NearLimitDegrees ? NarrowVoxelsNearLimit : NarrowVoxels);
+        var unsure = all.Where(it => WidestMm(it) > allowedMm).ToList();
+        if (unsure.Count > 0)
+        {
+            return Result(Outcome.Inconclusive, unsure,
+                $"{Count(unsure.Count, "underside")} too close to {limit}, or to the allowed width of {Number(allowedMm)} mm, to be " +
+                $"sure: {List(unsure)}. Use smaller voxels, or a steeper slope.");
+        }
+        var needed = (allowedMm > 0 ? allowedMm : StripToSeeMm) / NarrowestSeenVoxels;
+        if (voxelSizeMm > needed * (1 + VoxelSizeRounding))
+        {
+            return Result(Outcome.Inconclusive, [],
+                $"No underside flatter than {limit} was found, but the voxels are too large to be sure. Use {Number(needed)} mm " +
+                "voxels or smaller.");
+        }
+        return Result(Outcome.Pass, all, all.Count == 0
+            ? $"No underside is flatter than {limit}.{(allowedMm > 0 ? "" : $" Strips under {Rounded(NarrowestSeenVoxels * voxelSizeMm)} mm wide could be missed.")}"
+            : $"{Count(all.Count, "flat strip")} narrow enough to print, up to {Rounded(all.Max(it => it.WidthMm))} mm wide.");
+    }
+
+    /// <summary>
+    /// Every sealed void fails, except for what PicoGK's rounding leaves where curved surfaces meet, even in good parts:
+    /// bubbles less than a voxel across are ignored, and longer slivers with less volume than a voxel are inconclusive.
+    /// It can't tell whether an opening is large enough for powder.
+    /// </summary>
+    public static CheckResult TrappedPowder(IReadOnlyList<Piece> voids, double voxelSizeMm)
+    {
+        Limit(voxelSizeMm, nameof(voxelSizeMm));
+        var method = $"Search for spaces that nothing connects to the outside, in the exported part, built with " +
+            $"{Number(voxelSizeMm)} mm voxels. Whether an opening is large enough for powder to come out is not checked.";
+        if (!voids.All(IsMeasurable))
+        {
+            return new("trapped_powder", Outcome.Inconclusive, [], "mm3",
+                "Some of the part's surface can't be measured, so its voids can't be found. Build it again.", method);
+        }
+        var real = voids.Where(it => !IsBubble(it)).OrderByDescending(it => it.VolumeMm3).ToList();
+        var bubbles = voids.Count - real.Count;
+        var ignored = bubbles == 0
+            ? ""
+            : $" {bubbles} {(bubbles == 1 ? "bubble" : "bubbles")} smaller than a voxel, left by rounding, {(bubbles == 1 ? "was" : "were")} ignored.";
+        if (real.Count > 0 && real[0].VolumeMm3 < Math.Pow(voxelSizeMm, 3))
+        {
+            return new("trapped_powder", Outcome.Inconclusive, [real.Sum(it => it.VolumeMm3)], "mm3",
+                $"{Count(real.Count, "sealed space")} too small to tell from rounding. The largest is centred on " +
+                $"({string.Join(", ", Centre(real[0]).Select(Rounded))}) mm. Use another voxel size, or fill it in.{ignored}", method);
+        }
+        if (real.Count == 0)
+        {
+            return new("trapped_powder", Outcome.Pass, [0], "mm3",
+                $"Every space in the part is open to the outside.{ignored}", method);
+        }
+        var listed = real.Take(MostPiecesListed).Select(it =>
+            $"{Rounded(it.VolumeMm3)} mm³ centred on ({string.Join(", ", Centre(it).Select(Rounded))}) mm");
+        var more = real.Count - MostPiecesListed;
+        return new("trapped_powder", Outcome.Fail, [real.Sum(it => it.VolumeMm3)], "mm3",
+            $"{Count(real.Count, "space")} sealed, so powder can't get out: {string.Join("; ", listed)}" +
+            $"{(more > 0 ? $"; and {more} more" : "")}. Add a hole to the outside, or fill {(real.Count == 1 ? "it" : "them")} in.{ignored}",
+            method);
+
+        bool IsBubble(Piece it)
+        {
+            var size = it.MaxMm - it.MinMm;
+            return Math.Max(size.X, Math.Max(size.Y, size.Z)) < voxelSizeMm;
+        }
+    }
+
+    private static string List(IReadOnlyList<Overhang> overhangs)
+    {
+        var listed = overhangs.OrderByDescending(it => it.WidthMm).Take(MostPiecesListed).Select(it =>
+            $"{it.AngleDegrees.ToString("0", CultureInfo.InvariantCulture)}° and {Rounded(it.WidthMm)} mm wide at " +
+            $"({Rounded(it.PositionMm.X)}, {Rounded(it.PositionMm.Y)}, {Rounded(it.PositionMm.Z)}) mm" +
+            (double.IsInfinity(it.ReachMm) ? ", starting in mid-air" : ""));
+        var more = overhangs.Count - MostPiecesListed;
         return $"{string.Join("; ", listed)}{(more > 0 ? $"; and {more} more" : "")}";
     }
 

@@ -265,6 +265,115 @@ public class PartChecksTests
         Assert.Throws<ArgumentOutOfRangeException>(() => PartChecks.MinGap(Find(), mm, 1.5));
     }
 
+    private static Overhang Strip(double widthMm, double angle = 10, double? reachMm = null) =>
+        new(angle, widthMm, reachMm ?? widthMm / 2, new(1, 2, 3));
+
+    // As the search does, it finds only what is flatter than the angle it is given.
+    private static CheckResult Overhangs(double voxelSizeMm, params Overhang[] found) => PartChecks.OverhangAngle(
+        limit => [.. found.Where(it => it.AngleDegrees < limit)], voxelSizeMm, 45, 0.5);
+
+    [Theory]
+    [InlineData(0.2, 0.1, Outcome.Pass)]
+    [InlineData(0.27, 0.1, Outcome.Pass)]
+    [InlineData(0.28, 0.1, Outcome.Inconclusive)] // Strips are read up to 2.25 voxels too narrow.
+    [InlineData(0.54, 0.1, Outcome.Inconclusive)]
+    [InlineData(0.56, 0.1, Outcome.Fail)]
+    [InlineData(0.9, 0.25, Outcome.Inconclusive)] // Could be the rounded peak of a teardrop hole.
+    [InlineData(1.1, 0.25, Outcome.Fail)]
+    public void Only_a_narrow_flat_strip_is_allowed(double widthMm, double voxelSizeMm, Outcome expected) =>
+        Assert.Equal(expected, Overhangs(voxelSizeMm, Strip(widthMm)).Outcome);
+
+    [Fact]
+    public void Allowed_strips_are_counted_in_the_result()
+    {
+        var result = Overhangs(0.1, Strip(0.2), Strip(0.25));
+
+        Assert.Equal(Outcome.Pass, result.Outcome);
+        Assert.Equal("2 flat strips are narrow enough to print, up to 0.25 mm wide.", result.Explanation);
+        Assert.Contains("up to 0.5 mm wide are allowed", result.Method);
+    }
+
+    // Rounded edges take more off a strip whose slope is near the limit, up to 4 voxels.
+    [Theory]
+    [InlineData(29, Outcome.Pass)]
+    [InlineData(31, Outcome.Inconclusive)]
+    public void A_strip_near_the_limit_needs_a_larger_margin(double angle, Outcome expected) =>
+        Assert.Equal(expected, Overhangs(0.1, Strip(0.2, angle)).Outcome);
+
+    [Theory]
+    [InlineData(0.3, Outcome.Fail)]
+    [InlineData(0.05, Outcome.Inconclusive)] // Narrower than a voxel, so it could be roughness.
+    public void Something_that_starts_in_mid_air_never_passes(double widthMm, Outcome expected)
+    {
+        var result = Overhangs(0.1, Strip(widthMm, reachMm: double.PositiveInfinity));
+
+        Assert.Equal(expected, result.Outcome);
+        Assert.Contains("starting in mid-air", result.Explanation);
+    }
+
+    [Theory]
+    [InlineData(42.9, Outcome.Fail)]
+    [InlineData(43.1, Outcome.Inconclusive)]
+    [InlineData(44.8, Outcome.Inconclusive)]
+    [InlineData(45, Outcome.Pass)]
+    public void A_slope_close_to_the_limit_is_inconclusive_unless_it_is_exact(double angle, Outcome expected) =>
+        Assert.Equal(expected, Overhangs(0.1, Strip(5, angle)).Outcome);
+
+    [Fact]
+    public void No_overhang_passes_only_when_a_strip_could_be_seen()
+    {
+        Assert.Equal(Outcome.Pass, Overhangs(0.2f).Outcome);
+        var coarse = Overhangs(0.25);
+        Assert.Equal(Outcome.Inconclusive, coarse.Outcome);
+        Assert.Contains("Use 0.2 mm voxels or smaller", coarse.Explanation);
+    }
+
+    [Fact]
+    public void Allowing_no_strips_never_passes_one()
+    {
+        CheckResult Strict(params Overhang[] found) => PartChecks.OverhangAngle(_ => found, 0.1, 45, 0);
+
+        Assert.Equal(Outcome.Pass, Strict().Outcome);
+        Assert.Contains("Strips under 0.25 mm wide could be missed", Strict().Explanation);
+        Assert.Equal(Outcome.Inconclusive, PartChecks.OverhangAngle(_ => [], 0.1, 45, 0.2).Outcome);
+        Assert.Equal(Outcome.Pass, PartChecks.OverhangAngle(_ => [], 0.08, 45, 0.2).Outcome);
+        Assert.Equal(Outcome.Inconclusive, Strict(Strip(0.02)).Outcome);
+        Assert.Equal(Outcome.Fail, Strict(Strip(0.5)).Outcome);
+    }
+
+    [Fact]
+    public void An_overhang_that_makes_no_sense_is_inconclusive_and_such_a_limit_is_refused()
+    {
+        Assert.Equal(Outcome.Inconclusive, Overhangs(0.1, Strip(double.NaN)).Outcome);
+        Assert.Equal(Outcome.Inconclusive, Overhangs(0.1, Strip(0.1, reachMm: double.NaN)).Outcome);
+        foreach (var angle in (double[])[double.NaN, 0, 91])
+            Assert.Throws<ArgumentOutOfRangeException>(() => PartChecks.OverhangAngle(_ => [], 0.1, angle, 0.5));
+        foreach (var width in (double[])[double.NaN, -1, double.PositiveInfinity])
+            Assert.Throws<ArgumentOutOfRangeException>(() => PartChecks.OverhangAngle(_ => [], 0.1, 45, width));
+    }
+
+    [Fact]
+    public void Every_sealed_void_fails_except_bubbles_smaller_than_a_voxel()
+    {
+        Assert.Equal(Outcome.Pass, PartChecks.TrappedPowder([], 0.5).Outcome);
+
+        var bubble = PartChecks.TrappedPowder([Cube(0.01, 0)], 0.5);
+        Assert.Equal(Outcome.Pass, bubble.Outcome);
+        Assert.Contains("1 bubble smaller than a voxel", bubble.Explanation);
+
+        // 2 mm long, but with less volume than one 0.5 mm voxel.
+        var sliver = new Piece(0.1, new(0, 0, 0), new(2, 0.3f, 0.3f));
+        Assert.Equal(Outcome.Inconclusive, PartChecks.TrappedPowder([sliver], 0.5).Outcome);
+        Assert.Equal(Outcome.Fail, PartChecks.TrappedPowder([sliver, Cube(1, 9)], 0.5).Outcome);
+
+        var sealedIn = PartChecks.TrappedPowder([Cube(0.01, 0), Cube(8, 5), Cube(1, 9)], 0.5);
+        Assert.Equal(Outcome.Fail, sealedIn.Outcome);
+        Assert.Equal([9], sealedIn.Values);
+        Assert.StartsWith("2 spaces are sealed, so powder can't get out: 8 mm³ centred on (5, 0, 0) mm; 1 mm³", sealedIn.Explanation);
+
+        Assert.Equal(Outcome.Inconclusive, PartChecks.TrappedPowder([Cube(double.NaN, 0)], 0.5).Outcome);
+    }
+
     private static Piece Cube(double volumeMm3, float x)
     {
         var half = new Vector3((float)Math.Cbrt(volumeMm3) / 2);

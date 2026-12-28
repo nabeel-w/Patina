@@ -51,7 +51,8 @@ Patina closes that loop. You state what the part must do, the agent writes a Pic
 | Preview images from any angle, with section cuts and failed areas marked | **Built**, but nothing calls it yet |
 | Searchable PicoGK reference for agents, with compiled examples | **Built**. `patina build` uses it to suggest real names under compile errors |
 | Starter material list, with a source for every value | **Built**, and used by the mass check |
-| Mass, size, single body, minimum wall and minimum gap checks | **Built**, as a library with tests. No command runs them yet |
+| Mass, size, single body, minimum wall, minimum gap, overhang and trapped powder checks | **Built**, as a library with tests. No command runs them yet |
+| Suggested limits for metal powder bed printing, with a source for every value | **Built**, not used by any command yet |
 | Structural formulas, tested against published examples | **Built**, not yet used by any check |
 | Reading, validating and approving `requirements.yaml` | **Built**, as a library with tests. Agents can propose changes over MCP, but there is no command to approve them yet |
 | Agent tools over MCP, for Claude Code and other agents | **Started**. `patina mcp` offers six of the nine tools, tested by hand with Claude Code and the real worker on macOS, before the model guide was added |

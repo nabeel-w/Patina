@@ -36,6 +36,9 @@ Use only the headings you need, in this order:
 - Every pull request is built and tested on macOS ARM64, Windows x64 and Linux x64, and reports the PicoGK version and a measured volume for each (#10).
 - Starter material list for AlSi10Mg, 316L, Ti-6Al-4V, PLA, PETG and PA12. Every value has a source and a condition, values without a trustworthy source are left out, and you can add your own (#26).
 - Preview images of a part from any angle, with section cuts and failed areas marked. They need no window or display (#28).
+- A check for undersides too flat to print without supports, with the angle, width and position of each. Narrow flat strips that are held up are allowed, 0.5 mm by default, and every result says how many. The build direction can be set. No command runs it yet (#24).
+- A check for sealed spaces that would trap powder, with the volume and position of each. No command runs it yet (#24).
+- Suggested overhang and wall limits for metal powder bed printing, each with its source. You can add your own in a file (#24).
 - Checks for the thinnest wall and the narrowest gap, with the width and position of each place that is too narrow. Ordinary corners don't count, and sharp edges where a lattice was cut are listed as inconclusive. No command runs the checks yet (#23).
 - Checks for mass, size and a single body. Each result is pass, fail or inconclusive, with the value, how it was obtained, and what to change. Loose pieces are listed with their volume and position. No command runs the checks yet (#22).
 - Structural formulas for axial, bending, bearing and hoop stress, cantilever deflection, column buckling and lattice stiffness. Each has a source and a valid range, and is inconclusive outside it (#25).
