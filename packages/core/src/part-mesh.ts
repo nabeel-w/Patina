@@ -31,7 +31,7 @@ export async function readPart(project: string, version?: number): Promise<Mesh>
     throw new PartMeshError(
       version === undefined
         ? "No part has been built yet. Build it first."
-        : `Version ${version} has no surface to show. It was saved before Patina kept one, or this copy of the project came without it, because it isn't committed to Git.`,
+        : `Version ${version} has no surface to show. It was saved before Patina kept one, or this copy of the project came without it, because it isn't committed to Git. Run "patina rebuild ${version}" to make it again.`,
     );
   // A link could lead anywhere, so it is never followed.
   if (!info.isFile()) throw new PartMeshError(`${path} isn't a plain file, so Patina won't read it.`);

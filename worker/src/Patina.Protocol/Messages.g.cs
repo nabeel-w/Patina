@@ -9,7 +9,7 @@ namespace Patina.Protocol;
 
 public static class ProtocolVersion
 {
-    public const int Current = 10;
+    public const int Current = 11;
 }
 
 public static class Methods
@@ -20,6 +20,7 @@ public static class Methods
     public const string Cancel = "cancel";
     public const string Estimate = "estimate";
     public const string Render = "render";
+    public const string Annotate = "annotate";
 }
 
 public static class ErrorCodes
@@ -601,6 +602,32 @@ public sealed record RenderResult
 {
     [JsonPropertyName("images")]
     public required IReadOnlyList<RenderImage> Images { get; init; }
+}
+
+/// <summary>Copies a part's voxels to a new file with text stored beside them, such as which version it is. Runs no model code.</summary>
+public sealed record AnnotateParams
+{
+    [JsonPropertyName("vdbPath")]
+    public required string VdbPath { get; init; }
+
+    [JsonPropertyName("outputFolder")]
+    public required string OutputFolder { get; init; }
+
+    [JsonPropertyName("voxelSizeMm")]
+    public required double VoxelSizeMm { get; init; }
+
+    [JsonPropertyName("notes")]
+    public required IReadOnlyDictionary<string, string> Notes { get; init; }
+
+    [JsonPropertyName("limits")]
+    public required Limits Limits { get; init; }
+}
+
+/// <summary>The new voxel file.</summary>
+public sealed record AnnotateResult
+{
+    [JsonPropertyName("vdbPath")]
+    public required string VdbPath { get; init; }
 }
 
 /// <summary>What a build is doing.</summary>

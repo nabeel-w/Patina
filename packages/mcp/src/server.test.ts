@@ -293,10 +293,15 @@ describe("read_docs", () => {
     }
   });
 
-  test("the requirements guide says which limits each check takes, and where a region stops it", async () => {
+  test("the requirements guide says which limits each check takes, and what a region covers", async () => {
     const { text } = await call("read_docs", { query: "requirements" });
     expect(text).toMatch(/- mass: .* Takes min, max or both, unit \(/);
-    for (const name of ["min_wall", "min_gap"]) expect(text).toMatch(new RegExp(`- ${name}: .* Don't give a region`));
+    expect(text).toMatch(
+      /- min_wall: .*region \(optional\)\. With a region, only the walls directly behind its surface count\./,
+    );
+    expect(text).toMatch(
+      /- min_gap: .*region \(optional\)\. With a region, only the gaps directly in front of its surface count\./,
+    );
     expect(text).toMatch(/- max_stress: .* load, region \(optional\)\./);
   });
 
