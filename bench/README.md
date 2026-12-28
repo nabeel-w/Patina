@@ -64,3 +64,45 @@ So the solve rate for a Claude plan, which the [roadmap](../docs/roadmap.md) ask
 - **Claude Code** runs with `--bare`, which never reads a login, with an empty settings folder and without its own tools. It gets the same instructions as `patina connect claude` gives.
 
 Tried by hand on Windows with Claude Code 2.1.358 and a pretend API on the same computer: it used only Patina's tools, stopped at its budget, said what it had cost when it was stopped half way, and refused to start without a key. Codex hasn't been run by the benchmark yet. We don't know whether it waits long enough for a check that takes minutes.
+
+## Measuring the reviewer
+
+`/concerns` in `patina chat` asks a model for a [second look at a design](../docs/agent.md#a-second-look-at-the-design). `patina bench reviewer` measures whether that is any use. It builds nothing, so it runs on every system.
+
+```sh
+bun run patina bench reviewer --model qwen3:4b
+bun run patina bench reviewer --provider anthropic --model claude-sonnet-5-6 --max-cost 2
+```
+
+For each of the ten problems, code makes four versions of the requirements, and the model reviews each one:
+
+| Version | It counts as noticed when the model |
+| --- | --- |
+| A load is removed, with the requirements that use it | says that a load is missing, or names one of those requirements |
+| A requirement from the request is removed | names that check as missing |
+| The material is changed to another one | raises the material |
+| Nothing is changed | – Any concern of these kinds is a false alarm |
+
+**No AI marks another AI.** Code plants the gaps and code counts. Concerns of the kind "other" aren't counted, because code can't tell whether they are any good.
+
+- **It shows only whether planted gaps are noticed,** not whether the advice is good engineering. The model sees the request, the requirements and the material's values, but no model code or results, because nothing is built.
+- **The same words can count for or against a model.** A false alarm here is a concern about a problem that we believe is complete. We can be wrong about that.
+- An answer that is late or can't be read is counted apart. It is never a design without false alarms.
+- `--problem`, `--repeat` and `--out` work as above. `--minutes` is the most that one answer may take, 10 unless you change it. Every answer is kept in `reviewer.json`, with `report.md` beside it.
+
+### Result with a small local model
+
+`qwen3:4b` in Ollama, on Windows with an 8 GB graphics card, on 28 December 2026. One run of all 40 cases, in 79 minutes:
+
+| Planted gap | Noticed |
+| --- | --- |
+| A load removed | 8 of 10 |
+| A requirement removed | 8 of 10 |
+| Another material | 9 of 10 |
+| **All of them** | **25 of 30** |
+
+- **There were no false alarms** of the kinds that are counted, in 40 answers. Every answer could be read. The median time was 111 seconds, and the longest 278 seconds.
+- **Four of the five missed gaps were described correctly, under a label that Patina didn't ask for,** such as "loads". `/concerns` still shows these, as "Other", but they count as missed here. In the fifth the model said nothing about PLA changed to PETG.
+- **Its concerns of the kind "other" are less reliable.** It raised three about untouched problems. Two said that a part couldn't be light enough, where the problem's notes show one that is. The third said, rightly, that the rigid PLA arm can't be made as stated, but its deflection was ten times too high.
+- **The instructions were adjusted while we looked at problems 01 and 05,** so those two are not a fair test. Without them it noticed 20 of 24.
+- **One run of one model says little.** The same model can answer differently next time. No cloud model has been measured.
