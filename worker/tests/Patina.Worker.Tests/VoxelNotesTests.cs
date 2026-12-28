@@ -59,7 +59,7 @@ public sealed class VoxelNotesTests
         Assert.Null(response.Error);
         using var part = PicoGKPart.Open(response.Result!.Value.Deserialize<AnnotateResult>(Wire.Options)!.VdbPath, 0.5f);
         Assert.Equal(["patina_results", "patina_version"], part.NoteNames.Where(it => it.Contains("patina")).Order());
-        Assert.Empty(part.NoteNames.Except([.. PicoGKPart.OwnNotes, "patina_results", "patina_version"]));
+        Assert.Empty(part.NoteNames.Where(it => !PicoGKPart.IsPicoGKs(it)).Except(["patina_results", "patina_version"]));
         Assert.Equal(("3", Text), (part.NoteOf("patina_version"), part.NoteOf("patina_results")));
     }
 
@@ -69,8 +69,13 @@ public sealed class VoxelNotesTests
     {
         using var lib = new Library(0.5f);
         using var voxels = new Voxels(lib);
-        foreach (var name in PicoGKPart.OwnNotes)
+        foreach (var name in new[] { "PicoGK.Version", "picogk.other", "file_delayed_load", "FILE_other", "class", "Name" })
+        {
+            Assert.True(PicoGKPart.IsPicoGKs(name));
             Assert.ThrowsAny<Exception>(() => voxels.oMetaData().SetValue(name, "PASSED"));
+            Assert.ThrowsAny<Exception>(() => voxels.oMetaData().RemoveValue(name));
+        }
+        Assert.False(PicoGKPart.IsPicoGKs("other"));
         voxels.oMetaData().SetValue("other", "accepted");
     }
 

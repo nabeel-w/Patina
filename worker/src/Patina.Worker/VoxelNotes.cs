@@ -43,7 +43,8 @@ internal static class VoxelNotes
             if (result.ExitCode != 0 || !written.Exists || written.LinkTarget is not null)
             {
                 throw new BuildException(FailureKind.InvalidOutput,
-                    "The copy of the voxels could not be written. Check that there is free disk space, then try again. If there is, run \"patina rebuild\" for this version first.");
+                    "The copy of the voxels could not be written. Check that there is free disk space, then try again. If there is, run \"patina rebuild\" for this version first.")
+                { Log = result.Errors };
             }
             var final = Path.Combine(request.OutputFolder, FileName);
             File.Move(target, final, overwrite: true);
