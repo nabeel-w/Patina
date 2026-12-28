@@ -35,7 +35,8 @@ export type ProjectView = {
   versions: Row[];
 };
 
-export type Choice = "approve" | "reject" | "skip";
+/** Approving is done only in the desktop window (decision 35), so a terminal can't offer it. */
+export type Choice = "reject" | "skip";
 export type Decided = { message: string; failed: boolean; approved: boolean };
 
 /** One change for the person to decide on. */

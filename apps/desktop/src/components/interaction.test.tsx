@@ -88,6 +88,44 @@ test("the review goes through each step, and a step with nothing to decide can s
   expect(container.textContent).not.toContain("Approve");
 });
 
+test("Approve is offered only where the core says which change it is for, and goes to the window's own shell", async () => {
+  const { ReviewPanel } = await import("./review-panel.tsx");
+  const hash = "a".repeat(64);
+  const looks: Record<number, ReviewLook> = {
+    0: { text: "mass: at most 25 g", choices: ["reject", "skip"], approve: { target: "proposal-1", textHash: hash } },
+    1: { text: "Outdated.", choices: ["reject", "skip"] },
+  };
+  const approved: [string, string][] = [];
+  let refuse = true;
+  const api = {
+    list: async (): Promise<ReviewList> => ({ ...steps, afterApproval: "Check the part again." }),
+    look: async (id: number) => looks[id] as ReviewLook,
+    decide: async (): Promise<Decided> => ({ message: "Skipped.", failed: false, approved: false }),
+    approve: async (target: string, textHash: string) => {
+      approved.push([target, textHash]);
+      if (refuse) throw new Error("Nothing was approved, because requirements.yaml changed after it was shown.");
+      return "Approved. requirements.yaml was updated.";
+    },
+  };
+  const container = await show(<ReviewPanel waiting={2} api={api} />);
+  await click(container, "Start review");
+  expect(container.textContent).toContain("Approving is done only here");
+  // A refusal says why and leaves the step where it is.
+  await click(container, "Approve");
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain("changed after it was shown");
+  expect(container.textContent).toContain("mass: at most 25 g");
+  refuse = false;
+  await click(container, "Approve");
+  expect(approved).toEqual([
+    ["proposal-1", hash],
+    ["proposal-1", hash],
+  ]);
+  expect(container.textContent).toContain("✓ Approved. requirements.yaml was updated. Check the part again.");
+  // A proposal for an older file can't be approved, so there is no button.
+  expect(container.textContent).toContain("Outdated.");
+  expect([...container.querySelectorAll("button")].map((it) => it.textContent)).not.toContain("Approve");
+});
+
 test("a review that can't start, or a step that can't be shown, says why and can be skipped", async () => {
   const { ReviewPanel } = await import("./review-panel.tsx");
   const failing = {

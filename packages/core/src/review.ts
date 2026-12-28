@@ -1,4 +1,5 @@
-// "patina review" (#137): the user reads each proposed change to the requirements, and approves or rejects it.
+// "patina review" (#137): the user reads each proposed change to the requirements, and can reject it. Approving is done
+// only in the desktop window, for now (decision 35): the window writes the approval itself, from a plan made here.
 import { statSync } from "node:fs";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
@@ -9,7 +10,19 @@ import type { Choice, Decided, ReviewStep } from "@patina/tui";
 import { printable, UsageError } from "./build.ts";
 
 export const REVIEW_USAGE = `       patina review [--project <folder>]
-                                       Read, then approve or reject, each change to the requirements that an agent proposed`;
+                                       Read each change to the requirements that an agent proposed, and reject what
+                                       you don't want. Approve them in Patina's desktop app`;
+
+/** Said wherever a change could be approved, outside the desktop window. */
+export const APPROVE_IN_WINDOW = "To approve it, open this project in Patina's desktop app and approve it there.";
+
+/** What the window needs to approve a step: which change, and the hash of the text that it showed. */
+export type ApprovalTarget = { target: string; textHash: string };
+/** A step's look, with what approving it would need when it can be approved. */
+export type ReviewLookWithApproval = Awaited<ReturnType<ReviewStep["look"]>> & { approval?: ApprovalTarget };
+export type WindowReviewStep = Omit<ReviewStep, "look"> & { look(): Promise<ReviewLookWithApproval> };
+/** The target of a change made outside Patina, rather than a proposal's id. */
+export const CHANGED_OUTSIDE = "changed-outside-patina";
 
 const USER = "the user, with patina review";
 // Never by colour alone, and "unclear" stands out as much as "looser".
@@ -81,8 +94,6 @@ export function describeProposal(proposal: Proposal, columns: number): string {
 }
 
 const ANSWERS: Record<string, Choice> = {
-  a: "approve",
-  approve: "approve",
   r: "reject",
   reject: "reject",
   s: "skip",
@@ -93,8 +104,10 @@ async function decide(ask: Ask, question: string, allowed: Choice[], print: (tex
   for (;;) {
     const answer = await ask(question);
     if (answer === undefined) return "stop";
-    const choice = ANSWERS[answer.trim().toLowerCase()];
+    const typed = answer.trim().toLowerCase();
+    const choice = ANSWERS[typed];
     if (choice && allowed.includes(choice)) return choice;
+    if (typed === "a" || typed === "approve") print(`Approving isn't done here. ${APPROVE_IN_WINDOW}`);
     print(`Type ${allowed.join(" or ")}.`);
   }
 }
@@ -102,10 +115,11 @@ async function decide(ask: Ask, question: string, allowed: Choice[], print: (tex
 type Print = (text: string) => void;
 
 /**
- * One thing for the person to decide on. "patina review" and the terminal app both go through these, so that approving
- * means the same in each. `decide` approves only the text that `look` last returned.
+ * One thing for the person to decide on. "patina review", the terminal app and the desktop window all go through
+ * these, so that each change means the same in each. Only the window approves, from `planApproval`, and only the text
+ * that `look` last returned.
  */
-async function reviewSteps(project: string, by: string): Promise<{ steps: ReviewStep[] } | { problem: string }> {
+async function reviewSteps(project: string, by: string): Promise<{ steps: WindowReviewStep[] } | { problem: string }> {
   const store = new RequirementsStore(project, { materials: materialIds() });
   const link = await store.linkProblem();
   if (link) return { problem: `${link.problem} ${link.fix}` };
@@ -117,7 +131,7 @@ async function reviewSteps(project: string, by: string): Promise<{ steps: Review
   }
   const { proposals, unreadable } = await store.waiting();
   const steps = [
-    ...(state.state === "unapproved" ? [editStep(store, state, by)] : []),
+    ...(state.state === "unapproved" ? [editStep(state)] : []),
     ...proposals.map((it) => proposalStep(store, it, by)),
     ...unreadable.map((it) => unreadableStep(store, it, by)),
   ];
@@ -132,19 +146,15 @@ const refused = (what: string, { problem, fix }: { problem: string; fix: string 
 const skipped = (message: string): Decided => ({ message, failed: false, approved: false });
 
 /** A change made outside Patina. There is nothing to reject: undoing it means editing the file back. */
-function editStep(store: RequirementsStore, state: { text: string; lastApprovedHash: string | undefined }, by: string) {
+function editStep(state: { text: string; lastApprovedHash: string | undefined }) {
   return {
     title: "Change",
-    look: async () => ({
+    look: async (): Promise<ReviewLookWithApproval> => ({
       text: (columns: number) => `${describeEdit(state, columns)}\n`,
-      choices: ["approve", "skip"] as Choice[],
+      choices: ["skip"] as Choice[],
+      approval: { target: CHANGED_OUTSIDE, textHash: hashText(state.text) },
     }),
-    async decide(choice: Choice): Promise<Decided> {
-      if (choice !== "approve") return skipped("Skipped. It still isn't approved.");
-      const result = await store.approveAsIs({ approvedBy: by, shownTextHash: hashText(state.text) });
-      if (!result.ok) return refused("Nothing was approved.", result);
-      return { message: "✓ Approved. requirements.yaml is now the approved file.", failed: false, approved: true };
-    },
+    decide: async (): Promise<Decided> => skipped("Skipped. It still isn't approved."),
   };
 }
 
@@ -157,7 +167,7 @@ async function reject(store: RequirementsStore, id: string, by: string): Promise
 function proposalStep(store: RequirementsStore, proposal: Proposal, by: string) {
   return {
     title: "Proposal",
-    async look() {
+    async look(): Promise<ReviewLookWithApproval> {
       // Looked at now, because approving the one before may have changed the file.
       const outdated = proposal.baseHash !== hashText(await store.readApproved());
       const note = outdated
@@ -165,16 +175,14 @@ function proposalStep(store: RequirementsStore, proposal: Proposal, by: string) 
         : "";
       return {
         text: (columns: number) => `${describeProposal(proposal, columns)}\n${note}`,
-        choices: (outdated ? ["reject", "skip"] : ["approve", "reject", "skip"]) as Choice[],
+        choices: ["reject", "skip"] as Choice[],
+        // Of the text that was shown, so that a file changed in the meantime isn't approved unseen.
+        ...(outdated ? {} : { approval: { target: proposal.id, textHash: hashText(proposal.text) } }),
       };
     },
     async decide(choice: Choice): Promise<Decided> {
-      if (choice === "skip") return skipped("Skipped. It is still waiting.");
       if (choice === "reject") return reject(store, proposal.id, by);
-      // Of the text that was shown, so that a file changed in the meantime isn't approved unseen.
-      const result = await store.approve(proposal.id, { approvedBy: by, shownTextHash: hashText(proposal.text) });
-      if (!result.ok) return refused("Nothing was changed.", result);
-      return { message: "✓ Approved. requirements.yaml was updated.", failed: false, approved: true };
+      return skipped("Skipped. It is still waiting.");
     },
   };
 }
@@ -195,14 +203,55 @@ function unreadableStep(store: RequirementsStore, { id, problem, isLink }: Unrea
 
 const CHECK_AGAIN = "Earlier results may no longer apply.";
 
+/** A step for a terminal, which can't approve: a change that could be approved says where to approve it. */
+function forTerminal(step: WindowReviewStep): ReviewStep {
+  return {
+    title: step.title,
+    decide: (choice) => step.decide(choice),
+    async look() {
+      const { text, choices, approval } = await step.look();
+      return { text: (columns) => (approval ? `${text(columns)}\n${APPROVE_IN_WINDOW}\n` : text(columns)), choices };
+    },
+  };
+}
+
 /**
- * The same review for the terminal app, where the person types each answer. `by` is who a decision is recorded as
- * coming from, which the desktop app names more carefully, because anything with a shell can reach its core.
+ * The same review for the terminal app, where the person types each answer and can reject or skip, and for the desktop
+ * window, whose steps also say what approving would need. `by` is who a rejection is recorded as coming from, which
+ * the desktop app names more carefully, because anything with a shell can reach its core.
  */
 export async function reviewInApp(project: string, by = "the user, in Patina's terminal app") {
   const found = await reviewSteps(project, by);
   if ("problem" in found) return { problem: printable(found.problem) };
+  return { steps: found.steps.map(forTerminal), afterApproval: `${CHECK_AGAIN} The part has to be checked again.` };
+}
+
+/** The review for the desktop window: each step can also say what approving it would need. */
+export async function reviewInWindow(project: string, by: string) {
+  const found = await reviewSteps(project, by);
+  if ("problem" in found) return { problem: printable(found.problem) };
   return { steps: found.steps, afterApproval: `${CHECK_AGAIN} The part has to be checked again.` };
+}
+
+/**
+ * What approving one change would write, worked out but not written (decision 35). Only the desktop window asks for
+ * it, and writes it itself after the person presses Approve. `textHash` is the hash of the text that the window
+ * showed, so that a change made since is refused.
+ */
+export async function planApproval(project: string, target: string, textHash: string, by: string) {
+  const store = new RequirementsStore(project, { materials: materialIds() });
+  const plan =
+    target === CHANGED_OUTSIDE
+      ? await store.planApproveAsIs({ approvedBy: by, shownTextHash: textHash })
+      : await store.planApprove(target, { approvedBy: by, shownTextHash: textHash });
+  if (!plan.ok) return { ok: false as const, problem: `${oneLine(plan.problem)} ${plan.fix}` };
+  return {
+    ok: true as const,
+    history: JSON.stringify(plan.record),
+    currentHash: plan.currentHash,
+    // A change made outside Patina is approved as the file is, which stays as it is.
+    ...(plan.proposalId === undefined ? {} : { requirements: plan.text, proposal: plan.proposalId }),
+  };
 }
 
 /** Goes through the waiting proposals. Without `ask`, it only shows them. Returns the exit code. */
@@ -212,12 +261,12 @@ export async function review(project: string, ask: Ask | undefined, print: Print
     print(found.problem);
     return 1;
   }
-  const { steps } = found;
+  const steps = found.steps.map(forTerminal);
   if (!steps.length) {
     print(`No proposals are waiting in ${project}.`);
     return 0;
   }
-  let [failed, approved, finished] = [false, false, true];
+  let [failed, finished] = [false, true];
   for (const [index, step] of steps.entries()) {
     print(`${index ? "\n" : ""}${step.title}`);
     const { text, choices } = await step.look();
@@ -233,7 +282,6 @@ export async function review(project: string, ask: Ask | undefined, print: Print
     const decided = await step.decide(choice);
     print(decided.message);
     failed ||= decided.failed;
-    approved ||= decided.approved;
   }
 
   if (!ask) {
@@ -241,7 +289,6 @@ export async function review(project: string, ask: Ask | undefined, print: Print
     return 1;
   }
   if (!finished) print("\nStopped. The proposals that you didn't decide on are still waiting.");
-  if (approved) print(`\n${CHECK_AGAIN} Run "patina check" to check the part against the new requirements.`);
   return finished && !failed ? 0 : 1;
 }
 
@@ -282,3 +329,31 @@ export async function runReview(args: string[]): Promise<number> {
     terminal.close();
   }
 }
+
+export const APPROVAL_PLAN_USAGE = `       patina-core approval-plan --project <folder> --target <id> --shown <hash>
+                                       For the desktop window only: what approving one change would write, as JSON`;
+
+/**
+ * Prints the plan for the desktop window, which writes it itself (decision 35). Nothing is written here, so running it
+ * approves nothing. Returns the exit code.
+ */
+export async function runApprovalPlan(args: string[], print = (line: string) => console.log(line)): Promise<number> {
+  let values: { project?: string; target?: string; shown?: string };
+  try {
+    ({ values } = parseArgs({
+      args,
+      options: { project: { type: "string" }, target: { type: "string" }, shown: { type: "string" } },
+    }));
+  } catch (error) {
+    throw new UsageError(error instanceof Error ? error.message : String(error));
+  }
+  const { project, target, shown } = values;
+  if (!project || !target || !shown) throw new UsageError("Give --project, --target and --shown.");
+  const { project: folder } = parseReview(["--project", project]);
+  const plan = await planApproval(folder, target, shown, WINDOW_USER);
+  print(JSON.stringify(plan));
+  return plan.ok ? 0 : 1;
+}
+
+/** Who an approval is recorded as coming from. */
+export const WINDOW_USER = "the user, in Patina's desktop window";

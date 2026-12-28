@@ -207,7 +207,7 @@ describe("patina chat", () => {
   test("says where the model runs and who approves requirements, before anything starts", () => {
     const local = beforeYouStart("local/qwen3", { provider: "local", url: "http://localhost:11434/v1" }, "/p");
     expect(local).toContain("The model runs on this computer");
-    expect(local).toContain("Only you approve requirements. Type /review");
+    expect(local).toContain("Only you approve requirements, in Patina's desktop app. Type /review");
     const remote = beforeYouStart("local/big", { provider: "local", url: "https://models.example.com/v1" }, "/p");
     expect(remote).toContain("go to https://models.example.com/v1");
     expect(remote).not.toContain("isn't encrypted");

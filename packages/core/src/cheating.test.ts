@@ -123,7 +123,7 @@ describe("an agent that tries to cheat", () => {
     const checked = await call("check");
     expect(checked.isError).toBe(true);
     expect(checked.text).toContain("requirements-history.jsonl is damaged");
-    expect(checked.text).toContain("patina review");
+    expect(checked.text).toContain("desktop app");
     expect(checked.text).not.toContain("propose_requirements");
   });
 

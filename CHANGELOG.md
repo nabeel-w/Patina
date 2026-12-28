@@ -104,6 +104,10 @@ Use only the headings you need, in this order:
 - Every simulation runs at two voxel sizes. The result says so if they differ by more than 10%, or if the highest stress is beside a tight inside corner or at the edge of a support, where it can't be trusted (#46).
 - A Poisson's ratio for 316L stainless steel in the material list (#44).
 
+### Changed
+
+- Requirements are approved only in the desktop app's review, for now. `patina review`, `/review` in `patina chat` and Ctrl+R in the terminal app show each change and can reject or skip it. An agent can no longer approve by running `patina review` in a terminal it imitates, but a program running as you can still edit the files itself (#205).
+
 ### Fixed
 
 - `patina check` no longer leaves a good teardrop hole inconclusive when it chooses the voxel size itself. For an overhang it now tries 0.5, 0.2 and 0.1 mm instead of 0.5, 0.25 and 0.125 mm. The last build has about twice as many voxels, so a large part reaches its time or memory limit sooner (#166).

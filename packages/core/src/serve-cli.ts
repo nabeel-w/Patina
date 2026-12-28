@@ -8,12 +8,13 @@ import { CONNECT_USAGE, isConnectCommand, runConnectCommand } from "./connect.ts
 import { EXAMPLE_USAGE, runExample } from "./example.ts";
 import { KEYS_USAGE, runKeys } from "./keys.ts";
 import { MCP_USAGE, serveMcp } from "./mcp.ts";
-import { REVIEW_USAGE, runReview } from "./review.ts";
+import { APPROVAL_PLAN_USAGE, REVIEW_USAGE, runApprovalPlan, runReview } from "./review.ts";
 import { runServe, SERVE_USAGE } from "./serve.ts";
 
 /**
  * What the app runs: the window's core, the built-in conversation, the review, Patina's tools for Claude Code, keys and
- * the ChatGPT sign-in for the settings, and the example project for a first run.
+ * the ChatGPT sign-in for the settings, the example project for a first run, and the plan of an approval that the window
+ * writes itself (decision 35).
  */
 export const SIDECAR_COMMANDS = [
   "serve",
@@ -25,6 +26,7 @@ export const SIDECAR_COMMANDS = [
   "keys",
   "chatgpt",
   "example",
+  "approval-plan",
 ] as const;
 
 /** The usage that a mistake in each command shows. */
@@ -38,6 +40,7 @@ function usageOf(command: string | undefined): string {
     keys: KEYS_USAGE,
     chatgpt: CHATGPT_USAGE,
     example: EXAMPLE_USAGE,
+    "approval-plan": APPROVAL_PLAN_USAGE,
   };
   return (usage[command ?? ""] ?? SERVE_USAGE).trim();
 }
@@ -52,6 +55,7 @@ export async function main([command, ...rest]: string[]): Promise<number> {
     if (command === "keys") return await runKeys(rest);
     if (command === "chatgpt") return await runChatGpt(rest);
     if (command === "example") return await runExample(rest);
+    if (command === "approval-plan") return await runApprovalPlan(rest);
     throw new UsageError(
       `This program runs only ${SIDECAR_COMMANDS.join(", ")}. It was asked to run "${command ?? ""}".`,
     );

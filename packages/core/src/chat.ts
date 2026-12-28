@@ -222,7 +222,7 @@ export function beforeYouStart(model: string, where: Where, project: string, inA
     inApp
       ? "- The words beside a line, under Agent, are the model's. The ones under Patina are Patina's own."
       : '- Lines starting "agent>" or "reviewer>" are the model\'s words. Lines starting "[Patina]" are Patina\'s own.',
-    "- Only you approve requirements. Type /review to see what the agent proposed.",
+    "- Only you approve requirements, in Patina's desktop app. Type /review to see what the agent proposed.",
     "- Type /concerns to have the model look for gaps in the design. That is only its opinion, and changes nothing.",
     "",
     inApp

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { hashText, RequirementsStore } from "@patina/requirements";
 import { UsageError } from "./build.ts";
-import { parseReview, review } from "./review.ts";
+import { APPROVE_IN_WINDOW, CHANGED_OUTSIDE, parseReview, planApproval, review } from "./review.ts";
 
 const file = (grams: number) => `requirements:\n  - { check: mass, max: ${grams}, unit: g }\n`;
 let folder: string;
@@ -51,18 +51,21 @@ const answer = (...answers: string[]) =>
     },
   );
 
-test("approving shows the file and its changes, then writes exactly that", async () => {
+test("shows the file and its changes, and approving it is left to the desktop app", async () => {
   await approvedAlready(file(50));
   await propose(file(60));
 
-  expect(await answer("a")).toBe(0);
+  // Typed at a real terminal too, or by a program that pretends to be one (#205), approving isn't an answer here.
+  expect(await answer("a", "approve", "s")).toBe(0);
 
   expect(printed).toContain("  | requirements:\n  |   - { check: mass, max: 60, unit: g }");
   expect(printed).toContain("▼ looser    mass: maximum changed from 50 g to 60 g");
-  expect(printed).toContain("Approve, reject, skip? ");
-  expect(readFileSync(at("requirements.yaml"), "utf8")).toBe(file(60));
-  expect(await decisions()).toMatchObject([{ decision: "approved", decidedBy: "the user, with patina review" }]);
-  expect(waiting()).toBe(0);
+  expect(printed).toContain(APPROVE_IN_WINDOW);
+  expect(printed).toContain("Reject, skip? ");
+  expect(printed).toContain("Approving isn't done here.");
+  expect(readFileSync(at("requirements.yaml"), "utf8")).toBe(file(50));
+  expect(await decisions()).toEqual([]);
+  expect(waiting()).toBe(1);
 });
 
 test("rejecting and skipping leave the requirements alone", async () => {
@@ -82,7 +85,7 @@ test("only a clear answer decides, and closing the terminal decides nothing", as
 
   expect(await answer("", "yes", "ok")).toBe(1);
 
-  expect(printed).toContain("Type approve or reject or skip.");
+  expect(printed).toContain("Type reject or skip.");
   expect(printed).toContain("still waiting");
   expect(existsSync(at("requirements.yaml"))).toBe(false);
   expect(waiting()).toBe(1);
@@ -114,35 +117,22 @@ test("the command itself can't approve from a shell without a terminal", async (
   expect(existsSync(at("requirements.yaml"))).toBe(false);
 }, 30_000);
 
-test("a second proposal for the old file can't be approved after the first", async () => {
-  await propose(file(60));
+test("a proposal for a file that has changed since says so, and only that can be rejected", async () => {
+  const first = await propose(file(60));
   await propose(file(70));
+  // Approved in the desktop window, as the window would write it.
+  const approved = await store.approve(first.id, {
+    approvedBy: "the user, in the window",
+    shownTextHash: hashText(first.text),
+  });
+  if (!approved.ok) throw new Error(approved.problem);
 
-  expect(await answer("a", "a", "r")).toBe(0);
+  expect(await answer("r")).toBe(0);
 
   expect(printed).toContain("requirements.yaml has changed since this was proposed");
-  expect(printed).toContain("Reject, skip? Type reject or skip.");
+  expect(printed).not.toContain(APPROVE_IN_WINDOW);
   expect(readFileSync(at("requirements.yaml"), "utf8")).toBe(file(60));
-});
-
-test("a proposal that changes while the user reads it is refused", async () => {
-  const { id } = await propose(file(60));
-  const path = at(".patina/proposals", `${id}.json`);
-
-  const code = await review(
-    folder,
-    async () => {
-      await writeFile(path, (await readFile(path, "utf8")).replaceAll("max: 60", "max: 9000"));
-      return "approve";
-    },
-    (text) => {
-      printed += text;
-    },
-  );
-
-  expect(code).toBe(1);
-  expect(printed).toContain("Nothing was changed. The proposal has changed since it was shown");
-  expect(existsSync(at("requirements.yaml"))).toBe(false);
+  expect(waiting()).toBe(0);
 });
 
 test("text from the agent can't hide lines or pass for Patina's own", async () => {
@@ -167,22 +157,21 @@ test("a damaged proposal is shown and can be rejected, and doesn't hide the othe
     JSON.stringify({ ...one, changes: [{ description: "Fine", direction: "easier" }] }),
   );
 
-  expect(await answer("approve", "approve", "reject")).toBe(0);
+  expect(await answer("s", "reject")).toBe(0);
 
   expect(printed).toContain("Proposal 2 of 2\nThe proposal file for");
   expect(printed).toContain("damaged: one of its changes can't be read");
-  expect(readFileSync(at("requirements.yaml"), "utf8")).toBe(two.text);
-  expect(waiting()).toBe(0);
+  expect(existsSync(at("requirements.yaml"))).toBe(false);
+  expect(readdirSync(at(".patina/proposals"))).toEqual([`${two.id}.json`]);
 });
 
-test("reminds the user to check again, also when they stop halfway", async () => {
+test("stopping halfway says that the rest is still waiting", async () => {
   await propose(file(60));
   await propose(file(70));
 
-  expect(await answer("a")).toBe(1);
+  expect(await answer("s")).toBe(1);
 
   expect(printed).toContain("still waiting");
-  expect(printed).toContain('Run "patina check"');
 });
 
 test("marks another material as unclear, because it can be easier to pass", async () => {
@@ -222,34 +211,39 @@ test("says when nothing is waiting, and refuses a wrong command", async () => {
   expect(() => parseReview(["--project", "/no/such/folder"])).toThrow("There is no folder");
 });
 
-test("a change made outside Patina comes first, and approving it lets proposals be approved", async () => {
+test("a change made outside Patina comes first, and can only be skipped here", async () => {
   await approvedAlready(file(50));
   await writeFile(at("requirements.yaml"), file(80));
   await propose(file(90));
 
-  expect(await answer("a", "a")).toBe(0);
+  expect(await answer("a", "s", "s")).toBe(0);
 
   expect(printed).toStartWith(
     "Change 1 of 2\nrequirements.yaml was changed outside Patina after it was last approved here.",
   );
   expect(printed).toContain("  |   - { check: mass, max: 80, unit: g }");
-  expect(printed).toContain("Approve, skip? ");
-  expect(printed).toContain("✓ Approved. requirements.yaml is now the approved file.");
-  expect(readFileSync(at("requirements.yaml"), "utf8")).toBe(file(90));
-  expect((await decisions()).map((it) => it.proposedBy)).toEqual(["a change outside Patina", "agent over MCP"]);
+  expect(printed).toContain(`${APPROVE_IN_WINDOW}\n\nSkip? `);
+  expect(readFileSync(at("requirements.yaml"), "utf8")).toBe(file(80));
+  expect(await decisions()).toEqual([]);
 });
 
-test("a change outside Patina that is skipped stops any proposal from being approved", async () => {
+test("the window's plan is refused for a proposal while a change outside Patina waits", async () => {
   await writeFile(at("requirements.yaml"), file(80));
   const proposal = await propose(file(90));
   // Proposed on top of the file as it is, so only the unapproved change stands in the way.
   expect(proposal.baseHash).toBe(hashText(file(80)));
 
-  expect(await answer("s", "a")).toBe(1);
+  const plan = await planApproval(folder, proposal.id, hashText(proposal.text), "the user, in the window");
+  expect(plan).toMatchObject({ ok: false, problem: expect.stringContaining("changed outside Patina") });
 
-  expect(printed).toContain("requirements.yaml has never been approved in Patina.");
-  expect(printed).toContain("Nothing was changed. requirements.yaml was changed outside Patina");
-  expect(readFileSync(at("requirements.yaml"), "utf8")).toBe(file(80));
+  // The change itself can be planned: the record of it, with the file left as it is.
+  const asIs = await planApproval(folder, CHANGED_OUTSIDE, hashText(file(80)), "the user, in the window");
+  expect(asIs).toMatchObject({ ok: true, currentHash: hashText(file(80)) });
+  expect("requirements" in asIs).toBe(false);
+  expect(await planApproval(folder, CHANGED_OUTSIDE, hashText(file(70)), "the user")).toMatchObject({
+    ok: false,
+    problem: expect.stringContaining("changed after it was shown"),
+  });
   expect(await store.approvalState()).toMatchObject({ state: "unapproved" });
 });
 

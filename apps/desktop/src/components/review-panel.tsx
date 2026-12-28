@@ -8,6 +8,11 @@ export type ReviewApi = {
   list(): Promise<ReviewList>;
   look(id: number): Promise<ReviewLook>;
   decide(id: number, choice: Choice): Promise<Decided>;
+  /**
+   * The window's own Approve (decision 35): the shell writes the approval itself, never the core. Resolves with what
+   * was done, or fails with why nothing was approved.
+   */
+  approve?(target: string, textHash: string): Promise<string>;
 };
 
 const LABEL: Record<Choice, string> = { reject: "Reject", skip: "Skip" };
@@ -30,8 +35,8 @@ function Said({ said }: { said?: { text: string; failed: boolean } }) {
 
 /**
  * What waits for the person: proposals from agents, their own edits, and a requirements.yaml changed outside Patina.
- * They can reject or skip each here. Approving is done in a terminal, with "patina review" (decision 33), because
- * anything with a shell could reach the core that this window talks to.
+ * They can approve, reject or skip each here. Approving is done only in this window, for now (decision 35): the shell
+ * writes it itself, because anything with a shell could reach the core that this window talks to.
  */
 export function ReviewPanel({ waiting, api, ready = true }: { waiting: number; api: ReviewApi; ready?: boolean }) {
   const [list, setList] = useState<ReviewList>();
@@ -67,12 +72,19 @@ export function ReviewPanel({ waiting, api, ready = true }: { waiting: number; a
     };
   }, [api, step]);
 
-  const decide = async (choice: Choice) => {
+  const decide = async (choice: Choice | "approve") => {
     if (!step) return;
     setBusy(true);
     try {
-      const decided = await api.decide(step.id, choice);
-      setSaid({ text: decided.message, failed: decided.failed });
+      if (choice === "approve") {
+        if (!look?.approve || !api.approve) return;
+        const done = await api.approve(look.approve.target, look.approve.textHash);
+        const after = list && "steps" in list ? ` ${list.afterApproval}` : "";
+        setSaid({ text: `✓ ${done}${after}`, failed: false });
+      } else {
+        const decided = await api.decide(step.id, choice);
+        setSaid({ text: decided.message, failed: decided.failed });
+      }
       setLook(undefined);
       setAt((it) => it + 1);
       // The buttons go with the step, so the keyboard moves on with it.
@@ -115,13 +127,23 @@ export function ReviewPanel({ waiting, api, ready = true }: { waiting: number; a
             {look?.text ?? "Loading…"}
           </pre>
           <div className="flex flex-wrap gap-2">
+            {look?.approve && api.approve ? (
+              <Button variant="primary" disabled={busy || !ready} onClick={() => void decide("approve")}>
+                Approve
+              </Button>
+            ) : null}
             {choices.map((choice) => (
               <Button key={choice} disabled={busy || !ready} onClick={() => void decide(choice)}>
                 {LABEL[choice]}
               </Button>
             ))}
           </div>
-          <p className="text-xs text-ash">To approve it, run "patina review" in a terminal in the project folder.</p>
+          {look?.approve && api.approve ? (
+            <p className="text-xs text-ash">
+              Approving is done only here, in Patina&apos;s window. It stops a Patina command or an agent&apos;s tools
+              from approving, but not a program on this computer set on cheating, which could edit the files itself.
+            </p>
+          ) : null}
         </div>
       )}
     </Panel>

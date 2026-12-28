@@ -310,7 +310,7 @@ function partOf(text: string, fromLine: number): { text: string; last: number; t
   return { text: lines.slice(fromLine - 1, last).join("\n"), last, total: lines.length };
 }
 
-/** requirements.yaml, and whether the user approved it as it is. Only `patina review` can approve it. */
+/** requirements.yaml, and whether the user approved it as it is. Only the user can approve it, in the desktop app. */
 async function describeRequirements(store: RequirementsStore, mark: string): Promise<string[]> {
   const link = await store.linkProblem();
   if (link) return [`The requirements can't be read. ${link.problem} ${link.fix}`];
@@ -318,11 +318,13 @@ async function describeRequirements(store: RequirementsStore, mark: string): Pro
   const state = await store.approvalState().catch(() => undefined); // A damaged history counts as not approved.
   if (state?.state === "none") return ["There are no approved requirements yet."];
   if (!text.trim())
-    return ["requirements.yaml is empty or gone, and the user didn't approve that. Ask them to run patina review."];
+    return [
+      "requirements.yaml is empty or gone, and the user didn't approve that. Ask them to look at it in Patina's desktop app, with patina review to see it.",
+    ];
   const heading =
     state?.state === "approved" && state.hash === hashText(text)
       ? "requirements.yaml, approved by the user:"
-      : "requirements.yaml, which the user has NOT approved as it is now. Ask them to run patina review, and don't rely on it:";
+      : "requirements.yaml, which the user has NOT approved as it is now. Ask them to approve or undo it in Patina's desktop app, and don't rely on it:";
   return [heading, `<<< ${mark}`, readable(text), `>>> ${mark}`];
 }
 
@@ -527,7 +529,7 @@ export function createServer({ project, core }: ServerOptions): McpServer {
           `Proposal ${id} is waiting for the user's approval. requirements.yaml has not changed.`,
           ...(described.length ? ["Changes:", ...described] : ["It changes nothing the checks use."]),
           ...blocked,
-          `Next: tell the user what you proposed and why, and ask them to approve or reject it in their own terminal with: patina review --project "${project}". Until then, keep designing against the current requirements.`,
+          `Next: tell the user what you proposed and why, and ask them to approve or reject it in Patina's desktop app, with this project open: ${project}. "patina review --project" shows it in a terminal, where it can only be rejected. Until then, keep designing against the current requirements.`,
         ]);
       }),
   );
@@ -927,7 +929,7 @@ function describeCheck(result: Checked, askedMm: number): CallToolResult {
 function nextAfterFailure(result: BuildFailed, saved: ParameterValues, overrides: ParameterValues): string[] {
   if (result.kind === "unapproved")
     return [
-      "Next: tell the user, and ask them to approve or undo that change with patina review, in their own terminal. Don't edit requirements.yaml yourself: only the user can change it.",
+      "Next: tell the user, and ask them to approve or undo that change in Patina's desktop app. Don't edit requirements.yaml yourself: only the user can change it.",
     ];
   if (result.kind === "requirements")
     return [

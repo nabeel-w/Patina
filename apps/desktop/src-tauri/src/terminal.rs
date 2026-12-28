@@ -386,7 +386,7 @@ mod tests {
     #[test]
     fn only_these_panels_exist() {
         assert_eq!(Kind::parse("claude"), Ok(Kind::Claude));
-        // Approving stays in a terminal of the person's own (decision 33), so the window can't open the review.
+        // The window approves itself (decision 35), so the review needs no panel.
         assert!(Kind::parse("review").unwrap_err().contains("no panel"));
         assert_eq!(Kind::parse("keys-set:openai"), Ok(Kind::KeysSet("openai")));
         assert_eq!(
