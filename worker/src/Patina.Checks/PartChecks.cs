@@ -249,6 +249,14 @@ public static class PartChecks
         }
     }
 
+    /// <summary>
+    /// Half the size, or the size that a pass needs if that is a little smaller, so that no build is spent on voxels with which
+    /// nothing can pass. If it is less than a quarter, it stays at half: one step that large could run out of memory, and
+    /// smaller voxels may already show a fail.
+    /// </summary>
+    private static double NextVoxelSize(double voxelSizeMm, double neededMm) =>
+        neededMm >= voxelSizeMm / 4 * (1 - VoxelSizeRounding) ? Math.Min(voxelSizeMm / 2, neededMm) : voxelSizeMm / 2;
+
     private static bool IsWithin(Vector3 point, ThinPlace place, double marginMm)
     {
         var margin = new Vector3((float)marginMm);
@@ -329,14 +337,14 @@ public static class PartChecks
         double WidestMm(Overhang it) => it.UnbridgedMm + voxelSizeMm *
             (it.AngleDegrees > minDegrees - NearLimitDegrees ? NarrowVoxelsNearLimit : NarrowVoxels);
         var unsure = all.Where(it => WidestMm(it) > allowedMm).ToList();
+        var needed = (allowedMm > 0 ? allowedMm : StripToSeeMm) / NarrowestSeenVoxels;
         if (unsure.Count > 0)
         {
             return Result(Outcome.Inconclusive, unsure,
                 $"{Count(unsure.Count, "underside")} too close to {limit}, or to the allowed width of {Number(allowedMm)} mm" +
                 $"{(bridgeMm > 0 ? $" or bridge of {Number(bridgeMm)} mm" : "")}, to be sure: {List(unsure)}. Use smaller voxels, or a steeper slope.") with
-            { FinerVoxelSizeMm = voxelSizeMm / 2 };
+            { FinerVoxelSizeMm = NextVoxelSize(voxelSizeMm, needed) };
         }
-        var needed = (allowedMm > 0 ? allowedMm : StripToSeeMm) / NarrowestSeenVoxels;
         if (voxelSizeMm > needed * (1 + VoxelSizeRounding))
         {
             return Result(Outcome.Inconclusive, [],
