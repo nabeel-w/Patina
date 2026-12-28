@@ -1,6 +1,7 @@
 // The conversation on the screen: what was said, and one line for each tool step.
 import { BoxRenderable, type CliRenderer, ScrollBoxRenderable, TextAttributes, TextRenderable } from "@opentui/core";
 import type { Message } from "@patina/agent";
+import { markdown } from "./markdown.ts";
 import type { Theme } from "./theme.ts";
 
 /** Control characters could redraw the screen or hide text, so each one shows as a mark instead. */
@@ -11,7 +12,10 @@ export const clean = (text: string) =>
     .replaceAll("\t", "  ");
 const oneLine = (text: string) => clean(text).replace(/\s+/g, " ").trim();
 /** Tool names come from the model, so only plain names are shown. */
-const toolName = (name: string) => (/^[A-Za-z0-9_.-]{1,64}$/.test(name) ? name : "an unknown tool");
+export const toolName = (name: string) => (/^[A-Za-z0-9_.-]{1,64}$/.test(name) ? name : "an unknown tool");
+
+/** How often a reply that is still arriving is drawn again. */
+const LIVE_MS = 100;
 
 /** Longer details would slow the screen down. The whole text is still in the conversation the model sees. */
 const DETAIL_CHARACTERS = 20_000;
@@ -109,6 +113,9 @@ export class Conversation {
   #selected: Step | undefined;
   /** The reply being written, with all its words so far. */
   #live: { words: string; text: TextRenderable; box: BoxRenderable } | undefined;
+  /** A long reply would be read again from the start for every word, so it is drawn at most this often. */
+  #drawLater: ReturnType<typeof setTimeout> | undefined;
+  #drawnAt = 0;
 
   constructor(
     private readonly renderer: CliRenderer,
@@ -130,6 +137,7 @@ export class Conversation {
   }
 
   clear() {
+    this.#stopDrawing();
     for (const child of [...this.view.getChildren()]) child.destroyRecursively();
     this.#steps = [];
     this.#selected = undefined;
@@ -148,19 +156,38 @@ export class Conversation {
   words(text: string) {
     this.#live ??= { words: "", ...this.#agent() };
     this.#live.words += text;
-    this.#live.text.content = clean(this.#live.words);
+    // A half-written reply may end inside a code block or a table. It is drawn as it stands, and drawn again whole.
+    // Drawn at once when it hasn't been for a while, and otherwise a little later, with whatever has arrived by then.
+    const draw = () => {
+      this.#drawLater = undefined;
+      this.#drawnAt = Date.now();
+      if (this.#live) this.#live.text.content = markdown(clean(this.#live.words), this.theme);
+    };
+    const wait = this.#drawnAt + LIVE_MS - Date.now();
+    if (this.#drawLater) return;
+    if (wait <= 0) draw();
+    else this.#drawLater = setTimeout(draw, wait);
+  }
+
+  #stopDrawing() {
+    if (this.#drawLater) clearTimeout(this.#drawLater);
+    this.#drawLater = undefined;
   }
 
   /** The whole reply. It replaces the words that arrived so far, which are only a preview of it. */
   reply(text: string) {
+    this.#stopDrawing();
     const { text: shown } = this.#live ?? this.#agent();
-    shown.content = clean(text).trimEnd();
+    shown.content = markdown(clean(text).trimEnd(), this.theme);
     this.#live = undefined;
   }
 
   /** Marks what a stopped or failed turn left behind, so that nothing looks finished when it isn't. */
   ended() {
+    this.#stopDrawing();
     if (this.#live) {
+      // What arrived before the stop is shown, before the mark that says it isn't finished.
+      this.#live.text.content = markdown(clean(this.#live.words), this.theme);
       this.#live.box.add(this.#text("■ Stopped here. This reply isn't finished, and isn't saved.", this.theme.warning));
       this.#live = undefined;
     }

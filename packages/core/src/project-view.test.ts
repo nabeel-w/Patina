@@ -6,7 +6,7 @@ import type { RequirementResult } from "@patina/protocol";
 import { hashText, RequirementsStore } from "@patina/requirements";
 import type { ProjectView } from "@patina/tui";
 import { UsageError } from "./build.ts";
-import { readProject, watchProject } from "./project-view.ts";
+import { readProject, versionDetail, watchProject } from "./project-view.ts";
 import { reviewInApp } from "./review.ts";
 import { LAST_CHECK, ProjectVersions, type RunBuild } from "./versions.ts";
 import { parseWatch } from "./watch.ts";
@@ -297,4 +297,42 @@ test("patina watch refuses a wrong command", () => {
   expect(() => parseWatch(["--project", at("nowhere")])).toThrow("There is no folder");
   expect(() => parseWatch(["--colours", "blue"])).toThrow(UsageError);
   expect(() => parseWatch(["extra"])).toThrow(UsageError);
+});
+
+test("a version's rows can be opened, and only rows of versions that can be read", async () => {
+  await approve(FILE);
+  const versions = new ProjectVersions(folder);
+  await versions.save({ voxelSizeMm: 0.5 }, build());
+  await versions.save({ voxelSizeMm: 0.5 }, build());
+  await writeFile(join(versions.pathOf(2), "results.json"), "not json");
+  const { versions: rows } = await readProject(folder);
+  expect(rows.map((it) => it.version)).toEqual([undefined, 1]);
+});
+
+test("a version opens with its results and what changed from the one before", async () => {
+  await approve(FILE);
+  const versions = new ProjectVersions(folder);
+  await versions.save({ voxelSizeMm: 0.25, note: "First" }, build("fail"));
+  await versions.save({ voxelSizeMm: 0.25, note: "Thicker\u001b[2J", parameters: { Plate: 6 } }, build());
+  const first = await versionDetail(folder, 1);
+  expect(first.title).toBe("Version 1");
+  expect(first.text).toContain("– Not passed.");
+  expect(first.text).toContain("Results: ");
+  expect(first.text).toContain("What was found.");
+  expect(first.text).toContain("It is the first version, so there is nothing to compare it with.");
+  const second = await versionDetail(folder, 2);
+  expect(second.text).toContain("✓ Passed.");
+  expect(second.text).toContain("What changed from version 1:");
+  expect(second.text).toContain("Parameter     Plate: 4 → 6");
+  expect(second.text).not.toContain("\u001b");
+  await expect(versionDetail(folder, 9)).rejects.toThrow("There is no version 9.");
+});
+
+test("a version says when the one before it can't be read", async () => {
+  await approve(FILE);
+  const versions = new ProjectVersions(folder);
+  await versions.save({ voxelSizeMm: 0.25 }, build());
+  await versions.save({ voxelSizeMm: 0.25 }, build());
+  await writeFile(join(versions.pathOf(1), "results.json"), "not json");
+  expect((await versionDetail(folder, 2)).text).toContain("Version 1, the one before it, can't be read:");
 });

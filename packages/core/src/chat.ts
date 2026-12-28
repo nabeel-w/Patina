@@ -9,8 +9,10 @@ import {
   Agent,
   type AgentEvent,
   BUTTON,
+  type CatalogueGroup,
   ChatGptSession,
   canEstimateCost,
+  catalogue,
   chatGptModel,
   cloudModel,
   dollars,
@@ -32,14 +34,15 @@ import {
   type Usage,
   WELCOME,
 } from "@patina/agent";
-import type { AppOptions, Colours } from "@patina/tui";
+import type { AppOptions, Colours, ModelChoice } from "@patina/tui";
 import { printable, UsageError } from "./build.ts";
 import { projectCore } from "./mcp.ts";
 import { review } from "./review.ts";
 import { appFor, parseColours } from "./watch.ts";
 
-export const CHAT_USAGE = `       patina chat --model <name> [--url <server>] [--project <folder>] [--resume [<session>]]
-                                       Design a part with Patina's own agent, using a local model such as one from Ollama
+export const CHAT_USAGE = `       patina chat [--model <name>] [--url <server>] [--project <folder>] [--resume [<session>]]
+                                       Design a part with Patina's own agent, using a local model such as one from Ollama.
+                                       Without --model, the full-screen app lists the models to pick from
        patina chat --provider <provider> --model <name> [--max-cost <dollars>] [--project <folder>] [--resume [<session>]]
                                        The same with a cloud model and your own key, kept with "patina keys set"
                                        At a terminal this fills the screen. Add --plain for lines of text only, or
@@ -52,6 +55,8 @@ export type ChatOptions = {
   model: string | undefined;
   /** "local" for Ollama or another server at --url, or a cloud provider. */
   provider: "local" | "chatgpt" | ProviderName;
+  /** Whether --provider or --url was given, so that the model picked last never overrides either. */
+  named?: { provider: boolean; url: boolean };
   url: string;
   /** US dollars for the whole conversation. */
   maxCost: number | undefined;
@@ -64,7 +69,19 @@ export type ChatOptions = {
   colours: Colours | undefined;
 };
 
-export function parseChat(args: string[]): ChatOptions {
+/** What to say when no model is named and there is no list to pick one from. */
+export function missingModel(provider: ChatOptions["provider"]): UsageError {
+  return new UsageError(
+    provider === "local"
+      ? 'Name the model to use, such as "--model qwen3". "ollama list" shows the ones you have.'
+      : provider === "chatgpt"
+        ? 'Name the model to use. "patina chatgpt status" lists the ones your account may use.'
+        : `Name the model to use, such as "--model ${PROVIDERS[provider].example}".`,
+  );
+}
+
+/** `modelOptional` when the terminal app can offer a list of models instead (#172). */
+export function parseChat(args: string[], { modelOptional = false } = {}): ChatOptions {
   let parsed: ReturnType<typeof parse>;
   const parse = () =>
     parseArgs({
@@ -74,7 +91,7 @@ export function parseChat(args: string[]): ChatOptions {
         project: { type: "string", default: "." },
         model: { type: "string" },
         url: { type: "string" },
-        provider: { type: "string", default: "local" },
+        provider: { type: "string" },
         "max-cost": { type: "string" },
         resume: { type: "boolean", default: false },
         sessions: { type: "boolean", default: false },
@@ -103,19 +120,12 @@ export function parseChat(args: string[]): ChatOptions {
     throw new UsageError(`There is no folder at ${project}.`);
   if (values.sessions && (values.model || values.resume))
     throw new UsageError('"--sessions" only lists conversations, so it takes no --model or --resume.');
-  const provider = values.provider;
+  const provider = values.provider ?? "local";
   if (provider !== "local" && provider !== "chatgpt" && !isProvider(provider))
     throw new UsageError(
       `There is no provider "${provider}". Use local, chatgpt, or one of ${PROVIDER_NAMES.join(", ")}.`,
     );
-  if (!values.sessions && !values.model)
-    throw new UsageError(
-      provider === "local"
-        ? 'Name the model to use, such as "--model qwen3". "ollama list" shows the ones you have.'
-        : provider === "chatgpt"
-          ? 'Name the model to use. "patina chatgpt status" lists the ones your account may use.'
-          : `Name the model to use, such as "--model ${PROVIDERS[provider].example}".`,
-    );
+  if (!values.sessions && !values.model && !modelOptional) throw missingModel(provider);
   // A key or a sign-in goes only to its provider's own address, never to one typed here.
   if (provider !== "local" && values.url !== undefined)
     throw new UsageError(
@@ -147,6 +157,7 @@ export function parseChat(args: string[]): ChatOptions {
     project,
     model: values.model,
     provider,
+    named: { provider: values.provider !== undefined, url: values.url !== undefined },
     url,
     maxCost,
     resume,
@@ -340,6 +351,10 @@ export type ChatDeps = {
   interactive: boolean;
   /** Fills the screen with the terminal app. Loaded only when it is used, because it brings a native library. */
   app?: (options: AppOptions) => Promise<void>;
+  /** Where keys, the ChatGPT sign-in and the model last picked are kept. The keychain unless a test gives another. */
+  secrets?: () => Secrets;
+  /** The models to pick from in the app. */
+  catalogue?: (secrets: Secrets, localUrl: string) => Promise<CatalogueGroup[]>;
 };
 
 const terminal: ChatDeps = {
@@ -351,11 +366,191 @@ const terminal: ChatDeps = {
   app: async (options) => (await import("@patina/tui")).runApp(options),
 };
 
+/** Where the model runs, for what the user reads before the conversation starts. */
+function whereOf(
+  opened: OpenedModel,
+  provider: ChatOptions["provider"],
+  options: Pick<ChatOptions, "url" | "maxCost">,
+): Where {
+  return (
+    opened.where ??
+    (provider === "local"
+      ? { provider: "local", url: options.url }
+      : provider === "chatgpt"
+        ? { provider: "chatgpt", email: "" }
+        : { provider, maxCost: options.maxCost })
+  );
+}
+
+/**
+ * The model picked last on this computer, kept with the keys rather than in the project, because a project can come
+ * from someone else and must not choose where messages go. Only the provider and the model's name, never an address.
+ */
+const LAST_MODEL = "chat:last-model";
+type Picked = { provider: ChatOptions["provider"]; model: string };
+const plainModel = (model: unknown): model is string => typeof model === "string" && /^[\w.:/@+-]{1,120}$/.test(model);
+
+async function lastPicked(secrets: Secrets): Promise<Picked | undefined> {
+  try {
+    const saved = JSON.parse((await secrets.get(LAST_MODEL)) ?? "null") as Partial<Picked> | null;
+    const provider = saved?.provider;
+    const model = saved?.model;
+    if (!plainModel(model) || !(provider === "local" || provider === "chatgpt" || isProvider(provider)))
+      return undefined;
+    return { provider, model };
+  } catch {
+    return undefined;
+  }
+}
+
+/** A model in the app's list, and what it opens. Nothing when it can't be used. */
+export type Listed = { choice: ModelChoice; picked?: Picked };
+
+/** The app's list, in the core's words. A model that can't be used says why, and opens nothing. */
+export function modelChoices(groups: CatalogueGroup[], maxCost: number | undefined): Listed[] {
+  const listed: Listed[] = [];
+  for (const group of groups) {
+    const { provider } = group;
+    if (group.problem)
+      listed.push({
+        choice: { id: `${provider}:`, provider: group.label, model: "", detail: "", unavailable: group.problem },
+      });
+    for (const { model, price } of group.models) {
+      let unavailable = group.ready ? undefined : (group.problem ?? "It can't be used yet.");
+      if (!unavailable && maxCost !== undefined) {
+        if (provider === "local" || provider === "chatgpt")
+          unavailable = "--max-cost is for a cloud model with your own key, so this one can't be used with it.";
+        else if (!canEstimateCost(provider, model))
+          unavailable = `Patina doesn't know the price of ${model}, so it can't keep to --max-cost.`;
+      }
+      const detail = price
+        ? `$${price.input} in, $${price.output} out per million tokens`
+        : provider === "local"
+          ? "free to use"
+          : provider === "chatgpt"
+            ? "counts against your ChatGPT plan"
+            : "price unknown to Patina";
+      listed.push({
+        choice: {
+          id: `${provider}:${model}`,
+          provider: group.label,
+          model,
+          detail,
+          ...(unavailable ? { unavailable } : {}),
+        },
+        ...(unavailable ? {} : { picked: { provider, model } }),
+      });
+    }
+  }
+  return listed;
+}
+
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/** "patina chat" in the terminal app, with a model named, the one picked last, or one picked from a list (#172). */
+async function runInApp(
+  options: ChatOptions,
+  sessionId: number | undefined,
+  store: SessionStore,
+  deps: ChatDeps,
+  app: (options: AppOptions) => Promise<void>,
+): Promise<number> {
+  const secrets = deps.secrets?.() ?? keychain();
+  const list = deps.catalogue ?? ((secrets: Secrets, localUrl: string) => catalogue({ secrets, localUrl }));
+  type Current = { opened: OpenedModel; provider: ChatOptions["provider"] };
+  const open = async (picked: Picked): Promise<Current> => ({
+    opened: await deps.model({ ...options, ...picked }),
+    provider: picked.provider,
+  });
+  let current: Current | undefined;
+  let notice = "";
+  if (options.model) {
+    try {
+      current = await open({ provider: options.provider, model: options.model });
+    } catch (error) {
+      console.error(printable(messageOf(error)));
+      return 1;
+    }
+  } else {
+    const last = await lastPicked(secrets);
+    // A provider or an address named on the command line wins over the model picked last.
+    const named = options.named ?? { provider: true, url: true };
+    const fits =
+      last !== undefined &&
+      !named.url &&
+      (!named.provider || options.provider === last.provider) &&
+      (options.maxCost === undefined ||
+        (last.provider !== "local" && last.provider !== "chatgpt" && canEstimateCost(last.provider, last.model)));
+    if (last && fits)
+      try {
+        current = await open(last);
+      } catch (error) {
+        notice = `Patina couldn't open ${last.model}, the model you picked last. ${messageOf(error)}`;
+      }
+  }
+  const introOf = ({ opened, provider }: Current) =>
+    `${opened.notice ? `${opened.notice}\n\n` : ""}${beforeYouStart(opened.model.name, whereOf(opened, provider, options), options.project, true)}`;
+  const limits = options.maxCost === undefined ? {} : { limits: { costUsd: options.maxCost } };
+  let shown = new Map<string, Listed>();
+  /** A model picked but not yet used. It becomes the current one only once a conversation has started with it. */
+  let pending: (Current & { picked: Picked }) | undefined;
+  await app({
+    ...appFor(options.project),
+    colours: options.colours,
+    chat: {
+      ...(current ? { model: current.opened.model.name } : {}),
+      intro: current
+        ? introOf(current)
+        : `${notice ? `${notice}\n\n` : ""}Choose a model to start, with Ctrl+O or /model. The list has the models Ollama has on this computer, the cloud models for each key added with "patina keys set", and your ChatGPT plan once you're signed in with "patina chatgpt sign-in".`,
+      spent: (usage, costUnknown) => spentShort(usage, current?.provider ?? "local", costUnknown),
+      ...(sessionId === undefined ? {} : { resume: sessionId }),
+      models: async () => {
+        const groups = await list(secrets, options.url);
+        // A provider named on the command line comes first.
+        const first = options.named?.provider ? groups.filter((it) => it.provider === options.provider) : [];
+        const listed = modelChoices([...first, ...groups.filter((it) => !first.includes(it))], options.maxCost);
+        shown = new Map(listed.map((it) => [it.choice.id, it]));
+        return listed.map((it) => it.choice);
+      },
+      useModel: async (id) => {
+        const listed = shown.get(id);
+        if (!listed?.picked) throw new Error(listed?.choice.unavailable ?? "That model isn't in the list any more.");
+        pending = { ...(await open(listed.picked)), picked: listed.picked };
+        return { model: pending.opened.model.name, intro: introOf(pending) };
+      },
+      open: async (id, onEvent) => {
+        const using = pending ?? current;
+        const picked = pending?.picked;
+        pending = undefined;
+        if (!using) throw new Error("Choose a model first, with Ctrl+O or /model.");
+        const agent = await Agent.start({
+          project: options.project,
+          core: deps.core(options.project),
+          model: using.opened.model,
+          store,
+          onEvent,
+          ...limits,
+          ...(id === undefined ? {} : { sessionId: id }),
+        });
+        current = using;
+        // Remembering it is only a convenience, so a keychain that can't keep it doesn't stop the conversation.
+        if (picked) await secrets.set(LAST_MODEL, JSON.stringify(picked)).catch(() => {});
+        return agent;
+      },
+      sessions: () => store.list(),
+    },
+  });
+  return 0;
+}
+
 /** The real width, so that the review can mark every row of an agent's text, also those that would wrap. */
 const columns = () => process.stdout.columns || 80;
 
 export async function runChat(args: string[], deps: ChatDeps = terminal): Promise<number> {
-  const options = parseChat(args);
+  const options = parseChat(args, { modelOptional: true });
+  // A "dumb" terminal can't move its cursor, so nothing could be drawn there.
+  const inApp = Boolean(deps.interactive && deps.app && !options.plain && process.env.TERM !== "dumb");
+  if (!options.sessions && !options.model && !inApp) throw missingModel(options.provider);
   const store = new SessionStore(options.project);
   try {
     if (options.sessions) {
@@ -373,6 +568,7 @@ export async function runChat(args: string[], deps: ChatDeps = terminal): Promis
       console.error('There is no conversation to resume. Start one with "patina chat --model <name>".');
       return 1;
     }
+    if (inApp && deps.app) return await runInApp(options, sessionId, store, deps, deps.app);
     let opened: OpenedModel;
     try {
       opened = await deps.model(options);
@@ -381,40 +577,9 @@ export async function runChat(args: string[], deps: ChatDeps = terminal): Promis
       return 1;
     }
     const { model } = opened;
-    const where: Where =
-      opened.where ??
-      (options.provider === "local"
-        ? { provider: "local", url: options.url }
-        : options.provider === "chatgpt"
-          ? { provider: "chatgpt", email: "" }
-          : { provider: options.provider, maxCost: options.maxCost });
+    const where = whereOf(opened, options.provider, options);
     const notice = opened.notice ? `${opened.notice}\n\n` : "";
     const limits = options.maxCost === undefined ? {} : { limits: { costUsd: options.maxCost } };
-    // A "dumb" terminal can't move its cursor, so nothing could be drawn there.
-    if (deps.interactive && deps.app && !options.plain && process.env.TERM !== "dumb") {
-      await deps.app({
-        ...appFor(options.project),
-        colours: options.colours,
-        chat: {
-          model: model.name,
-          intro: `${notice}${beforeYouStart(model.name, where, options.project, true)}`,
-          spent: (usage, costUnknown) => spentShort(usage, options.provider, costUnknown),
-          ...(sessionId === undefined ? {} : { resume: sessionId }),
-          open: (id, onEvent) =>
-            Agent.start({
-              project: options.project,
-              core: deps.core(options.project),
-              model,
-              store,
-              onEvent,
-              ...limits,
-              ...(id === undefined ? {} : { sessionId: id }),
-            }),
-          sessions: () => store.list(),
-        },
-      });
-      return 0;
-    }
     deps.write(`${notice}${beforeYouStart(model.name, where, options.project)}\n`);
     let agent: Agent;
     try {

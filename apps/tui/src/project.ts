@@ -3,7 +3,11 @@
 
 /** Which colour a label gets. The label itself always says the same in words, with an icon. */
 export type Mark = "pass" | "fail" | "doubt" | "none";
-export type Row = { mark: Mark; label: string; text: string; detail?: string };
+/** `version` is set on a row of the versions, so that the person can open it. */
+export type Row = { mark: Mark; label: string; text: string; detail?: string; version?: number };
+
+/** One saved version, in the core's words: its results and what changed from the one before (#177). */
+export type VersionDetail = { title: string; text: string };
 
 export type ProjectView = {
   /** How many changes to the requirements wait for the person. */

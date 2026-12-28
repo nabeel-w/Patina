@@ -205,7 +205,8 @@ test("Ctrl-C stops a reply part way, and the conversation can be resumed", async
   const app = open(["--colours", "16"]);
   await app.sees("Ready");
   app.type("First\r");
-  await app.sees("Kept reply.");
+  // The landing screen leaves at the first message, so the reply can arrive as letters that changed, not as a word.
+  await app.shows("Kept reply.");
   await app.sees("Ready");
   app.type("Second\r");
   await app.sees("word3");

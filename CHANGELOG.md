@@ -27,6 +27,10 @@ Use only the headings you need, in this order:
 
 ### Added
 
+- The terminal app opens on the Patina logo, shows the model's Markdown formatted, lists every command in a searchable Ctrl+K menu with hints for slash commands, brings back earlier messages with Up, and shows which tool is running (#171, #174, #175, #176).
+- `patina chat` with no `--model` lets you pick a local model, a cloud model for each key, or your ChatGPT plan from a list, and `/model` changes the model during a conversation. The next conversation starts with the model you picked last (#172).
+- The terminal app can show the last part built, as an image in terminals that can show one and in block characters elsewhere, with Ctrl+G or `/view` (#173).
+- Saved versions can be opened in the terminal app, with their results and what changed from the version before, with Ctrl+Y or `/versions` (#177).
 - Product, architecture, agent, verification and design documents, with a roadmap from M0 to M5.
 - Logo, colour palette, and mock-ups for the desktop and terminal apps.
 - Contribution guide, issue forms, and guides for coding agents.

@@ -773,7 +773,7 @@ export function createServer({ project, core }: ServerOptions): McpServer {
 }
 
 /** Says which part the images show, so that an agent can't mistake an old part for the one it just checked. */
-function describePart(part: DrawnPart | undefined): string {
+export function describePart(part: DrawnPart | undefined): string {
   if (!part)
     return "Patina has no record of which build made this part, so it may be out of date. Build or check again to be sure.";
   const size = part.sizeMm.map((length) => length.toFixed(1)).join(" × ");
