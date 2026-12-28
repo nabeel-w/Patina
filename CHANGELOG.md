@@ -22,6 +22,7 @@ Use only the headings you need, in this order:
 
 ### Check results
 
+- `safety_factor`, `max_stress`, `deflection` and `stiffness` now have an answer for PLA and for AlSi10Mg, as built and stress relieved. Before, they were always inconclusive for these materials, because the list had no Poisson's ratio for them: it is now 0.3289, 0.337 and 0.340, each measured on printed material. They can now pass or fail under the same rules as for other materials. PETG and heat-treated Ti-6Al-4V still have none (#227).
 - `safety_factor`, `max_stress`, `deflection` and `stiffness` can now pass or fail. Before, they were always inconclusive. The limit has to be met or missed with 10% to spare, and the simulation has to be [trusted](docs/verification.md#when-a-simulation-passes-or-fails) there, so a stress beside a sharp inside corner or a held screw hole stays inconclusive. `max_temperature` still can't pass or fail (#218).
 - `min_wall` and `min_gap` can be limited to one named region, such as a thicker wall behind a load face. The result names the region and its area. These requirements were listed as "Not checked" before (#170).
 - The volume of a part with a sealed void no longer counts the void as solid. A 10 mm radius sphere with a 6 mm radius void measured 27% too high (#101).
@@ -120,6 +121,7 @@ Use only the headings you need, in this order:
 
 ### Changed
 
+- In the guided mode, a wall or a gap that is too close to its limit to confirm now comes with a size that would be enough (#223).
 - Patina's own agent stops when the same error comes back four times in a row, instead of using up its limit (#68).
 - Requirements are approved only in the desktop app's review, for now. `patina review`, `/review` in `patina chat` and Ctrl+R in the terminal app show each change and can reject or skip it. An agent can no longer approve by running `patina review` in a terminal it imitates, but a program running as you can still edit the files itself (#205).
 - Stress is simulated 9 to 20 times as fast at 0.25 mm voxels, and 3 to 9 times at 0.5 mm, with the same answers. It needs about twice the memory, and works as before if that isn't there (#206).
