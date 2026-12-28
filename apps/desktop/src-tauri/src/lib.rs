@@ -42,6 +42,8 @@ struct Open {
     core: Option<Supervisor>,
     /// The last start or stop, for a window that opened after it and so missed the event.
     last: Arc<Mutex<Option<CoreEvent>>>,
+    /// The project the core was started for, so that starting it again keeps the panels.
+    project: Option<String>,
 }
 
 struct App(Mutex<Open>, Arc<Mutex<Terminals>>);
@@ -155,10 +157,13 @@ fn open_core(app: &AppHandle, state: &App, project: String) -> Result<(), String
     if let Some(old) = open.core.take() {
         old.stop();
     }
-    // A panel works in the project that was open, so it goes with it.
-    if let Ok(mut terminals) = state.1.lock() {
+    // A panel works in the project that was open, so it goes with it. Starting the same project's core again keeps it.
+    if open.project.as_deref() != Some(project.as_str())
+        && let Ok(mut terminals) = state.1.lock()
+    {
         terminals.close_all();
     }
+    open.project = Some(project.clone());
     open.generation += 1;
     let generation = open.generation;
     let last = Arc::new(Mutex::new(None));
@@ -203,7 +208,11 @@ fn make_example(app: AppHandle, state: State<'_, App>, path: String) -> Result<S
     if !folder.is_absolute() {
         return Err("Type the whole path of the folder, such as ~/Patina/Example.".into());
     }
-    let output = std::process::Command::new(core_program()?)
+    let mut command = std::process::Command::new(core_program()?);
+    if let Some(path) = terminal::child_path() {
+        command.env("PATH", path);
+    }
+    let output = command
         .arg("example")
         .arg(&folder)
         .stdin(std::process::Stdio::null())
@@ -259,7 +268,7 @@ fn core_status_of(state: &App) -> Option<CoreEvent> {
     open.last.lock().ok()?.clone()
 }
 
-/// Opens a terminal panel of one of the three kinds, in the open project. Returns its id.
+/// Opens a terminal panel of one of the kinds in `terminal::Kind`, in the open project. Returns its id.
 #[tauri::command(async)]
 fn terminal_open(
     app: AppHandle,
@@ -271,7 +280,7 @@ fn terminal_open(
     let kind = Kind::parse(&kind)?;
     let project = current_project(&state)?;
     let core = core_program()?;
-    let command = terminal::command_for(kind, &core, &project, std::env::var_os("PATH"))?;
+    let command = terminal::command_for(kind, &core, &project, terminal::child_path())?;
     if kind == Kind::Claude {
         terminal::connect_claude(&core, &project)?;
     }

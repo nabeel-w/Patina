@@ -3,8 +3,6 @@
 import type { Choice, Decided, ReviewList, ReviewLook } from "@patina/app-protocol";
 import { Button, Panel } from "@patina/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { TerminalBridge } from "@/lib/terminal.ts";
-import { TerminalPanel } from "./terminal-panel.tsx";
 
 export type ReviewApi = {
   list(): Promise<ReviewList>;
@@ -32,21 +30,10 @@ function Said({ said }: { said?: { text: string; failed: boolean } }) {
 
 /**
  * What waits for the person: proposals from agents, their own edits, and a requirements.yaml changed outside Patina.
- * They can reject or skip each here. Approving is done in "patina review", in a terminal panel of the window's own
- * (decision 34), never through the core that this window talks to, which anything with a shell could reach.
+ * They can reject or skip each here. Approving is done in a terminal, with "patina review" (decision 33), because
+ * anything with a shell could reach the core that this window talks to.
  */
-export function ReviewPanel({
-  waiting,
-  api,
-  ready = true,
-  terminal,
-}: {
-  waiting: number;
-  api: ReviewApi;
-  ready?: boolean;
-  /** Opens "patina review" in a terminal panel, where the person approves by typing (#53, decision 34). */
-  terminal?: TerminalBridge;
-}) {
+export function ReviewPanel({ waiting, api, ready = true }: { waiting: number; api: ReviewApi; ready?: boolean }) {
   const [list, setList] = useState<ReviewList>();
   const [at, setAt] = useState(0);
   const [look, setLook] = useState<ReviewLook>();
@@ -134,25 +121,9 @@ export function ReviewPanel({
               </Button>
             ))}
           </div>
-          <p className="text-xs text-ash">To approve it, open Patina&apos;s review below and type approve.</p>
+          <p className="text-xs text-ash">To approve it, run "patina review" in a terminal in the project folder.</p>
         </div>
       )}
-      {terminal ? (
-        <div className="mt-3 border-t border-seam pt-3">
-          <TerminalPanel
-            kind="review"
-            bridge={terminal}
-            ready={ready}
-            startLabel="Open the review to approve"
-            intro={
-              <p>
-                Approving happens in Patina&apos;s own review, the same whichever agent you use. It shows each change,
-                and you type approve, reject or skip. Only what you type in this window reaches it, never an agent.
-              </p>
-            }
-          />
-        </div>
-      ) : null}
     </Panel>
   );
 }

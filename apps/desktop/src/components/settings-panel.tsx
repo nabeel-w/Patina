@@ -137,7 +137,7 @@ export function SettingsPanel({
     try {
       const answer = await api.saveDefaults(draft);
       if (answer.ok) {
-        setSaid({ text: "Saved. New projects start with these.", failed: false });
+        setSaid({ text: "Saved. Projects that Patina makes, such as the example, start with these.", failed: false });
         await reload();
       } else setSaid({ text: answer.problem, failed: true });
     } catch (error) {
@@ -247,8 +247,9 @@ export function SettingsPanel({
               }}
             >
               <p className="text-sm text-ash">
-                Leave a field empty to use Patina&apos;s own. Each project&apos;s patina.yaml can still set its own
-                limits. A version passes only when it is checked at 0.25 mm or finer, whatever the voxel size here.
+                Projects that Patina makes, such as the example, start with these. Leave a field empty to use
+                Patina&apos;s own. Each project&apos;s patina.yaml can still set its own limits. A version passes only
+                when it is checked at 0.25 mm or finer, whatever the voxel size here.
               </p>
               <label className="flex flex-col gap-1 text-xs text-ash" htmlFor="default-material">
                 Material

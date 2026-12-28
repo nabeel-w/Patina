@@ -2,13 +2,13 @@
 // The desktop app's sidecar (#50, #53): "patina serve" for the window, and the commands that its terminal panels and
 // Claude Code run, so that the bundled core holds nothing else. apps/desktop/scripts/sidecar.ts compiles it.
 import { UsageError } from "./build.ts";
-import { runChat } from "./chat.ts";
-import { runChatGpt } from "./chatgpt.ts";
-import { isConnectCommand, runConnectCommand } from "./connect.ts";
-import { runExample } from "./example.ts";
-import { runKeys } from "./keys.ts";
-import { serveMcp } from "./mcp.ts";
-import { runReview } from "./review.ts";
+import { CHAT_USAGE, runChat } from "./chat.ts";
+import { CHATGPT_USAGE, runChatGpt } from "./chatgpt.ts";
+import { CONNECT_USAGE, isConnectCommand, runConnectCommand } from "./connect.ts";
+import { EXAMPLE_USAGE, runExample } from "./example.ts";
+import { KEYS_USAGE, runKeys } from "./keys.ts";
+import { MCP_USAGE, serveMcp } from "./mcp.ts";
+import { REVIEW_USAGE, runReview } from "./review.ts";
 import { runServe, SERVE_USAGE } from "./serve.ts";
 
 /**
@@ -27,6 +27,21 @@ export const SIDECAR_COMMANDS = [
   "example",
 ] as const;
 
+/** The usage that a mistake in each command shows. */
+function usageOf(command: string | undefined): string {
+  const usage: Record<string, string> = {
+    chat: CHAT_USAGE,
+    review: REVIEW_USAGE,
+    mcp: MCP_USAGE,
+    connect: CONNECT_USAGE,
+    disconnect: CONNECT_USAGE,
+    keys: KEYS_USAGE,
+    chatgpt: CHATGPT_USAGE,
+    example: EXAMPLE_USAGE,
+  };
+  return (usage[command ?? ""] ?? SERVE_USAGE).trim();
+}
+
 export async function main([command, ...rest]: string[]): Promise<number> {
   try {
     if (command === "serve") return await runServe(rest);
@@ -42,7 +57,7 @@ export async function main([command, ...rest]: string[]): Promise<number> {
     );
   } catch (error) {
     if (error instanceof UsageError) {
-      console.error(`${error.message}\n\nUsage: ${SERVE_USAGE.trim()}`);
+      console.error(`${error.message}\n\nUsage: ${usageOf(command)}`);
       return 2;
     }
     console.error(`Patina's core could not finish. ${error instanceof Error ? error.message : error}`);

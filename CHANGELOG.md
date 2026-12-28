@@ -34,7 +34,6 @@ Use only the headings you need, in this order:
 - Parameter sliders in the desktop app: moving one builds the part roughly and checks it once you let go, and the values can be typed, reset and saved as a version (#55).
 - Two saved versions can be compared side by side in the desktop app: both parts, each one's verdict, each requirement's result, the parameters and the model's changed lines (#56).
 - An agent panel in the desktop app: your own Claude Code, connected to the project, or Patina's agent, each in a terminal in the window (#53).
-- Approving in the desktop app: the window opens `patina review` in a terminal panel of its own, where you type `approve` (#53).
 - Settings in the desktop app: subscriptions, then API keys, then local models, with their state, and your own defaults for new projects. Keys and sign-ins are typed into Patina's own commands, in a terminal panel (#58).
 - `patina example <folder>` makes a copy of the example bracket to try Patina without an AI model, and the desktop app offers it on a first run, with a button to build and check the part (#59).
 - `patina.yaml` can set `voxel_mm`, the voxel size that `patina check` and `patina save` start from (#58).

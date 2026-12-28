@@ -1,6 +1,6 @@
 // The example project for a first run (#59): the example bracket, with requirements to approve and check, so that a
 // new user can see a checked part before connecting any AI model.
-import { existsSync, readdirSync } from "node:fs";
+import { lstatSync, readdirSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -21,7 +21,7 @@ export const EXAMPLE_MATERIAL = "alsi10mg-lpbf-as-built";
 export function exampleRequirements(material: string): string {
   return `# An example: a bracket that holds a small shelf. Read these, then approve them in the review.
 # Each limit is made up for the example, so that you can see how a check works.
-material: ${material}
+material: ${/^[a-z0-9][a-z0-9-]*$/.test(material) ? material : JSON.stringify(material)}
 loads:
   - name: shelf
     region: load_face
@@ -57,14 +57,20 @@ voxel_mm: ${defaults.voxelMm ?? START_VOXEL_MM}
  */
 export async function makeExample(folder: string, defaults: Defaults): Promise<string> {
   const path = resolve(folder);
-  if (existsSync(path) && readdirSync(path).length)
-    throw new PatinaError({
-      message: `${path} already has files in it, so Patina won't put the example there. Choose a new or empty folder.`,
+  const refuse = (why: string) =>
+    new PatinaError({
+      message: `${path} ${why}, so Patina won't put the example there. Choose a new or empty folder.`,
     });
+  const found = lstatSync(path, { throwIfNoEntry: false });
+  if (found?.isSymbolicLink()) throw refuse("is a link");
+  if (found && !found.isDirectory()) throw refuse("is a file");
+  if (found && readdirSync(path).length) throw refuse("already has files in it");
   await mkdir(join(path, "model"), { recursive: true });
-  await writeFile(join(path, "model", "Bracket.cs"), model.replaceAll("\r\n", "\n"));
-  await writeFile(join(path, "patina.yaml"), projectSettings(defaults));
-  await writeFile(join(path, "requirements.yaml"), exampleRequirements(defaults.material ?? EXAMPLE_MATERIAL));
+  // "wx" refuses a file that appeared meanwhile, rather than writing over it.
+  const write = (name: string, text: string) => writeFile(join(path, name), text, { flag: "wx" });
+  await write(join("model", "Bracket.cs"), model.replaceAll("\r\n", "\n"));
+  await write("patina.yaml", projectSettings(defaults));
+  await write("requirements.yaml", exampleRequirements(defaults.material ?? EXAMPLE_MATERIAL));
   return path;
 }
 
@@ -74,6 +80,7 @@ export async function runExample(args: string[], readOwnDefaults = () => readDef
     const { positionals } = parseArgs({ args, allowPositionals: true, options: {} });
     if (positionals.length !== 1) throw new Error("Name one folder.");
     folder = positionals[0];
+    if (folder?.startsWith("-")) throw new Error(`"${folder}" isn't a folder.`);
   } catch (error) {
     throw new UsageError(`${error instanceof Error ? error.message : error} For example: patina example ~/parts/try`);
   }

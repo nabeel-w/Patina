@@ -1,6 +1,7 @@
 // The desktop app's settings (#58): which ways to an AI model are ready, and the person's own defaults for new
 // projects. Everything here is read from this computer. Keys and sign-ins are added, changed and removed only in a
-// terminal panel, with "patina keys" and "patina chatgpt", so that no key passes through the window or "patina serve".
+// terminal panel, with "patina keys" and "patina chatgpt". The page only passes the keystrokes on, as for any terminal,
+// and "patina serve" never sees a key: it learns only whether one is kept.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { keyName, loadChatGptAccount, OLLAMA_URL, PROVIDER_NAMES, PROVIDERS, type Secrets } from "@patina/agent";

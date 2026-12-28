@@ -6,7 +6,7 @@ export type AccountStep =
   `keys-set:${string}` | `keys-remove:${string}` | "chatgpt-sign-in" | "chatgpt-sign-out" | "claude-disconnect";
 
 /** The only programs a panel can run. The shell decides what each of them is, and refuses any other name. */
-export type TerminalKind = "claude" | "chat" | "review" | AccountStep;
+export type TerminalKind = "claude" | "chat" | AccountStep;
 
 /** What the shell sends as the "terminal" event. `data` is the program's output in base64. */
 export type TerminalEvent =

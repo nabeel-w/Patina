@@ -45,7 +45,15 @@ export function TerminalPanel({
 
   const endedRef = useRef(ended);
   endedRef.current = ended;
-  useEffect(() => () => running.current?.stop(), []);
+  /** Set once the panel is gone, so that a program that starts after that is stopped at once rather than hidden. */
+  const gone = useRef(false);
+  useEffect(
+    () => () => {
+      gone.current = true;
+      running.current?.stop();
+    },
+    [],
+  );
 
   const start = async () => {
     running.current?.stop();
@@ -62,6 +70,8 @@ export function TerminalPanel({
       fontSize: 13,
       cursorBlink: true,
       scrollback: 5000,
+      // A link that a program prints is never opened from the window, which would open it in a web view of Patina's.
+      linkHandler: { activate: () => undefined },
     });
     const fit = new FitAddon();
     terminal.loadAddon(fit);
@@ -99,6 +109,10 @@ export function TerminalPanel({
       element.replaceChildren();
       setProblem(error instanceof Error ? error.message : String(error));
       setState({ status: "idle" });
+      return;
+    }
+    if (gone.current) {
+      stop();
       return;
     }
     for (const event of early) handle(event);

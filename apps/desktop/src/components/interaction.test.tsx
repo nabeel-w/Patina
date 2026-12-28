@@ -13,7 +13,7 @@ import type {
 } from "@patina/app-protocol";
 import type { Root } from "react-dom/client";
 import type { WorkNotice } from "../lib/session.ts";
-import type { TerminalBridge } from "../lib/terminal.ts";
+import type { TerminalBridge, TerminalEvent } from "../lib/terminal.ts";
 
 beforeAll(() => GlobalRegistrator.register());
 afterAll(() => GlobalRegistrator.unregister());
@@ -322,7 +322,7 @@ test("the settings list subscriptions, then keys, then local models, and run eac
   expect(container.textContent).toContain("Patina has no material called x.");
   await click(container, "Save the defaults");
   expect(saved).toEqual([{ voxelMm: 0.4 }, { voxelMm: 0.4 }]);
-  expect(container.textContent).toContain("Saved. New projects start with these.");
+  expect(container.textContent).toContain("Saved. Projects that Patina makes, such as the example, start with these.");
   expect(reads).toBe(2);
 });
 
@@ -525,4 +525,66 @@ test("a comparison shows each version's verdict, each result in both, the values
   expect(text).toContain("Volume 1200.0 mm³ in v1");
   await click(container, "Close the comparison");
   expect(closed).toBe(true);
+});
+
+/** A stand-in shell that holds each "open" until the test lets it go, and records what the panel asks. */
+function heldBridge() {
+  const calls: string[] = [];
+  let listener: ((event: TerminalEvent) => void) | undefined;
+  let release: ((id: number) => void) | undefined;
+  const bridge: TerminalBridge = {
+    open: (kind) => {
+      calls.push(`open ${kind}`);
+      return new Promise((done) => {
+        release = done;
+      });
+    },
+    write: async (id, data) => void calls.push(`write ${id} ${data}`),
+    resize: async () => {},
+    close: async (id) => void calls.push(`close ${id}`),
+    listen: async (it) => {
+      listener = it;
+      return () => {
+        listener = undefined;
+      };
+    },
+  };
+  const say = async (event: TerminalEvent) => {
+    const { act } = await import("react");
+    await act(async () => listener?.(event));
+  };
+  const open = async (id: number) => {
+    const { act } = await import("react");
+    await act(async () => release?.(id));
+    await wait(5);
+  };
+  return { bridge, calls, say, open };
+}
+
+test("a terminal hears only its own program, including what it said before its id arrived", async () => {
+  const { TerminalPanel } = await import("./terminal-panel.tsx");
+  const { bridge, say, open } = heldBridge();
+  const ended: (number | null)[] = [];
+  const container = await show(
+    <TerminalPanel kind="chat" bridge={bridge} intro="" startLabel="Start" ready ended={(code) => ended.push(code)} />,
+  );
+  await click(container, "Start");
+  // Another panel's program ends, and this one's ends before the shell has said which id it has.
+  await say({ event: "exited", id: 8, code: 3 });
+  await say({ event: "exited", id: 7, code: 0 });
+  await open(7);
+  expect(ended).toEqual([0]);
+  expect(container.textContent).toContain("It has finished.");
+});
+
+test("a program that starts after its panel has gone is stopped, not left running hidden", async () => {
+  const { TerminalPanel } = await import("./terminal-panel.tsx");
+  const { bridge, calls, open } = heldBridge();
+  const container = await show(<TerminalPanel kind="claude" bridge={bridge} intro="" startLabel="Start" ready />);
+  await click(container, "Start");
+  const { act } = await import("react");
+  await act(async () => root?.unmount());
+  root = undefined;
+  await open(4);
+  expect(calls).toEqual(["open claude", "close 4"]);
 });

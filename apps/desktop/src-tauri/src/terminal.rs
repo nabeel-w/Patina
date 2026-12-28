@@ -22,8 +22,6 @@ pub enum Kind {
     Claude,
     /// Patina's built-in conversation, `patina chat`.
     Chat,
-    /// `patina review`, where the person approves requirements by typing.
-    Review,
     /// `patina keys set <provider>`, which asks for the key without showing it, in the settings.
     KeysSet(&'static str),
     /// `patina keys remove <provider>`.
@@ -47,7 +45,6 @@ impl Kind {
         match name {
             "claude" => Ok(Kind::Claude),
             "chat" => Ok(Kind::Chat),
-            "review" => Ok(Kind::Review),
             "chatgpt-sign-in" => Ok(Kind::ChatGptSignIn),
             "chatgpt-sign-out" => Ok(Kind::ChatGptSignOut),
             "claude-disconnect" => Ok(Kind::ClaudeDisconnect),
@@ -64,7 +61,6 @@ impl Kind {
         match self {
             Kind::Claude => 0,
             Kind::Chat => 1,
-            Kind::Review => 2,
             _ => 3,
         }
     }
@@ -101,7 +97,6 @@ pub fn command_for(
             core.to_path_buf(),
             [project_args("chat"), vec!["--no-panels".into()]].concat(),
         )),
-        Kind::Review => Ok((core.to_path_buf(), project_args("review"))),
         Kind::ClaudeDisconnect => Ok((
             core.to_path_buf(),
             [
@@ -129,7 +124,11 @@ pub fn command_for(
 /// Connects Patina's tools to Claude Code for this project, as `patina connect claude` does, before Claude Code starts.
 /// Claude Code's own `claude mcp add` does the work, so Patina never opens its settings or its sign-in.
 pub fn connect_claude(core: &Path, project: &str) -> Result<(), String> {
-    let output = std::process::Command::new(core)
+    let mut command = std::process::Command::new(core);
+    if let Some(path) = child_path() {
+        command.env("PATH", path);
+    }
+    let output = command
         .args(["connect", "claude", "--project", project])
         .current_dir(project)
         .stdin(std::process::Stdio::null())
@@ -144,6 +143,41 @@ pub fn connect_claude(core: &Path, project: &str) -> Result<(), String> {
     } else {
         said
     })
+}
+
+/// The folders where Claude Code and other command-line programs are usually installed. An app opened from the Finder
+/// gets only the system's folders on its PATH, not those that the person's shell adds, so these are added after them.
+pub fn with_usual_folders(path: Option<OsString>, home: Option<&Path>) -> Option<OsString> {
+    if cfg!(windows) {
+        return path;
+    }
+    let mut folders: Vec<PathBuf> = path
+        .as_ref()
+        .map(|it| std::env::split_paths(it).collect())
+        .unwrap_or_default();
+    let mut usual: Vec<PathBuf> = vec!["/opt/homebrew/bin".into(), "/usr/local/bin".into()];
+    if let Some(home) = home {
+        for folder in [".local/bin", ".claude/local", ".bun/bin", ".npm-global/bin"] {
+            usual.push(home.join(folder));
+        }
+    }
+    for folder in usual {
+        if !folders.contains(&folder) {
+            folders.push(folder);
+        }
+    }
+    std::env::join_paths(folders).ok().or(path)
+}
+
+/// The PATH that the programs Patina starts get: the app's own, with the usual folders after it.
+pub fn child_path() -> Option<OsString> {
+    static PATH: std::sync::OnceLock<Option<OsString>> = std::sync::OnceLock::new();
+    PATH.get_or_init(|| {
+        let home =
+            std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from);
+        with_usual_folders(std::env::var_os("PATH"), home.as_deref())
+    })
+    .clone()
 }
 
 /// The first `name` in the folders of `path`, as a shell finds it. On Windows, with the endings that make a program.
@@ -239,6 +273,9 @@ impl Terminals {
         let mut command = CommandBuilder::new(program.as_os_str());
         command.args(&args);
         command.cwd(folder);
+        if let Some(path) = child_path() {
+            command.env("PATH", path);
+        }
         command.env("TERM", "xterm-256color");
         command.env("COLORTERM", "truecolor");
         let child = pair
@@ -347,7 +384,8 @@ mod tests {
     #[test]
     fn only_these_panels_exist() {
         assert_eq!(Kind::parse("claude"), Ok(Kind::Claude));
-        assert_eq!(Kind::parse("review"), Ok(Kind::Review));
+        // Approving stays in a terminal of the person's own (decision 33), so the window can't open the review.
+        assert!(Kind::parse("review").unwrap_err().contains("no panel"));
         assert_eq!(Kind::parse("keys-set:openai"), Ok(Kind::KeysSet("openai")));
         assert_eq!(
             Kind::parse("keys-remove:bedrock"),
@@ -364,6 +402,30 @@ mod tests {
                 .unwrap_err()
                 .contains("no provider")
         );
+    }
+
+    #[test]
+    fn the_usual_folders_come_after_the_person_s_own() {
+        let path = with_usual_folders(
+            Some("/usr/bin:/bin:/opt/homebrew/bin".into()),
+            Some(Path::new("/Users/n")),
+        );
+        let folders: Vec<PathBuf> = std::env::split_paths(&path.unwrap()).collect();
+        assert_eq!(
+            folders,
+            [
+                "/usr/bin",
+                "/bin",
+                "/opt/homebrew/bin",
+                "/usr/local/bin",
+                "/Users/n/.local/bin",
+                "/Users/n/.claude/local",
+                "/Users/n/.bun/bin",
+                "/Users/n/.npm-global/bin"
+            ]
+            .map(PathBuf::from)
+        );
+        assert!(with_usual_folders(None, None).is_some());
     }
 
     #[test]
@@ -400,10 +462,6 @@ mod tests {
                     "--no-panels".into()
                 ]
             )
-        );
-        assert_eq!(
-            command_for(Kind::Review, core, "/p", None).unwrap().1,
-            vec!["review".to_string(), "--project".into(), "/p".into()]
         );
         assert!(
             command_for(Kind::Claude, core, "/p", None)

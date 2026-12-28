@@ -37,7 +37,6 @@
 | 31 | FEA results feed back to the agent, which refines the design. It can't change loads, supports or the regions that carry them | Confirmed by the maintainer (#5), and not built yet. A pass or fail alone doesn't tell the agent what to change, and it could otherwise pass by changing the problem (#89) |
 | 32 | The error allowed in each validation case was set before the first result: patch test 0.01%, flat wall 1%, cantilever 5%, plate with a hole and thick cylinder 10% | Chosen by the maintainer. A limit chosen afterwards proves nothing. A case that misses it stops the work, and the limit stays (#47) |
 | 33 | The desktop app talks to a core it starts itself, `patina serve`, over standard input and output in the messages of `packages/app-protocol`. Approving requirements stays in `patina review` in a terminal: the app shows each change and can reject or skip it, but `patina serve` refuses to approve | Chosen by the maintainer (#50, #54). Anything with a shell, such as Claude Code, can start `patina serve` and write to it, so an approval there could come from an agent. No port is opened |
-| 34 | In the desktop app, approving opens `patina review` in a terminal panel of the window's own, where the person types `approve`, as in any other terminal. Claude Code and Patina's agent run in panels like it. `patina serve` still refuses to approve | Chosen by the maintainer (#53). Approvals then look the same whichever agent is used. Only the window's keyboard reaches that panel: not `patina serve`, and not a program in another panel |
 
 ## Proposed
 
