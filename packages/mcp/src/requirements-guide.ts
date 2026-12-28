@@ -59,10 +59,13 @@ function describeCheck(name: string): string {
   } else takes.push("no limit");
   if (check.flatStrips) takes.push("strip_mm (optional)", "bridge_mm (optional)");
   if (check.load === "required") takes.push("load");
-  const simulated = isSimulated(name);
-  if (check.region && simulated) takes.push("region (optional)");
-  const warning = check.region && !simulated ? " Don't give a region: Patina can't check only a part of it yet." : "";
-  return `- ${name}: ${check.description}. Takes ${takes.join(", ")}.${warning}`;
+  if (check.region) takes.push("region (optional)");
+  // A wall that a region leaves out isn't checked at all, so an agent has to know what it covers.
+  const reach =
+    check.region && !isSimulated(name)
+      ? ` With a region, only the ${name === "min_gap" ? "gaps directly in front of" : "walls directly behind"} its surface count.`
+      : "";
+  return `- ${name}: ${check.description}. Takes ${takes.join(", ")}.${reach}`;
 }
 
 export function requirementsGuide(materials: string[]): string {

@@ -265,6 +265,52 @@ public class PartChecksTests
         Assert.Throws<ArgumentOutOfRangeException>(() => PartChecks.MinGap(Find(), mm, 1.5));
     }
 
+    private static readonly CheckedRegion LoadFace = new("load_face", 120);
+
+    private static ThinPlace InRegion(double mm, double clearMm2) => Even(mm) with { AreaMm2 = 3, Whole = Even(mm), ClearAreaMm2 = clearMm2 };
+
+    [Theory]
+    [InlineData(3, Outcome.Fail)]
+    [InlineData(0.13, Outcome.Fail)] // One side of a square as wide as the wall is thick, which is half of 0.5 × 0.5 mm.
+    [InlineData(0.12, Outcome.Inconclusive)]
+    [InlineData(0, Outcome.Inconclusive)]
+    public void A_wall_fails_only_if_enough_of_it_is_clear_of_the_regions_edge(double clearMm2, Outcome expected)
+    {
+        var result = PartChecks.MinWall(Find(InRegion(0.5, clearMm2)), 0.25, 1.5, LoadFace);
+        Assert.Equal(expected, result.Outcome);
+        Assert.Contains("behind the region \"load_face\" (120 mm²)", result.Explanation);
+        Assert.Equal(expected == Outcome.Fail ? null : 0.125, result.FinerVoxelSizeMm);
+        Assert.Equal(expected, PartChecks.MinGap(Find(InRegion(0.5, clearMm2)), 0.25, 1.5, LoadFace).Outcome);
+    }
+
+    [Fact]
+    public void A_doubtful_wall_does_not_hide_one_that_is_clear_of_the_regions_edge()
+    {
+        // The second is in the same place, but is only found with a lower limit.
+        var result = PartChecks.MinWall(limit => limit > 1 ? [InRegion(0.8, 0)] : [InRegion(0.7, 3)], 0.25, 1.5, LoadFace);
+        Assert.Equal(Outcome.Fail, result.Outcome);
+        Assert.Equal([0.7], result.Values);
+    }
+
+    [Fact]
+    public void A_piece_of_a_sharp_edge_in_a_region_is_still_an_edge()
+    {
+        var piece = Even(1) with { Whole = SharpEdge(1), ClearAreaMm2 = 50 };
+        var result = PartChecks.MinWall(Find(piece), 0.25, 1.5, LoadFace);
+        Assert.Equal(Outcome.Inconclusive, result.Outcome);
+        Assert.Contains("sharp edge", result.Explanation);
+    }
+
+    [Fact]
+    public void A_pass_says_which_region_it_is_about_and_how_large_it_is()
+    {
+        var result = PartChecks.MinGap(Find(), 0.25, 1.5, LoadFace);
+        Assert.Equal(Outcome.Pass, result.Outcome);
+        Assert.Contains("in front of the region \"load_face\" (120 mm²)", result.Explanation);
+        Assert.Contains("could be missed", result.Method);
+        Assert.DoesNotContain("region", PartChecks.MinGap(Find(), 0.25, 1.5).Explanation + PartChecks.MinGap(Find(), 0.25, 1.5).Method);
+    }
+
     private static Overhang Strip(double widthMm, double angle = 10, double? reachMm = null) =>
         new(angle, widthMm, reachMm ?? widthMm / 2, Math.Max(widthMm, reachMm ?? 0), new(1, 2, 3));
 

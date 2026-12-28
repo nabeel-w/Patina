@@ -46,9 +46,9 @@ internal static class Solid
     {
         ArgumentNullException.ThrowIfNull(lib);
         var axis = direction.X != 0 ? 0 : direction.Y != 0 ? 1 : 2;
-        var others = direction;
-        others[axis] = 0;
-        Need(IsFinite(direction) && direction[axis] != 0 && others == Vector3.Zero,
+        // Counted, because comparing with Vector3.Zero went wrong here after dozens of correct calls (#207).
+        var parts = (direction.X != 0 ? 1 : 0) + (direction.Y != 0 ? 1 : 0) + (direction.Z != 0 ? 1 : 0);
+        Need(IsFinite(direction) && parts == 1,
             $"The face of {block} is given by the direction it looks in, along one axis, such as Vector3.UnitZ for the top or -Vector3.UnitZ for the bottom.");
         var (centre, half) = ((min + max) / 2, (max - min) / 2);
         var level = direction[axis] > 0 ? max[axis] : min[axis];

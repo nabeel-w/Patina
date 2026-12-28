@@ -65,7 +65,7 @@ public sealed class PicoGKPart : IPrintablePart, ISolidPart
         var regions = RegionFile.Read(_library, vdbPath);
         var found = new (double Area, Vector3 Min, Vector3 Max)[regions.Count];
         Array.Fill(found, (0, new(float.PositiveInfinity), new(float.NegativeInfinity)));
-        InRegions(regions, (r, a, b, c) => found[r] = (
+        InRegions(regions, (r, _, a, b, c) => found[r] = (
             found[r].Area + (Vector3.Cross(b - a, c - a).Length() / 2),
             Vector3.Min(found[r].Min, Vector3.Min(a, Vector3.Min(b, c))),
             Vector3.Max(found[r].Max, Vector3.Max(a, Vector3.Max(b, c)))));
@@ -79,7 +79,7 @@ public sealed class PicoGKPart : IPrintablePart, ISolidPart
         FindPieces(); // Refuses a surface that is inside out, where a pressure would pull.
         var regions = RegionFile.Read(_library, vdbPath);
         var found = regions.Select(_ => new List<(Vector3, Vector3)>()).ToArray();
-        InRegions(regions, (r, a, b, c) => found[r].Add(((a + b + c) / 3, Vector3.Cross(b - a, c - a) / 2)));
+        InRegions(regions, (r, _, a, b, c) => found[r].Add(((a + b + c) / 3, Vector3.Cross(b - a, c - a) / 2)));
         return [.. regions.Select((region, r) => new RegionSurface(region.Name, found[r]))];
     }
 
@@ -138,8 +138,24 @@ public sealed class PicoGKPart : IPrintablePart, ISolidPart
         return patches;
     }
 
-    /// <summary>Calls back with every triangle of the part's surface that a region covers, and the number of that region.</summary>
-    private void InRegions(IReadOnlyList<(string Name, Voxels Where)> regions, Action<int, Vector3, Vector3, Vector3> found)
+    public MarkedSurface FindMarked(string vdbPath, string name)
+    {
+        var region = RegionFile.Read(_library, vdbPath).Where(it => it.Name == name).ToList();
+        if (region.Count == 0)
+            throw new PartException($"The model doesn't mark a region called {name}.");
+        var places = new MarkedSurface.Place[Surface.nTriangleCount()];
+        var area = 0.0;
+        InRegions(region, (_, i, a, b, c) =>
+        {
+            places[i] = MarkedSurface.Place.Inside;
+            area += Vector3.Cross(b - a, c - a).Length() / 2;
+        });
+        RegionEdge.Find(Surface, places, VoxelSizeMm);
+        return new MarkedSurface(name, area, places);
+    }
+
+    /// <summary>Calls back with every triangle of the part's surface that a region covers: the number of the region, and of the triangle.</summary>
+    private void InRegions(IReadOnlyList<(string Name, Voxels Where)> regions, Action<int, int, Vector3, Vector3, Vector3> found)
     {
         // Asking for one point is slow, and most regions are small.
         var boxes = regions.Select(it => it.Where.oCalculateBoundingBox()).ToArray();
@@ -152,7 +168,7 @@ public sealed class PicoGKPart : IPrintablePart, ISolidPart
             {
                 var (min, max) = (boxes[r].vecMin, boxes[r].vecMax);
                 if (Vector3.Min(middle, min) == min && Vector3.Max(middle, max) == max && regions[r].Where.bIsInside(middle))
-                    found(r, a, b, c);
+                    found(r, i, a, b, c);
             }
         }
     }
@@ -255,18 +271,22 @@ public sealed class PicoGKPart : IPrintablePart, ISolidPart
         return (pieces, voids, rounding);
     }
 
-    public IReadOnlyList<ThinPlace> FindThinWalls(double limitMm, CancellationToken cancel = default) => FindThinPlaces(limitMm, gaps: false, cancel);
+    public IReadOnlyList<ThinPlace> FindThinWalls(double limitMm, CancellationToken cancel = default, MarkedSurface? region = null) =>
+        FindThinPlaces(limitMm, gaps: false, cancel, region);
 
-    public IReadOnlyList<ThinPlace> FindNarrowGaps(double limitMm, CancellationToken cancel = default) => FindThinPlaces(limitMm, gaps: true, cancel);
+    public IReadOnlyList<ThinPlace> FindNarrowGaps(double limitMm, CancellationToken cancel = default, MarkedSurface? region = null) =>
+        FindThinPlaces(limitMm, gaps: true, cancel, region);
 
-    private IReadOnlyList<ThinPlace> FindThinPlaces(double limitMm, bool gaps, CancellationToken cancel)
+    private IReadOnlyList<ThinPlace> FindThinPlaces(double limitMm, bool gaps, CancellationToken cancel, MarkedSurface? region)
     {
         if (!double.IsFinite(limitMm) || limitMm <= 0)
             throw new ArgumentOutOfRangeException(nameof(limitMm), limitMm, "A limit must be a number greater than zero.");
         // Finding nothing must mean that there is nothing thin. This refuses a surface that is empty, has holes or is inside
         // out, where a wall would look like a gap.
         FindPieces();
-        return Thin.Find(Surface, (float)limitMm, gaps, cancel);
+        if (region is not null && region.Places.Length != Surface.nTriangleCount())
+            throw new ArgumentException("The region belongs to another part.", nameof(region));
+        return Thin.Find(Surface, (float)limitMm, gaps, cancel, region);
     }
 
     public IReadOnlyList<Overhang> FindOverhangs(double limitDegrees, Vector3 up, double bridgeMm = 0)
