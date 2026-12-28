@@ -80,8 +80,9 @@ if (windows) {
   const versionOf = (path: string) => /MSVC[\\/]([\d.]+)/.exec(path)?.[1] ?? "";
   const found = copies.sort((a, b) => versionOf(a).localeCompare(versionOf(b), "en", { numeric: true })).at(-1);
   if (found) {
+    // .NET loads PicoGK so that Windows looks for what it needs beside it, and not beside the worker.
     for (const file of ["msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"]) {
-      await copyFile(join(dirname(found), file), join(folder, "worker", file));
+      await copyFile(join(dirname(found), file), join(folder, "worker/runtimes/win-x64/native", file));
     }
     await copyFile(join(dirname(found), "vcruntime140.dll"), join(folder, "vcruntime140.dll")); // For the launcher.
   } else {
