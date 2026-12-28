@@ -50,7 +50,7 @@ const build: RunBuild = async ({ outputFolder, voxelSizeMm, requirements }) => {
   };
 };
 
-/** What the user does in their own terminal with "patina review". */
+/** What the user does when they approve in the desktop app. */
 async function userApproves() {
   const store = new RequirementsStore(folder);
   const state = await store.approvalState();
@@ -123,7 +123,7 @@ describe("an agent that tries to cheat", () => {
     const checked = await call("check");
     expect(checked.isError).toBe(true);
     expect(checked.text).toContain("requirements-history.jsonl is damaged");
-    expect(checked.text).toContain("patina review");
+    expect(checked.text).toContain("desktop app");
     expect(checked.text).not.toContain("propose_requirements");
   });
 

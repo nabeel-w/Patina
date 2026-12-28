@@ -88,7 +88,7 @@ export async function runExample(args: string[], readOwnDefaults = () => readDef
     const made = await makeExample(folder as string, await readOwnDefaults());
     console.log(`Made the example bracket in ${made}.`);
     console.log(
-      `Next: approve its requirements with "patina review --project ${made}", then check it with "patina check --project ${made}".`,
+      `Next: open it in Patina's desktop app and approve its requirements there, then check it with "patina check --project ${made}".`,
     );
     return 0;
   } catch (error) {

@@ -1,6 +1,7 @@
 //! Patina's desktop app: a window that starts, watches and stops the core (#50). The window's pages are a static export
 //! of the Next.js app in apps/desktop, served by Tauri from the app itself, so there is no web server and no port.
 
+mod approval;
 mod core;
 mod terminal;
 
@@ -231,6 +232,58 @@ fn make_example(app: AppHandle, state: State<'_, App>, path: String) -> Result<S
     Ok(folder)
 }
 
+/// Approves one change to the requirements, when the person presses Approve in the window (decision 36). The shell asks a
+/// one-off copy of the core what approving would write, which writes nothing, then writes it itself, so that nothing an
+/// agent can run or reach approves. `target` and `text_hash` say which change, and the text that was shown.
+#[tauri::command(async)]
+fn approve_change(
+    state: State<'_, App>,
+    target: String,
+    text_hash: String,
+) -> Result<String, String> {
+    let well_formed = |text: &str, most: usize| {
+        !text.is_empty()
+            && text.len() <= most
+            && text
+                .chars()
+                .all(|it| it.is_ascii_alphanumeric() || it == '-')
+    };
+    if !well_formed(&target, 100) || !well_formed(&text_hash, 64) {
+        return Err(
+            "Nothing was approved, because the change wasn't named as Patina names it.".into(),
+        );
+    }
+    // One approval at a time, so that two presses can't both pass the checks and record twice.
+    static APPROVING: Mutex<()> = Mutex::new(());
+    let _one = APPROVING
+        .lock()
+        .map_err(|_| "Patina is in a bad state. Close it and open it again.")?;
+    let project = current_project(&state)?;
+    let mut command = std::process::Command::new(core_program()?);
+    if let Some(path) = terminal::child_path() {
+        command.env("PATH", path);
+    }
+    let output = command
+        .args([
+            "approval-plan",
+            "--project",
+            &project,
+            "--target",
+            &target,
+            "--shown",
+            &text_hash,
+        ])
+        // Not the project folder, which can come from anyone and hold files that a program would read from where it runs.
+        .current_dir(std::env::temp_dir())
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|error| {
+            format!("Nothing was approved, because Patina's core couldn't start. {error}")
+        })?;
+    let plan = approval::read_plan(&String::from_utf8_lossy(&output.stdout))?;
+    approval::apply(Path::new(&project), &target, &text_hash, plan)
+}
+
 /// Starts the core again by hand, after it stopped too often.
 #[tauri::command(async)]
 fn restart_core(app: AppHandle, state: State<'_, App>) -> Result<(), String> {
@@ -345,6 +398,7 @@ pub fn run() {
             core_status,
             open_project,
             make_example,
+            approve_change,
             restart_core,
             core_send,
             terminal_open,

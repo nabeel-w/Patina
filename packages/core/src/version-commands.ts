@@ -184,7 +184,7 @@ export async function runVersionCommand(command: Command, args: string[]): Promi
         if (unapproved)
           console.log(
             "\nrequirements.yaml has changed since it was last approved in Patina, or was never approved, so no " +
-              'version can pass with it. Run "patina review" to see it and approve it.',
+              'version can pass with it. Approve it in Patina\'s desktop app. "patina review" shows it.',
           );
         return allPassed(checks) && !unapproved ? 0 : 1;
       }

@@ -15,7 +15,7 @@ beforeAll(async () => {
   folder = await mkdtemp(join(tmpdir(), "patina-agent-e2e-"));
   await mkdir(join(folder, "model"));
   await copyFile(join(root, "examples/bracket/model/Bracket.cs"), join(folder, "model", "Bracket.cs"));
-  // As the user would approve it with "patina review".
+  // As the user would approve it in the desktop app.
   const requirements = "requirements:\n  - { check: size, max: [70, 50, 70], unit: mm }\nnot_covered: []\n";
   await writeFile(join(folder, "requirements.yaml"), requirements);
   await new RequirementsStore(folder).approveAsIs({ approvedBy: "user", shownTextHash: hashText(requirements) });

@@ -48,15 +48,13 @@ sudo apt install ./patina-cad-<version>-linux-x64.deb
 
 ## Using the command
 
-Requirements are [approved in a terminal](agent.md#approving-requirements), so the command comes with the app.
+The command comes with the app, for building, checking, saving and connecting agents. Requirements are [approved in the app](agent.md#approving-requirements).
 
 | System | The command |
 | --- | --- |
 | Linux | `patina` |
 | macOS | `/Applications/Patina.app/Contents/MacOS/patina`. To type only `patina`, run `sudo ln -s /Applications/Patina.app/Contents/MacOS/patina /usr/local/bin/patina` |
 | Windows | `& "$env:LOCALAPPDATA\Patina\patina.exe"` in PowerShell |
-
-When a change waits for approval, the app shows the exact command to type.
 
 ## Updating and removing
 

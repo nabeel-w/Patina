@@ -34,7 +34,7 @@ bun run patina bench compare 2026-12-28-1530-qwen3 2026-12-29-0900-qwen3
 
 ## How a try works
 
-1. Patina makes a new project in the system's temporary folder, with only the problem's `requirements.yaml`, and approves it. **This is the only approval outside `patina review`.** It applies to these copies, never to a project of yours. What an agent proposes during a try stays unapproved.
+1. Patina makes a new project in the system's temporary folder, with only the problem's `requirements.yaml`, and approves it. **This is the only approval outside the desktop app's review.** It applies to these copies, never to a project of yours. What an agent proposes during a try stays unapproved.
 2. The agent gets the request, with the instructions in [run.ts](../packages/bench/src/run.ts), and Patina's tools. It works until it says it is done, or reaches a limit: 30 minutes unless you change it, and for Patina's own agent also the [limits of its loop](../packages/agent/README.md).
 3. Patina copies the final model into a new project of its own, builds it at 0.25 mm voxels and checks it. What the agent says doesn't count. If the requirements were changed, the try doesn't count either.
 4. A part that passes is built again with voxels half the size.

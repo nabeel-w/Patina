@@ -137,11 +137,7 @@ test("a review step that isn't in the review is refused", async () => {
     request(3, "review.decide", { id: 3, choice: "reject" }),
   );
   expect(answers[1].error.message).toContain("Start the review again");
-  expect(answers[2].result).toEqual({
-    steps: [],
-    afterApproval: expect.any(String),
-    approveWith: "patina review",
-  });
+  expect(answers[2].result).toEqual({ steps: [], afterApproval: expect.any(String) });
   expect(answers[3].error.code).toBe(ERRORS.failed);
 });
 

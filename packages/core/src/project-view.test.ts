@@ -7,7 +7,7 @@ import { hashText, RequirementsStore } from "@patina/requirements";
 import type { ProjectView } from "@patina/tui";
 import { UsageError } from "./build.ts";
 import { compareInApp, readProject, versionDetail, watchProject } from "./project-view.ts";
-import { reviewInApp } from "./review.ts";
+import { APPROVE_IN_WINDOW, CHANGED_OUTSIDE, planApproval, reviewInApp, reviewInWindow } from "./review.ts";
 import { LAST_CHECK, ProjectVersions, type RunBuild } from "./versions.ts";
 import { parseWatch } from "./watch.ts";
 
@@ -247,29 +247,52 @@ test("counts every change that waits, with one made outside Patina, and none aft
   expect(view.waiting).toBe(2);
   expect(notes(view)).toContain("isn't approved. No version can pass until you approve it.");
 
+  // The terminal app can only reject or skip, and says where approving is done (decision 36).
   const review = await reviewInApp(folder);
   if ("problem" in review) throw new Error(review.problem);
   expect(review.steps.map((it) => it.title)).toEqual(["Change 1 of 2", "Proposal 2 of 2"]);
   for (const step of review.steps) {
-    expect((await step.look()).choices).toContain("approve");
-    expect(await step.decide("approve")).toMatchObject({ approved: true });
+    const look = await step.look();
+    expect(look.choices).not.toContain("approve");
+    expect(look.text(80)).toContain(APPROVE_IN_WINDOW);
+    expect("approval" in look).toBe(false);
   }
-  expect((await readProject(folder)).waiting).toBe(0);
-  expect(await readFile(at("requirements.yaml"), "utf8")).toContain("max: 50");
+  // The window's review says which change each Approve is for, and nothing in it approves.
+  const inWindow = await reviewInWindow(folder, "the user, in the window");
+  if ("problem" in inWindow) throw new Error(inWindow.problem);
+  const targets = await Promise.all(inWindow.steps.map(async (it) => (await it.look()).approval?.target));
+  expect(targets[0]).toBe(CHANGED_OUTSIDE);
+  expect((await readProject(folder)).waiting).toBe(2);
 });
 
-test("the review approves only what it showed", async () => {
+test("an approval is only worked out, never written, and only for the text that was shown", async () => {
   const store = new RequirementsStore(folder);
   const proposed = await store.propose(FILE, { proposedBy: "agent", reason: "Why" });
   if (!proposed.ok) throw new Error(proposed.problem);
-  const review = await reviewInApp(folder);
+  const review = await reviewInWindow(folder, "the user, in the window");
   if ("problem" in review) throw new Error(review.problem);
-  const [step] = review.steps;
-  await step?.look();
+  const approval = (await review.steps[0]?.look())?.approval;
+  if (!approval) throw new Error("The proposal can't be approved.");
+  expect(approval).toEqual({ target: proposed.proposal.id, textHash: hashText(FILE) });
+
+  const plan = await planApproval(folder, approval.target, approval.textHash, "the user, in the window");
+  expect(plan).toMatchObject({
+    ok: true,
+    requirements: FILE,
+    proposal: proposed.proposal.id,
+    currentHash: hashText(""),
+  });
+  if (!plan.ok) throw new Error(plan.problem);
+  expect(JSON.parse(plan.history)).toMatchObject({ decision: "approved", decidedBy: "the user, in the window" });
+  // Nothing was written: the window does that.
+  expect(await Bun.file(at("requirements.yaml")).exists()).toBe(false);
+  expect(await Bun.file(at("requirements-history.jsonl")).exists()).toBe(false);
+  expect((await readProject(folder)).waiting).toBe(1);
+
   const path = at(".patina/proposals", `${proposed.proposal.id}.json`);
   await writeFile(path, (await readFile(path, "utf8")).replaceAll("max: 30", "max: 9000"));
-  expect(await step?.decide("approve")).toMatchObject({ failed: true, approved: false });
-  expect(await Bun.file(at("requirements.yaml")).exists()).toBe(false);
+  expect(await planApproval(folder, approval.target, approval.textHash, "the user")).toMatchObject({ ok: false });
+  expect(await planApproval(folder, "not-a-proposal", approval.textHash, "the user")).toMatchObject({ ok: false });
 });
 
 test("never goes through a link, and says so", async () => {

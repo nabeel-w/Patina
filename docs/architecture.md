@@ -328,7 +328,7 @@ API keys are stored in the system keychain and never reach the geometry worker.
 | Inside | What it is |
 | --- | --- |
 | `patina-desktop` | The window |
-| `patina` | The whole core, compiled into one program with Bun. The window starts it as `patina serve`, and it is also the command for the terminal, where requirements are approved |
+| `patina` | The whole core, compiled into one program with Bun. The window starts it as `patina serve`, and it is also the command for the terminal |
 | `worker`, `dotnet`, `patina-sandbox` | The folder that `bun run package` writes, described below |
 | `licences` | The notices of everything above. `scripts/licences.ts` collects them from what was really built in, and stops at a licence that nobody has agreed to |
 

@@ -386,7 +386,7 @@ mod tests {
     #[test]
     fn only_these_panels_exist() {
         assert_eq!(Kind::parse("claude"), Ok(Kind::Claude));
-        // Approving stays in a terminal of the person's own (decision 33), so the window can't open the review.
+        // The window approves itself (decision 36), so the review needs no panel.
         assert!(Kind::parse("review").unwrap_err().contains("no panel"));
         assert_eq!(Kind::parse("keys-set:openai"), Ok(Kind::KeysSet("openai")));
         assert_eq!(
@@ -434,7 +434,7 @@ mod tests {
 
     #[test]
     fn the_settings_run_patina_s_own_commands() {
-        let core = Path::new("/apps/patina-core");
+        let core = Path::new("/apps/patina");
         let args = |kind| command_for(kind, core, "/p", None).unwrap().1;
         assert_eq!(
             args(Kind::KeysSet("anthropic")),
@@ -454,7 +454,7 @@ mod tests {
 
     #[test]
     fn the_core_runs_chat_and_review_in_the_project() {
-        let core = Path::new("/apps/patina-core");
+        let core = Path::new("/apps/patina");
         assert_eq!(
             command_for(Kind::Chat, core, "/p", None).unwrap(),
             (

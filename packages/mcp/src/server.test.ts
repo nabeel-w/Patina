@@ -372,7 +372,7 @@ describe("propose_requirements", () => {
     client = new Client({ name: "test", version: "1" });
     await client.connect(clientSide);
     const { text } = await call("propose_requirements", { text: looser, reason: "Lighter" });
-    expect(text).toContain(`with: '/Applications/Patina.app/Contents/MacOS/patina' review --project "${project}"`);
+    expect(text).toContain(`"'/Applications/Patina.app/Contents/MacOS/patina' review --project" shows it`);
   });
 
   test("keeps the proposal for the user and never touches requirements.yaml", async () => {

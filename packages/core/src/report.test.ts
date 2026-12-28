@@ -230,6 +230,17 @@ requirements:
   expect(report).not.toContain("doesn't yield");
 });
 
+test("still knows that an older version wasn't approved, whatever its verdict said to do about it", async () => {
+  const version = await saved();
+  const reason =
+    "requirements.yaml wasn't approved in Patina, so the version can't pass. Approve it with \"patina review\".";
+  const text = markdownOf(
+    reportOf({ ...version, results: { ...version.results, verdict: { passed: false, reason } } }),
+    "x.png",
+  );
+  expect(text).toContain("Not approved in Patina when the version was saved");
+});
+
 test("a version that passed says so, and still says what no check covers", async () => {
   const text = await markdown(buildWith({ material, outcomes: ["pass", "pass", "pass", "pass"] }), REQUIREMENTS, true);
   expect(text).toContain("**✓ Passed. Every requirement passed at 0.25 mm voxels.**");
