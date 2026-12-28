@@ -185,10 +185,14 @@ bracket/
       requirements.yaml  as it was when the version was saved
       results.json       measurements, every check, and how they were made
       part.vdb           voxels (not committed)
+      part.stl           the surface, for the desktop app (not committed)
+      stress-1.bin       each load's stress on every surface triangle, for the desktop app (not committed)
+      stress.json        which load each stress file is for
       preview.png        planned
   .patina/session.db     chat and tool history (not committed)
   .patina/proposals/     requirement changes waiting for approval (not committed)
   .patina/last-check.json  results of the latest check, only for the terminal app to show (not committed)
+  .patina/last-build.*     the last part built, its record and its stress, only for showing (not committed)
 ```
 
 Requirements are plain text:

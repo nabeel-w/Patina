@@ -1,6 +1,6 @@
 # Design
 
-> **Status:** the logo and colours are final. The screens are mock-ups. Of these, the [terminal app](../apps/tui/README.md) is built: the conversation, requirements, versions and previews. The [desktop app](../apps/desktop/README.md) has its window, colours and requirements panel so far, but not the part, the conversation or the sliders. See [what works today](../README.md#what-works-today).
+> **Status:** the logo and colours are final. The screens are mock-ups. Of these, the [terminal app](../apps/tui/README.md) is built: the conversation, requirements, versions and previews. The [desktop app](../apps/desktop/README.md) has its window, colours, requirements, part viewer with the stress overlay, sliders and version comparison so far, but not the conversation. See [what works today](../README.md#what-works-today).
 
 Patina is the film that forms on metal as it ages: copper turning green, iron turning to rust. The interface is dark and warm, and uses colour sparingly so that a failed check stands out.
 
