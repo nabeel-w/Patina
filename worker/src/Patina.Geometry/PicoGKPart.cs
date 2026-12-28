@@ -79,50 +79,13 @@ public sealed class PicoGKPart : IPrintablePart, ISolidPart
         FindPieces(); // Refuses a surface that is inside out, where a pressure would pull.
         var regions = RegionFile.Read(_library, vdbPath);
         var found = regions.Select(_ => new List<(Vector3, Vector3)>()).ToArray();
-        // Neighbours use their shared edge in opposite directions. What is left at the end is the rim.
-        var edges = regions.Select(_ => new HashSet<(Vector3, Vector3)>()).ToArray();
-        InRegions(regions, (r, a, b, c) =>
-        {
-            found[r].Add(((a + b + c) / 3, Vector3.Cross(b - a, c - a) / 2));
-            foreach (var (from, to) in new[] { (a, b), (b, c), (c, a) })
-                if (!edges[r].Remove((to, from)))
-                    edges[r].Add((from, to));
-        });
-        return [.. regions.Select((region, r) =>
-            new RegionSurface(region.Name, found[r], Length(edges[r], VoxelSizeMm * 3)))];
+        InRegions(regions, (r, a, b, c) => found[r].Add(((a + b + c) / 3, Vector3.Cross(b - a, c - a) / 2)));
+        return [.. regions.Select((region, r) => new RegionSurface(region.Name, found[r]))];
     }
 
-    /// <summary>
-    /// The length of closed paths, in strides of about this length. The edge of a region zigzags between triangles, which would
-    /// make it up to twice as long.
-    /// </summary>
-    private static double Length(HashSet<(Vector3 From, Vector3 To)> edges, float stride)
-    {
-        var next = edges.GroupBy(it => it.From, it => it.To).ToDictionary(it => it.Key, it => new Stack<Vector3>(it));
-        var length = 0.0;
-        foreach (var start in next.Keys)
-        {
-            while (next[start].Count > 0)
-            {
-                var path = new List<Vector3> { start };
-                while (next.TryGetValue(path[^1], out var to) && to.Count > 0)
-                    path.Add(to.Pop());
-                // At least 8 strides, or a small circle would lose too much.
-                var along = path.Zip(path.Skip(1), Vector3.Distance).Sum();
-                var least = Math.Min(stride, along / 8);
-                var (from, walked) = (path[0], 0f);
-                for (var i = 1; i < path.Count; i++)
-                {
-                    walked += Vector3.Distance(path[i - 1], path[i]);
-                    if (walked < least && i < path.Count - 1)
-                        continue;
-                    length += Vector3.Distance(from, path[i]);
-                    (from, walked) = (path[i], 0);
-                }
-            }
-        }
-        return length;
-    }
+    public IReadOnlyList<Vector3> FindWholeAreas(
+        RegionSurface region, IReadOnlyList<(Vector3 MiddleMm, Vector3 AreaMm2)> surface, CancellationToken cancel = default) =>
+        FaceBeyond.Add(region.Patches, surface, VoxelSizeMm, cancel);
 
     public SolidCubes FindSolid(long mostBytes = long.MaxValue, CancellationToken cancel = default)
     {

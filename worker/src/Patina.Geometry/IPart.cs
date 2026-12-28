@@ -69,14 +69,20 @@ public interface ISolidPart : IPart
 
     /// <summary>The part's surface in each region of a file that the model saved, as many small patches.</summary>
     IReadOnlyList<RegionSurface> FindRegionSurfaces(string vdbPath);
+
+    /// <summary>
+    /// Marks stay a voxel away from the edges of a face, so their area is less than that of the face. This gives each patch of a
+    /// region the area it stands for, with what lies beside it up to the edge. A mark that ends in the middle of a face gets nothing.
+    /// </summary>
+    /// <param name="surface">From <see cref="FindSurface"/>. It is large, so this doesn't make another one.</param>
+    IReadOnlyList<Vector3> FindWholeAreas(RegionSurface region, IReadOnlyList<(Vector3 MiddleMm, Vector3 AreaMm2)> surface, CancellationToken cancel = default);
 }
 
 /// <param name="OriginMm">The lowest corner of the first cube.</param>
 /// <param name="Fill">For each cube along x, then y, then z: from 0 for empty to 255 for solid all through.</param>
 public sealed record SolidCubes(int CountX, int CountY, int CountZ, Vector3 OriginMm, byte[] Fill);
 
-/// <param name="RimMm">The length of the region's edges on the surface. 0 if it goes all the way around.</param>
-public sealed record RegionSurface(string Name, IReadOnlyList<(Vector3 MiddleMm, Vector3 AreaMm2)> Patches, double RimMm);
+public sealed record RegionSurface(string Name, IReadOnlyList<(Vector3 MiddleMm, Vector3 AreaMm2)> Patches);
 
 /// <summary>
 /// A named place that the model marked: the part's surface inside a shape. It is measured here, and only the name and the shape

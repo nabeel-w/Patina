@@ -50,13 +50,19 @@ public sealed class SimulationTests : IDisposable
         // All around the hole it cancels out, although the stairs of the voxels don't look the same on every side.
         var around = Problem(part, "burst");
         var pushed = around.Forces.Sum(it => Math.Sqrt((it.XN * it.XN) + (it.YN * it.YN)));
-        // The mark covers only 3 mm of its 5 mm depth at 1 mm voxels, so most of the difference is the strip that is added.
-        Assert.InRange(pushed, 2 * Math.PI * 6 * 5 * 0.95, 2 * Math.PI * 6 * 5 * 1.2);
+        // It is only 5 voxels deep at 1 mm, of which 2 are marked.
+        Assert.InRange(pushed, 2 * Math.PI * 6 * 5 * 0.99, 2 * Math.PI * 6 * 5 * 1.06);
         Assert.InRange(Math.Abs(around.Forces.Sum(it => it.XN)), 0, pushed * 0.01);
         Assert.InRange(Math.Abs(around.Forces.Sum(it => it.YN)), 0, pushed * 0.01);
-        // Outwards from the middle of the hole at (10, 15), into the plate.
-        Assert.All(around.Forces.Where(it => Math.Abs(it.XN) > pushed * 1e-4),
-            it => Assert.Equal(Math.Sign((it.Node.X * voxel) - 10), Math.Sign(it.XN)));
+        // Outwards from the middle of the hole at (10, 15), into the plate. In line with the middle, neither way.
+        Assert.All(around.Forces.Where(it => Math.Abs(it.XN) > pushed * 1e-4), it =>
+        {
+            var side = Math.Sign((it.Node.X * voxel) - 10);
+            if (side != 0)
+                Assert.Equal(side, Math.Sign(it.XN));
+            else
+                Assert.InRange(Math.Abs(it.XN), 0, Math.Abs(it.YN) * 0.01);
+        });
     }
 
     // PicoGK's triangles are uneven along an edge, which can look like a corner.
