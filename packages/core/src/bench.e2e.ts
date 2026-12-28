@@ -2,13 +2,16 @@
 // so the run itself is only on macOS. It needs "bun run build" first. See "test" in scripts/dev.ts.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Model, Reply } from "@patina/agent";
 import { loadProblems, RunStore } from "@patina/bench";
+import { FINE_VOXEL_MM } from "@patina/requirements";
 import { type BenchDeps, runBenchCommand } from "./bench.ts";
 import { judgeWith } from "./bench-judge.ts";
+import { runBuild } from "./build.ts";
+import { ProjectVersions } from "./versions.ts";
 
 const root = join(import.meta.dir, "../../..");
 let folder: string;
@@ -80,4 +83,28 @@ test.if(process.platform === "darwin")(
     expect(shown).toMatch(/\| Solved +\| 0 of 1 /);
   },
   900_000,
+);
+
+const problems = join(root, "bench", "problems");
+const solvable = (await loadProblems(problems)).filter((it) => it.solvable);
+test.if(process.platform === "darwin").each(solvable.map((it) => [it.id]))(
+  "the known design for %s passes every check that Patina has",
+  async (id) => {
+    const project = join(folder, id);
+    await mkdir(join(project, "model"), { recursive: true });
+    await cp(join(problems, id, "design.cs"), join(project, "model", "Design.cs"));
+    await cp(join(problems, id, "requirements.yaml"), join(project, "requirements.yaml"));
+    const signal = AbortSignal.timeout(280_000);
+    const { checks } = await new ProjectVersions(project).check(
+      { voxelSizeMm: FINE_VOXEL_MM, signal, refine: () => {} },
+      (params) => runBuild(params, signal, () => {}),
+    );
+    const notPassed = checks.filter((it) => it.outcome !== "pass");
+    // Strength and movement are checked by hand, in notes.md, until Patina can.
+    const byHand = ["safety_factor", "deflection"];
+    const unexpected = notPassed.filter((it) => it.outcome !== "not_checked" || !byHand.includes(it.requirement.check));
+    expect(unexpected.map((it) => `${it.requirement.check}: ${it.outcome}. ${it.explanation}`)).toEqual([]);
+    expect(checks.length).toBeGreaterThan(notPassed.length);
+  },
+  300_000,
 );

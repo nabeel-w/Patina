@@ -32,3 +32,14 @@ A horizontal arm with a flat underside would break the 45° overhang limit, sinc
 - The diamond is 17 mm across its corners, so it fits the 30 mm width.
 
 A simple bracket meets every limit with room to spare. This uses beam theory and ignores the corner, where a fillet will be needed.
+
+## Known workable design
+
+[design.cs](design.cs). A back plate with a wedge under the shelf, and four screws at two heights.
+
+**Measured by Patina:** 26.2 g. Every check that Patina has passes, with 0.125 mm voxels. It passed again with voxels half that size.
+
+**By hand,** because Patina can't check strength or movement yet:
+
+- Wedge: the bending stress is highest about 8 mm from its end, where it is 10 mm deep. With the whole load at the end, 6 × 49.03 × 4 / (10 × 9.96²) = 1.2 MPa.
+- Back plate: the load tips the bracket with 49.03 × 46 = 2,255 N·mm. Screws 34 mm apart in height hold that with 66 N, or 33 N each. A strip of plate 10 mm wide carries it over the 5 mm from the screw to the wedge: 33.2 × 5 / (10 × 5² / 6) = 4.0 MPa, so the safety factor is 37.6 / 4.0 = **9.4**.

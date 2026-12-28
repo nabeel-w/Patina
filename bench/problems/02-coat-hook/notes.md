@@ -29,3 +29,14 @@ A horizontal arm with a flat underside would break the 45° overhang limit, sinc
 - The diamond is 17 mm across its corners, so it fits the 20 mm width.
 
 A plain hook passes, with a little margin on strength. The tip needs a lip so the bag doesn't slide off, which doesn't change the result.
+
+## Known workable design
+
+[design.cs](design.cs). A back plate with a sloping arm, a slot 18 mm long for the strap, and a lip. One screw above the arm and one below.
+
+**Measured by Patina:** 11.9 g. Every check that Patina has passes, with 0.125 mm voxels. It passed again with voxels half that size.
+
+**By hand,** because Patina can't check strength or movement yet:
+
+- Arm: with the load at the lip, the highest bending stress is about 2.2 MPa, where the arm is 8.2 mm deep.
+- Back plate: 78.45 × 23 / 47 = 38.4 N on each screw. The upper one is 17 mm above the arm, and the plate is 20 mm wide: 38.4 × 17 / (20 × 5² / 6) = 7.8 MPa, so the safety factor is 30 / 7.8 = **3.8**.

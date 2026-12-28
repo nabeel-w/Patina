@@ -31,3 +31,14 @@ A ceiling plate 30 × 30 × 5 mm, a rod 8 mm across, and a loop around the pipe 
 - Volume: 30 × 30 × 5 + 50.3 × 78.5 + π (16.5² − 12.5²) × 12 = 12,819 mm³, so the mass is 102 g, under 150 g
 
 Strength is easy. The hard parts are the loop's inside top, which needs a pointed, teardrop shape to meet the 45° overhang limit, and keeping the mass down in a dense metal.
+
+## Known workable design
+
+[design.cs](design.cs). A teardrop loop, a rod and a round plate with an M8 thread for a stud in the ceiling. The pipe has to be slid through the loop from its end.
+
+**Measured by Patina:** 108 g. Every check that Patina has passes, with 0.125 mm voxels. The benchmark's second build, with 0.0625 mm voxels, needs more than the 4 GB limit, so a pass here is "not confirmed". With a 10 GB limit it passed there too.
+
+**By hand,** because Patina can't check strength or movement yet:
+
+- Loop: M = 0.318 × 245.17 × 14.9 = 1,160 N·mm. With Z = 10 × 4.25² / 6 = 30.1 mm³ that is 38.5 MPa, plus 2.9 MPa of tension: 41.4 MPa, so the safety factor is 480 / 41.4 = **11.6**. The formula is for a round, thin ring, and this one is thick and pointed, so it is only an estimate.
+- Rod: 245.17 / 63.6 = 3.9 MPa.
