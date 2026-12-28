@@ -62,6 +62,18 @@ describe.each(problems)("%s", (name) => {
     }
   });
 
+  test("a problem that can be solved has a known design, which marks every region it names", async () => {
+    const notes = await readFile(join(folder, name, "notes.md"), "utf8");
+    const design = await readFile(join(folder, name, "design.cs"), "utf8").catch(() => undefined);
+    expect(design !== undefined).toBe(notes.includes("**Expected:** Solvable"));
+    expect(notes.includes("## Known workable design")).toBe(design !== undefined);
+    const result = parseRequirements(await readFile(join(folder, name, "requirements.yaml"), "utf8"), { materials });
+    if (!design || !result.ok) return;
+    const { loads, supports, requirements } = result.value;
+    for (const { region } of [...loads, ...supports, ...requirements])
+      if (region) expect(design, `${region} isn't marked`).toContain(`"${region}"`);
+  });
+
   test("every load, support and requirement says where it comes from", async () => {
     const text = await readFile(join(folder, name, "requirements.yaml"), "utf8");
     const result = parseRequirements(text, { materials });
