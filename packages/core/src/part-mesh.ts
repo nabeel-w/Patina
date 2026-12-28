@@ -4,6 +4,7 @@
 import { lstat, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
+import { KeptTemperature } from "./kept-fields.ts";
 import { KeptStress, LAST_BUILD, readLastBuild } from "./mcp.ts";
 import { boundsOf, type Mesh, readStl, StlError } from "./stl.ts";
 import { ProjectVersions } from "./versions.ts";
@@ -192,22 +193,72 @@ export async function readStress(
   }
   const found: ShownStress[] = [];
   for (const it of listed ?? []) {
-    if (it.triangles !== partTriangles) continue;
-    const name = version === undefined ? `last-build-${it.file}` : it.file;
-    const bytes = await readPlain(join(where, name), partTriangles * 5 + 1).catch(() => undefined);
-    if (bytes?.length !== partTriangles * 5) continue;
-    const { values, unsure } = shownStress(bytes, partTriangles, shown);
-    const count = shown.mesh.triangles;
-    const joined = new Uint8Array(count * 5);
-    joined.set(floatBytes(values), 0);
-    joined.set(unsure, count * 4);
-    found.push({ load: it.load, highestMpa: it.highestMpa, chunks: piecesOf(joined) });
+    const chunks = await shownField(where, version, it.file, it.triangles, partTriangles, shown);
+    if (chunks) found.push({ load: it.load, highestMpa: it.highestMpa, chunks });
   }
   return found;
 }
 
+/** The temperature on each shown triangle, laid out like the stress, in °C. */
+export type ShownTemperature = { lowestCelsius: number; highestCelsius: number; chunks: string[] };
+
 /**
- * The stress on each shown triangle. A simplified one stands for many of the part's own, so it takes the highest stress
+ * The temperature that a build or a version kept beside its part, for the triangles shown, or undefined if there is none
+ * that fits the part. Only a picture, never a result.
+ */
+export async function readTemperature(
+  project: string,
+  version: number | undefined,
+  shown: Simplified,
+  partTriangles: number,
+): Promise<ShownTemperature | undefined> {
+  const where = version === undefined ? join(project, ".patina") : new ProjectVersions(project).pathOf(version);
+  if (
+    !(await refuseLinkedFolders(project, version).then(
+      () => true,
+      () => false,
+    ))
+  )
+    return undefined;
+  let kept: KeptTemperature | undefined;
+  if (version === undefined) kept = (await readLastBuild(project))?.temperature;
+  else {
+    const record = await readPlain(join(where, "temperature.json"), 64 * 1024).catch(() => undefined);
+    try {
+      const parsed = KeptTemperature.safeParse(record ? JSON.parse(record.toString("utf8")) : undefined);
+      kept = parsed.success ? parsed.data : undefined;
+    } catch {
+      kept = undefined;
+    }
+  }
+  if (!kept) return undefined;
+  const chunks = await shownField(where, version, kept.file, kept.triangles, partTriangles, shown);
+  return chunks && { lowestCelsius: kept.lowestCelsius, highestCelsius: kept.highestCelsius, chunks };
+}
+
+/** One kept field on the shown triangles, ready to send, or undefined if its file doesn't fit the part. */
+async function shownField(
+  where: string,
+  version: number | undefined,
+  file: string,
+  triangles: number,
+  partTriangles: number,
+  shown: Simplified,
+): Promise<string[] | undefined> {
+  if (triangles !== partTriangles) return undefined;
+  const name = version === undefined ? `last-build-${file}` : file;
+  const bytes = await readPlain(join(where, name), partTriangles * 5 + 1).catch(() => undefined);
+  if (bytes?.length !== partTriangles * 5) return undefined;
+  const { values, unsure } = shownStress(bytes, partTriangles, shown);
+  const count = shown.mesh.triangles;
+  const joined = new Uint8Array(count * 5);
+  joined.set(floatBytes(values), 0);
+  joined.set(unsure, count * 4);
+  return piecesOf(joined);
+}
+
+/**
+ * The stress, or the temperature, on each shown triangle. A simplified one stands for many of the part's own, so it takes the highest stress
  * of any of them that touch its corners' cells, and is unsure if any of them is, or couldn't be read. That way a peak, or
  * a doubtful place, never disappears into a low colour because its own triangle was merged away.
  */

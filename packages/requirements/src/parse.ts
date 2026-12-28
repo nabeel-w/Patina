@@ -641,13 +641,7 @@ function readHeat(reader: Reader, node: Node | null | undefined, root: Node, reg
     if (kind !== "heat_flow") setsTemperature = true;
     if (kind !== "convection") {
       for (const key of ["fluid", "fluid_unit"].filter((it) => fields.has(it))) {
-        reader.error(
-          fields.get(key),
-          item,
-          `${path}.${key}`,
-          `"${key}" is only for convection.`,
-          `Remove "${key}".`,
-        );
+        reader.error(fields.get(key), item, `${path}.${key}`, `"${key}" is only for convection.`, `Remove "${key}".`);
         return;
       }
     }

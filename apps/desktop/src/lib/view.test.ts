@@ -117,3 +117,18 @@ test("each kind of value has its words, and stress is coloured from nothing up",
   expect(FIELD_WORDS.stress.option("shelf")).toBe("stress under shelf");
   expect(rangeOf({ kind: "stress", lowest: 12, highest: 80 })).toEqual([0, 80]);
 });
+
+test("temperature is coloured from its lowest, and read in °C", () => {
+  expect(FIELD_WORDS.temperature).toMatchObject({ noun: "temperature", unit: "°C", fromZero: false });
+  expect(FIELD_WORDS.temperature.option("")).toBe("temperature");
+  expect(rangeOf({ kind: "temperature", lowest: 20, highest: 68.4 })).toEqual([20, 68.4]);
+  const field = {
+    kind: "temperature" as const,
+    values: Float32Array.from([68.44, 50, Number.NaN]),
+    unsure: Uint8Array.from([1, 0, 0]),
+  };
+  expect(readingAt(field, 0)).toBe("? About 68.4 °C here, but it can't be trusted.");
+  expect(readingAt(field, 1)).toBe("50.0 °C here.");
+  expect(readingAt(field, 2)).toBe("? The temperature here couldn't be read.");
+  expect(() => decodeField([], 1, "temperature")).toThrow("The temperature arrived with the wrong size");
+});

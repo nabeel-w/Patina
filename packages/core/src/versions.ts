@@ -9,6 +9,7 @@ import {
   Bounds,
   type BuildParams,
   type BuildResult,
+  HeatSimulation,
   type InitializeResult,
   Parameter,
   Region,
@@ -18,6 +19,7 @@ import {
 } from "@patina/protocol";
 import { RequirementsStore } from "@patina/requirements";
 import { z } from "zod";
+import { keptTemperature } from "./kept-fields.ts";
 import { readLimits } from "./project.ts";
 import { buildUntilSure, type Refine, Untrusted } from "./refine.ts";
 import { compareRegions, type RegionChange } from "./regions.ts";
@@ -71,6 +73,8 @@ const Results = z.object({
   checks: z.array(RequirementResult),
   /** How each load was solved and what it did, or why it has no answer. Missing if nothing was simulated. */
   simulations: z.array(KeptSimulation).optional(),
+  /** How the heat was solved and what it did, or why it has no answer. Missing if it wasn't simulated. */
+  heat: HeatSimulation.optional(),
   /**
    * Whether the version passed as a whole, worked out by verdictOf when it was saved. Missing in versions saved before
    * Patina decided this, which count as not passed.
@@ -381,6 +385,7 @@ export class ProjectVersions {
             ...it,
             file: vdbPath === undefined ? undefined : simulationFile(index),
           })),
+          ...(result.heat ? { heat: result.heat } : {}),
           verdict: verdictOf(result.checks, result.voxelSizeMm, isApproved),
           resultsHash: sha256(""), // Replaced below.
         });
@@ -402,6 +407,11 @@ export class ProjectVersions {
         for (const [index, it] of (result.stressFields ?? []).entries())
           await copyFile(it.path, join(saving, `stress-${index + 1}.bin`));
         if (stress.length) await writeFile(join(saving, "stress.json"), json(stress));
+        const temperature = keptTemperature(result);
+        if (temperature && result.temperatureField) {
+          await copyFile(result.temperatureField.path, join(saving, temperature.file));
+          await writeFile(join(saving, "temperature.json"), json(temperature));
+        }
         await this.#copySimulations(result, saving);
         await writeFile(join(saving, "results.json"), json({ ...results, resultsHash: hashResults(results) }));
         // Read again, because the file may have been edited during the build.
@@ -772,6 +782,7 @@ export class ProjectVersions {
       "versions/*/part.vdb",
       "versions/*/part.stl",
       "versions/*/stress-*.bin",
+      "versions/*/temperature.bin",
     ]);
     await this.#addLines(".gitattributes", [
       "# Patina: keep files exactly as they were saved, including line endings",

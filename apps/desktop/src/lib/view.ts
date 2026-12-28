@@ -81,10 +81,10 @@ export function decodeChunks(chunks: string[], triangles: number): Float32Array 
 }
 
 /**
- * What a simulation can colour the part by (#57). Only stress exists so far: temperature waits for a check that runs
- * the heat solver, and nothing here makes one up.
+ * What a simulation can colour the part by (#57): each load's stress, and the temperature from the heat in
+ * requirements.yaml. The values always come from the worker's solvers. Nothing here makes one up.
  */
-export type FieldKind = "stress";
+export type FieldKind = "stress" | "temperature";
 
 /** How each kind of value is named and shown. A new kind needs its words here, and its values from a solver. */
 export const FIELD_WORDS: Record<
@@ -110,12 +110,23 @@ export const FIELD_WORDS: Record<
       "Von Mises stress on the surface, from the simulation, dark to light. Grey marks where it could be the highest " +
       "but can't be trusted, or couldn't be read. It shows where the part works hardest, not whether it passes.",
   },
+  temperature: {
+    noun: "temperature",
+    unit: "°C",
+    digits: 1,
+    option: () => "temperature",
+    fromZero: false,
+    explain:
+      "Temperature on the surface once it no longer changes, from the heat in requirements.yaml, dark to light. Grey " +
+      "marks where it could be the highest but can't be trusted, or couldn't be read. It shows where the part runs " +
+      "hottest, not whether it passes.",
+  },
 };
 
-/** One simulated value on each shown triangle, as the core sends it: a load's stress, for now. */
+/** One simulated value on each shown triangle, as the core sends it: a load's stress, or the temperature. */
 export type Field = {
   kind: FieldKind;
-  /** What it was simulated for, such as the load's name. */
+  /** What it was simulated for, such as the load's name. Empty for the temperature, which has one case. */
   name: string;
   lowest: number;
   highest: number;

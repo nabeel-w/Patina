@@ -617,7 +617,10 @@ describe("heat", () => {
     ["  - { region: base, convection: 0, unit: W/(m^2*K), fluid: 20, fluid_unit: degC }", "can't be 0"],
     ["  - { region: base, convection: 25, unit: W/(m^2*K), fluid: 20 }", "fluid's unit is missing"],
     ["  - { region: base, convection: 25, unit: W/(m^2*K), fluid: 20, fluid_unit: W }", "unit of heat flow"],
-    ["  - { region: base, temperature: 25, unit: degC, colour: red }", '"colour" isn\'t something a heat entry can have'],
+    [
+      "  - { region: base, temperature: 25, unit: degC, colour: red }",
+      '"colour" isn\'t something a heat entry can have',
+    ],
   ])("%s is refused", (entry, problem) => {
     expect(only(withHeat(entry)).problem).toContain(problem);
   });

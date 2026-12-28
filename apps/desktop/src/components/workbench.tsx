@@ -53,6 +53,14 @@ async function fetchPart(
       highest: it.highestMpa,
       ...decodeField(await pieces(it.id, it.chunks), mesh.triangles, "stress"),
     });
+  if (mesh.temperature)
+    fields.push({
+      kind: "temperature",
+      name: "",
+      lowest: mesh.temperature.lowestCelsius,
+      highest: mesh.temperature.highestCelsius,
+      ...decodeField(await pieces(mesh.temperature.id, mesh.temperature.chunks), mesh.triangles, "temperature"),
+    });
   return {
     positions,
     box: { min: mesh.min, max: mesh.max },

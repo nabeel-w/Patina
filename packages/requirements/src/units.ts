@@ -12,16 +12,7 @@
 import { didYouMean } from "./suggest.ts";
 
 export type Dimension =
-  | "length"
-  | "mass"
-  | "force"
-  | "stress"
-  | "angle"
-  | "stiffness"
-  | "temperature"
-  | "power"
-  | "heatTransfer"
-  | "ratio";
+  "length" | "mass" | "force" | "stress" | "angle" | "stiffness" | "temperature" | "power" | "heatTransfer" | "ratio";
 
 /** The unit every value of a dimension is converted to. Ratios have no unit. */
 export const workingUnits: Record<Dimension, string> = {
@@ -109,8 +100,7 @@ export function lookupUnit(unit: string, dimension: Dimension): UnitLookup {
   const factorIn = (it: Exclude<Dimension, "ratio">) =>
     Object.hasOwn(factors[it], unit) ? factors[it][unit] : undefined;
   const factor = factorIn(dimension);
-  if (factor !== undefined)
-    return { ok: true, factor, offset: dimension === "temperature" ? (offsets[unit] ?? 0) : 0 };
+  if (factor !== undefined) return { ok: true, factor, offset: dimension === "temperature" ? (offsets[unit] ?? 0) : 0 };
 
   const allowed = unitsFor(dimension);
   const otherDimension = (Object.keys(factors) as Exclude<Dimension, "ratio">[]).find(
