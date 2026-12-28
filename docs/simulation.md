@@ -388,7 +388,7 @@ Checks before every run:
 
 If one fails, the run stops with an error that says what to change.
 
-**Not covered yet:** a wall or a gap thinner than a voxel or so may already be missing from the voxels that the model saves, so nothing can find it. [#46](https://github.com/nabeel-w/Patina/issues/46) has to deal with that before a simulated check can pass.
+**A wall or a gap thinner than a voxel or so may be missing** from the voxels that the model saves, so nothing can find it. It is then missing from the exported part too, because both come from the same voxels. So a result is right about the part that gets printed, as for every other check, but that part may not be the one the model describes. Look at it, or build with smaller voxels.
 
 ## Handling results
 

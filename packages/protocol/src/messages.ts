@@ -188,6 +188,13 @@ export const ResultPlace = define(
 );
 export type ResultPlace = z.infer<typeof ResultPlace>;
 
+export const OpenBecause = define(
+  "OpenBecause",
+  "What about the design leaves a simulated result open: it is too close to its limit, or the part may bend for good or moves too far.",
+  z.enum(["close", "bends"]),
+);
+export type OpenBecause = z.infer<typeof OpenBecause>;
+
 export const RequirementResult = define(
   "RequirementResult",
   "What the worker found for one requirement. It applies only to the part from this build.",
@@ -203,6 +210,9 @@ export const RequirementResult = define(
       .number()
       .optional()
       .describe("The size to try next, if it is inconclusive only because the voxels are too large."),
+    because: OpenBecause.optional().describe(
+      "Only for an inconclusive simulated result that the design has to settle. Missing if Patina couldn't tell.",
+    ),
     places: z
       .array(ResultPlace)
       .optional()

@@ -267,6 +267,17 @@ public sealed record ResultPlace
     public required double RadiusMm { get; init; }
 }
 
+/// <summary>What about the design leaves a simulated result open: it is too close to its limit, or the part may bend for good or moves too far.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<OpenBecause>))]
+public enum OpenBecause
+{
+    [JsonStringEnumMemberName("close")]
+    Close,
+
+    [JsonStringEnumMemberName("bends")]
+    Bends,
+}
+
 /// <summary>What the worker found for one requirement. It applies only to the part from this build.</summary>
 public sealed record RequirementResult
 {
@@ -294,6 +305,10 @@ public sealed record RequirementResult
     [JsonPropertyName("finerVoxelSizeMm")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? FinerVoxelSizeMm { get; init; }
+
+    [JsonPropertyName("because")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public OpenBecause? Because { get; init; }
 
     [JsonPropertyName("places")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

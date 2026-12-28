@@ -174,6 +174,12 @@ internal static class RequirementChecks
             Method = found.Method,
             FinerVoxelSizeMm = found.FinerVoxelSizeMm is { } finer ? Rounded((float)finer) : null,
             VoxelSizeMm = Rounded(part.VoxelSizeMm),
+            Because = found.Because switch
+            {
+                Checks.OpenBecause.Close => Protocol.OpenBecause.Close,
+                Checks.OpenBecause.Bends => Protocol.OpenBecause.Bends,
+                _ => null,
+            },
             Places = found.Places.Count == 0 ? null : [.. found.Places.Select(place => new ResultPlace
             {
                 AtMm = new Point { X = place.PositionMm.X, Y = place.PositionMm.Y, Z = place.PositionMm.Z },
@@ -237,7 +243,8 @@ internal static class RequirementChecks
             var highest = simulation.HighestStress(solved);
             var whole = new WholePart(
                 highest?.VonMisesMPa ?? 0, highest?.AtMm ?? default, highest?.UnreadShare ?? 1, solved.Fine.Movement().Mm,
-                Math.Max(sides.X, Math.Max(sides.Y, sides.Z)), material.YieldStrengthMPa);
+                Math.Max(sides.X, Math.Max(sides.Y, sides.Z)), material.YieldStrengthMPa,
+                mm => Places(part.FindThinWalls(mm, simulation.Deadline)));
             if (it.Check is "safety_factor" or "max_stress")
             {
                 var peak = Peak(solved, it.Region is null ? simulation.Surface : simulation.Region(it.Region).Patches, simulation, requirements);

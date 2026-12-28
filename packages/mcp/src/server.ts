@@ -105,6 +105,8 @@ export type CheckResult = {
   outcome: "pass" | "fail" | "inconclusive" | "not_checked";
   values: number[];
   voxelSizeMm: number;
+  /** What about the design leaves a simulated result open. Missing if Patina couldn't tell. */
+  because?: "close" | "bends" | undefined;
 };
 
 /** Why Patina didn't build with a smaller voxel size that a check asked for. */

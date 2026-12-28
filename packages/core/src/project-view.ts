@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { VersionComparison } from "@patina/app-protocol";
 import { materialIds } from "@patina/mcp";
 import type { Outcome, RequirementResult, ResultPlace } from "@patina/protocol";
-import { FINE_VOXEL_MM, RequirementsStore } from "@patina/requirements";
+import { FINE_VOXEL_MM, isSimulated, RequirementsStore } from "@patina/requirements";
 import type { Mark, ProjectView, Row, VersionDetail } from "@patina/tui";
 import { printable } from "./build.ts";
 import { diffLines } from "./line-diff.ts";
@@ -47,7 +47,8 @@ function resultRow(result: RequirementResult, source?: string): Row {
     mark: MARKS[outcome],
     label: LABELS[outcome],
     text: oneLine([requirement.check, parts].filter(Boolean).join(": ")),
-    ...(outcome !== "pass" && explanation ? { detail: oneLine(explanation) } : {}),
+    // A simulated pass says what it doesn't cover, such as buckling.
+    ...((outcome !== "pass" || isSimulated(requirement.check)) && explanation ? { detail: oneLine(explanation) } : {}),
     ...(method
       ? { facts: { method: oneLine(method), voxelSizeMm, ...(source ? { source: oneLine(source) } : {}) } }
       : {}),

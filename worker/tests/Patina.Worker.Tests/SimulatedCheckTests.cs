@@ -100,10 +100,16 @@ public sealed class SimulatedCheckTests
     {
         Requirements Pushed(double newtons, params Requirement[] list) =>
             Asked(list) with { Loads = [new Load { Name = "push", Region = "tip", ForceN = [0, 0, -newtons] }] };
-        // Titanium yields at 1120 MPa. The held end reaches 6 × 60 × 4000 / 1000 = 1440 MPa, while the tip moves by 3 mm.
-        var bent = await Check(Pushed(4000, Need("deflection", max: 5), Need("deflection", max: 1)));
+        // Titanium yields at 1120 MPa. The held end reaches 6 × 60 × 2800 / 1000 = 1008 MPa, which is over 80% of that, while the
+        // tip moves by 2.2 mm.
+        var bent = await Check(Pushed(2800, Need("deflection", max: 5), Need("deflection", max: 1)));
         Assert.Equal([Outcome.Inconclusive, Outcome.Fail], bent.Select(it => it.Outcome));
         Assert.Contains("the material may bend for good from 1120 MPa", bent[0].Explanation);
+        Assert.Equal([OpenBecause.Bends, null], bent.Select(it => it.Because));
+        // At 3.3 mm it moves by over a quarter of its thickness of 10 mm, as a plate that gets stiffer would.
+        var thin = Assert.Single(await Check(Pushed(4200, Need("deflection", max: 1))));
+        Assert.Equal(Outcome.Inconclusive, thin.Outcome);
+        Assert.Contains("more than 25% of its wall of about", thin.Explanation);
         // The tip moves by 8 mm, of a bar of 60 mm.
         var far = Assert.Single(await Check(Pushed(10_000, Need("deflection", max: 1))));
         Assert.Equal(Outcome.Inconclusive, far.Outcome);

@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FoundAgent } from "@patina/acp";
 import { type Model, memorySecrets, openTools, type Reply } from "@patina/agent";
-import { loadProblems, type Problem, RunStore, type Task } from "@patina/bench";
+import { isUnchecked, loadProblems, type Problem, RunStore, type Task } from "@patina/bench";
 import type { Core } from "@patina/mcp";
 import type { BuildParams, RequirementResult } from "@patina/protocol";
 import { hashText, RequirementsStore } from "@patina/requirements";
@@ -196,6 +196,11 @@ describe("Patina's judgement", () => {
       passedChecked: true,
       confirmation: { outcome: "confirmed" },
     });
+    // Unless it says that the design has to settle it, such as a number too close to its limit.
+    expect(isUnchecked({ outcome: "inconclusive", requirement: { check: "safety_factor" } })).toBe(true);
+    expect(isUnchecked({ outcome: "inconclusive", because: "close", requirement: { check: "safety_factor" } })).toBe(
+      false,
+    );
     const unsure = standInBuild((check) => (check === "mass" ? "inconclusive" : outcomeOf(check)));
     expect(await judgeWith(unsure)(shelf, await project(), join(folder, "b"), signal())).toMatchObject({
       passedChecked: false,

@@ -11,7 +11,7 @@ public sealed class SimulationChecksTests
     private static readonly PeakStress Peak = new(Same(50, new Vector3(5, 20, 5.5f)), 0);
 
     /// <summary>A part that hardly moves and is far from bending for good. Easy metal does so from 200 MPa.</summary>
-    private static readonly WholePart Whole = new(50, new Vector3(5, 20, 5.5f), 0, 0.1, 100, 200);
+    private static readonly WholePart Whole = new(50, new Vector3(5, 20, 5.5f), 0, 0.1, 100, 200, _ => []);
 
     private static TwoSizes Same(double value, Vector3 at = default) => new(value, value, at, 0);
 
@@ -120,12 +120,13 @@ public sealed class SimulationChecksTests
             Outcome.Fail => "It misses that by more than the 10%",
             _ => "too close to call",
         }, it.Explanation));
+        Assert.All(results, it => Assert.Equal(expected == Outcome.Inconclusive ? OpenBecause.Close : null, it.Because));
     }
 
     // The limits are met with a lot to spare, but the simulation assumes a part that springs back. Yield is 200 MPa.
     [Theory]
-    [InlineData(181.8, true)]
-    [InlineData(181.9, false)]
+    [InlineData(160, true)] // 80% of it.
+    [InlineData(160.1, false)]
     [InlineData(1e6, false)]
     [InlineData(double.NaN, false)]
     public void Nothing_passes_if_the_part_could_bend_for_good_anywhere(double highest, bool passes)
@@ -133,7 +134,10 @@ public sealed class SimulationChecksTests
         var results = AllFour(1, 0.01, Whole with { HighestMPa = highest });
         Assert.All(results, it => Assert.Equal(passes ? Outcome.Pass : Outcome.Inconclusive, it.Outcome));
         if (!passes)
+        {
             Assert.All(results, it => Assert.Contains("the material may bend for good from 200 MPa", it.Explanation));
+            Assert.All(results, it => Assert.Equal(OpenBecause.Bends, it.Because));
+        }
         // It would only move further, or be stressed more, than the number says. So a fail stays one.
         Assert.All(AllFour(1000, 5, Whole with { HighestMPa = highest }), it => Assert.Equal(Outcome.Fail, it.Outcome));
     }
@@ -144,13 +148,43 @@ public sealed class SimulationChecksTests
         var bare = AllFour(1, 0.01, Whole with { YieldMPa = null });
         Assert.All(bare, it => Assert.Equal(Outcome.Inconclusive, it.Outcome));
         Assert.All(bare, it => Assert.Contains("no yield strength with a source", it.Explanation));
+        Assert.All(bare, it => Assert.Null(it.Because)); // The design can't settle that.
         Assert.All(AllFour(1, 0.01, Whole with { UnreadShare = 0.01 }), it => Assert.Equal(Outcome.Pass, it.Outcome));
         foreach (var share in new[] { 0.02, double.NaN })
         {
             var unread = AllFour(1, 0.01, Whole with { UnreadShare = share });
             Assert.All(unread, it => Assert.Equal(Outcome.Inconclusive, it.Outcome));
             Assert.All(unread, it => Assert.Contains("of the whole surface", it.Explanation));
+            Assert.All(unread, it => Assert.Contains("Use 0.25 mm voxels", it.Explanation));
         }
+    }
+
+    // The part moves by 1 mm. A plate held all round then gets stiffer if it is thinner than 4 mm.
+    [Theory]
+    [InlineData(4, true, Outcome.Fail)]
+    [InlineData(3.9, true, Outcome.Inconclusive)]
+    [InlineData(3.9, false, Outcome.Fail)] // An edge, not a wall.
+    [InlineData(double.NaN, true, Outcome.Inconclusive)]
+    public void Nothing_fails_for_sure_if_a_wall_moves_by_much_of_its_thickness(double wallMm, bool isWall, Outcome expected)
+    {
+        var asked = new List<double>();
+        var whole = Whole with
+        {
+            MovedMm = 1,
+            WallsThinnerThan = mm =>
+            {
+                asked.Add(mm);
+                return wallMm >= mm ? [] : [Wall(wallMm, isWall)];
+            },
+        };
+        if (double.IsNaN(wallMm))
+            whole = whole with { WallsThinnerThan = _ => [Wall(wallMm)] };
+        Assert.All(AllFour(1000, 5, whole), it => Assert.Equal(expected, it.Outcome));
+        Assert.All(asked, it => Assert.Equal(4, it));
+        // It moves less than the simulation says, so a pass stays one, and nothing has to be measured for it.
+        asked.Clear();
+        Assert.All(AllFour(1, 0.01, whole), it => Assert.Equal(Outcome.Pass, it.Outcome));
+        Assert.Empty(asked);
     }
 
     // The longest side is 100 mm.
@@ -298,6 +332,8 @@ public sealed class SimulationChecksTests
         var corner = SimulationChecks.SafetyFactor(On(), Peak with { CornerMm = new Vector3(1, 2, 3) }, Whole, Easy, 2);
         Assert.Contains("at (1, 2, 3) mm it is beside an inside corner that is sharp, or has a radius under about 1.5 mm", corner.Explanation);
         Assert.Contains("Add a fillet", corner.Explanation);
+        Assert.Contains("use 0.25 mm voxels", corner.Explanation); // An agent only uses smaller ones if a size is named.
+        Assert.Null(corner.Because);
         var support = SimulationChecks.MaxStress(On(), Peak with { SupportMm = new Vector3(1, 2, 3) }, Whole, 100);
         Assert.Contains("at (1, 2, 3) mm it is at the edge of what a support holds", support.Explanation);
         Assert.All([corner, support], it => Assert.Contains("Don't rely on this number", it.Explanation));

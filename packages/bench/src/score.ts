@@ -83,10 +83,15 @@ export function countTries(run: Run, tries: Try[], problems: string[]): Counts {
 
 /**
  * Whether Patina couldn't decide this requirement. A simulated one that is inconclusive counts too: that is often about what the
- * simulation can't be trusted with, such as the edge of a held screw hole, and not a mistake in the design.
+ * simulation can't be trusted with, such as the edge of a held screw hole, and not a mistake in the design. One that says what is
+ * wrong with the design, such as a number too close to its limit, is decided well enough: it didn't pass.
  */
-export const isUnchecked = ({ outcome, requirement }: { outcome: string; requirement: { check: string } }): boolean =>
-  outcome === "not_checked" || (outcome === "inconclusive" && isSimulated(requirement.check));
+export const isUnchecked = (it: {
+  outcome: string;
+  because?: string | undefined;
+  requirement: { check: string };
+}): boolean =>
+  it.outcome === "not_checked" || (it.outcome === "inconclusive" && isSimulated(it.requirement.check) && !it.because);
 
 /** The requirements that Patina couldn't decide in at least one try, such as safety_factor. */
 export function uncheckedIn(tries: Try[]): string[] {

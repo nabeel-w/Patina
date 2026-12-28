@@ -55,6 +55,9 @@ export const FLAT_STRIP_DEFAULTS = { stripMm: 0.5, bridgeMm: 2 };
  */
 export const isSimulated = (check: string): boolean => checks[check]?.load === "required" || isNeverDecided(check);
 
+/** How many times worse a simulated number may be and still pass. A copy of Spare in SimulationChecks.cs, which a test compares. */
+export const SIMULATION_SPARE = 1.1;
+
 /** Whether Patina simulates this check, but can't pass or fail it yet, whatever the part is like. */
 export const isNeverDecided = (check: string): boolean => checks[check]?.heat === true;
 
