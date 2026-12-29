@@ -9,6 +9,7 @@ import type { BuildResult, Parameter, Stage } from "@patina/protocol";
 import { hashText, RequirementsStore } from "@patina/requirements";
 import { coarseVoxelMm, MOST_SLIDERS, readSliders, workFor } from "./app-work.ts";
 import type { runBuild } from "./build.ts";
+import { readProject } from "./project-view.ts";
 import { PatinaError } from "./worker.ts";
 
 let folder: string;
@@ -103,7 +104,12 @@ test("the rough build uses about 80 voxels along the part, and never ones finer 
 });
 
 test("there are no sliders until the part has been built", async () => {
-  expect(await readSliders(folder)).toEqual({ problem: expect.stringContaining("Build the part once") });
+  // Its voxel sizes come along, so that the window can offer finer ones for a first check that needs them.
+  expect(await readSliders(folder)).toEqual({
+    problem: expect.stringContaining("Check the part once"),
+    startVoxelMm: 0.5,
+    fineVoxelMm: 0.25,
+  });
 });
 
 test("a rough build while a slider moves says how it goes, and the sliders then show its values", async () => {
@@ -174,6 +180,40 @@ test("saving keeps a version with the slider's values, and says whether it passe
   expect(calls.every((it) => it.parameters.Thickness === 7)).toBe(true);
 });
 
+test("a fine save starts with voxels small enough to pass, and never with larger ones than the project's", async () => {
+  await approve();
+  const { work, done } = start(standIn());
+  await done(work.start("save", {}, undefined, true));
+  expect(calls[0]?.voxelSizeMm).toBe(0.25);
+  await writeFile(join(folder, "patina.yaml"), "voxel_mm: 0.2\n");
+  calls.length = 0;
+  await done(work.start("save", {}, undefined, true));
+  expect(calls[0]?.voxelSizeMm).toBe(0.2);
+});
+
+test("the results of a value that is only tried stay in view, until something really changes", async () => {
+  await approve();
+  const { work, done } = start(standIn());
+  await done(work.start("check", { Thickness: 8 }));
+  const trying = async () => {
+    const read = await readSliders(folder);
+    return "problem" in read ? read.problem : read.sliders.find((it) => it.name === "Thickness")?.trying;
+  };
+  expect(await trying()).toBe(8);
+  const view = await readProject(folder);
+  expect(view.standing).toBeDefined();
+  expect(view.notes.map((it) => it.text)).toContain("These results are for values that aren't saved: Thickness 8.");
+  expect(view.guide[3]?.state).toBe("now");
+  expect(view.part?.doubt).toBeUndefined();
+
+  // Someone else changes that very value, so the results are about neither design.
+  await writeFile(join(folder, "params.json"), '{ "Thickness": 12 }');
+  expect(await trying()).toBeUndefined();
+  const after = await readProject(folder);
+  expect(after.standing).toBeUndefined();
+  expect(after.notes.some((it) => it.text.includes("Out of date"))).toBe(true);
+});
+
 test("a slider's words from the model are made printable and short, and too many are cut to what can be shown", async () => {
   const many = Array.from({ length: MOST_SLIDERS + 5 }, (_, index) => ({
     name: `P${index}`,
@@ -183,6 +223,7 @@ test("a slider's words from the model are made printable and short, and too many
     value: 1,
   }));
   await mkdir(join(folder, ".patina"));
+  await writeFile(join(folder, ".patina", "last-build.stl"), "solid");
   await writeFile(
     join(folder, ".patina", "last-build.json"),
     JSON.stringify({ from: "build", voxelSizeMm: 1, sizeMm: [1, 1, 1], parameters: many, modelSha256: "x" }),

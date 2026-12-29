@@ -680,7 +680,12 @@ function limitDirection(
 }
 
 function formatQuantity(quantity: Quantity | VectorQuantity): string {
-  const value = Array.isArray(quantity.value) ? `[${quantity.value.join(", ")}]` : String(quantity.value);
+  // Three lengths are a size, written as people write one. Three forces are a direction too, so they keep their brackets.
+  const value = Array.isArray(quantity.value)
+    ? quantity.unit === "mm"
+      ? quantity.value.join(" × ")
+      : `[${quantity.value.join(", ")}]`
+    : String(quantity.value);
   return quantity.unit ? `${value} ${quantity.unit}` : value;
 }
 

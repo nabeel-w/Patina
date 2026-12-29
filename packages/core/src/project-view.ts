@@ -2,30 +2,41 @@
 // and whether a change waits for the user. It only reads, so it can show the work of any agent.
 import { lstat, readdir } from "node:fs/promises";
 import { join } from "node:path";
-import type { VersionComparison } from "@patina/app-protocol";
+import type { Result as AppResult, GuideStep, ProjectView, Row, VersionComparison } from "@patina/app-protocol";
 import { materialIds } from "@patina/mcp";
-import type { Outcome, RequirementResult, ResultPlace } from "@patina/protocol";
-import { FINE_VOXEL_MM, isSimulated, RequirementsStore } from "@patina/requirements";
-import type { Mark, ProjectView, Row, VersionDetail } from "@patina/tui";
+import type { Outcome, Requirement, RequirementResult, ResultPlace } from "@patina/protocol";
+import { FINE_VOXEL_MM, isSimulated, PLAIN_CHECKS, plainName, RequirementsStore } from "@patina/requirements";
+import type { Mark, VersionDetail } from "@patina/tui";
 import { printable } from "./build.ts";
+import { LAST_BUILD_INFO, sha256 } from "./last-build.ts";
 import { diffLines } from "./line-diff.ts";
 import {
   answersAll,
   describeLimit,
+  describeMeasured,
   describeResults,
-  describeValues,
   LABELS,
   notCoveredBy,
   openRegionsIn,
+  passesByStrips,
   requirementsFrom,
+  shortValue,
   sourcesOf,
   summarise,
 } from "./requirements.ts";
+import { describeShown, partToShow } from "./shown-part.ts";
 import { describeComparison } from "./version-commands.ts";
-import { compareVersions, LAST_CHECK, ProjectVersions, type SavedVersion, type UnreadableVersion } from "./versions.ts";
-
-/** What the last build wrote beside its part. A copy of LAST_BUILD_INFO in mcp.ts, which would be a cycle to import. */
-const LAST_BUILD_INFO = join(".patina", "last-build.json");
+import {
+  type Comparison,
+  compareVersions,
+  LAST_CHECK,
+  type LastCheck,
+  type Parameters,
+  ProjectVersions,
+  type SavedVersion,
+  type UnreadableVersion,
+  valuesDiffer,
+} from "./versions.ts";
 
 const MARKS: Record<Outcome, Mark> = { pass: "pass", fail: "fail", inconclusive: "doubt", not_checked: "none" };
 /** Older versions are in "patina versions". */
@@ -40,10 +51,23 @@ const placeOf = ({ atMm, radiusMm }: ResultPlace) => ({
   radiusMm,
 });
 
+/** A requirement in parts, for the window: its plain name, its limit, and what was found if there is a result. */
+function shortOf(requirement: Requirement, result?: RequirementResult): Row["short"] {
+  const words = Object.hasOwn(PLAIN_CHECKS, requirement.check) ? PLAIN_CHECKS[requirement.check] : undefined;
+  const value = result && shortValue(result);
+  const limit = describeLimit(requirement);
+  return {
+    name: plainName(requirement.check),
+    ...(value ? { value: oneLine(value) } : result && passesByStrips(result) ? { value: "Only allowed strips" } : {}),
+    ...(limit ? { limit: oneLine(limit.replaceAll(" deg", "°")) } : {}),
+    ...(words ? { asks: words.asks, misses: words.misses } : {}),
+  };
+}
+
 /** `source` is where the requirement's limit came from, as requirements.yaml says. */
 function resultRow(result: RequirementResult, source?: string): Row {
   const { requirement, outcome, explanation, method, voxelSizeMm } = result;
-  const parts = [describeValues(result), describeLimit(requirement)].filter(Boolean).join(", ");
+  const parts = describeMeasured(result);
   return {
     mark: MARKS[outcome],
     label: LABELS[outcome],
@@ -54,6 +78,7 @@ function resultRow(result: RequirementResult, source?: string): Row {
       ? { facts: { method: oneLine(method), voxelSizeMm, ...(source ? { source: oneLine(source) } : {}) } }
       : {}),
     ...(result.places?.length ? { places: result.places.slice(0, 5).map(placeOf) } : {}),
+    short: shortOf(requirement, result),
   };
 }
 
@@ -66,6 +91,8 @@ function versionRow(it: SavedVersion | UnreadableVersion): Row {
     label: passed ? "✓ Passed" : "– Not passed",
     text: [`v${it.number}`, when(it.results.createdAt), oneLine(it.results.note)].filter(Boolean).join("  "),
     version: it.number,
+    at: it.results.createdAt,
+    ...(it.results.note ? { note: oneLine(it.results.note) } : {}),
   };
 }
 
@@ -86,7 +113,10 @@ async function read(folder: string): Promise<{ view: ProjectView; trouble: boole
   let trouble = false;
   const notes: ProjectView["notes"] = [];
   const doubt = (text: string) => void notes.push({ mark: "doubt", text: oneLine(text) });
-  const view: ProjectView = { waiting: 0, notes, requirements: [], versions: [] };
+  const view: ProjectView = { waiting: 0, notes, requirements: [], versions: [], guide: [] };
+  /** What the guide is worked out from, as far as it could be read. */
+  const facts: Facts = { asked: false, approved: false, checked: undefined, finer: false, saved: false };
+  const done = () => ({ view: { ...view, guide: guideFor(view, facts) }, trouble });
   try {
     view.versions = await versionRows(folder);
     trouble = view.versions.some((it) => it.mark === "doubt");
@@ -99,7 +129,7 @@ async function read(folder: string): Promise<{ view: ProjectView; trouble: boole
     const link = await store.linkProblem();
     if (link) {
       doubt(`? ${link.problem} ${link.fix}`);
-      return { view, trouble };
+      return done();
     }
     const { proposals, unreadable } = await store.waiting();
     view.waiting = proposals.length + unreadable.length;
@@ -111,10 +141,13 @@ async function read(folder: string): Promise<{ view: ProjectView; trouble: boole
     }
     const text = await store.readApproved();
     const asked = requirementsFrom(text, join(folder, "requirements.yaml"));
+    facts.asked = Boolean(asked);
+    facts.approved = state === "approved";
     if (state === "approved" && asked) notes.push({ mark: "none", text: "You approved these requirements." });
     if (!asked) {
       notes.push({ mark: "none", text: "There are no requirements yet. An agent can propose them." });
-      return { view, trouble };
+      await showPart(folder, view, undefined);
+      return done();
     }
 
     const last = await new ProjectVersions(folder).lastCheck().catch((error) => {
@@ -122,13 +155,30 @@ async function read(folder: string): Promise<{ view: ProjectView; trouble: boole
       doubt(`? The latest check can't be read. ${messageOf(error)}`);
       return null;
     });
+    await showPart(folder, view, last ?? undefined, last?.trying);
     const usable = last && !last.changed.length && answersAll(asked, last.checks) ? last : undefined;
     const sources = sourcesOf(text);
     if (usable) {
+      view.standing = standingOf(usable);
+      facts.checked = usable.checks.every((it) => it.outcome === "pass");
+      facts.finer =
+        usable.voxelSizeMm > FINE_VOXEL_MM &&
+        usable.checks.every((it) => it.outcome === "pass" || it.outcome === "inconclusive");
+      const trying = Object.entries(usable.trying);
+      // The newest version may be what params.json says, but these results are about something else.
+      facts.saved = !trying.length && (await isSaved(folder, text));
+      if (trying.length)
+        notes.push({
+          mark: "none",
+          text: oneLine(
+            `These results are for values that aren't saved: ${trying.map(([name, value]) => `${name} ${value}`).join(", ")}.`,
+          ),
+        });
       const coarse = usable.voxelSizeMm > FINE_VOXEL_MM ? ` A version needs ${FINE_VOXEL_MM} mm or finer to pass.` : "";
       notes.push({
         mark: "none",
         text: `Latest check, not a saved version: ${usable.voxelSizeMm} mm voxels, ${when(usable.checkedAt)}.${coarse}`,
+        standing: true,
       });
     } else if (last?.changed.length)
       doubt(`? Out of date. Changed since the latest check: ${last.changed.join(", ")}.`);
@@ -140,6 +190,7 @@ async function read(folder: string): Promise<{ view: ProjectView; trouble: boole
           mark: "none",
           label: LABELS.not_checked,
           text: oneLine([it.check, describeLimit(it)].filter(Boolean).join(": ")),
+          short: shortOf(it),
         }));
     const open = openRegionsIn(text);
     if (open.length)
@@ -150,19 +201,120 @@ async function read(folder: string): Promise<{ view: ProjectView; trouble: boole
     if (!uncovered)
       doubt("? The file doesn't say what no check covers, such as screw holes. Look at the part yourself.");
     for (const need of uncovered ?? [])
-      view.requirements.push({ mark: "none", label: "– No check", text: oneLine(`${need} (look at it yourself)`) });
+      view.requirements.push({
+        mark: "none",
+        label: "– No check",
+        text: oneLine(`${need} (look at it yourself)`),
+        short: { name: oneLine(need), limit: "Look at it yourself" },
+      });
   } catch (error) {
     trouble = true;
     doubt(`? ${messageOf(error)}`);
   }
-  return { view, trouble };
+  return done();
+}
+
+type Facts = {
+  asked: boolean;
+  approved: boolean;
+  /** Whether everything passed in a check that still counts. Undefined without one. */
+  checked: boolean | undefined;
+  /** Whether that check used voxels too large for a version to pass, and found no failure. */
+  finer: boolean;
+  /** Whether the newest version is the design as it is now. */
+  saved: boolean;
+};
+
+/** "3 of 4 passed", marked by its worst result, so that one failure is never hidden behind the rest. */
+function standingOf({ checks, checkedAt, voxelSizeMm }: LastCheck): NonNullable<ProjectView["standing"]> {
+  const outcomes = checks.map((it) => it.outcome);
+  const worst = (["fail", "inconclusive", "not_checked"] as const).find((it) => outcomes.includes(it)) ?? "pass";
+  const passed = outcomes.filter((it) => it === "pass").length;
+  return { mark: MARKS[worst], text: `${passed} of ${checks.length} passed`, at: checkedAt, voxelSizeMm };
+}
+
+/** Whether the newest version was made from the model, the values and the requirements as they are now. */
+async function isSaved(folder: string, requirements: string): Promise<boolean> {
+  const versions = new ProjectVersions(folder);
+  const newest = await versions.latest();
+  if (!newest) return false;
+  const model = await versions.currentModel().catch(() => undefined);
+  const values = await versions.currentParameters().catch(() => undefined);
+  return Boolean(
+    model?.text.equals(newest.model) &&
+      values &&
+      !valuesDiffer(newest.results.parameters, values) &&
+      newest.requirements?.toString("utf8") === requirements,
+  );
+}
+
+/** Which part the window shows, with why it may not be the one that the results are about. Only for showing. */
+async function showPart(
+  folder: string,
+  view: ProjectView,
+  check: LastCheck | undefined,
+  trying: Parameters | undefined = undefined,
+) {
+  const part = await partToShow(folder).catch(() => undefined);
+  if (!part) return;
+  const versions = new ProjectVersions(folder);
+  const model = await versions.currentModel().catch(() => undefined);
+  const saved = await versions.currentParameters().catch(() => undefined);
+  const parameters = saved && { ...saved, ...trying };
+  view.part = describeShown(part, { modelSha256: model && sha256(model.text), parameters }, check);
+}
+
+/** Whether the newest version passed, in words that the guide can end with. */
+const howSaved = ({ versions: [newest] }: ProjectView) =>
+  newest?.mark === "pass" ? "This design is saved, and it passed." : "This design is saved, but it didn't pass.";
+
+/** What was done and what comes next. It only points the way: nothing here decides a result or allows a step. */
+function guideFor(view: ProjectView, { asked, approved, checked, finer, saved }: Facts): GuideStep[] {
+  const described = asked || view.waiting > 0;
+  const agreed = asked && approved && view.waiting === 0;
+  const done = [described, agreed, agreed && checked !== undefined, agreed && saved];
+  const now = done.indexOf(false);
+  const failing = checked === false;
+  const texts: [GuideStep["step"], string, string][] = [
+    ["describe", "Say what the part has to do, in the chat.", "The part has requirements."],
+    [
+      "approve",
+      asked && approved
+        ? "A change to your requirements was suggested. Read it, then approve or reject it."
+        : "Read the requirements and approve them.",
+      "You approved the requirements.",
+    ],
+    [
+      "check",
+      "Build the part and check it against the requirements.",
+      failing ? "Checked, and not everything passed." : "Everything passed in the latest check.",
+    ],
+    [
+      "save",
+      failing && !finer
+        ? "Change the part and check it again. You can also save it as it is."
+        : finer
+          ? `${failing ? "Nothing failed." : "Everything passed."} Save it with ${FINE_VOXEL_MM} mm voxels, which a version needs to pass.`
+          : "Save it as a version, to keep it.",
+      howSaved(view),
+    ],
+  ];
+  return texts.map(([step, todo, finished], index) => ({
+    step,
+    state: done[index] ? "done" : index === now ? "now" : "later",
+    text: done[index] ? finished : todo,
+  }));
 }
 
 /**
- * One version for the terminal app (#177): its results, with what was found under each, and what changed from the
- * version before it, as "patina compare" says. It only reads. Nothing here can restore or approve anything.
+ * One version: its results, with what was found under each, and what changed from the version before it. As text, it is
+ * what "patina compare" says, for the terminal app (#177). As data, it is for the window (#235). It only reads. Nothing
+ * here can restore or approve anything.
  */
-export async function versionDetail(folder: string, number: number): Promise<VersionDetail> {
+export async function versionDetail(
+  folder: string,
+  number: number,
+): Promise<VersionDetail & AppResult<"version.detail">> {
   const versions = new ProjectVersions(folder);
   const it = await versions.read(number);
   const { results } = it;
@@ -183,7 +335,40 @@ export async function versionDetail(folder: string, number: number): Promise<Ver
   else if ("problem" in earlier)
     lines.push(`Version ${earlier.number}, the one before it, can't be read: ${oneLine(earlier.problem)}`);
   else lines.push(`What changed from version ${earlier.number}:`, describeComparison(compareVersions(earlier, it)));
-  return { title: `Version ${number}`, text: lines.join("\n") };
+  const before = earlier && !("problem" in earlier) ? earlier : undefined;
+  return {
+    title: `Version ${number}`,
+    text: lines.join("\n"),
+    version: versionRow(it),
+    reason: results.verdict ? oneLine(results.verdict.reason) : "Patina didn't decide whether it passed.",
+    voxelSizeMm: results.voxelSizeMm,
+    results: results.checks.map((result) => resultRow(result)),
+    sizes: Object.entries(it.parameters).map(([name, value]) => {
+      const was = before?.parameters[name];
+      return { name: oneLine(name), value, ...(was === undefined || was === value ? {} : { was }) };
+    }),
+    ...(before ? { before: before.number } : {}),
+    since: before
+      ? `Since version ${before.number}: ${changedSince(compareVersions(before, it)).join(" ")}`
+      : earlier
+        ? `Version ${earlier.number}, the one before it, can't be read.`
+        : "This is the first version.",
+  };
+}
+
+/** What changed besides the sizes, in plain words. */
+function changedSince({ modelChanged, requirementsChanged, volumeMm3, notComparable }: Comparison): string[] {
+  const share = volumeMm3.from > 0 ? (volumeMm3.to / volumeMm3.from - 1) * 100 : 0;
+  return [
+    modelChanged ? "The model changed." : "The model is the same.",
+    ...(requirementsChanged ? ["The requirements changed, so their results answer different questions."] : []),
+    Math.abs(share) < 0.05
+      ? "It takes as much material."
+      : `It takes ${Math.abs(share).toFixed(1)}% ${share > 0 ? "more" : "less"} material.`,
+    ...(notComparable.length
+      ? ["They weren't built with the same settings, so don't read much into small differences."]
+      : []),
+  ];
 }
 
 /** Most lines of a model's changes that the window is sent. Beyond that, it is only said to have changed. */

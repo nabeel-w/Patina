@@ -54,7 +54,7 @@ export const CHAT_USAGE = `       patina chat [--model <name>] [--url <server>] 
                                        The same with a cloud model and your own key, kept with "patina keys set"
                                        At a terminal this fills the screen. Add --plain for lines of text only, or
                                        --colours full, 16 or none if the colours look wrong, and --no-panels to
-                                       hide the requirements and versions, as Patina's desktop app does
+                                       hide the requirements and versions
        patina chat --sessions [--project <folder>]
                                        List the saved conversations`;
 
@@ -197,37 +197,44 @@ export type Where =
   | { provider: "chatgpt"; email: string }
   | { provider: ProviderName; maxCost: number | undefined };
 
-/** What the user reads before the conversation starts. The app marks who is speaking in its own way. */
-export function beforeYouStart(model: string, where: Where, project: string, inApp = false): string {
-  let opening: string;
-  let lines: string[];
+/** Where the messages go and what they cost, before the first one. Every interface says the same. */
+export function goesTo(where: Where, inside: "terminal" | "window" = "terminal"): string[] {
   if (where.provider === "local") {
     const { url } = where;
     const local = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?\//.test(url);
-    opening = `Patina's agent, with the model ${model} at ${url}, in ${project}.`;
-    lines = [
+    return [
       local
-        ? "- The model runs on this computer, so nothing you write or Patina sends it leaves it."
-        : `- The model isn't on this computer. Your messages, the model code, results and the requirements go to ${url}.`,
-      ...(local || url.startsWith("https://") ? [] : ["- That address uses http, so what goes there isn't encrypted."]),
-    ];
-  } else if (where.provider === "chatgpt") {
-    opening = `Patina's agent, with the model ${model} on your ChatGPT plan, as ${where.email}, in ${project}.`;
-    lines = [
-      `- ${USING_PLAN}`,
-      "- Your messages, the model code, results and the requirements go to OpenAI, under your ChatGPT account.",
-    ];
-  } else {
-    const { label } = PROVIDERS[where.provider];
-    opening = `Patina's agent, with the model ${model} at ${label}, using your own key, in ${project}.`;
-    lines = [
-      `- Your messages, the model code, results and the requirements go to ${label}, under your own account with them.`,
-      `- ${label} charges your account for each reply. Patina shows the tokens and its estimate of the cost.`,
-      where.maxCost === undefined
-        ? "- There is no cost limit. Start again with --max-cost to set one."
-        : `- Patina stops before a reply that would likely take this conversation past ${dollars(where.maxCost)}.`,
+        ? "The model runs on this computer, so nothing you write or Patina sends it leaves it."
+        : `The model isn't on this computer. Your messages, the model code, results and the requirements go to ${url}.`,
+      ...(local || url.startsWith("https://") ? [] : ["That address uses http, so what goes there isn't encrypted."]),
     ];
   }
+  if (where.provider === "chatgpt")
+    return [
+      USING_PLAN,
+      "Your messages, the model code, results and the requirements go to OpenAI, under your ChatGPT account.",
+    ];
+  const { label } = PROVIDERS[where.provider];
+  return [
+    `Your messages, the model code, results and the requirements go to ${label}, under your own account with them.`,
+    `${label} charges your account for each reply. Patina shows the tokens and its estimate of the cost.`,
+    where.maxCost === undefined
+      ? inside === "window"
+        ? "There is no cost limit. You can set one where you choose the model."
+        : "There is no cost limit. Start again with --max-cost to set one."
+      : `Patina stops before a reply that would likely take this conversation past ${dollars(where.maxCost)}.`,
+  ];
+}
+
+/** What the user reads before the conversation starts. The app marks who is speaking in its own way. */
+export function beforeYouStart(model: string, where: Where, project: string, inApp = false): string {
+  const opening =
+    where.provider === "local"
+      ? `Patina's agent, with the model ${model} at ${where.url}, in ${project}.`
+      : where.provider === "chatgpt"
+        ? `Patina's agent, with the model ${model} on your ChatGPT plan, as ${where.email}, in ${project}.`
+        : `Patina's agent, with the model ${model} at ${PROVIDERS[where.provider].label}, using your own key, in ${project}.`;
+  const lines = goesTo(where).map((it) => `- ${it}`);
   return [
     opening,
     "",
@@ -390,7 +397,7 @@ const terminal: ChatDeps = {
 };
 
 /** Where the model runs, for what the user reads before the conversation starts. */
-function whereOf(
+export function whereOf(
   opened: OpenedModel,
   provider: ChatOptions["provider"],
   options: Pick<ChatOptions, "url" | "maxCost">,
@@ -410,17 +417,29 @@ function whereOf(
  * from someone else and must not choose where messages go. Only the provider and the model's name, never an address.
  */
 const LAST_MODEL = "chat:last-model";
-type Picked = { provider: ChatOptions["provider"]; model: string };
+export type Picked = { provider: ChatOptions["provider"]; model: string };
 const plainModel = (model: unknown): model is string => typeof model === "string" && /^[\w.:/@+-]{1,120}$/.test(model);
 
-async function lastPicked(secrets: Secrets): Promise<Picked | undefined> {
+/** A provider Patina has, with a plain model name. Anything else is refused, wherever it comes from. */
+function knownModel(provider: unknown, model: unknown): Picked | undefined {
+  if (!plainModel(model)) return undefined;
+  if (provider !== "local" && provider !== "chatgpt" && !(typeof provider === "string" && isProvider(provider)))
+    return undefined;
+  return { provider, model };
+}
+
+/** What an id from the list of models opens, such as "local:qwen3". It can name a provider and a model, never an address. */
+export function pickedFrom(id: string): Picked | undefined {
+  const at = id.indexOf(":");
+  return at < 0 ? undefined : knownModel(id.slice(0, at), id.slice(at + 1));
+}
+
+export const rememberPicked = (secrets: Secrets, picked: Picked) => secrets.set(LAST_MODEL, JSON.stringify(picked));
+
+export async function lastPicked(secrets: Secrets): Promise<Picked | undefined> {
   try {
     const saved = JSON.parse((await secrets.get(LAST_MODEL)) ?? "null") as Partial<Picked> | null;
-    const provider = saved?.provider;
-    const model = saved?.model;
-    if (!plainModel(model) || !(provider === "local" || provider === "chatgpt" || isProvider(provider)))
-      return undefined;
-    return { provider, model };
+    return knownModel(saved?.provider, saved?.model);
   } catch {
     return undefined;
   }
@@ -561,7 +580,8 @@ async function runInApp(
         });
         current = using;
         // Remembering it is only a convenience, so a keychain that can't keep it doesn't stop the conversation.
-        if (picked) await secrets.set(LAST_MODEL, JSON.stringify(picked)).catch(() => {});
+        // Only a convenience, so nothing waits for it: the system can stop to ask the person about the keychain.
+        if (picked) void rememberPicked(secrets, picked).catch(() => {});
         return agent;
       },
       sessions: () => store.list(),

@@ -19,6 +19,10 @@ use std::time::{Duration, Instant};
 /// The longest line passed on, the same as the core's own limit. A longer one is dropped.
 pub const MAX_LINE: usize = 4 * 1024 * 1024;
 
+/// So that Windows opens no console window for a console program.
+#[cfg(windows)]
+pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
 /// How many of the core's last lines on standard error a stop reports.
 const ERROR_LINES: usize = 5;
 
@@ -237,7 +241,6 @@ fn spawn(launch: &Launch) -> std::io::Result<Spawned> {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         command.creation_flags(CREATE_NO_WINDOW);
     }
     let mut child = command.spawn()?;

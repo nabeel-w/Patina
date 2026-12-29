@@ -5,12 +5,14 @@ import type { Outcome, RequirementResult } from "@patina/protocol";
 import {
   allPassed,
   answersAll,
+  describeMeasured,
   describeNotCovered,
   describeOpenRegions,
   describeResults,
   notCoveredBy,
   openRegionsIn,
   requirementsFrom,
+  shortValue,
   summarise,
 } from "./requirements.ts";
 
@@ -188,6 +190,35 @@ test("shows an icon, a word, the limit and the reason", () => {
     "✓ Pass          overhang_angle: at least 45 deg, no flat strips, no bridges",
   ]);
   expect(text).toContain("\n                What was found.\n");
+});
+
+test("a pass thanks to allowed flat strips doesn't show a value below its limit", () => {
+  const overhang = { check: "overhang_angle", min: [45], stripMm: 0.5, bridgeMm: 0 } as const;
+  const flat = { ...result("pass", { ...overhang, min: [45] }), values: [0], unit: "deg" };
+  expect(describeMeasured(flat)).toBe(
+    "at least 45 deg, flat strips up to 0.5 mm wide, no bridges. Only narrow flat strips are flatter, and they are allowed",
+  );
+  // Any other result keeps its value: a failure has to say how flat it is.
+  expect(describeMeasured({ ...flat, outcome: "fail" })).toStartWith("0 deg, at least 45 deg");
+  expect(describeMeasured({ ...flat, values: [50] })).toStartWith("50 deg, at least 45 deg");
+  expect(describeMeasured({ ...result("fail", { check: "mass", max: [0.12] }), values: [0.13], unit: "kg" })).toBe(
+    "130 g, at most 120 g",
+  );
+});
+
+test("a short value is easy to read, and never rounds across its limit", () => {
+  const short = (check: string, value: number, unit: string, limit: Partial<RequirementResult["requirement"]>) =>
+    shortValue({ ...result("pass", { check, ...limit }), values: [value], unit });
+  expect(short("mass", 0.0962345, "kg", { max: [0.12] })).toBe("96.2 g");
+  expect(short("min_wall", 1.23456, "mm", { min: [1.5] })).toBe("1.23 mm");
+  expect(short("overhang_angle", 47.31, "deg", { min: [45] })).toBe("47.3°");
+  expect(short("safety_factor", 2.3456, "", { min: [2] })).toBe("2.35");
+  // Three digits would show each of these as exactly its limit.
+  expect(short("min_wall", 1.4996, "mm", { min: [1.5] })).toBe("1.4996 mm");
+  expect(short("deflection", 1.0004, "mm", { max: [1] })).toBe("1.0004 mm");
+  expect(short("through_holes", 4, "", { count: 4, min: [3.9], max: [4.3] })).toBe("4");
+  const size = { ...result("fail", { check: "size", max: [60, 40, 60] }), values: [60.0123, 40, 5.4321], unit: "mm" };
+  expect(shortValue(size)).toBe("60.01 × 40 × 5.43 mm");
 });
 
 test("a file that doesn't say what no check covers gets a reminder, and an empty list doesn't", () => {

@@ -6,6 +6,7 @@ import type { Region } from "@patina/protocol";
 import { hashText } from "@patina/requirements";
 import { explain, interruptible, parseNumber, parseParameters, printable, runBuild, UsageError } from "./build.ts";
 import { describeVerdict, exportPath, exportVersion, FORMATS, nameOf, verdictOfVersion } from "./export.ts";
+import { keepLastBuild } from "./last-build.ts";
 import { readStartVoxel } from "./project.ts";
 import { describeRegionChange, describeRegions } from "./regions.ts";
 import { REPORT_FORMATS, writeReport } from "./report.ts";
@@ -18,7 +19,14 @@ import {
   openRegionsIn,
   summarise,
 } from "./requirements.ts";
-import { approvalOf, type Comparison, compareVersions, ProjectVersions, type SavedVersion } from "./versions.ts";
+import {
+  approvalOf,
+  type Comparison,
+  compareVersions,
+  ProjectVersions,
+  type RunBuild,
+  type SavedVersion,
+} from "./versions.ts";
 import { PatinaError } from "./worker.ts";
 
 export const VERSION_USAGE = `       patina check [--voxel <mm>] [--param <Name=value>]
@@ -165,6 +173,30 @@ export function parseVersionCommand(command: Command, args: string[]) {
   };
 }
 
+/**
+ * Checks the project, and keeps the part that was checked, as a check in the apps does. Without this, both apps showed
+ * the part before it beside the new results (#235). Not keeping it must not make the check look failed.
+ */
+export const checkAndKeep = (
+  project: ProjectVersions,
+  options: Omit<Parameters<ProjectVersions["check"]>[0], "keep">,
+  build: RunBuild,
+) =>
+  project.check(
+    {
+      ...options,
+      keep: async (part, model) => {
+        if (options.signal?.aborted) return;
+        await keepLastBuild(project.folder, part, model, "check").catch((error) =>
+          console.error(
+            `The part couldn't be kept for the apps to show. ${error instanceof Error ? error.message : error}`,
+          ),
+        );
+      },
+    },
+    build,
+  );
+
 /** Returns the exit code: 0 when it worked, 1 when it didn't, including a rebuild that came out differently
  * and a check where any requirement didn't pass or the requirements weren't approved. */
 export async function runVersionCommand(command: Command, args: string[]): Promise<number> {
@@ -178,7 +210,7 @@ export async function runVersionCommand(command: Command, args: string[]): Promi
       case "check": {
         modelPath = (await project.currentModel()).path;
         const { checks, regions, openRegions, voxelSizeMm, notCovered, requirementsSha256 } = await interruptible(
-          (signal) => project.check({ ...options, signal, refine }, (params) => runBuild(params, signal)),
+          (signal) => checkAndKeep(project, { ...options, signal, refine }, (params) => runBuild(params, signal)),
         );
         console.log(printable(describeResults(checks)));
         showRegions(regions);

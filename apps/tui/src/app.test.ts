@@ -2,9 +2,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { createTestRenderer, type TestRendererSetup } from "@opentui/core/testing";
 import type { AgentEvent, Message, SessionInfo, Stop } from "@patina/agent";
-import { type AppAgent, type AppOptions, type Chat, type ModelChoice, runApp } from "./app.ts";
+import { type AppAgent, type AppOptions, type Chat, cut, holdErrors, type ModelChoice, runApp } from "./app.ts";
 import { TAGLINE } from "./banner.ts";
 import { logoCells } from "./logo.ts";
+import { wrapUnder } from "./panels.ts";
 import type { ProjectView, Review, ReviewStep } from "./project.ts";
 import { type Colours, chooseColours } from "./theme.ts";
 
@@ -344,7 +345,7 @@ describe("the terminal app", () => {
       saved: { 3: [{ role: "user", text: "An older request" }] },
       sessions: () => [session],
     });
-    keys.pressKey("l", { ctrl: true });
+    keys.pressKey("s", { ctrl: true });
     await shows("3  2026-12-28 04:00 UTC  local/test  1 messages");
     keys.pressEnter();
     await shows("An older request");
@@ -385,6 +386,7 @@ describe("the terminal app", () => {
       "Alt+Up",
       "Alt+Down",
       "Ctrl+L",
+      "Ctrl+S",
       "Ctrl+N",
       "Ctrl+T",
       "Tab",
@@ -564,6 +566,58 @@ describe("commands", () => {
     keys.pressEnter();
     // The second match is "Start a new conversation", after "Open a saved conversation".
     await shows("Conversation 11");
+  });
+
+  test("Ctrl+K then Enter never leaves, and leaving from the menu asks first", async () => {
+    const { shows, keys } = await app(undefined, { height: 40 });
+    keys.pressKey("k", { ctrl: true });
+    await shows("Type to filter");
+    keys.pressEnter();
+    await Bun.sleep(50);
+    expect(screen.renderer.isDestroyed).toBe(false);
+    keys.pressEscape();
+    await Bun.sleep(100);
+
+    keys.pressKey("k", { ctrl: true });
+    await shows("Type to filter");
+    await keys.typeText("stop the agent");
+    keys.pressEnter();
+    await shows("nothing to stop");
+    expect(screen.renderer.isDestroyed).toBe(false);
+
+    keys.pressKey("k", { ctrl: true });
+    await shows("Type to filter");
+    await keys.typeText("/exit");
+    keys.pressEnter();
+    await shows("Leave Patina?");
+    // "Stay" is chosen already.
+    keys.pressEnter();
+    await screen.waitForFrame((it) => !it.includes("Leave Patina?"));
+    expect(screen.renderer.isDestroyed).toBe(false);
+  });
+
+  test("/clear and Ctrl+L empty the screen, and the conversation goes on", async () => {
+    const { shows, say, keys, sent, closed } = await app();
+    await say("Make it lighter");
+    await shows("Make it lighter");
+    await say("/clear");
+    expect(await shows("Cleared the screen.")).not.toContain("Make it lighter");
+    await say("And thinner");
+    await shows("And thinner");
+    keys.pressKey("l", { ctrl: true });
+    await screen.waitForFrame((it) => !it.includes("And thinner"));
+    expect(sent).toEqual(["Make it lighter", "And thinner"]);
+    expect(closed).toEqual([]);
+  });
+
+  test("a menu line that doesn't fit ends in …", async () => {
+    const { shows, keys } = await app(undefined, { width: 60, height: 40 });
+    keys.pressKey("k", { ctrl: true });
+    const frame = await shows("Type to filter");
+    const row = frame.split("\n").find((it) => it.includes("/concerns"));
+    expect(row).toMatch(/Ask the model to look.*…/);
+    expect(cut("short", 10)).toBe("short");
+    expect(cut("a longer line", 8)).toBe("a longe…");
   });
 
   test("typing / shows the matching commands, and Tab completes the first", async () => {
@@ -1211,6 +1265,35 @@ describe("colours", () => {
     expect(chooseColours({ TERM: "xterm-256color", WT_SESSION: "x" }, "win32")).toBe("full");
     expect(chooseColours({ TERM: "xterm" }, "win32")).toBe("16");
     expect(chooseColours({ NO_COLOR: "1", COLORTERM: "truecolor" }, "linux")).toBe("none");
+  });
+});
+
+describe("what this screen can't have drawn over it", () => {
+  test("text on standard error waits until the ordinary screen is back", () => {
+    const written: string[] = [];
+    const stream = { write: ((text: string) => written.push(text) > 0) as NodeJS.WriteStream["write"] };
+    const before = console.error;
+    const release = holdErrors(stream);
+    stream.write("AI SDK Warning\n");
+    console.error("from the %s", "console");
+    expect(written).toEqual([]);
+    release();
+    expect(written).toEqual(["AI SDK Warning\nfrom the console\n"]);
+    expect(console.error).toBe(before);
+  });
+
+  test("a wrapped line stays under its own text", () => {
+    expect(wrapUnder("✓ Pass          mass: at most 120 g and more words", 32)).toBe(
+      "✓ Pass          mass: at most\n                120 g and more\n                words",
+    );
+    expect(wrapUnder("  one two three", 10)).toBe("  one two\n  three");
+    expect(wrapUnder("No label. Two  spaces", 40)).toBe("No label. Two  spaces");
+  });
+
+  test("a small window keeps most of its rows for the conversation", async () => {
+    const { shows } = await app(undefined, { width: 80, height: 24, view });
+    const rows = (await shows("Requirements")).split("\n");
+    expect(rows.findIndex((it) => it.includes("Requirements"))).toBeGreaterThanOrEqual(15);
   });
 });
 

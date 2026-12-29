@@ -1,5 +1,6 @@
 // The arithmetic behind the parameter sliders (#55), kept apart from React so that it can be tested on its own.
 import type { Slider } from "@patina/app-protocol";
+import { typedNumber } from "./typed.ts";
 
 /** A slider can be drawn only when the model gives both ends. Otherwise the value is typed. */
 export const hasRange = (slider: Slider): slider is Slider & { min: number; max: number } =>
@@ -14,8 +15,7 @@ export function stepFor(slider: Slider): number {
 
 /** A typed value, held to the model's ends, or undefined if it isn't a number. */
 export function valueFrom(text: string, slider: Slider): number | undefined {
-  // Number("") is 0, which would hide a missing value.
-  const value = text.trim() === "" ? Number.NaN : Number(text.trim().replace(",", "."));
+  const value = typedNumber(text);
   if (!Number.isFinite(value)) return undefined;
   return Math.min(slider.max ?? Number.POSITIVE_INFINITY, Math.max(slider.min ?? Number.NEGATIVE_INFINITY, value));
 }

@@ -2,6 +2,10 @@
 import { jsonSchema, type LanguageModel, type ModelMessage, streamText, tool } from "ai";
 import type { Message, Model, Reply, ToolSpec, Usage } from "./model.ts";
 
+// The SDK prints a warning with every request, such as for a tool whose inputs a provider takes in a "compatibility mode".
+// It goes straight to standard error, over the terminal app, and says nothing the person can act on (#235).
+globalThis.AI_SDK_LOG_WARNINGS = false;
+
 type ProviderOptions = NonNullable<Parameters<typeof streamText>[0]["providerOptions"]>;
 
 /** What a provider adds to a reply, such as the cost that OpenRouter reports. */

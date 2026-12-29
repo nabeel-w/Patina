@@ -4,7 +4,7 @@ import { cn } from "./cn.ts";
 
 // shadcn's button, in Patina's colours. Rust is for the one main action, so most buttons are quiet.
 const button = cva(
-  "inline-flex items-center justify-center gap-2 rounded-md border px-3 py-1.5 text-sm font-medium whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-60",
+  "inline-flex items-center justify-center gap-2 rounded-md border px-3 py-1.5 text-sm font-medium whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-60",
   {
     variants: {
       variant: {

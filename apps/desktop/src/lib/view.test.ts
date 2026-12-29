@@ -1,11 +1,14 @@
 import { expect, test } from "bun:test";
+import { inferno } from "./inferno.ts";
 import {
+  asLight,
   cameraFor,
   centreOf,
   colourTriangles,
   decodeChunks,
   decodeField,
   FIELD_WORDS,
+  fieldOfViewFor,
   radiusOf,
   rangeOf,
   readingAt,
@@ -131,4 +134,21 @@ test("temperature is coloured from its lowest, and read in °C", () => {
   expect(readingAt(field, 1)).toBe("50.0 °C here.");
   expect(readingAt(field, 2)).toBe("? The temperature here couldn't be read.");
   expect(() => decodeField([], 1, "temperature")).toThrow("The temperature arrived with the wrong size");
+});
+
+test("a colour from the scale is the same colour on the part (#235)", () => {
+  // What three.js does with the light at a corner on its way to the screen.
+  const onScreen = (it: number) => (it <= 0.0031308 ? it * 12.92 : 1.055 * it ** (1 / 2.4) - 0.055);
+  for (const t of [0, 0.1, 0.5, 0.75, 1]) {
+    const colour = inferno(t);
+    [...asLight(new Float32Array(colour))].forEach((it, index) => {
+      expect(onScreen(it)).toBeCloseTo(colour[index] as number, 4);
+    });
+  }
+});
+
+test("a panel that is taller than wide still shows the whole part from side to side (#235)", () => {
+  const across = (aspect: number) => Math.atan(Math.tan((fieldOfViewFor(aspect) * Math.PI) / 360) * aspect);
+  expect(fieldOfViewFor(1.6)).toBe(35);
+  expect(across(0.5)).toBeCloseTo(across(1), 6);
 });

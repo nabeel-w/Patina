@@ -5,10 +5,13 @@
 import { notificationLine, type Slider, type WorkKind } from "@patina/app-protocol";
 import { readParameters } from "@patina/mcp";
 import type { Stage } from "@patina/protocol";
+import { FINE_VOXEL_MM } from "@patina/requirements";
 import { printable, runBuild } from "./build.ts";
-import { projectCore, readLastBuild } from "./mcp.ts";
+import { readLastBuild } from "./last-build.ts";
+import { projectCore } from "./mcp.ts";
 import { readStartVoxel } from "./project.ts";
 import { summarise } from "./requirements.ts";
+import { partToShow } from "./shown-part.ts";
 import { ProjectVersions } from "./versions.ts";
 
 /** The most sliders shown. A model with more is unusual, and the rest keep the values in params.json. */
@@ -25,15 +28,23 @@ export function coarseVoxelMm(sizeMm: readonly number[] | undefined): number {
 
 const STAGES: Record<Stage, string> = { compile: "Compiling the model", build: "Building", measure: "Measuring" };
 
-/** The sliders: each [Param] field from the last build, with the value in that build and the one in params.json. */
+/**
+ * The sliders: each [Param] field of the part on screen. `value` is what that part has, and `saved` what the next build
+ * would use, from params.json.
+ */
 export async function readSliders(
   project: string,
-): Promise<{ sliders: Slider[]; voxelSizeMm: number; startVoxelMm: number } | { problem: string }> {
-  const record = await readLastBuild(project);
-  if (!record) return { problem: "Build the part once, and its parameters will show here as sliders." };
+): Promise<
+  | { sliders: Slider[]; voxelSizeMm: number; startVoxelMm: number; fineVoxelMm: number }
+  | { problem: string; startVoxelMm: number; fineVoxelMm: number }
+> {
+  const record = await partToShow(project);
+  const voxels = { startVoxelMm: readStartVoxel(project), fineVoxelMm: FINE_VOXEL_MM };
+  if (!record) return { problem: "Check the part once, and its sizes show here, to change with a slider.", ...voxels };
   const saved = await readParameters(project).catch(() => ({}) as Record<string, number>);
   // Words from the model, which may say anything, so they are made printable and kept to what a slider can show.
   const words = (text: string, most: number) => printable(text).replace(/\s+/g, " ").trim().slice(0, most);
+  const trying = (await new ProjectVersions(project).lastCheck().catch(() => undefined))?.trying ?? {};
   const usable = record.parameters.filter((it) => it.name.length <= 200).slice(0, MOST_SLIDERS);
   const sliders = usable.map(({ name, label, unit, min, max, value, default: fallback }) => ({
     name,
@@ -44,8 +55,13 @@ export async function readSliders(
     default: fallback,
     value,
     saved: saved[name] ?? fallback,
+    ...(trying[name] === undefined ? {} : { trying: trying[name] }),
   }));
-  return { sliders, voxelSizeMm: record.voxelSizeMm, startVoxelMm: readStartVoxel(project) };
+  return {
+    sliders,
+    voxelSizeMm: record.voxelSizeMm,
+    ...voxels,
+  };
 }
 
 type Build = typeof runBuild;
@@ -61,6 +77,7 @@ export function workFor(project: string, notify: (line: string) => void, build: 
     kind: WorkKind,
     parameters: Record<string, number>,
     note: string | undefined,
+    fine: boolean,
     signal: AbortSignal,
     stage: (stage: Stage, voxelSizeMm: number) => void,
   ): Promise<{ ok: true; text: string } | { ok: false; problem: string }> => {
@@ -76,8 +93,10 @@ export function workFor(project: string, notify: (line: string) => void, build: 
         text: `Built roughly, with ${result.voxelSizeMm} mm voxels, in ${result.seconds.toFixed(1)} s. Nothing was checked.`,
       };
     }
+    const first = readStartVoxel(project);
+    const start = fine ? Math.min(first, FINE_VOXEL_MM) : first;
     if (kind === "check") {
-      const result = await core.check({ voxelSizeMm: readStartVoxel(project), parameters: values }, stage, signal);
+      const result = await core.check({ voxelSizeMm: start, parameters: values }, stage, signal);
       if (!result.ok) return { ok: false, problem: result.message };
       return {
         ok: true,
@@ -87,7 +106,7 @@ export function workFor(project: string, notify: (line: string) => void, build: 
     const notes: string[] = [];
     const saved = await new ProjectVersions(project).save(
       {
-        voxelSizeMm: readStartVoxel(project),
+        voxelSizeMm: start,
         parameters: values,
         note,
         signal,
@@ -96,16 +115,21 @@ export function workFor(project: string, notify: (line: string) => void, build: 
       (params) => build(params, signal, (it) => stage(it, params.voxelSizeMm)),
     );
     const verdict = saved.results.verdict;
-    const passed = verdict ? `${verdict.passed ? "It passed." : "It didn't pass."} ${verdict.reason}` : "";
+    // The reason already says "It didn't pass" and how many requirements did.
+    const outcome = !verdict
+      ? summarise(saved.results.checks)
+      : verdict.passed
+        ? `It passed. ${verdict.reason}`
+        : verdict.reason;
     return {
       ok: true,
-      text: [`Saved version ${saved.number}.`, summarise(saved.results.checks), passed].filter(Boolean).join(" "),
+      text: `Saved version ${saved.number}. ${outcome}`,
     };
   };
 
   return {
     /** Stops whatever runs, and starts this instead. */
-    start(kind: WorkKind, parameters: Record<string, number>, note?: string): number {
+    start(kind: WorkKind, parameters: Record<string, number>, note?: string, fine = false): number {
       running?.controller.abort("Stopped, because newer work started.");
       const id = ++count;
       const controller = new AbortController();
@@ -121,7 +145,7 @@ export function workFor(project: string, notify: (line: string) => void, build: 
         await before;
         let done: { ok: true; text: string } | { ok: false; problem: string };
         try {
-          done = await run(kind, parameters, note, controller.signal, stage);
+          done = await run(kind, parameters, note, fine, controller.signal, stage);
         } catch (error) {
           done = { ok: false, problem: error instanceof Error ? error.message : String(error) };
         }

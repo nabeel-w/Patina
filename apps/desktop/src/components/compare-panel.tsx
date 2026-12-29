@@ -1,6 +1,6 @@
 "use client";
 
-import type { DiffLine, VersionComparison } from "@patina/app-protocol";
+import type { DiffLine, Row, VersionComparison } from "@patina/app-protocol";
 import { Button, cn, Panel, ResultBadge } from "@patina/ui";
 import { keysOf } from "@/lib/keys.ts";
 
@@ -32,6 +32,17 @@ function CodeChanges({ lines }: { lines: DiffLine[] }) {
   );
 }
 
+/** What was asked, in plain words when the core has them. */
+function Asked({ words, short }: { words: string; short: Row["short"] }) {
+  if (!short) return <span className="font-mono text-xs text-bone">{words}</span>;
+  return (
+    <span title={words}>
+      <span className="block text-sm text-bone">{short.name}</span>
+      {short.limit ? <span className="block text-xs text-ash">{short.limit}</span> : null}
+    </span>
+  );
+}
+
 /**
  * Two saved versions side by side (#56): each one's verdict, each requirement's result in both, the values and the
  * model's changed lines. Every word comes from the core, and a version shows a pass only when every requirement passed.
@@ -42,6 +53,7 @@ export function ComparePanel({ compared, close }: { compared: Compared; close: (
   return (
     <Panel
       title={`Version ${from.version ?? "?"} and version ${to.version ?? "?"}`}
+      className="h-full"
       actions={
         <Button variant="ghost" onClick={close}>
           Close the comparison
@@ -77,16 +89,16 @@ export function ComparePanel({ compared, close }: { compared: Compared; close: (
             {compared.results.map((it, index) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: two results can name the same requirement's words.
               <tr key={`${it.requirement}-${index}`} className="border-b border-seam align-top last:border-b-0">
-                <th scope="row" className="py-2 pr-2 font-mono text-xs font-normal text-bone">
-                  {it.requirement}
+                <th scope="row" className="py-2 pr-2 font-normal">
+                  <Asked words={it.requirement} short={(it.to ?? it.from)?.short} />
                 </th>
                 {[it.from, it.to].map((row, side) => (
                   // biome-ignore lint/suspicious/noArrayIndexKey: the two columns are always the same two.
                   <td key={side} className="py-2 pr-2">
                     {row ? (
-                      <span className="flex flex-col items-start gap-1">
+                      <span className="flex flex-wrap items-center gap-x-2 gap-y-1" title={row.text}>
                         <ResultBadge mark={row.mark} label={row.label} />
-                        <span className="font-mono text-xs text-ash">{row.text}</span>
+                        <span className="font-mono text-xs text-bone">{row.short ? row.short.value : row.text}</span>
                       </span>
                     ) : (
                       <span className="text-xs text-ash">Not a requirement then</span>
@@ -98,11 +110,11 @@ export function ComparePanel({ compared, close }: { compared: Compared; close: (
           </tbody>
         </table>
 
-        <section aria-label="Parameters">
-          <h3 className="mb-1 font-semibold">Parameters</h3>
+        <section aria-label="Sizes">
+          <h3 className="mb-1 font-semibold">Sizes</h3>
           {compared.parameters.length ? (
             <table className="w-full table-fixed border-collapse text-left font-mono text-xs">
-              <caption className="sr-only">Each parameter's value in both versions</caption>
+              <caption className="sr-only">Each size in both versions</caption>
               <thead className="text-ash">
                 <tr>
                   <th scope="col" className="w-1/3 font-normal">
@@ -130,7 +142,7 @@ export function ComparePanel({ compared, close }: { compared: Compared; close: (
               </tbody>
             </table>
           ) : (
-            <p className="text-ash">Neither version has parameters.</p>
+            <p className="text-ash">Neither version has sizes to change.</p>
           )}
           {compared.parameters.length && !changed.length ? (
             <p className="mt-1 text-xs text-ash">The values are the same in both.</p>

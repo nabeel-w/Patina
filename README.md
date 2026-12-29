@@ -22,9 +22,11 @@
 </p>
 
 > [!NOTE]
-> **Status: early development.** There is [nothing to download yet](docs/installing.md), but you can [build a part from source](#try-it). Most of this page describes what we are building, and the images are mock-ups. See [what works today](#what-works-today).
+> **Status: early development.** There is [nothing to download yet](docs/installing.md), but you can [build a part from source](#try-it). Much of this page describes what we are building. See [what works today](#what-works-today).
 
-![Mock-up of the Patina desktop app: chat on the left, a lattice bracket in the centre, a requirements table on the right](docs/assets/mockup-gui.png)
+![Patina's window: the chat on the left, a lattice bracket green with patina in the centre, its four passed requirements on the right, and four saved versions below](docs/assets/window.png)
+
+*The desktop app on a Mac. The part is bare copper until a saved version passes every check, and then turns green. The bracket is a variation of [our example](examples/bracket), not designed by an AI model, with limits made up for the picture. Patina's checks gave the results.*
 
 ## The idea
 
@@ -68,7 +70,7 @@ Patina closes that loop. You state what the part must do, the agent writes a Pic
 | Connecting your own Claude Code | **Built**, as [`patina connect claude`](docs/agent.md#connecting-your-own-claude-code). It never sees your login |
 | Connecting Gemini CLI, Copilot CLI, OpenCode or Codex over ACP | **Built**, as [`patina agent`](docs/agent.md#connecting-other-agents) in the terminal. On macOS, [Codex and Copilot CLI have each taken a bracket from a request to a checked part](docs/agent.md#connecting-other-agents). OpenCode was tried on Windows, before Patina could build a part there. Gemini CLI was tried only up to its sign-in |
 | Patina's own agent, with a local model or your own API key | **Built**, as [`patina chat`](docs/agent.md#patinas-own-agent) in the terminal, with Ollama, Anthropic, OpenAI, Amazon Bedrock, OpenRouter or Vercel AI Gateway. It [fills the screen](apps/tui/README.md) at a terminal, with the requirements and versions beside the conversation, a list to pick the model from, the last part drawn on request, and saved versions you can open. Keys stay in the system keychain, and each reply shows tokens and an estimated cost, with a limit. Code decides when it stops, and conversations can be resumed. [Tried on Windows with a small local model](docs/agent.md#patinas-own-agent), before Patina could build a part there. Small models can use a [guided mode](docs/agent.md#local-models) that puts building blocks together. API keys are tested only with stand-in providers |
-| A desktop app | **Partly built**, in [apps/desktop](apps/desktop/README.md): a window that runs the core beside it and starts it again after a crash, in Patina's colours. It shows the part in 3D with a section cut and the simulated stress, the requirements with where each problem is on the part, parameter sliders, the changes waiting for review, and the versions, two of which can be compared side by side. Edited limits wait in the review. Your own Claude Code or Patina's agent runs in a terminal panel of the window, and approving is done in the window ([#205](https://github.com/nabeel-w/Patina/issues/205)). The settings list subscriptions, API keys and local models, and keep your defaults for new projects, and a first run can open a copy of the example bracket without any AI model. It can also colour the part by the simulated temperature ([#57](https://github.com/nabeel-w/Patina/issues/57)). Not packaged, and opened only on Linux in a virtual display, before Patina could build a part there |
+| A desktop app | **Built**, in [apps/desktop](apps/desktop/README.md), and not released yet. One line always says what comes next: describe, approve, check, save. It shows the part in 3D with a section cut and the simulated stress or temperature, the requirements in plain words with where each problem is on the part, sliders for the sizes, limits to edit as a form, and the versions as pictures, two of which can be compared. Changes wait for you to approve them in the window ([#205](https://github.com/nabeel-w/Patina/issues/205)), and versions can be exported or written up from it. It has a [conversation with Patina's own agent](docs/agent.md#patinas-own-agent), and your own Claude Code in a terminal tab. An example works without any AI model. Used by hand on one Mac, with a stand-in for the AI model. On Windows only automatic tests have opened it, and on Linux only a virtual display has shown it |
 | Watching a project while any agent works on it, and rejecting its proposals | **Built**, as [`patina watch`](docs/agent.md#watching-a-project) in the terminal. It needs no model. Approving them is done in the desktop app |
 | A second look at a design by the model, for gaps such as a missing load | **Built**, as [`/concerns`](docs/agent.md#a-second-look-at-the-design) in `patina chat`. It is only an opinion, and changes nothing. In [one run with a small local model](bench/README.md#result-with-a-small-local-model) it noticed 25 of 30 planted gaps, with no false alarms of the kinds that are counted |
 | A benchmark that gives models ten bracket problems and compares them | **Built**, as [`patina bench`](bench/README.md). [A small local model in the guided mode](bench/README.md#result-in-the-guided-mode) solved 0 of 8, and passed every check Patina could decide on 5. No cloud model has been measured. A problem counts as solved only if its safety factor passes too, which is often inconclusive |
@@ -112,7 +114,11 @@ A model is a program, so Patina runs it in a sandbox with no network and no acce
 - **Give you sliders.** Parameters in the model become controls, with no AI call needed to change one.
 - **Run as a desktop app or in the terminal,** using the same projects and the same engine.
 
-![Mock-up of the Patina terminal interface](docs/assets/mockup-tui.png)
+| Compare two versions | See the simulated stress |
+| --- | --- |
+| ![Version 3, which didn't pass, beside version 4, which did, with each requirement's result](docs/assets/window-compare.png) | ![A strip held at one end, coloured by stress from dark at the free end to bright at the held one, with its scale](docs/assets/window-stress.png) |
+
+![The terminal app, with the same bracket's requirements, their results and its versions](docs/assets/terminal.png)
 
 ## Where it starts
 

@@ -31,6 +31,12 @@ Use only the headings you need, in this order:
 ### Added
 
 - Patina can build, check and save parts on Linux. Models run in a sandbox there, made with Bubblewrap, with no network, no access to your files and no other programs. On Ubuntu 24.04, a source checkout needs [one command](docs/installing.md#linux) from an administrator first, which Patina shows. The package does it for you (#61).
+- The desktop app has a conversation of its own with Patina's agent, instead of a small terminal. Replies are formatted, each step is one line that opens, and you can stop it, go back to earlier conversations or ask for a second look. It says where your messages go before the first one. Your own Claude Code has a tab beside it (#235).
+- One line in the desktop app always says what comes next, with a button for it: describe, approve, check, save. Ctrl+K, or Cmd+K on a Mac, finds everything the window can do (#235).
+- Limits can be edited as a form in the desktop app. They still wait for your approval (#235).
+- Saved versions can be exported as 3MF, VDB or STL, or written up as a report, from the desktop app (#212).
+- The desktop app opens projects with your system's folder dialog and remembers the ones you opened last (#235).
+- When a saved version passes, its copper part turns green with patina (#235).
 - Patina can build, check and save parts on Windows. Models run in a sandbox there with no network and no access to your documents, other disks or registry. They can still read the files of programs installed in `C:\Program Files`, as [the architecture document](docs/architecture.md#the-windows-sandbox) says (#62).
 - A [user guide](docs/guide.md) takes you from installing Patina to a checked bracket, and explains each check and what it can't tell you in plain words. Two new example projects, a light block and a test strip, sit beside the bracket (#69).
 - `patina chat --guided` lets a small local model put building blocks together instead of writing C#, and `--thinking` asks it to think less or more. Both work with `patina bench` too, and [the first results](bench/README.md#result-in-the-guided-mode) are published (#68).
@@ -123,6 +129,10 @@ Use only the headings you need, in this order:
 
 ### Changed
 
+- The desktop app is easier to read: requirements in plain words with rounded values, which open for the exact number and how it was found, versions as pictures, a review that takes the whole window, and settings that start from what you have (#235).
+- The part in the desktop app looks better, with softer light, shadows, smoother curves and twice as many triangles. Stress and temperature colours now match their scale exactly (#235).
+- The columns of the desktop app can be resized and folded away, and become tabs in a narrow window (#231).
+- In the terminal app, `/clear` and Ctrl+L clear the screen, and saved conversations moved to Ctrl+S. It also has more room in a small terminal (#235).
 - In the guided mode, a wall or a gap that is too close to its limit to confirm now comes with a size that would be enough (#223).
 - Patina's own agent stops when the same error comes back four times in a row, instead of using up its limit (#68).
 - Requirements are approved only in the desktop app's review, for now. `patina review`, `/review` in `patina chat` and Ctrl+R in the terminal app show each change and can reject or skip it. An agent can no longer approve by running `patina review` in a terminal it imitates, but a program running as you can still edit the files itself (#205).
@@ -130,6 +140,13 @@ Use only the headings you need, in this order:
 
 ### Fixed
 
+- Moving one slider in the desktop app no longer undoes a size that was changed outside the window. If both changed the same size, it asks which one counts (#235).
+- `patina check` keeps the part it checked, so the desktop app no longer shows an older part beside newer results. A caption says which part is on screen (#235).
+- Showing a place on a part that is cut open no longer marks empty space, because the cut is lifted first (#235).
+- Ctrl+K and then Enter no longer leaves the terminal app. Leaving comes last in the list, and asks first (#235).
+- Warnings from libraries no longer appear over the conversation in the terminal app (#235).
+- A pass that allows narrow flat strips no longer reads like a failure (#235).
+- The desktop window no longer scrolls away from its own header (#235).
 - `patina rebuild` also puts back a version's surface if it is missing or damaged, so the desktop app can show versions from a cloned project again (#67).
 - `patina check` no longer leaves a good teardrop hole inconclusive when it chooses the voxel size itself. For an overhang it now tries 0.5, 0.2 and 0.1 mm instead of 0.5, 0.25 and 0.125 mm. The last build has about twice as many voxels, so a large part reaches its time or memory limit sooner (#166).
 - `patina agent` no longer leaves the agent running when Patina is ended from outside or its terminal window is closed, and a second Ctrl-C no longer hangs when the agent refuses to stop (#189).

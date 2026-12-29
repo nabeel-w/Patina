@@ -34,9 +34,27 @@ export function wrapWords(text: string, columns: number): string {
   return rows.join("\n");
 }
 
+/**
+ * Wraps each line under its own text: under what follows the result at its start, or as far in as the line begins. A
+ * wrapped line then can't be mistaken for a line of its own (#235).
+ */
+export function wrapUnder(text: string, columns: number): string {
+  return text
+    .split("\n")
+    .map((line) => {
+      const label = /^(\S+(?: \S+)* {2,})\S/.exec(line)?.[1];
+      const start = label ?? /^\s*/.exec(line)?.[0] ?? "";
+      const indent = Math.min(Bun.stringWidth(start), Math.floor(columns / 2));
+      const rows = wrapWords(line.slice(start.length), Math.max(10, columns - indent)).split("\n");
+      return rows.map((row, index) => `${index ? " ".repeat(indent) : start}${row}`).join("\n");
+    })
+    .join("\n");
+}
+
 export class Panels {
   readonly view: ScrollBoxRenderable;
   #shown: ProjectView | undefined;
+  #below = false;
   /** How many columns the panels take beside the conversation, and 0 anywhere else. */
   besideColumns = 0;
   /** How many rows the panels take below the conversation, and 0 anywhere else. */
@@ -67,6 +85,7 @@ export class Panels {
   /** Beside the conversation, below it, or the whole window when there is no conversation. */
   place(where: "beside" | "below" | "alone") {
     const { width, height } = this.renderer;
+    this.#below = where === "below";
     this.view.flexGrow = where === "alone" ? 1 : 0;
     // Alone, it has to give way to the status line, and scroll.
     this.view.flexShrink = where === "alone" ? 1 : 0;
@@ -74,7 +93,7 @@ export class Panels {
     const beside = Math.min(64, Math.max(44, Math.floor(width * 0.38)));
     this.view.width = where === "beside" ? beside : "100%";
     this.besideColumns = where === "beside" ? beside : 0;
-    this.belowRows = where === "below" ? Math.max(4, Math.floor((height - 5) * 0.4)) : 0;
+    this.belowRows = where === "below" ? Math.max(4, Math.floor((height - 5) * 0.3)) : 0;
     this.view.height = where === "below" ? this.belowRows : "auto";
     this.#columns = (where === "beside" ? beside : width) - 4;
     this.view.border = where === "beside" ? ["left"] : where === "below" ? ["top"] : false;
@@ -86,8 +105,13 @@ export class Panels {
     for (const child of [...this.view.getChildren()]) child.destroyRecursively();
     const { theme } = this;
     this.#heading("Requirements", false);
-    for (const { mark, text } of view.notes) this.#text(text, mark === "none" ? theme.secondary : this.#colour(mark));
+    const note = ({ mark, text }: ProjectView["notes"][number]) =>
+      this.#text(text, mark === "none" ? theme.secondary : this.#colour(mark));
+    // Below the conversation there are only a few rows, so what only informs comes after the results. A doubt stays first.
+    const later = this.#below ? view.notes.filter((it) => it.mark === "none") : [];
+    for (const it of view.notes) if (!later.includes(it)) note(it);
     for (const row of view.requirements) this.#row(row);
+    for (const it of later) note(it);
     this.#heading("Versions", true);
     if (!view.versions.length) this.#text("No versions are saved yet.", theme.secondary);
     for (const row of view.versions) this.#row(row);

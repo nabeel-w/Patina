@@ -83,6 +83,15 @@ export class SessionStore {
       .all() as SessionInfo[];
   }
 
+  /** What each session began with, to name it by in a list. */
+  beginnings(): Map<number, string> {
+    const rows = this.#db.query("SELECT session_id AS id, body FROM messages WHERE seq = 0").all() as {
+      id: number;
+      body: string;
+    }[];
+    return new Map(rows.map((it) => [it.id, (JSON.parse(it.body) as Message).text]));
+  }
+
   /** The session's messages and state. Throws a clear error for a session that doesn't exist. */
   load(id: number): { messages: Message[]; state: SessionState } {
     const row = this.#db.query("SELECT state FROM sessions WHERE id = ?").get(id) as { state: string } | null;

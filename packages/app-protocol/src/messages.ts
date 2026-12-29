@@ -4,7 +4,7 @@
 import { z } from "zod";
 
 /** Raise it whenever a message changes. The first message carries it, and a mismatch is refused. */
-export const APP_PROTOCOL_VERSION = 3;
+export const APP_PROTOCOL_VERSION = 4;
 
 /** Which colour a label gets. The label itself always says the same in words, with an icon. */
 export const Mark = z.enum(["pass", "fail", "doubt", "none"]);
@@ -37,15 +37,65 @@ export const Row = z.object({
   facts: ResultFacts.optional(),
   /** Where its problem or doubt is, the worst first, when the check knows. */
   places: z.array(ResultPlace).max(5).optional(),
+  /** The same in parts, for the window (#235). `text` has every digit, and `value` is rounded. */
+  short: z
+    .object({
+      /** In plain words, such as "Thinnest wall". */
+      name: z.string(),
+      value: z.string().optional(),
+      limit: z.string().optional(),
+      /** What the check asks, and what a pass doesn't tell. */
+      asks: z.string().optional(),
+      misses: z.string().optional(),
+    })
+    .optional(),
+  /** When a version was saved, and its note. */
+  at: z.iso.datetime().optional(),
+  note: z.string().optional(),
 });
 export type Row = z.infer<typeof Row>;
+
+/** The four steps from an idea to a saved version (#235). At most one is "now", which is what to do next. */
+export const GuideStep = z.object({
+  step: z.enum(["describe", "approve", "check", "save"]),
+  state: z.enum(["done", "now", "later"]),
+  /** What to do, or what was done, in the core's words. */
+  text: z.string(),
+});
+export type GuideStep = z.infer<typeof GuideStep>;
+
+/** Which part the window shows when nobody chose another: the last one built, or a version saved after it. */
+export const ShownPart = z.object({
+  /** Changes when the part does, so that the window fetches it again. */
+  key: z.string(),
+  /** Set when it is a saved version's. */
+  version: z.number().int().positive().optional(),
+  /** Such as "Latest check" or "Version 3". */
+  label: z.string(),
+  voxelSizeMm: z.number(),
+  at: z.iso.datetime().optional(),
+  /** Why it may not be the part that the results or the project's files are about. */
+  doubt: z.string().optional(),
+});
+export type ShownPart = z.infer<typeof ShownPart>;
 
 /** What the panels show, decided word for word by the core. The same as the terminal app's. */
 export const ProjectView = z.object({
   waiting: z.number().int().nonnegative(),
-  notes: z.array(z.object({ mark: Mark, text: z.string() })),
+  notes: z.array(
+    z.object({
+      mark: Mark,
+      text: z.string(),
+      /** Says when and how the part was checked, which `standing` says too, so the window needs only one of them. */
+      standing: z.literal(true).optional(),
+    }),
+  ),
   requirements: z.array(Row),
   versions: z.array(Row),
+  guide: z.array(GuideStep).max(4),
+  /** How the requirements stand, such as "3 of 4 passed". Missing without a check that still counts. */
+  standing: z.object({ mark: Mark, text: z.string(), at: z.iso.datetime(), voxelSizeMm: z.number() }).optional(),
+  part: ShownPart.optional(),
 });
 export type ProjectView = z.infer<typeof ProjectView>;
 
@@ -65,9 +115,32 @@ export const ReviewList = z.union([
 ]);
 export type ReviewList = z.infer<typeof ReviewList>;
 
+/** One thing that a proposal changes, as the review marks it. */
+export const ReviewChange = z.object({
+  /** Whether a part would find the new requirements easier or harder to pass, or that nobody can tell. */
+  direction: z.enum(["looser", "stricter", "unclear"]).optional(),
+  description: z.string(),
+});
+export type ReviewChange = z.infer<typeof ReviewChange>;
+
 export const ReviewLook = z.object({
   text: z.string(),
   choices: z.array(Choice),
+  /** The same in parts, for the window (#235). Missing for a proposal that can't be read. */
+  parts: z
+    .object({
+      /** Who suggests it, why, and when. Missing for a file changed outside Patina. */
+      by: z.string().optional(),
+      reason: z.string().optional(),
+      at: z.string().optional(),
+      /** What to know before anything else, such as that the file changed outside Patina. */
+      about: z.array(z.string()).max(10),
+      /** Undefined when Patina can't tell what changed. Empty when only comments or layout did. */
+      changes: z.array(ReviewChange).max(1_000).optional(),
+      /** The whole file as it would be. */
+      file: z.string(),
+    })
+    .optional(),
   /** What the window's own Approve needs: which change, and the hash of the text shown. Nothing here approves it. */
   approve: z.object({ target: z.string().max(100), textHash: z.string().regex(/^[0-9a-f]{64}$/) }).optional(),
 });
@@ -84,6 +157,92 @@ export const RequirementsFile = z.object({
 });
 export type RequirementsFile = z.infer<typeof RequirementsFile>;
 
+const Answered = z.union([z.object({ ok: z.literal(true) }), z.object({ ok: z.literal(false), problem: z.string() })]);
+
+/** One limit as a number in a form. `about` says which load or region it is for. */
+export const LimitForm = z.object({
+  index: z.number().int().nonnegative(),
+  name: z.string(),
+  asks: z.string(),
+  about: z.string().optional(),
+  unit: z.string(),
+  fields: z
+    .array(
+      z.object({
+        field: z.enum(["min", "max", "count"]),
+        axis: z.number().int().min(0).max(2).optional(),
+        /** Such as "at most", or "x". */
+        label: z.string(),
+        value: z.number(),
+      }),
+    )
+    .max(9),
+});
+export type LimitForm = z.infer<typeof LimitForm>;
+
+/** Where a conversation's messages go. The core writes every word. */
+export const ChatModel = z.object({
+  id: z.string().max(200),
+  provider: z.string(),
+  /** Empty for a note about the provider, such as that it has no key yet. */
+  model: z.string(),
+  detail: z.string(),
+  /** Why it can't be picked. */
+  unavailable: z.string().optional(),
+  /** Whether its replies cost money that a limit can hold. */
+  priced: z.boolean(),
+});
+export type ChatModel = z.infer<typeof ChatModel>;
+
+/** One thing in a conversation. Only "you" is the person's, and only "patina" is Patina's own words. */
+export const ChatItem = z.union([
+  z.object({ kind: z.enum(["you", "agent", "reviewer", "patina"]), text: z.string() }),
+  z.object({
+    kind: z.literal("step"),
+    /** In plain words, such as "Write the model". */
+    title: z.string(),
+    status: z.enum(["running", "done", "failed", "stopped"]),
+    /** What the tool was asked, and what it answered. */
+    asked: z.string().optional(),
+    result: z.string().optional(),
+  }),
+]);
+export type ChatItem = z.infer<typeof ChatItem>;
+
+export const ChatOpened = z.union([
+  z.object({
+    session: z.number().int().positive(),
+    model: z.string(),
+    /** Whether the model runs on this computer, and where the messages go, to be read before the first one. */
+    local: z.boolean(),
+    goes: z.array(z.string()).max(20),
+    items: z.array(ChatItem),
+    spent: z.string(),
+  }),
+  z.object({ problem: z.string() }),
+]);
+export type ChatOpened = z.infer<typeof ChatOpened>;
+
+/** What happens in the conversation, as it happens. `session` says in which, so that a late one can't land in another. */
+export const ChatEvent = z.object({
+  session: z.number().int().positive(),
+  event: z.union([
+    /** Part of a reply. The whole of it follows as an "item", unless the model fails or is stopped. */
+    z.object({ type: z.literal("words"), text: z.string() }),
+    z.object({ type: z.literal("item"), item: ChatItem }),
+    /** What the running step is doing now. */
+    z.object({ type: z.literal("progress"), text: z.string() }),
+    z.object({
+      type: z.literal("stepped"),
+      status: z.enum(["done", "failed", "stopped"]),
+      result: z.string(),
+    }),
+    /** The turn has ended. `message` is Patina's own words, when there is something to say about why. */
+    z.object({ type: z.literal("ended"), message: z.string().optional(), spent: z.string() }),
+  ]),
+});
+export type ChatEvent = z.infer<typeof ChatEvent>;
+
 /** The part's triangles, sent in pieces. A large part is simplified first, which `cellMm` says. */
 export const PartMesh = z.union([
   z.object({
@@ -97,8 +256,6 @@ export const PartMesh = z.union([
     cellMm: z.number().positive().optional(),
     /** The triangles in the part's own file, before it was simplified. */
     fullTriangles: z.number().int().nonnegative(),
-    /** For the last part, whether a check or a plain build made it, so the window knows if a result's places fit it. */
-    madeBy: z.enum(["build", "check"]).optional(),
     /**
      * Each simulated load's stress on the triangles shown (#57), fetched like the mesh: for each triangle a little-endian
      * 32-bit float in MPa, NaN where it couldn't be read, then for each a byte, 1 where it can't be trusted. Only a picture.
@@ -140,6 +297,8 @@ export const Slider = z.object({
   default: z.number(),
   value: z.number(),
   saved: z.number(),
+  /** The value that the latest check tried, when it isn't saved. */
+  trying: z.number().optional(),
 });
 export type Slider = z.infer<typeof Slider>;
 
@@ -212,6 +371,8 @@ export const SettingsView = z.object({
 export type SettingsView = z.infer<typeof SettingsView>;
 
 /** Each request: what it takes and what it gives back. */
+const Session = z.number().int().positive();
+
 export const REQUESTS = {
   /** The first message. The core answers with its own version and the project it opened. */
   hello: {
@@ -230,9 +391,37 @@ export const REQUESTS = {
    */
   "requirements.propose": {
     params: z.object({ text: z.string().max(200_000), reason: z.string().max(2_000) }),
-    result: z.union([z.object({ ok: z.literal(true) }), z.object({ ok: z.literal(false), problem: z.string() })]),
+    result: Answered,
   },
   /** Starts a review of what waits, and lists it. Each step is then looked at and decided by its id. */
+  /** The approved limits as numbers in a form, or why only the whole file can be edited. */
+  "limits.read": {
+    params: z.object({}),
+    result: z.union([
+      z.object({ limits: z.array(LimitForm).max(500), textHash: z.string() }),
+      z.object({ problem: z.string() }),
+    ]),
+  },
+  /** The person's own limits. They become a proposal, as an edit of the whole file does. */
+  "limits.propose": {
+    params: z.object({
+      /** Of the file that the form was made from, so that a number can't land in another file. */
+      textHash: z.string().max(100),
+      edits: z
+        .array(
+          z.object({
+            index: z.number().int().nonnegative(),
+            field: z.enum(["min", "max", "count"]),
+            axis: z.number().int().min(0).max(2).optional(),
+            value: z.number().finite(),
+          }),
+        )
+        .min(1)
+        .max(500),
+      reason: z.string().max(2_000),
+    }),
+    result: Answered,
+  },
   "review.list": { params: z.object({}), result: ReviewList },
   "review.look": {
     params: z.object({ id: z.number().int().nonnegative(), columns: z.number().int().min(20).max(400) }),
@@ -252,12 +441,57 @@ export const REQUESTS = {
     params: z.object({ id: z.string().max(100), index: z.number().int().nonnegative() }),
     result: z.object({ data: z.string() }),
   },
+  /** Asks for small pictures of these versions. Each follows as "version.picture" when it is ready. */
+  "version.pictures": {
+    params: z.object({ numbers: z.array(z.number().int().positive()).max(50) }),
+    result: z.object({}),
+  },
+  /** The models to talk to, and which one was used last. */
+  "chat.models": {
+    params: z.object({}),
+    result: z.object({ models: z.array(ChatModel).max(2_000), last: z.string().optional() }),
+  },
+  /** Opens a conversation with a model from the list: a saved one, or a new one. It replaces the one before. */
+  "chat.open": {
+    params: z.object({
+      model: z.string().max(200),
+      session: z.number().int().positive().optional(),
+      /** The model puts building blocks together instead of writing C#, which suits small models. */
+      guided: z.boolean().optional(),
+      maxCostUsd: z.number().positive().max(100_000).optional(),
+    }),
+    result: ChatOpened,
+  },
+  /**
+   * Sends a message, or asks for a second look at the design. It answers at once, and "chat.event" says the rest. Each
+   * names the conversation the person sees, so that nothing goes to a model that another one was opened with.
+   */
+  "chat.send": { params: z.object({ session: Session, text: z.string().min(1).max(100_000) }), result: Answered },
+  "chat.concerns": { params: z.object({ session: Session }), result: Answered },
+  "chat.stop": { params: z.object({ session: Session }), result: z.object({}) },
+  /** The saved conversations of this project, newest first. */
+  "chat.sessions": {
+    params: z.object({}),
+    result: z.object({
+      sessions: z
+        .array(
+          z.object({
+            id: z.number().int().positive(),
+            at: z.string(),
+            model: z.string(),
+            title: z.string(),
+            messages: z.number().int().nonnegative(),
+          }),
+        )
+        .max(200),
+    }),
+  },
   /** The settings, read afresh. */
   "settings.read": { params: z.object({}), result: SettingsView },
   /** Keeps the person's defaults for new projects. */
   "settings.defaults": {
     params: z.object({ defaults: Defaults }),
-    result: z.union([z.object({ ok: z.literal(true) }), z.object({ ok: z.literal(false), problem: z.string() })]),
+    result: Answered,
   },
   /** Two saved versions side by side. */
   "version.compare": {
@@ -274,8 +508,14 @@ export const REQUESTS = {
         voxelSizeMm: z.number(),
         /** The voxel size that checks and saves start from, from the project's patina.yaml or Patina's own. */
         startVoxelMm: z.number().optional(),
+        /** The largest voxels with which a version can pass. */
+        fineVoxelMm: z.number().optional(),
       }),
-      z.object({ problem: z.string() }),
+      z.object({
+        problem: z.string(),
+        startVoxelMm: z.number().optional(),
+        fineVoxelMm: z.number().optional(),
+      }),
     ]),
   },
   /**
@@ -287,6 +527,8 @@ export const REQUESTS = {
       kind: WorkKind,
       parameters: z.record(z.string().max(200), z.number().finite()),
       note: z.string().max(2_000).optional(),
+      /** Starts a check or a save with voxels small enough for a version to pass, as "--voxel 0.25" would, or smaller. */
+      fine: z.boolean().optional(),
     }),
     result: z.object({ id: z.number().int().positive() }),
   },
@@ -295,7 +537,23 @@ export const REQUESTS = {
   /** One saved version's results, and what changed from the one before. */
   "version.detail": {
     params: z.object({ number: z.number().int().positive() }),
-    result: z.object({ title: z.string(), text: z.string() }),
+    result: z.object({
+      title: z.string(),
+      /** The whole of it in words, as the terminal app shows it. */
+      text: z.string(),
+      /** The same as data, for the window. */
+      version: Row,
+      /** The verdict's own reason. */
+      reason: z.string(),
+      voxelSizeMm: z.number(),
+      results: z.array(Row).max(500),
+      /** Each size, with what it was in the version before when that differs. */
+      sizes: z.array(z.object({ name: z.string(), value: z.number(), was: z.number().optional() })).max(500),
+      /** The version before it, if there is one that can be read. */
+      before: z.number().int().positive().optional(),
+      /** What else changed since then, in plain words. */
+      since: z.string(),
+    }),
   },
 } as const;
 
@@ -308,8 +566,19 @@ export const NOTIFICATIONS = {
   "project.changed": ProjectView,
   "work.stage": WorkStage,
   "work.done": WorkDone,
+  "chat.event": ChatEvent,
+  /** A version's picture, a PNG in base64. It shows the shape only, never a result. */
+  "version.picture": z.object({ number: z.number().int().positive(), png: z.string().max(3_000_000) }),
 } as const;
 export type Notification = keyof typeof NOTIFICATIONS;
+/** What a notification carries. */
+export type Said<N extends Notification> = z.infer<(typeof NOTIFICATIONS)[N]>;
+
+/**
+ * Requests that ask something outside this computer's own files, such as a provider's list of models. The core answers
+ * them when they are ready, so that a slow one doesn't hold up the requests after it.
+ */
+export const SLOW: ReadonlySet<Method> = new Set(["chat.models", "chat.open", "settings.read"]);
 
 export const isMethod = (name: unknown): name is Method => typeof name === "string" && Object.hasOwn(REQUESTS, name);
 

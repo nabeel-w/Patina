@@ -30,6 +30,8 @@
   html,
   body {
     height: 100%;
+    /* The window itself never scrolls. Each panel does. */
+    overflow: hidden;
     background: var(--color-soot);
     color: var(--color-bone);
     font-family: var(--font-sans);
@@ -50,11 +52,29 @@
   }
 
   ::selection {
-    background: var(--color-slag);
+    background: var(--color-seam);
+  }
+
+  button:not(:disabled),
+  summary,
+  select {
+    cursor: pointer;
   }
 }
 
-/* Animation only shows that something is running, and stops when the system asks for less motion. */
+/* Something that has just appeared: a menu, a dialog, a message. Short, and only once (decision 46). */
+@keyframes patina-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+.patina-enter {
+  animation: patina-enter 160ms ease-out;
+}
+
+/* All motion stops when the system asks for less. */
 @media (prefers-reduced-motion: reduce) {
   *,
   ::before,

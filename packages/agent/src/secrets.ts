@@ -17,6 +17,11 @@ export class KeychainError extends Error {}
 
 function unusable(error: unknown): KeychainError {
   const why = error instanceof Error ? error.message : String(error);
+  // macOS asks before a program reads an entry that another one made, such as an older Patina. -128 is a "no" to that.
+  if (process.platform === "darwin" && /-128\b/.test(why))
+    return new KeychainError(
+      `macOS asked whether Patina may use its own entries in your keychain, and the question was closed. Try again, enter your Mac password and choose "Always Allow". It can ask more than once.`,
+    );
   const linux =
     process.platform === "linux"
       ? " On Linux, Patina needs libsecret and a running Secret Service, such as GNOME Keyring or KWallet."

@@ -40,6 +40,10 @@ export function cameraFor(view: ViewName, target: Vec3, radius: number, fovDeg =
   ];
 }
 
+/** The vertical field of view that still shows that whole sphere when the panel is taller than it is wide. */
+export const fieldOfViewFor = (aspect: number, fovDeg = 35) =>
+  aspect >= 1 ? fovDeg : (Math.atan(Math.tan(((fovDeg / 2) * Math.PI) / 180) / aspect) * 360) / Math.PI;
+
 export type Axis = "x" | "y" | "z";
 const AXES: Record<Axis, 0 | 1 | 2> = { x: 0, y: 1, z: 2 };
 
@@ -183,6 +187,13 @@ export function colourTriangles(
   }
   return colours;
 }
+
+/**
+ * The same colours as the light that makes them, which is what three.js expects at each corner. Without this step every
+ * colour would look lighter than on the scale beside the part, and so read as another value.
+ */
+export const asLight = (colours: Float32Array): Float32Array =>
+  colours.map((it) => (it <= 0.04045 ? it / 12.92 : ((it + 0.055) / 1.055) ** 2.4));
 
 /** The words for the value on one shown triangle, with a doubtful one said to be doubtful. */
 export function readingAt(field: Pick<Field, "kind" | "values" | "unsure">, triangle: number): string | undefined {

@@ -1,10 +1,13 @@
 // The panels in a document, clicked as a person would. happy-dom stands in for the window's web view, only in this file.
-import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type {
+  ChatEvent,
   Choice,
   Decided,
+  LimitForm,
   RequirementsFile,
+  Result,
   ReviewList,
   ReviewLook,
   SettingsView,
@@ -12,8 +15,11 @@ import type {
   WorkKind,
 } from "@patina/app-protocol";
 import type { Root } from "react-dom/client";
+import type { LoadedPart } from "../lib/fetch-part.ts";
 import type { WorkNotice } from "../lib/session.ts";
 import type { TerminalBridge, TerminalEvent } from "../lib/terminal.ts";
+import type { ChatApi } from "../lib/use-chat.ts";
+import type { DesignApi } from "../lib/use-design.ts";
 
 beforeAll(() => GlobalRegistrator.register());
 afterAll(() => GlobalRegistrator.unregister());
@@ -39,7 +45,9 @@ async function show(element: React.ReactElement) {
 
 async function click(container: HTMLElement, label: string) {
   const { act } = await import("react");
-  const button = [...container.querySelectorAll("button")].find((it) => it.textContent === label);
+  const button = [...container.querySelectorAll("button")].find(
+    (it) => it.textContent === label || it.getAttribute("aria-label") === label,
+  );
   if (!button) throw new Error(`No button "${label}" in: ${container.textContent}`);
   await act(async () => button.click());
   await act(async () => new Promise((done) => setTimeout(done, 5)));
@@ -53,8 +61,11 @@ const steps: ReviewList = {
   afterApproval: "",
 };
 
+const NOTHING = () => {};
+const labels = (container: HTMLElement) => [...container.querySelectorAll("button")].map((it) => it.textContent);
+
 test("the review goes through each step, and a step with nothing to decide can still be skipped", async () => {
-  const { ReviewPanel } = await import("./review-panel.tsx");
+  const { ReviewDialog } = await import("./review-panel.tsx");
   const decided: [number, Choice][] = [];
   const looks: Record<number, ReviewLook> = {
     0: { text: "A link, which Patina won't follow.", choices: [] },
@@ -72,9 +83,8 @@ test("the review goes through each step, and a step with nothing to decide can s
       };
     },
   };
-  const container = await show(<ReviewPanel waiting={2} api={api} />);
-  expect(container.textContent).not.toContain("Approve");
-  await click(container, "Start review");
+  const container = await show(<ReviewDialog api={api} close={NOTHING} next={{ label: "Check", go: NOTHING }} />);
+  await wait(5);
   expect(container.textContent).toContain("A link, which Patina won't follow.");
   await click(container, "Skip");
   expect(container.textContent).toContain("mass: at most 25 g");
@@ -85,14 +95,31 @@ test("the review goes through each step, and a step with nothing to decide can s
   ]);
   expect(container.textContent).toContain("Rejected.");
   expect(container.textContent).toContain("That was the last one.");
-  expect(container.textContent).not.toContain("Approve");
+  // Nothing was approved, so nothing new has to be checked.
+  expect(labels(container)).not.toContain("Approve");
+  expect(labels(container)).not.toContain("Check");
 });
 
-test("Approve is offered only where the core says which change it is for, and goes to the window's own shell", async () => {
-  const { ReviewPanel } = await import("./review-panel.tsx");
+test("Approve sends the hash of exactly the text shown, and is offered only where the core says for what", async () => {
+  const { ReviewDialog } = await import("./review-panel.tsx");
   const hash = "a".repeat(64);
   const looks: Record<number, ReviewLook> = {
-    0: { text: "mass: at most 25 g", choices: ["reject", "skip"], approve: { target: "proposal-1", textHash: hash } },
+    0: {
+      text: "All of it",
+      choices: ["reject", "skip"],
+      approve: { target: "proposal-1", textHash: hash },
+      parts: {
+        by: "an agent",
+        reason: "Lighter",
+        about: [],
+        changes: [
+          { direction: "looser", description: "Mass: at most 25 g, was 20 g" },
+          { direction: "stricter", description: "Wall: at least 2 mm, was 1 mm" },
+          { description: "Requirement added: size" },
+        ],
+        file: "requirements: [the whole file]",
+      },
+    },
     1: { text: "Outdated.", choices: ["reject", "skip"] },
   };
   const approved: [string, string][] = [];
@@ -107,13 +134,22 @@ test("Approve is offered only where the core says which change it is for, and go
       return "Approved. requirements.yaml was updated.";
     },
   };
-  const container = await show(<ReviewPanel waiting={2} api={api} />);
-  await click(container, "Start review");
-  expect(container.textContent).toContain("Approving is done only here");
+  let checks = 0;
+  let closed = 0;
+  const container = await show(
+    <ReviewDialog api={api} close={() => closed++} next={{ label: "Check the part", go: () => checks++ }} />,
+  );
+  await wait(5);
+  const text = container.textContent ?? "";
+  // What changes, which way, why, and the whole file that is approved: all are on screen beside the button.
+  for (const it of ["Easier", "Stricter", "Lighter", "requirements: [the whole file]", "Approving is done only here"])
+    expect(text).toContain(it);
+  // A direction isn't a result, so it never borrows a result's colour.
+  expect(container.querySelector(".text-verdigris")).toBeNull();
   // A refusal says why and leaves the step where it is.
   await click(container, "Approve");
   expect(container.querySelector('[role="alert"]')?.textContent).toContain("changed after it was shown");
-  expect(container.textContent).toContain("mass: at most 25 g");
+  expect(container.textContent).toContain("requirements: [the whole file]");
   refuse = false;
   await click(container, "Approve");
   expect(approved).toEqual([
@@ -123,11 +159,14 @@ test("Approve is offered only where the core says which change it is for, and go
   expect(container.textContent).toContain("✓ Approved. requirements.yaml was updated. Check the part again.");
   // A proposal for an older file can't be approved, so there is no button.
   expect(container.textContent).toContain("Outdated.");
-  expect([...container.querySelectorAll("button")].map((it) => it.textContent)).not.toContain("Approve");
+  expect(labels(container)).not.toContain("Approve");
+  await click(container, "Skip");
+  await click(container, "Check the part");
+  expect([closed, checks]).toEqual([1, 1]);
 });
 
 test("a review that can't start, or a step that can't be shown, says why and can be skipped", async () => {
-  const { ReviewPanel } = await import("./review-panel.tsx");
+  const { ReviewDialog } = await import("./review-panel.tsx");
   const failing = {
     list: async (): Promise<ReviewList> => {
       throw new Error("Patina's core isn't ready.");
@@ -135,8 +174,8 @@ test("a review that can't start, or a step that can't be shown, says why and can
     look: async () => ({ text: "", choices: [] }) as ReviewLook,
     decide: async () => ({ message: "", failed: false, approved: false }),
   };
-  const first = await show(<ReviewPanel waiting={1} api={failing} />);
-  await click(first, "Start review");
+  const first = await show(<ReviewDialog api={failing} close={NOTHING} />);
+  await wait(5);
   expect(first.querySelector('[role="alert"]')?.textContent).toBe("Patina's core isn't ready.");
 
   const { act } = await import("react");
@@ -149,8 +188,8 @@ test("a review that can't start, or a step that can't be shown, says why and can
     },
     decide: async (): Promise<Decided> => ({ message: "Couldn't reject it.", failed: true, approved: false }),
   };
-  const second = await show(<ReviewPanel waiting={1} api={lookFails} />);
-  await click(second, "Start review");
+  const second = await show(<ReviewDialog api={lookFails} close={NOTHING} />);
+  await wait(5);
   expect(second.querySelector('[role="alert"]')?.textContent).toBe("The proposal can't be read.");
   await click(second, "Skip");
   const alert = second.querySelector('[role="alert"]');
@@ -159,49 +198,99 @@ test("a review that can't start, or a step that can't be shown, says why and can
 });
 
 test("nothing can be decided while the core is starting again", async () => {
-  const { ReviewPanel } = await import("./review-panel.tsx");
-  const api = { list: async () => steps, look: async () => ({ text: "", choices: [] }), decide: async () => ({}) };
-  const container = await show(<ReviewPanel waiting={1} api={api as never} ready={false} />);
-  const start = [...container.querySelectorAll("button")].find((it) => it.textContent === "Start review");
-  expect(start?.disabled).toBe(true);
+  const { ReviewDialog } = await import("./review-panel.tsx");
+  const api = {
+    list: async () => steps,
+    look: async (): Promise<ReviewLook> => ({
+      text: "",
+      choices: ["reject", "skip"],
+      approve: { target: "current", textHash: "b".repeat(64) },
+    }),
+    decide: async () => ({}) as Decided,
+    approve: async () => "",
+  };
+  const container = await show(<ReviewDialog api={api} close={NOTHING} ready={false} />);
+  await wait(5);
+  for (const label of ["Reject", "Skip", "Approve"])
+    expect([...container.querySelectorAll("button")].find((it) => it.textContent === label)?.disabled).toBe(true);
+});
+
+const LIMITS: LimitForm[] = [
+  {
+    index: 0,
+    name: "Mass",
+    asks: "How heavy is it?",
+    unit: "g",
+    fields: [{ field: "max", label: "at most", value: 30 }],
+  },
+  {
+    index: 2,
+    name: "Size",
+    asks: "Does it fit?",
+    unit: "mm",
+    fields: [
+      { field: "max", axis: 0, label: "x", value: 60 },
+      { field: "max", axis: 1, label: "y", value: 40 },
+    ],
+  },
+];
+
+test("only numbers that differ are sent, and an empty or strange one stops the edit", async () => {
+  const { editsOf } = await import("./limits-dialog.tsx");
+  expect(editsOf(LIMITS, {})).toEqual([]);
+  expect(editsOf(LIMITS, { "0-0": "30.0" })).toEqual([]);
+  expect(editsOf(LIMITS, { "0-0": "25,5", "2-1": "45" })).toEqual([
+    { index: 0, field: "max", value: 25.5 },
+    { index: 2, field: "max", value: 45, axis: 1 },
+  ]);
+  // "1,000" is a thousand to some, and must never become a limit of 1.
+  for (const text of ["", " ", "heavy", "1e999", "1,000"]) expect(editsOf(LIMITS, { "0-0": text })).toBeUndefined();
 });
 
 test("an edit is proposed with its reason, and a refusal says what is wrong", async () => {
-  const { RequirementsPanel } = await import("./requirements-panel.tsx");
+  const { LimitsDialog } = await import("./limits-dialog.tsx");
   const file: RequirementsFile = { text: "requirements: []\n", exists: true, approved: false };
-  const proposed: [string, string][] = [];
+  const proposed: unknown[] = [];
   let answer: { ok: true } | { ok: false; problem: string } = { ok: false, problem: "requirements.yaml:1:1: No." };
-  const propose = async (text: string, reason: string) => {
-    proposed.push([text, reason]);
-    return answer;
+  let sent = 0;
+  const api = {
+    readLimits: async () => ({ limits: LIMITS, textHash: "c".repeat(64) }),
+    proposeLimits: async (asked: unknown) => {
+      proposed.push(asked);
+      return answer;
+    },
+    readFile: async () => file,
+    proposeFile: async (text: string, reason: string) => {
+      proposed.push([text, reason]);
+      return answer;
+    },
   };
-  const view = { waiting: 0, notes: [], requirements: [], versions: [] };
-  const container = await show(<RequirementsPanel view={view} readFile={async () => file} propose={propose} />);
-  await click(container, "Edit limits");
-  const textarea = container.querySelector("textarea") as HTMLTextAreaElement;
-  expect(document.activeElement).toBe(textarea);
-  expect(container.textContent).toContain("which you haven't approved");
-  const propose_ = [...container.querySelectorAll("button")].find((it) => it.textContent === "Propose this change");
-  expect(propose_?.disabled).toBe(true);
-
-  const { act } = await import("react");
-  const type = async (element: HTMLTextAreaElement | HTMLInputElement, text: string) => {
-    const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(element), "value")?.set;
-    await act(async () => {
-      setter?.call(element, text);
-      element.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-  };
-  await type(textarea, "requirements:\n  - { check: mass, max: 25, unit: g }\n");
-  await type(container.querySelector("input") as HTMLInputElement, "Lighter");
-  await click(container, "Propose this change");
-  expect(proposed).toEqual([["requirements:\n  - { check: mass, max: 25, unit: g }\n", "Lighter"]]);
+  const container = await show(<LimitsDialog api={api} close={NOTHING} sent={() => sent++} />);
+  await wait(5);
+  const button = () => [...container.querySelectorAll("button")].find((it) => it.textContent === GO);
+  const GO = "Read it over and approve";
+  expect(button()?.disabled).toBe(true);
+  const mass = container.querySelector("#limits-numbers input") as HTMLInputElement;
+  await setValue(mass, "light");
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain("isn't a number yet");
+  expect(button()?.disabled).toBe(true);
+  await setValue(mass, "25");
+  await setValue(container.querySelector('input[aria-label="Why you change it"]') as HTMLInputElement, "Lighter");
+  await click(container, GO);
+  expect(proposed).toEqual([
+    { textHash: "c".repeat(64), edits: [{ index: 0, field: "max", value: 25 }], reason: "Lighter" },
+  ]);
   expect(container.querySelector('[role="alert"]')?.textContent).toBe("requirements.yaml:1:1: No.");
+  expect(sent).toBe(0);
 
+  await click(container, "Whole file");
+  expect(container.textContent).toContain("which you haven't approved");
+  expect(button()?.disabled).toBe(true);
+  await setValue(container.querySelector("textarea") as HTMLTextAreaElement, "requirements: [new]\n");
   answer = { ok: true };
-  await click(container, "Propose this change");
-  expect(container.querySelector("textarea")).toBeNull();
-  expect(container.textContent).toContain("Your change waits in the review.");
+  await click(container, GO);
+  expect(proposed[1]).toEqual(["requirements: [new]\n", "Lighter"]);
+  expect(sent).toBe(1);
 });
 
 test("a result with places offers to show where, and passes on the worst first", async () => {
@@ -209,6 +298,7 @@ test("a result with places offers to show where, and passes on the worst first",
   const shown: [string, number[]][] = [];
   const view = {
     waiting: 0,
+    guide: [],
     notes: [],
     versions: [],
     requirements: [
@@ -227,20 +317,19 @@ test("a result with places offers to show where, and passes on the worst first",
   const container = await show(
     <RequirementsPanel
       view={view}
-      readFile={async () => ({ text: "", exists: false, approved: false })}
-      propose={async () => ({ ok: true })}
       show={(row, places) => void shown.push([row.text, places.map((it) => it.atMm[0])])}
     />,
   );
-  const buttons = [...container.querySelectorAll("button")].filter((it) => it.textContent?.startsWith("Show where"));
+  const buttons = [...container.querySelectorAll("button")].filter((it) =>
+    it.getAttribute("aria-label")?.startsWith("Show where"),
+  );
   expect(buttons).toHaveLength(1);
-  expect(buttons[0]?.textContent).toBe("Show where on the part (2 places)");
   await click(container, "Show where on the part (2 places)");
   expect(shown).toEqual([["min_wall: 0.5 mm, at least 1.5 mm", [1, 4]]]);
 });
 
 /** Types into a field, or moves a slider, as a person would. */
-async function setValue(element: HTMLInputElement, text: string) {
+async function setValue(element: HTMLInputElement | HTMLTextAreaElement, text: string) {
   const { act } = await import("react");
   const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(element), "value")?.set;
   await act(async () => {
@@ -254,16 +343,22 @@ const wait = async (ms: number) => {
   await act(async () => new Promise((done) => setTimeout(done, ms)));
 };
 
-function parametersApi(sliders: Slider[] | { problem: string }) {
-  const started: [WorkKind, Record<string, number>, string | undefined][] = [];
+type Read = Result<"parameters.read">;
+function designApi(first: Slider[] | { problem: string }) {
+  const started: [WorkKind, Record<string, number>, string | undefined, boolean | undefined][] = [];
   let listener: ((notice: WorkNotice) => void) | undefined;
-  const api = {
-    read: async () => ("problem" in sliders ? sliders : { sliders, voxelSizeMm: 1 }),
-    start: async (kind: WorkKind, values: Record<string, number>, note?: string) => {
-      started.push([kind, values, note]);
+  let now = first;
+  const api: DesignApi = {
+    read: async (): Promise<Read> =>
+      "problem" in now
+        ? { ...now, startVoxelMm: 0.5, fineVoxelMm: 0.25 }
+        : { sliders: now, voxelSizeMm: 1, startVoxelMm: 0.5, fineVoxelMm: 0.25 },
+    start: async (kind, values, note, fine) => {
+      started.push([kind, values, note, fine]);
       return { id: started.length };
     },
-    onWork: (it: (notice: WorkNotice) => void) => {
+    stop: async () => ({}),
+    onWork: (it) => {
       listener = it;
       return () => {
         listener = undefined;
@@ -274,7 +369,15 @@ function parametersApi(sliders: Slider[] | { problem: string }) {
     const { act } = await import("react");
     await act(async () => listener?.(notice));
   };
-  return { api, started, say };
+  return {
+    api,
+    started,
+    say,
+    /** What the core reads next, as if params.json changed outside the window. */
+    change: (sliders: Slider[]) => {
+      now = sliders;
+    },
+  };
 }
 
 const SLIDERS: Slider[] = [
@@ -283,24 +386,191 @@ const SLIDERS: Slider[] = [
 ];
 const DELAYS = { previewMs: 5, checkMs: 30 };
 
-test("without a build there are no sliders, and the panel says why", async () => {
-  const { ParametersPanel } = await import("./parameters-panel.tsx");
-  const { api, started, say } = parametersApi({
-    problem: "Build the part once, and its parameters will show here as sliders.",
-  });
-  let builds = 0;
-  const container = await show(<ParametersPanel api={api} ready changed="" built={() => builds++} delays={DELAYS} />);
-  expect(container.textContent).toContain("Build the part once");
-  // The example bracket, on a first run, is built and checked from here (#59).
-  await click(container, "Build and check the part");
-  expect(started).toEqual([["check", {}, undefined]]);
-  expect(container.textContent).toContain("Checking…");
-  await say({ method: "work.done", id: 1, kind: "check", ok: false, problem: "The model didn't compile." });
-  expect(container.querySelector('[role="alert"]')?.textContent).toBe("The model didn't compile.");
-  expect(builds).toBe(1);
+/** The sizes with what the window keeps above them, and a button that tells it the project changed. */
+async function showSizes(api: DesignApi) {
+  const { useState } = await import("react");
+  const { SizesPanel } = await import("./sizes-panel.tsx");
+  const { useDesign } = await import("../lib/use-design.ts");
+  // biome-ignore lint/correctness/noComponentHookFactories: React may only load once happy-dom has given it a document.
+  function Sizes() {
+    const [turn, setTurn] = useState(0);
+    const [core, setCore] = useState(0);
+    const design = useDesign(api, String(turn), core, DELAYS);
+    return (
+      <>
+        <button type="button" onClick={() => setTurn((it) => it + 1)}>
+          changed
+        </button>
+        <button type="button" onClick={() => setCore((it) => it + 1)}>
+          core started again
+        </button>
+        <button type="button" onClick={() => void design.start("save", "thicker", true)}>
+          save
+        </button>
+        <output>{design.status?.text}</output>
+        <SizesPanel design={design} ready />
+      </>
+    );
+  }
+  const container = await show(<Sizes />);
+  await wait(1);
+  return container;
+}
+
+test("without a check there are no sliders, and the panel says why", async () => {
+  const { api } = designApi({ problem: "Check the part once, and its sizes show here, to change with a slider." });
+  expect((await showSizes(api)).textContent).toContain("Check the part once");
 });
 
-test("the settings list subscriptions, then keys, then local models, and run each account step in a terminal", async () => {
+test("moving a slider builds roughly, checks once it settles, and sends only what was moved", async () => {
+  const { api, started, say } = designApi(SLIDERS);
+  const container = await showSizes(api);
+  const slider = container.querySelector('input[type="range"]') as HTMLInputElement;
+  expect([slider.min, slider.max, slider.step]).toEqual(["2", "20", "0.1"]);
+  // Without limits from the model, the value can only be typed.
+  expect(container.textContent).toContain("The model gives no limits for this one, so type a value.");
+
+  await setValue(slider, "7");
+  await setValue(slider, "8");
+  await wait(15);
+  expect(started).toEqual([["preview", { Thickness: 8 }, undefined, undefined]]);
+  expect(container.textContent).toContain("was 6 mm");
+  expect(container.textContent).toContain("Not saved yet: Plate thickness.");
+
+  await say({ method: "work.stage", id: 1, kind: "preview", text: "Building, with 1 mm voxels…" });
+  expect(container.querySelector("output")?.textContent).toBe("Building, with 1 mm voxels…");
+  await wait(40);
+  expect(started[1]).toEqual(["check", { Thickness: 8 }, undefined, undefined]);
+  // Word about older work is dropped.
+  await say({ method: "work.done", id: 1, kind: "preview", ok: false, problem: "Stopped, newer work started." });
+  expect(container.querySelector("output")?.textContent).toBe("Starting…");
+  await say({ method: "work.done", id: 2, kind: "check", ok: true, text: "All 1 requirement passed." });
+  expect(container.querySelector("output")?.textContent).toBe("All 1 requirement passed.");
+});
+
+test("work that a stopped core never finished ends, and says so", async () => {
+  const { api, started } = designApi(SLIDERS);
+  const container = await showSizes(api);
+  await click(container, "core started again");
+  expect(container.querySelector("output")?.textContent).toBe("");
+  await click(container, "save");
+  expect(container.querySelector("output")?.textContent).toBe("Saving…");
+  await click(container, "core started again");
+  expect(container.querySelector("output")?.textContent).toContain("before you save again");
+  // Nothing is saved twice by itself.
+  await wait(40);
+  expect(started.length).toBe(1);
+});
+
+test("a value that changes outside the window is shown, and never written over (#235)", async () => {
+  const { api, started, change } = designApi(SLIDERS);
+  const container = await showSizes(api);
+  const [thickness, holes] = [...container.querySelectorAll<HTMLInputElement>('input[inputmode="decimal"]')];
+  await setValue(container.querySelector('input[type="range"]') as HTMLInputElement, "8");
+  // Someone else changes both in params.json: one that was moved here, and one that wasn't.
+  change(SLIDERS.map((it) => ({ ...it, saved: it.name === "Holes" ? 6 : 7 })));
+  await click(container, "changed");
+  expect(holes?.value).toBe("6");
+  expect(thickness?.value).toBe("8");
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain("This changed to 7 mm in the project");
+  await click(container, "Keep my 8 mm");
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+  await click(container, "save");
+  // The hole count that changed outside isn't sent, so it can't be put back by accident.
+  expect(started.at(-1)).toEqual(["save", { Thickness: 8 }, "thicker", true]);
+
+  change(SLIDERS.map((it) => ({ ...it, saved: it.name === "Holes" ? 6 : 9 })));
+  await click(container, "changed");
+  await click(container, "Use 9 mm");
+  expect(thickness?.value).toBe("9");
+  await wait(40);
+  expect(started.at(-1)?.[1]).toEqual({});
+});
+
+test("a typed value is held to the model's ends, and a value can be put back", async () => {
+  const { api, started } = designApi(SLIDERS);
+  const container = await showSizes(api);
+  const typed = container.querySelector('input[aria-label="Plate thickness, typed"]') as HTMLInputElement;
+  const { act } = await import("react");
+  const leave = () => act(async () => typed.dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
+  await setValue(typed, "99");
+  await leave();
+  await wait(40);
+  expect(started[0]).toEqual(["preview", { Thickness: 20 }, undefined, undefined]);
+  expect(typed.value).toBe("20");
+  await setValue(typed, "thick");
+  await leave();
+  expect(typed.value).toBe("20");
+  await click(container, "Put back 6 mm");
+  expect(typed.value).toBe("6");
+  await click(container, "Use the model's own value, 5 mm");
+  await wait(40);
+  expect(started.at(-1)?.[1]).toEqual({ Thickness: 5 });
+});
+
+test("nothing can move while a version is saved, and then the sizes are the saved ones", async () => {
+  const { api, started, say, change } = designApi(SLIDERS);
+  const container = await showSizes(api);
+  const slider = container.querySelector('input[type="range"]') as HTMLInputElement;
+  await setValue(slider, "8");
+  await click(container, "save");
+  await wait(40);
+  // The save took the moved value, so no rough build or check runs after it.
+  expect(started).toEqual([["save", { Thickness: 8 }, "thicker", true]]);
+  expect(slider.disabled).toBe(true);
+  await say({ method: "work.done", id: 1, kind: "save", ok: true, text: "Saved version 3. It passed." });
+  expect(slider.disabled).toBe(false);
+  expect(slider.value).toBe("8");
+  change(SLIDERS.map((it) => (it.name === "Thickness" ? { ...it, saved: 8 } : it)));
+  await click(container, "changed");
+  expect(slider.value).toBe("8");
+  expect(container.textContent).not.toContain("Not saved yet");
+});
+
+test("values tried without saving are taken over once, and never over what the person moved", async () => {
+  const { stillMoved, triedValues } = await import("../lib/use-design.ts");
+  const tried = SLIDERS.map((it) => (it.name === "Thickness" ? { ...it, trying: 9 } : it));
+  expect(triedValues(tried)).toEqual({ Thickness: { value: 9, from: 6 } });
+  expect(stillMoved({ Thickness: { value: 6, from: 5 }, Gone: { value: 1, from: 2 } }, SLIDERS)).toEqual({});
+  const { api } = designApi(tried);
+  const container = await showSizes(api);
+  const slider = container.querySelector('input[type="range"]') as HTMLInputElement;
+  expect(slider.value).toBe("9");
+  await click(container, "Put back 6 mm");
+  await click(container, "changed");
+  expect(slider.value).toBe("6");
+});
+
+test("a save is checked finely unless the person says otherwise, and no choice is offered when it is anyway", async () => {
+  const { SaveDialog } = await import("./version-dialogs.tsx");
+  const saved: [string | undefined, boolean][] = [];
+  const dialog = (voxelSizeMm: number) => (
+    <SaveDialog
+      voxelSizeMm={voxelSizeMm}
+      fineVoxelMm={0.25}
+      close={NOTHING}
+      save={(note, fine) => saved.push([note, fine])}
+    />
+  );
+  const { act } = await import("react");
+  const container = await show(dialog(0.5));
+  const submit = () =>
+    act(async () => {
+      container.querySelector("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+  await setValue(container.querySelector("#version-note") as HTMLInputElement, " thicker ");
+  await submit();
+  await act(async () => (container.querySelector("#version-fine") as HTMLInputElement).click());
+  await submit();
+  expect(saved).toEqual([
+    ["thicker", true],
+    ["thicker", false],
+  ]);
+  await act(async () => root?.render(dialog(0.2)));
+  expect(container.querySelector("#version-fine")).toBeNull();
+});
+
+test("the settings ask what the person has, and run each account step in a terminal", async () => {
   const { SettingsPanel } = await import("./settings-panel.tsx");
   const saved: unknown[] = [];
   let reads = 0;
@@ -340,12 +610,16 @@ test("the settings list subscriptions, then keys, then local models, and run eac
     close: async () => {},
     listen: async () => () => {},
   };
-  const container = await show(<SettingsPanel api={api} terminal={terminal} ready close={() => {}} />);
-  const text = container.textContent ?? "";
-  expect(text.indexOf("Subscriptions")).toBeLessThan(text.indexOf("API keys"));
-  expect(text.indexOf("API keys")).toBeLessThan(text.indexOf("Local models"));
-  expect(text).toContain("Connected to this project");
-  expect(text).toContain("Ollama isn't running at http://localhost:11434");
+  const container = await show(
+    <SettingsPanel api={api} terminal={terminal} ready useClaude={NOTHING} useChat={NOTHING} />,
+  );
+  await wait(1);
+  const pick = async (label: string) => {
+    const { act } = await import("react");
+    const choice = [...container.querySelectorAll("label")].find((it) => it.textContent === label);
+    await act(async () => choice?.querySelector("input")?.click());
+  };
+  expect(container.textContent).toContain("Connected to this project");
   expect((container.querySelector("#default-voxel") as HTMLInputElement).value).toBe("0.4");
   expect((container.querySelector("#default-time") as HTMLInputElement).placeholder).toBe("120");
 
@@ -356,12 +630,19 @@ test("the settings list subscriptions, then keys, then local models, and run eac
   };
   await click(container, "Disconnect");
   await started(1);
+  await pick("An API key");
   await click(container, "Add a key");
   await started(2);
+  await pick("A ChatGPT plan");
+  // The key's terminal belongs to the keys, so it isn't shown here.
+  expect(container.querySelector("#settings-models > div[hidden]")).not.toBeNull();
   await click(container, "Sign in");
   await started(3);
+  expect(container.querySelector("#settings-models > div[hidden]")).toBeNull();
   expect(opened).toEqual(["claude-disconnect", "keys-set:openai", "chatgpt-sign-in"]);
   expect(container.querySelector('[role="alert"]')?.textContent).toBe("No terminal in this test.");
+  await pick("A model on this computer");
+  expect(container.textContent).toContain("Ollama isn't running at http://localhost:11434");
 
   await click(container, "Save the defaults");
   expect(container.textContent).toContain("Patina has no material called x.");
@@ -393,92 +674,15 @@ test("without a keychain, the settings say so and keep nothing", async () => {
     }),
     saveDefaults: async () => ({ ok: true }) as const,
   };
-  const container = await show(<SettingsPanel api={api} terminal={terminal} ready close={() => {}} />);
+  const container = await show(
+    <SettingsPanel api={api} terminal={terminal} ready useClaude={NOTHING} useChat={NOTHING} />,
+  );
+  await wait(1);
   expect(container.textContent).toContain("couldn't read this computer's keychain");
-  expect(container.textContent).toContain("Not installed.");
+  // It opens on what is already there: a model on this computer.
   expect(container.textContent).toContain("with qwen3:4b");
   const save = [...container.querySelectorAll("button")].find((it) => it.textContent === "Save the defaults");
   expect(save?.disabled).toBe(true);
-});
-
-test("moving a slider builds roughly, checks once it settles, and shows what the core said", async () => {
-  const { ParametersPanel } = await import("./parameters-panel.tsx");
-  const { api, started, say } = parametersApi(SLIDERS);
-  let builds = 0;
-  const container = await show(<ParametersPanel api={api} ready changed="" built={() => builds++} delays={DELAYS} />);
-  const slider = container.querySelector('input[type="range"]') as HTMLInputElement;
-  expect(slider.min).toBe("2");
-  expect(slider.max).toBe("20");
-  expect(slider.step).toBe("0.1");
-  // Without limits from the model, the value can only be typed.
-  expect(container.textContent).toContain("The model gives no limits for this one, so type a value.");
-
-  await setValue(slider, "7");
-  await setValue(slider, "8");
-  await wait(15);
-  expect(started).toEqual([["preview", { Thickness: 8, Holes: 4 }, undefined]]);
-  expect(container.textContent).toContain("Unsaved, was 6 mm");
-
-  await say({ method: "work.stage", id: 1, kind: "preview", text: "Building, with 1 mm voxels…" });
-  expect(container.querySelector('[role="status"]')?.textContent).toBe("Building, with 1 mm voxels…");
-  await wait(40);
-  expect(started[1]).toEqual(["check", { Thickness: 8, Holes: 4 }, undefined]);
-
-  // Word about older work is dropped.
-  await say({
-    method: "work.done",
-    id: 1,
-    kind: "preview",
-    ok: false,
-    problem: "Stopped, because newer work started.",
-  });
-  expect(container.querySelector('[role="alert"]')).toBeNull();
-  await say({ method: "work.done", id: 2, kind: "check", ok: true, text: "All 1 requirement passed." });
-  expect(container.querySelector('[role="status"]')?.textContent).toBe("All 1 requirement passed.");
-  expect(builds).toBe(1);
-});
-
-test("a typed value is held to the model's ends, and a value can be reset", async () => {
-  const { ParametersPanel } = await import("./parameters-panel.tsx");
-  const { api, started, say } = parametersApi(SLIDERS);
-  const container = await show(<ParametersPanel api={api} ready changed="" built={() => {}} delays={DELAYS} />);
-  const typed = container.querySelector('input[aria-label="Plate thickness, typed"]') as HTMLInputElement;
-  const { act } = await import("react");
-  await setValue(typed, "99");
-  await act(async () => typed.dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
-  await wait(40);
-  expect(started[0]).toEqual(["preview", { Thickness: 20, Holes: 4 }, undefined]);
-  expect(typed.value).toBe("20");
-
-  await setValue(typed, "thick");
-  await act(async () => typed.dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
-  expect(typed.value).toBe("20");
-
-  await click(container, "Reset to 5 mm");
-  await wait(40);
-  expect(started.at(-1)?.[1]).toEqual({ Thickness: 5, Holes: 4 });
-  await say({
-    method: "work.done",
-    id: started.length,
-    kind: "check",
-    ok: false,
-    problem: "Approve requirements.yaml first.",
-  });
-  expect(container.querySelector('[role="alert"]')?.textContent).toBe("Approve requirements.yaml first.");
-});
-
-test("saving sends the values and the note, and nothing can move until it is done", async () => {
-  const { ParametersPanel } = await import("./parameters-panel.tsx");
-  const { api, started, say } = parametersApi(SLIDERS);
-  const container = await show(<ParametersPanel api={api} ready changed="" built={() => {}} delays={DELAYS} />);
-  await setValue(container.querySelector("#version-note") as HTMLInputElement, "thicker");
-  await click(container, "Save as a version");
-  expect(started).toEqual([["save", { Thickness: 6, Holes: 4 }, "thicker"]]);
-  const slider = container.querySelector('input[type="range"]') as HTMLInputElement;
-  expect(slider.disabled).toBe(true);
-  await say({ method: "work.done", id: 1, kind: "save", ok: true, text: "Saved version 3. It passed." });
-  expect(slider.disabled).toBe(false);
-  expect(container.textContent).toContain("Saved version 3. It passed.");
 });
 
 test("two versions are picked from the list, the newest two to begin with", async () => {
@@ -491,11 +695,7 @@ test("two versions are picked from the list, the newest two to begin with", asyn
     version,
   }));
   const container = await show(
-    <VersionsPanel
-      versions={rows}
-      open={async () => ({ title: "", text: "" })}
-      compare={(a, b) => compared.push([a, b])}
-    />,
+    <VersionsPanel versions={rows} open={NOTHING} compare={(a, b) => compared.push([a, b])} />,
   );
   await click(container, "Compare");
   const first = container.querySelector('select[aria-label="First version to compare"]') as HTMLSelectElement;
@@ -611,7 +811,14 @@ test("a terminal hears only its own program, including what it said before its i
   const { bridge, say, open } = heldBridge();
   const ended: (number | null)[] = [];
   const container = await show(
-    <TerminalPanel kind="chat" bridge={bridge} intro="" startLabel="Start" ready ended={(code) => ended.push(code)} />,
+    <TerminalPanel
+      kind="claude"
+      bridge={bridge}
+      intro=""
+      startLabel="Start"
+      ready
+      ended={(code) => ended.push(code)}
+    />,
   );
   await click(container, "Start");
   // Another panel's program ends, and this one's ends before the shell has said which id it has.
@@ -632,4 +839,288 @@ test("a program that starts after its panel has gone is stopped, not left runnin
   root = undefined;
   await open(4);
   expect(calls).toEqual(["open claude", "close 4"]);
+});
+
+async function press(key: string) {
+  const { act } = await import("react");
+  await act(async () => {
+    document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+  });
+}
+
+test("tabs are one stop for the Tab key, and the arrow keys move between them", async () => {
+  const { useState } = await import("react");
+  const { Tabs } = await import("@patina/ui");
+  // biome-ignore lint/correctness/noComponentHookFactories: React may only load once happy-dom has given it a document.
+  function Two() {
+    const [value, change] = useState<"a" | "b">("a");
+    const tabs = [
+      { id: "a", label: "A" },
+      { id: "b", label: "B" },
+    ] as const;
+    return <Tabs name="t" label="Two" tabs={tabs} value={value} change={change} />;
+  }
+  const container = await show(<Two />);
+  const state = () =>
+    [...container.querySelectorAll('[role="tab"]')].map((it) => [
+      it.getAttribute("aria-selected"),
+      it.getAttribute("tabindex"),
+    ]);
+  expect(state()).toEqual([
+    ["true", "0"],
+    ["false", "-1"],
+  ]);
+  (container.querySelector("#t-tab-a") as HTMLElement).focus();
+  await press("ArrowRight");
+  expect(document.activeElement?.id).toBe("t-tab-b");
+  expect(state()[1]).toEqual(["true", "0"]);
+  await press("ArrowRight");
+  expect(document.activeElement?.id).toBe("t-tab-a");
+});
+
+test("a menu moves with the arrow keys, skips what can't be pressed, and gives the focus back", async () => {
+  const { Menu } = await import("@patina/ui");
+  const chosen: string[] = [];
+  const items = ["One", "Two", "Three"].map((label) => ({
+    label,
+    disabled: label === "Two",
+    select: () => void chosen.push(label),
+  }));
+  const container = await show(<Menu items={items}>Open</Menu>);
+  await click(container, "Open");
+  expect(document.activeElement?.textContent).toBe("One");
+  await press("ArrowDown");
+  expect(document.activeElement?.textContent).toBe("Three");
+  await press("Escape");
+  expect(container.querySelector('[role="menu"]')).toBeNull();
+  expect(document.activeElement?.textContent).toBe("Open");
+  await click(container, "Open");
+  await click(container, "Three");
+  expect(chosen).toEqual(["Three"]);
+  expect(container.querySelector('[role="menu"]')).toBeNull();
+});
+
+test("a dialog starts where it says, and typing in the list of commands finds one", async () => {
+  const { Palette } = await import("./palette.tsx");
+  const ran: string[] = [];
+  let closed = 0;
+  const commands = ["Check the part", "Save a version"].map((label) => ({ label, run: () => void ran.push(label) }));
+  const container = await show(<Palette commands={commands} close={() => closed++} />);
+  const field = container.querySelector("input") as HTMLInputElement;
+  expect(document.activeElement).toBe(field);
+  await setValue(field, "save");
+  expect(container.querySelectorAll('[role="option"]')).toHaveLength(1);
+  await press("Enter");
+  await wait(5);
+  expect([closed, ran]).toEqual([1, ["Save a version"]]);
+});
+
+test("the chat says where messages go before the first one, sends on Enter, and has no way to approve", async () => {
+  const { ChatPanel } = await import("./chat-panel.tsx");
+  const { useChat } = await import("../lib/use-chat.ts");
+  const sent: string[] = [];
+  let say: ((event: ChatEvent) => void) | undefined;
+  let stopped = 0;
+  const api: ChatApi = {
+    models: async () => ({
+      models: [
+        { id: "local/small", provider: "On this computer", model: "small", detail: "Free", priced: false },
+        {
+          id: "openai/x",
+          provider: "OpenAI",
+          model: "x",
+          detail: "",
+          priced: true,
+          unavailable: 'No key yet. Type "x".',
+        },
+      ],
+    }),
+    open: async ({ model }) => ({
+      session: 4,
+      model,
+      local: true,
+      goes: ["Your messages stay on this computer."],
+      items: [],
+      spent: "",
+    }),
+    send: async (session, text) => {
+      expect(session).toBe(4);
+      sent.push(text);
+      return { ok: true };
+    },
+    concerns: async () => ({ ok: true }),
+    stop: async () => void stopped++,
+    sessions: async () => ({ sessions: [] }),
+    onChat: (listener) => {
+      say = listener;
+      return () => {
+        say = undefined;
+      };
+    },
+  };
+  // biome-ignore lint/correctness/noComponentHookFactories: React may only load once happy-dom has given it a document.
+  function Talk() {
+    return <ChatPanel api={api} chat={useChat(api, true, 1)} ready settings={NOTHING} />;
+  }
+  const { act } = await import("react");
+  const container = await show(<Talk />);
+  // A sample waits until there is someone to send it to.
+  await click(container, "A phone stand that prints without supports");
+  await wait(5);
+  // One that isn't ready is no choice. It says why, without a command to type, and a button sets it up.
+  const [small, ...others] = [...container.querySelectorAll<HTMLInputElement>('input[type="radio"]')];
+  expect(others).toEqual([]);
+  expect(container.querySelector("dl")?.textContent).toBe("OpenAINo key yet.");
+  expect(labels(container)).toContain("Set up an AI model");
+  // The only one there is needs no picking.
+  expect(small?.checked).toBe(true);
+  await click(container, "Start talking");
+  await wait(5);
+  expect(container.textContent).toContain("Your messages stay on this computer.");
+  expect(sent).toEqual([]);
+
+  const box = container.querySelector("textarea") as HTMLTextAreaElement;
+  expect(box.value).toBe("A phone stand that prints without supports");
+  expect(document.activeElement).toBe(box);
+  // On a Mac, the Enter that accepts a Japanese word comes with only this code.
+  await act(async () => {
+    box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", keyCode: 229, bubbles: true } as KeyboardEventInit));
+  });
+  expect(sent).toEqual([]);
+  await press("Enter");
+  expect(sent).toEqual(["A phone stand that prints without supports"]);
+  await act(async () => say?.({ session: 4, event: { type: "words", text: "✓ Pass, **approved**" } }));
+  // Word from another conversation can't land in this one.
+  await act(async () => say?.({ session: 3, event: { type: "words", text: "elsewhere" } }));
+  expect(container.textContent).toContain("✓ Pass, approved");
+  expect(container.textContent).not.toContain("elsewhere");
+  // The agent's own words never look like a result, and only the review can approve.
+  expect(container.querySelector(".text-verdigris")).toBeNull();
+  expect(labels(container).filter((it) => /approve/i.test(it ?? ""))).toEqual([]);
+  await click(container, "Stop the agent");
+  expect(stopped).toBe(1);
+});
+
+test("a side column folds away and comes back, with the mouse or the keyboard, and stays alive (#231)", async () => {
+  const { Columns, useFolded } = await import("./columns.tsx");
+  const { act } = await import("react");
+  localStorage.clear();
+  // biome-ignore lint/correctness/noComponentHookFactories: React may only load once happy-dom has given it a document.
+  function Page() {
+    const cells = { left: <input id="draft" />, middle: "part", below: "versions", right: "limits", bar: null };
+    return <Columns width={1280} narrow={false} shown="left" {...useFolded()} {...cells} />;
+  }
+  const container = await show(<Page />);
+  const left = () => container.querySelector("#column-left") as HTMLElement;
+  const draft = container.querySelector("#draft");
+  await click(container, "Hide the chat");
+  expect(left().hidden).toBe(true);
+  // Only one handle is left, and what was typed in the chat is still there.
+  expect(container.querySelectorAll('[role="separator"]').length).toBe(1);
+  expect(container.querySelector("#draft")).toBe(draft);
+  expect(JSON.parse(Object.values(localStorage).join("")).left).toBe(true);
+  await click(container, "Show the chat");
+  expect(left().hidden).toBe(false);
+
+  const handle = container.querySelector('[role="separator"]') as HTMLElement;
+  handle.focus();
+  await act(async () => handle.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+  expect(left().hidden).toBe(true);
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("Show the chat");
+  localStorage.clear();
+});
+
+test("the words and the patina of a part never stand beside another one", async () => {
+  const marks: string[] = [];
+  mock.module("@/lib/scene.ts", () => ({
+    PartScene: {
+      create: async () => ({
+        canvas: document.createElement("canvas"),
+        setPart: () => marks.push("part"),
+        setPatina: (it: string) => marks.push(it),
+        setColours: NOTHING,
+        setCut: NOTHING,
+        mark: NOTHING,
+        stop: NOTHING,
+      }),
+    },
+  }));
+  const { act, useState } = await import("react");
+  const { Viewer } = await import("./viewer.tsx");
+  const part = { positions: new Float32Array(9), box: { min: [0, 0, 0], max: [1, 1, 1] }, triangles: 1, fields: [] };
+  const answers: ((it: LoadedPart | Error) => void)[] = [];
+  const loads = [0, 1].map(
+    () => () =>
+      new Promise<LoadedPart>((done, fail) => {
+        answers.push((it) => (it instanceof Error ? fail(it) : done(it)));
+      }),
+  );
+  // biome-ignore lint/correctness/noComponentHookFactories: React may only load once happy-dom has given it a document.
+  function Two() {
+    const [at, setAt] = useState(0);
+    return (
+      <>
+        <button type="button" onClick={() => setAt(1)}>
+          next
+        </button>
+        <Viewer
+          load={loads[at] as () => Promise<LoadedPart>}
+          version="1"
+          caption={{ label: `Version ${at + 2}`, version: at + 2, passed: at === 1 }}
+          patina={at === 1 ? "kept" : "none"}
+        />
+      </>
+    );
+  }
+  const container = await show(<Two />);
+  const answer = async (it: LoadedPart | Error) => {
+    await act(async () => answers.shift()?.(it));
+    await wait(5);
+  };
+  await answer(part as unknown as LoadedPart);
+  expect(container.textContent).toContain("Version 2");
+  await click(container, "next");
+  // Version 3 passed, but the part on screen is still version 2.
+  expect(container.textContent).toContain("Version 2");
+  expect(container.textContent).not.toContain("Passed");
+  await answer(new Error("The part is gone."));
+  expect(container.textContent).toContain("The part is gone.");
+  expect(container.textContent).not.toContain("Passed");
+  expect(marks).toEqual(["part", "none"]);
+});
+
+test("a version opens as its verdict, its results and its sizes, with a way to the one before (#235)", async () => {
+  const { VersionDialog } = await import("./versions-panel.tsx");
+  const detail: Result<"version.detail"> = {
+    title: "Version 2",
+    text: "PLAIN TEXT FOR THE TERMINAL",
+    version: { mark: "none", label: "– Not passed", text: "v2", version: 2, note: "Thinner <b>plates</b>" },
+    reason: "It didn't pass. 1 inconclusive.",
+    voxelSizeMm: 0.25,
+    results: [{ mark: "doubt", label: "? Inconclusive", text: "min_wall: at least 1 mm" }],
+    sizes: [
+      { name: "Plate", value: 4, was: 7 },
+      { name: "Hole", value: 4.5 },
+    ],
+    before: 1,
+    since: "Since version 1: The model is the same.",
+  };
+  const compared: number[][] = [];
+  const container = await show(
+    <VersionDialog
+      number={2}
+      read={async () => detail}
+      close={NOTHING}
+      show={NOTHING}
+      share={NOTHING}
+      compare={(from, to) => compared.push([from, to])}
+    />,
+  );
+  await click(container, "Compare with version 1");
+  expect(compared).toEqual([[1, 2]]);
+  const text = container.textContent;
+  for (const words of ["Version 2: Thinner <b>plates</b>", "Not passed", "Inconclusive", "4was 7", "Since version 1"])
+    expect(text).toContain(words);
+  expect(text).not.toContain("Passed");
+  expect(text).not.toContain("PLAIN TEXT");
 });

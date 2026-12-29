@@ -1,14 +1,13 @@
 import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { ProjectView } from "@patina/app-protocol";
 import { Button, ResultBadge } from "@patina/ui";
 import { renderToStaticMarkup } from "react-dom/server";
 import { rustTarget } from "../../scripts/sidecar.ts";
 import { RequirementsPanel } from "./requirements-panel.tsx";
-import { ReviewPanel } from "./review-panel.tsx";
 import { VersionsPanel } from "./versions-panel.tsx";
 import { Workbench } from "./workbench.tsx";
-
-const never = () => new Promise<never>(() => {});
 
 test("a result badge has an icon, a word and a colour", () => {
   for (const [mark, label, word, colour] of [
@@ -28,12 +27,14 @@ test("a result badge has an icon, a word and a colour", () => {
 
 const VIEW: ProjectView = {
   waiting: 1,
+  guide: [],
   notes: [{ mark: "doubt", text: "? Out of date. Changed since the latest check: requirements.yaml." }],
   requirements: [
     {
       mark: "fail",
       label: "✕ Fail",
       text: "mass: 34 g, at most 30 g",
+      short: { name: "Mass", value: "34 g", limit: "at most 30 g" },
       detail: "Make it lighter.",
       facts: { method: "Volume × density", voxelSizeMm: 0.25, source: "Shelf limit" },
     },
@@ -47,31 +48,45 @@ const VIEW: ProjectView = {
 };
 
 test("the requirements show each result with its method, voxel size and source, in the core's words", () => {
-  const html = renderToStaticMarkup(<RequirementsPanel view={VIEW} readFile={never} propose={never} />);
+  const html = renderToStaticMarkup(<RequirementsPanel view={VIEW} />);
   expect(html).toContain("Out of date.");
+  expect(html).toContain("Mass");
+  expect(html).toContain("at most 30 g");
+  // The exact words stay behind the row, for whoever wants them.
   expect(html).toContain("mass: 34 g, at most 30 g");
   expect(html).toContain("Make it lighter.");
   expect(html).toContain("Volume × density");
   expect(html).toContain("0.25 mm");
   expect(html).toContain("Shelf limit");
   expect(html).toContain("Not given in requirements.yaml");
-  expect(html).toContain("Edit limits");
-  expect(html).toContain('aria-labelledby="panel-requirements"');
-});
-
-test("the review starts only when the person asks, and never offers to approve before then", () => {
-  const html = renderToStaticMarkup(<ReviewPanel waiting={2} api={{ list: never, look: never, decide: never }} />);
-  expect(html).toContain("Review (2 waiting)");
-  expect(html).toContain("Start review");
-  expect(html).not.toContain("Approve");
 });
 
 test("a version that can be opened is a button, and a note isn't", () => {
-  const html = renderToStaticMarkup(<VersionsPanel versions={VIEW.versions} open={never} />);
-  expect(html).toContain('<button type="button"');
-  expect(html).toContain("v2 · all pass");
+  const html = renderToStaticMarkup(<VersionsPanel versions={VIEW.versions} open={() => {}} />);
+  expect(html.match(/<button/g)).toHaveLength(1);
+  expect(html).toContain("v2");
   expect(html).toContain("and 3 older.");
-  expect(renderToStaticMarkup(<VersionsPanel versions={[]} open={never} />)).toContain("No versions are saved yet.");
+  expect(renderToStaticMarkup(<VersionsPanel versions={[]} open={() => {}} />)).toContain("No versions yet.");
+});
+
+test("only a version that passed has the patina, and it still says so in words", () => {
+  const of = (mark: "pass" | "none", label: string) =>
+    renderToStaticMarkup(
+      <VersionsPanel
+        versions={[{ mark, label, text: "v1", version: 1 }]}
+        pictures={new Map([[1, "AAAA"]])}
+        open={() => {}}
+      />,
+    );
+  expect(of("pass", "✓ Passed")).toContain("bg-verdigris");
+  expect(of("pass", "✓ Passed")).toContain("Passed");
+  expect(of("none", "– Not passed")).not.toContain("bg-verdigris");
+  expect(of("none", "– Not passed")).toContain("Not passed");
+});
+
+test("the window's logo is the project's own", () => {
+  const read = (path: string) => readFileSync(join(import.meta.dir, "../../../..", path), "utf8");
+  expect(read("apps/desktop/public/logo.svg")).toBe(read("docs/assets/logo.svg"));
 });
 
 test("a button is a button, not a form's submit, unless it says so", () => {

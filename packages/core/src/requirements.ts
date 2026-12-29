@@ -199,6 +199,55 @@ export function describeValues({ values, unit }: RequirementResult): string {
   return [text, text && (grams ? "g" : unit)].filter(Boolean).join(" ");
 }
 
+/**
+ * An overhang can pass although its flattest place is far below the limit, because narrow flat strips are allowed. Its
+ * number beside the limit would then read like a failure, so the words say why it passed instead (#235).
+ */
+export const passesByStrips = ({ requirement, outcome, values }: RequirementResult): boolean => {
+  const [flattest, least] = [values[0], requirement.min?.[0]];
+  return (
+    requirement.check === "overhang_angle" &&
+    outcome === "pass" &&
+    flattest !== undefined &&
+    least !== undefined &&
+    flattest < least
+  );
+};
+
+/** The value and its limit on one line, such as "24.7 g, at most 30 g". */
+export function describeMeasured(result: RequirementResult): string {
+  const [value, limit] = [describeValues(result), describeLimit(result.requirement)];
+  if (passesByStrips(result)) return `${limit}. Only narrow flat strips are flatter, and they are allowed`;
+  return [value, limit].filter(Boolean).join(", ");
+}
+
+/**
+ * What was measured, rounded to read at a glance (#235). It keeps as many digits as it needs to be on the same side of
+ * its limit as the real number, so that rounding never makes a failure look like it met the limit, or the other way.
+ */
+export function shortValue(result: RequirementResult): string {
+  const { values, unit, requirement } = result;
+  if (passesByStrips(result)) return "";
+  if (requirement.check === "single_body" && values.length === 1)
+    return values[0] === 1 ? "1 piece" : `${values[0]} pieces`;
+  const scale = unit === "kg" ? 1000 : 1;
+  const side = (value: number, limit: number | undefined) => (limit === undefined ? 0 : Math.sign(value - limit));
+  const text = values.map((value, index) => {
+    // A count is held against the count, not against the two sizes.
+    const limits =
+      requirement.count === undefined
+        ? [requirement.min, requirement.max].map((it) => it?.[index] ?? (it?.length === 1 ? it[0] : undefined))
+        : [requirement.count];
+    const digits = [3, 4, 5].find((some) => {
+      const rounded = Number((value * scale).toPrecision(some)) / scale;
+      return limits.every((limit) => side(rounded, limit) === side(value, limit));
+    });
+    return Number((value * scale).toPrecision(digits ?? 6)).toString();
+  });
+  const shown = unit === "kg" ? "g" : unit === "deg" ? "°" : unit === "mm3" ? "mm³" : unit;
+  return text.length ? `${text.join(" × ")}${shown === "°" || !shown ? shown : ` ${shown}`}` : "";
+}
+
 const countOf = (results: RequirementResult[], outcome: Outcome) =>
   results.filter((it) => it.outcome === outcome).length;
 

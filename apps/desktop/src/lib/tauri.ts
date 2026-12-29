@@ -1,6 +1,8 @@
 // The only file that talks to Tauri. Everything else goes through `Bridge`, so that it can be tested without a window.
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import type { ShareApi } from "@/components/version-dialogs.tsx";
+import type { ProjectsApi, Recent } from "@/components/welcome.tsx";
 import type { Bridge, CoreEvent } from "./session.ts";
 import type { TerminalBridge, TerminalEvent } from "./terminal.ts";
 import type { Offer, UpdatesApi } from "./updates.ts";
@@ -13,14 +15,22 @@ export const tauriBridge: Bridge = {
   listen: async (listener) => listen<CoreEvent>("core", (event) => listener(event.payload)),
 };
 
-/** Opens a project folder. Resolves with the folder as the app found it, or fails with a message for the person. */
-export const openProject = (path: string) => invoke<string>("open_project", { path });
+/** The projects (#59, #235). The shell shows the system's own folder dialog, and remembers what was opened. */
+export const projectsApi: ProjectsApi = {
+  choose: () => invoke<string | null>("choose_project"),
+  open: (path) => invoke<string>("open_project", { path }),
+  /** Makes the example project in a new or empty folder, then opens it. */
+  makeExample: (path) => invoke<string>("make_example", { path }),
+  recent: () => invoke<Recent[]>("recent_projects"),
+};
+/** A version as a file (#212). The shell asks where, and Patina's own command writes it. */
+export const shareApi: ShareApi = {
+  share: (version, format) => invoke<string | null>("share_version", { version, format }),
+};
 export const restartCore = () => invoke<void>("restart_core");
 /** The window's own Approve (decision 36). Resolves with what was done, or fails with why nothing was approved. */
 export const approveChange = (target: string, textHash: string) =>
   invoke<string>("approve_change", { target, textHash });
-/** Makes the example project in a new or empty folder, then opens it (#59). Resolves with the folder. */
-export const makeExample = (path: string) => invoke<string>("make_example", { path });
 /** The core's last start or stop, for a window that opened after it. */
 export const coreStatus = () => invoke<CoreEvent | null>("core_status");
 
