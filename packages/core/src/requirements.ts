@@ -221,6 +221,31 @@ export function describeMeasured(result: RequirementResult): string {
   return [value, limit].filter(Boolean).join(", ");
 }
 
+/**
+ * What was measured, rounded to read at a glance (#235). It keeps as many digits as it needs to be on the same side of
+ * its limit as the real number, so that rounding never makes a failure look like it met the limit, or the other way.
+ */
+export function shortValue(result: RequirementResult): string {
+  const { values, unit, requirement } = result;
+  if (passesByStrips(result)) return "";
+  const scale = unit === "kg" ? 1000 : 1;
+  const side = (value: number, limit: number | undefined) => (limit === undefined ? 0 : Math.sign(value - limit));
+  const text = values.map((value, index) => {
+    // A count is held against the count, not against the two sizes.
+    const limits =
+      requirement.count === undefined
+        ? [requirement.min, requirement.max].map((it) => it?.[index] ?? (it?.length === 1 ? it[0] : undefined))
+        : [requirement.count];
+    const digits = [3, 4, 5].find((some) => {
+      const rounded = Number((value * scale).toPrecision(some)) / scale;
+      return limits.every((limit) => side(rounded, limit) === side(value, limit));
+    });
+    return Number((value * scale).toPrecision(digits ?? 6)).toString();
+  });
+  const shown = unit === "kg" ? "g" : unit === "deg" ? "°" : unit;
+  return text.length ? `${text.join(" × ")}${shown === "°" || !shown ? shown : ` ${shown}`}` : "";
+}
+
 const countOf = (results: RequirementResult[], outcome: Outcome) =>
   results.filter((it) => it.outcome === outcome).length;
 

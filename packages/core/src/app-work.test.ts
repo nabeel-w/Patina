@@ -183,6 +183,7 @@ test("a slider's words from the model are made printable and short, and too many
     value: 1,
   }));
   await mkdir(join(folder, ".patina"));
+  await writeFile(join(folder, ".patina", "last-build.stl"), "solid");
   await writeFile(
     join(folder, ".patina", "last-build.json"),
     JSON.stringify({ from: "build", voxelSizeMm: 1, sizeMm: [1, 1, 1], parameters: many, modelSha256: "x" }),

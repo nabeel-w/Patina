@@ -12,6 +12,7 @@ import {
   notCoveredBy,
   openRegionsIn,
   requirementsFrom,
+  shortValue,
   summarise,
 } from "./requirements.ts";
 
@@ -203,6 +204,21 @@ test("a pass thanks to allowed flat strips doesn't show a value below its limit"
   expect(describeMeasured({ ...result("fail", { check: "mass", max: [0.12] }), values: [0.13], unit: "kg" })).toBe(
     "130 g, at most 120 g",
   );
+});
+
+test("a short value is easy to read, and never rounds across its limit", () => {
+  const short = (check: string, value: number, unit: string, limit: Partial<RequirementResult["requirement"]>) =>
+    shortValue({ ...result("pass", { check, ...limit }), values: [value], unit });
+  expect(short("mass", 0.0962345, "kg", { max: [0.12] })).toBe("96.2 g");
+  expect(short("min_wall", 1.23456, "mm", { min: [1.5] })).toBe("1.23 mm");
+  expect(short("overhang_angle", 47.31, "deg", { min: [45] })).toBe("47.3°");
+  expect(short("safety_factor", 2.3456, "", { min: [2] })).toBe("2.35");
+  // Three digits would show each of these as exactly its limit.
+  expect(short("min_wall", 1.4996, "mm", { min: [1.5] })).toBe("1.4996 mm");
+  expect(short("deflection", 1.0004, "mm", { max: [1] })).toBe("1.0004 mm");
+  expect(short("through_holes", 4, "", { count: 4, min: [3.9], max: [4.3] })).toBe("4");
+  const size = { ...result("fail", { check: "size", max: [60, 40, 60] }), values: [60.0123, 40, 5.4321], unit: "mm" };
+  expect(shortValue(size)).toBe("60.01 × 40 × 5.43 mm");
 });
 
 test("a file that doesn't say what no check covers gets a reminder, and an empty list doesn't", () => {

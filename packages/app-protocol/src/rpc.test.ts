@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { APP_PROTOCOL_VERSION, ERRORS, MAX_LINE, type ProjectView } from "./messages.ts";
 import { CoreClient, type Handlers, notificationLine, RequestFailed, server } from "./rpc.ts";
 
-const VIEW: ProjectView = { waiting: 0, notes: [], requirements: [], versions: [] };
+const VIEW: ProjectView = { waiting: 0, notes: [], requirements: [], versions: [], guide: [] };
 
 const handlers = (changes: Partial<Handlers> = {}): Handlers => ({
   hello: async () => ({ version: APP_PROTOCOL_VERSION, project: "/p", name: "p" }),
@@ -25,6 +25,15 @@ const handlers = (changes: Partial<Handlers> = {}): Handlers => ({
     throw new Error("not used");
   },
   "settings.defaults": async () => ({ ok: true as const }),
+  "limits.read": async () => ({ problem: "" }),
+  "limits.propose": async () => ({ ok: true as const }),
+  "version.pictures": async () => ({}),
+  "chat.models": async () => ({ models: [] }),
+  "chat.open": async () => ({ problem: "" }),
+  "chat.send": async () => ({ ok: true as const }),
+  "chat.concerns": async () => ({ ok: true as const }),
+  "chat.stop": async () => ({}),
+  "chat.sessions": async () => ({ sessions: [] }),
   ...changes,
 });
 

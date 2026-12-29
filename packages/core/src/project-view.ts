@@ -2,13 +2,13 @@
 // and whether a change waits for the user. It only reads, so it can show the work of any agent.
 import { lstat, readdir } from "node:fs/promises";
 import { join } from "node:path";
-import type { VersionComparison } from "@patina/app-protocol";
+import type { GuideStep, ProjectView, Row, VersionComparison } from "@patina/app-protocol";
 import { materialIds } from "@patina/mcp";
-import type { Outcome, RequirementResult, ResultPlace } from "@patina/protocol";
-import { FINE_VOXEL_MM, isSimulated, RequirementsStore } from "@patina/requirements";
-import type { Mark, ProjectView, Row, VersionDetail } from "@patina/tui";
+import type { Outcome, Requirement, RequirementResult, ResultPlace } from "@patina/protocol";
+import { FINE_VOXEL_MM, isSimulated, PLAIN_CHECKS, plainName, RequirementsStore } from "@patina/requirements";
+import type { Mark, VersionDetail } from "@patina/tui";
 import { printable } from "./build.ts";
-import { LAST_BUILD_INFO } from "./last-build.ts";
+import { LAST_BUILD_INFO, sha256 } from "./last-build.ts";
 import { diffLines } from "./line-diff.ts";
 import {
   answersAll,
@@ -18,12 +18,23 @@ import {
   LABELS,
   notCoveredBy,
   openRegionsIn,
+  passesByStrips,
   requirementsFrom,
+  shortValue,
   sourcesOf,
   summarise,
 } from "./requirements.ts";
+import { describeShown, partToShow } from "./shown-part.ts";
 import { describeComparison } from "./version-commands.ts";
-import { compareVersions, LAST_CHECK, ProjectVersions, type SavedVersion, type UnreadableVersion } from "./versions.ts";
+import {
+  compareVersions,
+  LAST_CHECK,
+  type LastCheck,
+  ProjectVersions,
+  type SavedVersion,
+  type UnreadableVersion,
+  valuesDiffer,
+} from "./versions.ts";
 
 const MARKS: Record<Outcome, Mark> = { pass: "pass", fail: "fail", inconclusive: "doubt", not_checked: "none" };
 /** Older versions are in "patina versions". */
@@ -37,6 +48,19 @@ const placeOf = ({ atMm, radiusMm }: ResultPlace) => ({
   atMm: [atMm.x, atMm.y, atMm.z] as [number, number, number],
   radiusMm,
 });
+
+/** A requirement in parts, for the window: its plain name, its limit, and what was found if there is a result. */
+function shortOf(requirement: Requirement, result?: RequirementResult): Row["short"] {
+  const words = Object.hasOwn(PLAIN_CHECKS, requirement.check) ? PLAIN_CHECKS[requirement.check] : undefined;
+  const value = result && shortValue(result);
+  const limit = describeLimit(requirement);
+  return {
+    name: plainName(requirement.check),
+    ...(value ? { value: oneLine(value) } : result && passesByStrips(result) ? { value: "Only allowed strips" } : {}),
+    ...(limit ? { limit: oneLine(limit.replaceAll(" deg", "°")) } : {}),
+    ...(words ? { asks: words.asks, misses: words.misses } : {}),
+  };
+}
 
 /** `source` is where the requirement's limit came from, as requirements.yaml says. */
 function resultRow(result: RequirementResult, source?: string): Row {
@@ -52,6 +76,7 @@ function resultRow(result: RequirementResult, source?: string): Row {
       ? { facts: { method: oneLine(method), voxelSizeMm, ...(source ? { source: oneLine(source) } : {}) } }
       : {}),
     ...(result.places?.length ? { places: result.places.slice(0, 5).map(placeOf) } : {}),
+    short: shortOf(requirement, result),
   };
 }
 
@@ -64,6 +89,8 @@ function versionRow(it: SavedVersion | UnreadableVersion): Row {
     label: passed ? "✓ Passed" : "– Not passed",
     text: [`v${it.number}`, when(it.results.createdAt), oneLine(it.results.note)].filter(Boolean).join("  "),
     version: it.number,
+    at: it.results.createdAt,
+    ...(it.results.note ? { note: oneLine(it.results.note) } : {}),
   };
 }
 
@@ -84,7 +111,10 @@ async function read(folder: string): Promise<{ view: ProjectView; trouble: boole
   let trouble = false;
   const notes: ProjectView["notes"] = [];
   const doubt = (text: string) => void notes.push({ mark: "doubt", text: oneLine(text) });
-  const view: ProjectView = { waiting: 0, notes, requirements: [], versions: [] };
+  const view: ProjectView = { waiting: 0, notes, requirements: [], versions: [], guide: [] };
+  /** What the guide is worked out from, as far as it could be read. */
+  const facts: Facts = { asked: false, approved: false, checked: undefined, saved: false };
+  const done = () => ({ view: { ...view, guide: guideFor(view, facts) }, trouble });
   try {
     view.versions = await versionRows(folder);
     trouble = view.versions.some((it) => it.mark === "doubt");
@@ -97,7 +127,7 @@ async function read(folder: string): Promise<{ view: ProjectView; trouble: boole
     const link = await store.linkProblem();
     if (link) {
       doubt(`? ${link.problem} ${link.fix}`);
-      return { view, trouble };
+      return done();
     }
     const { proposals, unreadable } = await store.waiting();
     view.waiting = proposals.length + unreadable.length;
@@ -109,10 +139,13 @@ async function read(folder: string): Promise<{ view: ProjectView; trouble: boole
     }
     const text = await store.readApproved();
     const asked = requirementsFrom(text, join(folder, "requirements.yaml"));
+    facts.asked = Boolean(asked);
+    facts.approved = state === "approved";
     if (state === "approved" && asked) notes.push({ mark: "none", text: "You approved these requirements." });
     if (!asked) {
       notes.push({ mark: "none", text: "There are no requirements yet. An agent can propose them." });
-      return { view, trouble };
+      await showPart(folder, view, undefined);
+      return done();
     }
 
     const last = await new ProjectVersions(folder).lastCheck().catch((error) => {
@@ -120,9 +153,13 @@ async function read(folder: string): Promise<{ view: ProjectView; trouble: boole
       doubt(`? The latest check can't be read. ${messageOf(error)}`);
       return null;
     });
+    await showPart(folder, view, last ?? undefined);
     const usable = last && !last.changed.length && answersAll(asked, last.checks) ? last : undefined;
     const sources = sourcesOf(text);
     if (usable) {
+      view.standing = standingOf(usable);
+      facts.checked = usable.checks.every((it) => it.outcome === "pass");
+      facts.saved = await isSaved(folder, text);
       const coarse = usable.voxelSizeMm > FINE_VOXEL_MM ? ` A version needs ${FINE_VOXEL_MM} mm or finer to pass.` : "";
       notes.push({
         mark: "none",
@@ -138,6 +175,7 @@ async function read(folder: string): Promise<{ view: ProjectView; trouble: boole
           mark: "none",
           label: LABELS.not_checked,
           text: oneLine([it.check, describeLimit(it)].filter(Boolean).join(": ")),
+          short: shortOf(it),
         }));
     const open = openRegionsIn(text);
     if (open.length)
@@ -148,12 +186,91 @@ async function read(folder: string): Promise<{ view: ProjectView; trouble: boole
     if (!uncovered)
       doubt("? The file doesn't say what no check covers, such as screw holes. Look at the part yourself.");
     for (const need of uncovered ?? [])
-      view.requirements.push({ mark: "none", label: "– No check", text: oneLine(`${need} (look at it yourself)`) });
+      view.requirements.push({
+        mark: "none",
+        label: "– No check",
+        text: oneLine(`${need} (look at it yourself)`),
+        short: { name: oneLine(need), limit: "Look at it yourself" },
+      });
   } catch (error) {
     trouble = true;
     doubt(`? ${messageOf(error)}`);
   }
-  return { view, trouble };
+  return done();
+}
+
+type Facts = {
+  asked: boolean;
+  approved: boolean;
+  /** Whether everything passed in a check that still counts. Undefined without one. */
+  checked: boolean | undefined;
+  /** Whether the newest version is the design as it is now. */
+  saved: boolean;
+};
+
+/** "3 of 4 passed", marked by its worst result, so that one failure is never hidden behind the rest. */
+function standingOf({ checks, checkedAt, voxelSizeMm }: LastCheck): NonNullable<ProjectView["standing"]> {
+  const outcomes = checks.map((it) => it.outcome);
+  const worst = (["fail", "inconclusive", "not_checked"] as const).find((it) => outcomes.includes(it)) ?? "pass";
+  const passed = outcomes.filter((it) => it === "pass").length;
+  return { mark: MARKS[worst], text: `${passed} of ${checks.length} passed`, at: checkedAt, voxelSizeMm };
+}
+
+/** Whether the newest version was made from the model, the values and the requirements as they are now. */
+async function isSaved(folder: string, requirements: string): Promise<boolean> {
+  const versions = new ProjectVersions(folder);
+  const newest = await versions.latest();
+  if (!newest) return false;
+  const model = await versions.currentModel().catch(() => undefined);
+  const values = await versions.currentParameters().catch(() => undefined);
+  return Boolean(
+    model?.text.equals(newest.model) &&
+      values &&
+      !valuesDiffer(newest.results.parameters, values) &&
+      newest.requirements?.toString("utf8") === requirements,
+  );
+}
+
+/** Which part the window shows, with why it may not be the one that the results are about. Only for showing. */
+async function showPart(folder: string, view: ProjectView, check: LastCheck | undefined) {
+  const part = await partToShow(folder).catch(() => undefined);
+  if (!part) return;
+  const versions = new ProjectVersions(folder);
+  const model = await versions.currentModel().catch(() => undefined);
+  const parameters = await versions.currentParameters().catch(() => undefined);
+  view.part = describeShown(part, { modelSha256: model && sha256(model.text), parameters }, check);
+}
+
+/** What was done and what comes next. It only points the way: nothing here decides a result or allows a step. */
+function guideFor(view: ProjectView, { asked, approved, checked, saved }: Facts): GuideStep[] {
+  const described = asked || view.waiting > 0;
+  const agreed = asked && approved && view.waiting === 0;
+  const done = [described, agreed, agreed && checked !== undefined, agreed && saved];
+  const now = done.indexOf(false);
+  const failing = checked === false;
+  const texts: [GuideStep["step"], string, string][] = [
+    ["describe", "Say what the part has to do, in the chat.", "The part has requirements."],
+    ["approve", "Read the requirements and approve them.", "You approved the requirements."],
+    [
+      "check",
+      "Build the part and check it against the requirements.",
+      failing
+        ? "Checked, and not everything passed. Change the part, or save it as it is."
+        : "Everything passed in the latest check.",
+    ],
+    [
+      "save",
+      failing
+        ? "Change the part and check it again. You can also save it as it is."
+        : "Save it as a version, to keep it.",
+      "This design is saved as a version.",
+    ],
+  ];
+  return texts.map(([step, todo, finished], index) => ({
+    step,
+    state: done[index] ? "done" : index === now ? "now" : "later",
+    text: done[index] ? finished : todo,
+  }));
 }
 
 /**

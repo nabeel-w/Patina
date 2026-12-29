@@ -10,6 +10,7 @@ import { readLastBuild } from "./last-build.ts";
 import { projectCore } from "./mcp.ts";
 import { readStartVoxel } from "./project.ts";
 import { summarise } from "./requirements.ts";
+import { partToShow } from "./shown-part.ts";
 import { ProjectVersions } from "./versions.ts";
 
 /** The most sliders shown. A model with more is unusual, and the rest keep the values in params.json. */
@@ -26,11 +27,14 @@ export function coarseVoxelMm(sizeMm: readonly number[] | undefined): number {
 
 const STAGES: Record<Stage, string> = { compile: "Compiling the model", build: "Building", measure: "Measuring" };
 
-/** The sliders: each [Param] field from the last build, with the value in that build and the one in params.json. */
+/**
+ * The sliders: each [Param] field of the part on screen. `value` is what that part has, and `saved` what the next build
+ * would use, from params.json.
+ */
 export async function readSliders(
   project: string,
 ): Promise<{ sliders: Slider[]; voxelSizeMm: number; startVoxelMm: number } | { problem: string }> {
-  const record = await readLastBuild(project);
+  const record = await partToShow(project);
   if (!record) return { problem: "Build the part once, and its parameters will show here as sliders." };
   const saved = await readParameters(project).catch(() => ({}) as Record<string, number>);
   // Words from the model, which may say anything, so they are made printable and kept to what a slider can show.

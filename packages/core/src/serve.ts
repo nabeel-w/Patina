@@ -10,20 +10,31 @@ import {
   MAX_LINE,
   NOTIFICATIONS,
   notificationLine,
-  type ProjectView,
+  REQUESTS,
   RequestFailed,
+  SLOW,
   server,
 } from "@patina/app-protocol";
 import { materialIds } from "@patina/mcp";
-import { formatErrors, RequirementsStore } from "@patina/requirements";
-
+import {
+  type EditableLimit,
+  formatErrors,
+  hashText,
+  limitsOf,
+  PLAIN_CHECKS,
+  plainName,
+  RequirementsStore,
+  withLimits,
+} from "@patina/requirements";
+import { type ChatDeps, chatFor } from "./app-chat.ts";
 import { readSliders, workFor } from "./app-work.ts";
 import { runBuild, UsageError } from "./build.ts";
-import { readLastBuild } from "./last-build.ts";
 import { chunksOf, PartMeshError, readPart, readStress, readTemperature, simplify } from "./part-mesh.ts";
+import { picturesFor } from "./pictures.ts";
 import { compareInApp, readProject, versionDetail, watchProject } from "./project-view.ts";
 import { parseReview, reviewInWindow, type WindowReviewStep } from "./review.ts";
 import { readSettings, type SettingsDeps, saveDefaults } from "./settings.ts";
+import { partToShow } from "./shown-part.ts";
 import { boundsOf, type Mesh } from "./stl.ts";
 import { approvalOf } from "./versions.ts";
 
@@ -58,15 +69,49 @@ export const IN_THE_APP = "Patina's desktop app (patina serve)";
 /** The store for this project, with the material list, so that an edit can't name a material that doesn't exist. */
 const storeOf = (project: string) => new RequirementsStore(project, { materials: materialIds() });
 
+const AXES = ["x", "y", "z"] as const;
+
+/** One limit as the form shows it, in plain words. */
+function formOf({ index, check, unit, load, region, fields }: EditableLimit) {
+  const range = fields.some((it) => it.field === "min") && fields.some((it) => it.field === "max");
+  const words = { min: range ? "from" : "at least", max: range ? "to" : "at most", count: "how many" } as const;
+  const about = [load && `under "${load}"`, region && `in ${region}`].filter(Boolean).join(", ");
+  return {
+    index,
+    name: plainName(check),
+    asks: PLAIN_CHECKS[check]?.asks ?? "",
+    ...(about ? { about } : {}),
+    unit: unit === "deg" ? "°" : unit,
+    fields: fields.map((it) => ({
+      ...it,
+      label: it.axis === undefined ? words[it.field] : `${words[it.field]}, ${AXES[it.axis]}`,
+    })),
+  };
+}
+
 /** The answers to each request, for one project. `notify` writes a line the core sends by itself. */
 export function handlersFor(
   project: string,
   notify: (line: string) => void,
   build = runBuild,
   settingsDeps: () => SettingsDeps = () => ({ secrets: keychain(), which: Bun.which, fetch, materials: materialIds() }),
+  chatDeps: ChatDeps = { secrets: keychain },
 ) {
   let stopWatching: (() => void) | undefined;
   const work = workFor(project, notify, build);
+  const chat = chatFor(project, (event) => notify(notificationLine("chat.event", event)), chatDeps);
+  const pictures = picturesFor(project, (number, png) =>
+    notify(notificationLine("version.picture", { number, png: png.toString("base64") })),
+  );
+  const propose = async (text: string, reason: string) => {
+    const result = await storeOf(project).propose(text, {
+      proposedBy: IN_THE_APP,
+      reason: reason.trim() || "Edited in the requirements panel.",
+    });
+    if (result.ok) return { ok: true as const };
+    const errors = result.errors?.length ? `\n${formatErrors(result.errors)}` : "";
+    return { ok: false as const, problem: `${result.problem} ${result.fix}${errors}` };
+  };
   /** The review the person started last. Its steps are looked at and decided by their place in it. */
   let review: WindowReviewStep[] = [];
   /** Meshes made ready for the window, as their pieces. */
@@ -79,7 +124,7 @@ export function handlersFor(
   };
   const handlers: Handlers = {
     hello: async () => ({ version: APP_PROTOCOL_VERSION, project, name: basename(project) }),
-    "project.view": async () => (await readProject(project)) as ProjectView,
+    "project.view": async () => readProject(project),
     "project.watch": async () => {
       stopWatching?.();
       stopWatching = watchProject(project, (view) => {
@@ -103,14 +148,25 @@ export function handlersFor(
       const state = await approvalOf(project);
       return { text, exists: text !== "" || state.state !== "none", approved: state.state === "approved" };
     },
-    "requirements.propose": async ({ text, reason }) => {
-      const result = await storeOf(project).propose(text, {
-        proposedBy: IN_THE_APP,
-        reason: reason.trim() || "Edited in the requirements panel.",
-      });
-      if (result.ok) return { ok: true as const };
-      const errors = result.errors?.length ? `\n${formatErrors(result.errors)}` : "";
-      return { ok: false as const, problem: `${result.problem} ${result.fix}${errors}` };
+    "requirements.propose": async ({ text, reason }) => propose(text, reason),
+    "limits.read": async () => {
+      const text = await storeOf(project).readApproved();
+      const limits = limitsOf(text, { materials: materialIds() });
+      if (!limits) return { problem: "requirements.yaml has a mistake, so only the whole file can be edited." };
+      if (!limits.length) return { problem: "requirements.yaml has no limits that are numbers yet." };
+      return { limits: limits.map(formOf), textHash: hashText(text) };
+    },
+    "limits.propose": async ({ textHash, edits, reason }) => {
+      const text = await storeOf(project).readApproved();
+      if (hashText(text) !== textHash)
+        return { ok: false as const, problem: "requirements.yaml changed meanwhile. Open the limits again to see it." };
+      const edited = withLimits(text, edits);
+      if (edited === undefined)
+        return {
+          ok: false as const,
+          problem: "One of these limits isn't in the file any more. Open the limits again.",
+        };
+      return propose(edited, reason);
     },
     "review.list": async () => {
       const found = await reviewInWindow(project, IN_THE_APP);
@@ -124,11 +180,12 @@ export function handlersFor(
     // Never approval (decision 36). Anything with a shell can start "patina serve" and write to it, so an approval here
     // could come from an agent. The look only says which change the window's own Approve would be for.
     "review.look": async ({ id, columns }) => {
-      const { text, choices, approval } = await step(id).look();
+      const { text, choices, approval, parts } = await step(id).look();
       return {
         text: text(columns),
         choices: choices.filter((it) => it === "reject" || it === "skip"),
         ...(approval ? { approve: approval } : {}),
+        ...(parts ? { parts } : {}),
       };
     },
     "review.decide": async ({ id, choice }) => step(id).decide(choice),
@@ -136,7 +193,9 @@ export function handlersFor(
       versionDetail(project, number).catch((error) => {
         throw new RequestFailed(messageOf(error));
       }),
-    "part.mesh": async ({ version }) => {
+    "part.mesh": async ({ version: asked }) => {
+      // Without a version, the one that "project.view" says the window shows.
+      const version = asked ?? (await partToShow(project))?.version;
       let mesh: Mesh;
       try {
         mesh = await readPart(project, version);
@@ -145,7 +204,6 @@ export function handlersFor(
         throw error;
       }
       const shown = simplify(mesh);
-      const madeBy = version === undefined ? (await readLastBuild(project))?.from : undefined;
       const id = String(++meshCount);
       meshes.set(id, chunksOf(shown.mesh));
       const stress = (await readStress(project, version, shown, mesh.triangles)).map((it) => {
@@ -168,12 +226,24 @@ export function handlersFor(
         max: finite(max),
         ...(shown.cellMm ? { cellMm: shown.cellMm } : {}),
         fullTriangles: mesh.triangles,
-        ...(madeBy ? { madeBy } : {}),
         stress,
         ...(temperature ? { temperature } : {}),
       };
     },
     "version.compare": async ({ from, to }) => compareInApp(project, from, to),
+    "version.pictures": async ({ numbers }) => {
+      pictures.ask(numbers);
+      return {};
+    },
+    "chat.models": () => chat.models(),
+    "chat.open": (asked) => chat.open(asked),
+    "chat.send": async ({ text }) => chat.send(text),
+    "chat.concerns": async () => chat.concerns(),
+    "chat.stop": async () => {
+      chat.stop();
+      return {};
+    },
+    "chat.sessions": async () => ({ sessions: chat.sessions() }),
     "settings.read": async () => readSettings(project, settingsDeps()),
     "settings.defaults": async ({ defaults }) => {
       try {
@@ -198,9 +268,11 @@ export function handlersFor(
   };
   return {
     handlers,
-    stop: () => {
+    stop: async () => {
       stopWatching?.();
       work.stop();
+      pictures.stop();
+      await chat.close();
     },
   };
 }
@@ -235,6 +307,12 @@ export async function* linesOf(stream: ReadableStream<Uint8Array>): AsyncGenerat
   if (buffered && !dropping) yield buffered;
 }
 
+/** Whether a line asks for something that may take long. Whatever it is, "answer" still checks all of it. */
+function isSlow(line: string): boolean {
+  const method = /"method"\s*:\s*"([a-z.]+)"/.exec(line.slice(0, 200))?.[1];
+  return method !== undefined && Object.hasOwn(REQUESTS, method) && (SLOW as ReadonlySet<string>).has(method);
+}
+
 export async function runServe(
   args: string[],
   io?: { input: ReadableStream<Uint8Array>; write: (line: string) => void },
@@ -247,19 +325,29 @@ export async function runServe(
   const answer = server(handlers);
   // Answers go out in the order the requests came, so a slow one holds up those after it.
   let queue = Promise.resolve();
+  const reply = async (line: string) => {
+    try {
+      const said = await answer(line);
+      if (said) write(said);
+    } catch (error) {
+      console.error(`Patina couldn't answer the app. ${messageOf(error)}`);
+    }
+  };
+  /** Requests that wait for something outside, such as a provider's list. They don't hold up those after them. */
+  const slow = new Set<Promise<void>>();
   try {
     for await (const line of linesOf(io?.input ?? Bun.stdin.stream())) {
-      queue = queue
-        .then(async () => {
-          const reply = await answer(line);
-          if (reply) write(reply);
-        })
-        .catch((error) => console.error(`Patina couldn't answer the app. ${messageOf(error)}`));
+      if (isSlow(line)) {
+        // After those before it, so that "hello" always comes first.
+        const answering = queue.then(() => reply(line)).finally(() => slow.delete(answering));
+        slow.add(answering);
+      } else queue = queue.then(() => reply(line));
     }
     await queue;
+    await Promise.all(slow);
     return 0;
   } finally {
-    stop();
+    await stop();
     restore.undo();
   }
 }

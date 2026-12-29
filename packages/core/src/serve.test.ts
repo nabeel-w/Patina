@@ -122,6 +122,9 @@ test("the review can't approve from the app, but can reject", async () => {
   expect(answers[1].result.steps).toEqual([{ id: 0, title: expect.any(String) }]);
   expect(answers[2].result.text).toContain("Lighter.");
   expect(answers[2].result.choices).toEqual(["reject", "skip"]);
+  expect(answers[2].result.parts).toMatchObject({ by: "agent", reason: "Lighter.", about: [] });
+  expect(answers[2].result.parts.changes[0].description).toContain("Mass");
+  expect(answers[2].result.parts.file).toContain("max: 25");
   expect(answers[3].error.code).toBe(ERRORS.invalidParams);
   expect(answers[4].result.text).toBe(FILE);
   expect(answers[5].result.failed).toBe(false);
@@ -366,4 +369,35 @@ test("the settings say what is ready, and keep defaults only for a material Pati
   } finally {
     stop();
   }
+});
+
+test("a limit is changed in a form, keeps the file's comments, and waits for approval", async () => {
+  const commented = FILE.replace("requirements:", "requirements: # what the shelf needs");
+  await approve(commented);
+  const { answers: read } = await serve(HELLO, request(1, "limits.read"));
+  const { limits, textHash } = read[1].result;
+  expect(limits).toMatchObject([
+    { index: 0, name: "Mass", unit: "g", fields: [{ field: "max", label: "at most", value: 30 }] },
+  ]);
+  const edits = [{ index: 0, field: "max", value: 25 }];
+  const { answers } = await serve(
+    HELLO,
+    request(1, "limits.propose", { textHash: hashText("another file"), edits, reason: "" }),
+    request(2, "limits.propose", { textHash, edits: [{ index: 5, field: "max", value: 25 }], reason: "" }),
+    request(3, "limits.propose", { textHash, edits, reason: "Lighter." }),
+  );
+  expect(answers[1].result).toMatchObject({ ok: false, problem: expect.stringContaining("changed meanwhile") });
+  expect(answers[2].result.ok).toBe(false);
+  expect(answers[3].result).toEqual({ ok: true });
+  expect(await readFile(join(folder, "requirements.yaml"), "utf8")).toBe(commented);
+  const [pending] = await new RequirementsStore(folder).proposals();
+  expect(pending).toMatchObject({ text: commented.replace("30", "25"), reason: "Lighter." });
+});
+
+test("a slow request doesn't hold up the ones after it, and still comes after hello", async () => {
+  const { answers } = await serve(HELLO, request(1, "chat.open", { model: "nowhere:x" }), request(2, "chat.sessions"));
+  expect(answers[0].id).toBe(0);
+  const byId = new Map(answers.map((it) => [it.id, it]));
+  expect(byId.get(1)?.result.problem).toContain("Choose one from the list");
+  expect(byId.get(2)?.result).toEqual({ sessions: [] });
 });

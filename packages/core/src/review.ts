@@ -4,14 +4,17 @@ import { statSync } from "node:fs";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
+import type { ReviewLook } from "@patina/app-protocol";
 import { materialIds } from "@patina/mcp";
 import {
   CHANGED_OUTSIDE,
   type Change,
   hashText,
   type Proposal,
+  proposeChange,
   RequirementsStore,
   type UnreadableProposal,
+  withPlainName,
 } from "@patina/requirements";
 import type { Choice, Decided, ReviewStep } from "@patina/tui";
 import { printable, UsageError } from "./build.ts";
@@ -25,8 +28,13 @@ export const APPROVE_IN_WINDOW = "To approve it, open this project in Patina's d
 
 /** What the window needs to approve a step: which change, and the hash of the text that it showed. */
 export type ApprovalTarget = { target: string; textHash: string };
+/** The same look in parts, for the desktop window (#235). The text and the hash behind Approve don't depend on it. */
+export type ReviewParts = NonNullable<ReviewLook["parts"]>;
 /** A step's look, with what approving it would need when it can be approved. */
-export type ReviewLookWithApproval = Awaited<ReturnType<ReviewStep["look"]>> & { approval?: ApprovalTarget };
+export type ReviewLookWithApproval = Awaited<ReturnType<ReviewStep["look"]>> & {
+  approval?: ApprovalTarget;
+  parts?: ReviewParts;
+};
 export type WindowReviewStep = Omit<ReviewStep, "look"> & { look(): Promise<ReviewLookWithApproval> };
 /** The target of a change made outside Patina, rather than a proposal's id. */
 export { CHANGED_OUTSIDE };
@@ -152,6 +160,25 @@ const refused = (what: string, { problem, fix }: { problem: string; fix: string 
 });
 const skipped = (message: string): Decided => ({ message, failed: false, approved: false });
 
+const changesOf = (changes: Change[]): ReviewParts["changes"] =>
+  changes.slice(0, 1_000).map(({ direction, description }) => ({
+    ...(direction ? { direction } : {}),
+    description: withPlainName(oneLine(description)),
+  }));
+
+/** What a file that was never approved asks for, as a list. Undefined if it can't be read. */
+function askedBy(text: string): ReviewParts["changes"] {
+  const first = proposeChange({
+    approvedText: "",
+    proposedText: text,
+    proposedBy: "",
+    reason: "To list what it asks for.",
+    options: { materials: materialIds() },
+  });
+  // Nothing was there before, so nothing is looser or stricter than it was.
+  return first.ok ? changesOf(first.proposal.changes.map(({ direction: _, ...it }) => it)) : undefined;
+}
+
 /** A change made outside Patina. There is nothing to reject: undoing it means editing the file back. */
 function editStep(state: { text: string; lastApprovedHash: string | undefined }) {
   return {
@@ -160,6 +187,11 @@ function editStep(state: { text: string; lastApprovedHash: string | undefined })
       text: (columns: number) => `${describeEdit(state, columns)}\n`,
       choices: ["skip"] as Choice[],
       approval: { target: CHANGED_OUTSIDE, textHash: hashText(state.text) },
+      parts: {
+        about: aboutEdit(state),
+        file: tidy(state.text),
+        ...(state.lastApprovedHash ? {} : { changes: askedBy(state.text) }),
+      },
     }),
     decide: async (): Promise<Decided> => skipped("Skipped. It still isn't approved."),
   };
@@ -183,6 +215,14 @@ function proposalStep(store: RequirementsStore, proposal: Proposal, by: string) 
       return {
         text: (columns: number) => `${describeProposal(proposal, columns)}\n${note}`,
         choices: ["reject", "skip"] as Choice[],
+        parts: {
+          by: oneLine(proposal.proposedBy),
+          reason: oneLine(proposal.reason),
+          at: proposal.createdAt,
+          about: note ? [note.trim()] : [],
+          changes: changesOf(proposal.changes),
+          file: tidy(proposal.text),
+        },
         // Of the text that was shown, so that a file changed in the meantime isn't approved unseen.
         ...(outdated ? {} : { approval: { target: proposal.id, textHash: hashText(proposal.text) } }),
       };
@@ -299,15 +339,18 @@ export async function review(project: string, ask: Ask | undefined, print: Print
   return finished && !failed ? 0 : 1;
 }
 
+const aboutEdit = (state: { lastApprovedHash: string | undefined }) => [
+  state.lastApprovedHash
+    ? "requirements.yaml was changed outside Patina after it was last approved here."
+    : "requirements.yaml has never been approved in Patina.",
+  "Until you approve it, no check against it can pass a version, and agents can't check against it.",
+  "If you didn't make this change, undo it in requirements.yaml instead.",
+];
+
 /** A requirements file that changed outside Patina, as the user sees it. */
 export function describeEdit(state: { text: string; lastApprovedHash: string | undefined }, columns: number): string {
-  const what = state.lastApprovedHash
-    ? "requirements.yaml was changed outside Patina after it was last approved here."
-    : "requirements.yaml has never been approved in Patina.";
   return [
-    what,
-    "Until you approve it, no check against it can pass a version, and agents can't check against it.",
-    "If you didn't make this change, undo it in requirements.yaml instead.",
+    ...aboutEdit(state),
     state.text.trim() ? "The whole file is now:" : "The file is now empty, or missing.",
     ...(state.text.trim() ? marked(tidy(state.text), "  | ", "  | ", columns) : []),
   ].join("\n");

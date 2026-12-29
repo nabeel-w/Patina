@@ -2,12 +2,14 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { ProjectView } from "@patina/app-protocol";
 import type { RequirementResult } from "@patina/protocol";
 import { hashText, RequirementsStore } from "@patina/requirements";
-import type { ProjectView } from "@patina/tui";
+
 import { UsageError } from "./build.ts";
 import { compareInApp, readProject, versionDetail, watchProject } from "./project-view.ts";
 import { APPROVE_IN_WINDOW, CHANGED_OUTSIDE, planApproval, reviewInApp, reviewInWindow } from "./review.ts";
+import { checkAndKeep } from "./version-commands.ts";
 import { LAST_CHECK, ProjectVersions, type RunBuild } from "./versions.ts";
 import { parseWatch } from "./watch.ts";
 
@@ -70,6 +72,8 @@ const build =
 const check = (outcome?: RequirementResult["outcome"], voxelSizeMm = 0.5) =>
   new ProjectVersions(folder).check({ voxelSizeMm }, build(outcome));
 const notes = ({ notes }: ProjectView) => notes.map((it) => it.text).join("\n");
+/** The rows as the terminal app draws them. */
+const withoutShort = (rows: ProjectView["requirements"]) => rows.map(({ short: _, ...it }) => it);
 const passes = (view: ProjectView) => view.requirements.filter((it) => it.mark === "pass" || /pass/i.test(it.label));
 
 test("an empty project says so", async () => {
@@ -82,7 +86,7 @@ test("requirements without a check are listed as not checked", async () => {
   await approve(FILE);
   const view = await readProject(folder);
   expect(notes(view)).toBe("You approved these requirements.\nThe part hasn't been checked yet.");
-  expect(view.requirements).toEqual([
+  expect(withoutShort(view.requirements)).toEqual([
     { mark: "none", label: "– Not checked", text: "mass: at most 30 g" },
     { mark: "none", label: "– Not checked", text: "size: at most 70 × 50 × 70 mm" },
     { mark: "none", label: "– No check", text: "Two screw holes (look at it yourself)" },
@@ -107,7 +111,7 @@ test("the latest check shows each value beside its limit, and what its voxel siz
   await approve(FILE);
   await check("fail");
   const view = await readProject(folder);
-  expect(view.requirements.slice(0, 2)).toEqual([
+  expect(withoutShort(view.requirements.slice(0, 2))).toEqual([
     {
       mark: "fail",
       label: "✕ Fail",
@@ -137,7 +141,7 @@ test("a number of holes is shown beside the number and size that are needed", as
     const checks = built.result.checks.map((it) => ({ ...it, values: [4], unit: "" }));
     return { ...built, result: { ...built.result, checks } };
   });
-  expect((await readProject(folder)).requirements).toEqual([
+  expect(withoutShort((await readProject(folder)).requirements)).toEqual([
     {
       mark: "pass",
       label: "✓ Pass",
@@ -493,4 +497,64 @@ test("a model that only changed its line endings says so, and its text is shown 
     { kind: "same", text: "// part�" },
     { kind: "added", text: "// more" },
   ]);
+});
+
+const stateOf = (view: ProjectView) => view.guide.map((it) => `${it.step} ${it.state}`);
+const save = (outcome?: RequirementResult["outcome"], voxelSizeMm = 0.25) =>
+  new ProjectVersions(folder).save({ voxelSizeMm }, build(outcome));
+
+test("the guide goes from an idea to a saved version, one step at a time", async () => {
+  const steps = async () => stateOf(await readProject(folder));
+  expect(await steps()).toEqual(["describe now", "approve later", "check later", "save later"]);
+  await writeFile(at("requirements.yaml"), FILE);
+  expect(await steps()).toEqual(["describe done", "approve now", "check later", "save later"]);
+  await approve(FILE);
+  expect(await steps()).toEqual(["describe done", "approve done", "check now", "save later"]);
+  await check("pass");
+  expect(await steps()).toEqual(["describe done", "approve done", "check done", "save now"]);
+  await save();
+  expect(await steps()).toEqual(["describe done", "approve done", "check done", "save done"]);
+  // A change starts the last two again, and results that no longer count aren't shown as standing.
+  await writeFile(at("params.json"), '{ "Plate": 6 }');
+  const view = await readProject(folder);
+  expect(stateOf(view)).toEqual(["describe done", "approve done", "check now", "save later"]);
+  expect(view.standing).toBeUndefined();
+});
+
+test("the guide says when a check found a failure, and never calls it passed", async () => {
+  await approve(FILE);
+  await check("fail");
+  const view = await readProject(folder);
+  expect(view.guide[2]).toMatchObject({ state: "done", text: expect.stringContaining("not everything passed") });
+  expect(view.guide[3]?.text).toContain("Change the part and check it again");
+  expect(view.standing).toMatchObject({ mark: "fail", text: "1 of 2 passed", voxelSizeMm: 0.5 });
+  await check("inconclusive");
+  expect((await readProject(folder)).standing).toMatchObject({ mark: "doubt", text: "1 of 2 passed" });
+});
+
+test("a saved version is the part shown, until another is built after it", async () => {
+  await approve(FILE);
+  expect((await readProject(folder)).part).toBeUndefined();
+  const { number } = await save();
+  const saved = (await readProject(folder)).part;
+  expect(saved).toMatchObject({ version: number, label: "Version 1", voxelSizeMm: 0.25 });
+  expect(saved?.doubt).toBeUndefined();
+
+  await Bun.sleep(5);
+  await checkAndKeep(new ProjectVersions(folder), { voxelSizeMm: 0.5, parameters: { Plate: 9 } }, build());
+  const checked = (await readProject(folder)).part;
+  expect(checked).toMatchObject({ label: "Latest check, not saved", voxelSizeMm: 0.5 });
+  expect(checked?.version).toBeUndefined();
+  expect(checked?.key).not.toBe(saved?.key);
+  // Checked with a value that isn't in params.json, so the project as it stands gives another part.
+  expect(checked?.doubt).toContain("The project has changed since");
+});
+
+test("a part that the results aren't about says so", async () => {
+  await approve(FILE);
+  await checkAndKeep(new ProjectVersions(folder), { voxelSizeMm: 0.5 }, build());
+  expect((await readProject(folder)).part?.doubt).toBeUndefined();
+  // As an agent's own check keeps its results without its part.
+  await new ProjectVersions(folder).check({ voxelSizeMm: 0.5, parameters: { Plate: 9 } }, build());
+  expect((await readProject(folder)).part?.doubt).toContain("The results are about another build");
 });
