@@ -6,6 +6,7 @@ import { memorySecrets } from "@patina/agent";
 import { APP_PROTOCOL_VERSION, ERRORS } from "@patina/app-protocol";
 import { hashText, RequirementsStore } from "@patina/requirements";
 import { UsageError } from "./build.ts";
+import { PREVIEW_TRIANGLES } from "./part-mesh.ts";
 import { handlersFor, IN_THE_APP, keepStdoutForMessages, linesOf, parseServe, runServe, TOO_LONG } from "./serve.ts";
 
 const FILE = `material: pla-fdm
@@ -299,7 +300,7 @@ function sphereStl(bands: number, slices: number) {
 
 test("sends the last part in pieces, simplified when it is large, and a version's as it is", async () => {
   await mkdir(join(folder, ".patina"), { recursive: true });
-  await writeFile(join(folder, ".patina", "last-build.stl"), sphereStl(420, 420));
+  await writeFile(join(folder, ".patina", "last-build.stl"), sphereStl(600, 600));
   await mkdir(join(folder, "versions", "0001"), { recursive: true });
   await writeFile(join(folder, "versions", "0001", "part.stl"), sphereStl(10, 10));
   const { answers } = await serve(
@@ -311,8 +312,8 @@ test("sends the last part in pieces, simplified when it is large, and a version'
     request(5, "part.mesh", { version: 9 }),
   );
   const last = answers[1].result;
-  expect(last.fullTriangles).toBe(420 * 420 * 2);
-  expect(last.triangles).toBeLessThanOrEqual(300_000);
+  expect(last.fullTriangles).toBe(600 * 600 * 2);
+  expect(last.triangles).toBeLessThanOrEqual(PREVIEW_TRIANGLES);
   expect(last.cellMm).toBeGreaterThan(0);
   expect(last.min[0]).toBeCloseTo(-10, 0);
   const version = answers[2].result;
@@ -341,7 +342,7 @@ test("only the latest meshes are kept", async () => {
 
 test("shows no sliders before the first build, and stopping work that isn't running does nothing", async () => {
   const { answers } = await serve(HELLO, request(1, "parameters.read"), request(2, "work.stop"));
-  expect(answers[1].result.problem).toContain("Build the part once");
+  expect(answers[1].result.problem).toContain("Check the part once");
   expect(answers[2].result).toEqual({});
 });
 

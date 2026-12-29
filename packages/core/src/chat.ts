@@ -54,7 +54,7 @@ export const CHAT_USAGE = `       patina chat [--model <name>] [--url <server>] 
                                        The same with a cloud model and your own key, kept with "patina keys set"
                                        At a terminal this fills the screen. Add --plain for lines of text only, or
                                        --colours full, 16 or none if the colours look wrong, and --no-panels to
-                                       hide the requirements and versions, as Patina's desktop app does
+                                       hide the requirements and versions
        patina chat --sessions [--project <folder>]
                                        List the saved conversations`;
 
@@ -580,7 +580,8 @@ async function runInApp(
         });
         current = using;
         // Remembering it is only a convenience, so a keychain that can't keep it doesn't stop the conversation.
-        if (picked) await rememberPicked(secrets, picked).catch(() => {});
+        // Only a convenience, so nothing waits for it: the system can stop to ask the person about the keychain.
+        if (picked) void rememberPicked(secrets, picked).catch(() => {});
         return agent;
       },
       sessions: () => store.list(),

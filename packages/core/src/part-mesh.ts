@@ -9,8 +9,8 @@ import { KeptStress, LAST_BUILD, readLastBuild } from "./last-build.ts";
 import { boundsOf, type Mesh, readStl, StlError } from "./stl.ts";
 import { ProjectVersions } from "./versions.ts";
 
-/** A large lattice part is simplified to about this many triangles, which a laptop draws smoothly. */
-export const PREVIEW_TRIANGLES = 300_000;
+/** A large lattice part is simplified to about this many triangles. Most parts at 0.5 mm voxels have fewer. */
+export const PREVIEW_TRIANGLES = 600_000;
 
 /** Bytes of triangles in each piece: 2 MB, which is under 3 MB as base64, inside the 4 MB a message may hold. */
 export const CHUNK_BYTES = 2 * 1024 * 1024;
@@ -61,8 +61,8 @@ export function simplify(mesh: Mesh, most = PREVIEW_TRIANGLES): Simplified {
   let cells = Math.max(2, Math.floor(Math.sqrt(most / 2)));
   for (let tries = 0; tries < 30; tries++) {
     const cellMm = size / cells;
-    const result = cluster(mesh, min, size, cellMm);
-    if (result.mesh.triangles <= most) return { ...result, cellMm };
+    const result = cluster(mesh, min, size, cellMm, most);
+    if (result) return { ...result, cellMm };
     cells = Math.max(1, Math.floor(cells / 1.25));
   }
   // Never reached for a real part: one cell holds the whole part, which leaves no triangles.
@@ -80,57 +80,130 @@ const noCells = (mesh: Mesh) => ({
   cells: { ofCorner: new Int32Array(mesh.triangles * 3).fill(-1), shown: new Int32Array(), count: 0 },
 });
 
+/** Gives each different key the next number, from 0. A `Map` does the same, several times slower for millions of keys. */
+class Numbered {
+  #slots: Int32Array;
+  #keys: Float64Array;
+  #second: Float64Array;
+  size = 0;
+
+  constructor(expected: number) {
+    const capacity = 2 ** Math.ceil(Math.log2(Math.max(16, expected * 2)));
+    this.#slots = new Int32Array(capacity).fill(-1);
+    this.#keys = new Float64Array(capacity / 2);
+    this.#second = new Float64Array(capacity / 2);
+  }
+
+  /** The number of this pair of whole numbers. It is a new one when it equals `size` from before the call. */
+  of(key: number, second = 0): number {
+    const mask = this.#slots.length - 1;
+    let slot = this.#hash(key, second) & mask;
+    for (;;) {
+      const number = this.#slots[slot] as number;
+      if (number < 0) break;
+      if (this.#keys[number] === key && this.#second[number] === second) return number;
+      slot = (slot + 1) & mask;
+    }
+    if (this.size === this.#keys.length) {
+      this.#grow();
+      return this.of(key, second);
+    }
+    this.#slots[slot] = this.size;
+    this.#keys[this.size] = key;
+    this.#second[this.size] = second;
+    return this.size++;
+  }
+
+  #hash(key: number, second: number): number {
+    // Both halves of a key count, because it can be larger than 32 bits.
+    let hash = Math.imul(key | 0, 0x9e3779b1) ^ Math.imul((key / 4294967296) | 0, 0x85ebca6b);
+    hash = Math.imul(hash ^ (hash >>> 15) ^ (second | 0), 0xc2b2ae35);
+    return hash ^ (hash >>> 13);
+  }
+
+  #grow() {
+    const [keys, second] = [this.#keys, this.#second];
+    this.#keys = new Float64Array(keys.length * 2);
+    this.#second = new Float64Array(keys.length * 2);
+    this.#keys.set(keys);
+    this.#second.set(second);
+    this.#slots = new Int32Array(keys.length * 4).fill(-1);
+    const mask = this.#slots.length - 1;
+    for (let number = 0; number < this.size; number++) {
+      let slot = this.#hash(keys[number] as number, second[number] as number) & mask;
+      while ((this.#slots[slot] as number) >= 0) slot = (slot + 1) & mask;
+      this.#slots[slot] = number;
+    }
+  }
+}
+
+/** The mesh on a grid of this size, or nothing as soon as it is known to have more than `most` triangles. */
 function cluster(
   mesh: Mesh,
   min: [number, number, number],
   sizeMm: number,
   cellMm: number,
-): { mesh: Mesh; cells: Cells } {
-  const { positions } = mesh;
+  most: number,
+): { mesh: Mesh; cells: Cells } | undefined {
+  const { positions, triangles } = mesh;
   // Cells are numbered across the part. With up to about 200,000 cells along a side, every number is an exact integer.
   const across = Math.ceil(sizeMm / cellMm) + 2;
-  const cellOf = new Map<number, number>();
-  const sums: number[] = [];
-  const counts: number[] = [];
-  const corner = new Int32Array(mesh.triangles * 3);
-  for (let vertex = 0; vertex < mesh.triangles * 3; vertex++) {
-    const [x, y, z] = [positions[vertex * 3] ?? 0, positions[vertex * 3 + 1] ?? 0, positions[vertex * 3 + 2] ?? 0];
-    const key =
+  const cells = new Numbered(most);
+  let sums = new Float64Array(most * 3);
+  let counts = new Uint32Array(most);
+  const corner = new Int32Array(triangles * 3);
+  for (let vertex = 0; vertex < triangles * 3; vertex++) {
+    const x = positions[vertex * 3] as number;
+    const y = positions[vertex * 3 + 1] as number;
+    const z = positions[vertex * 3 + 2] as number;
+    const cell = cells.of(
       Math.floor((x - min[0]) / cellMm) +
-      across * (Math.floor((y - min[1]) / cellMm) + across * Math.floor((z - min[2]) / cellMm));
-    let cell = cellOf.get(key);
-    if (cell === undefined) {
-      cell = counts.length;
-      cellOf.set(key, cell);
-      counts.push(0);
-      sums.push(0, 0, 0);
+        across * (Math.floor((y - min[1]) / cellMm) + across * Math.floor((z - min[2]) / cellMm)),
+    );
+    if (cell >= counts.length) {
+      const [oldSums, oldCounts] = [sums, counts];
+      sums = new Float64Array(oldSums.length * 2 + 3);
+      counts = new Uint32Array(oldCounts.length * 2 + 1);
+      sums.set(oldSums);
+      counts.set(oldCounts);
     }
-    counts[cell] = (counts[cell] ?? 0) + 1;
-    sums[cell * 3] = (sums[cell * 3] ?? 0) + x;
-    sums[cell * 3 + 1] = (sums[cell * 3 + 1] ?? 0) + y;
-    sums[cell * 3 + 2] = (sums[cell * 3 + 2] ?? 0) + z;
+    counts[cell] = (counts[cell] as number) + 1;
+    sums[cell * 3] = (sums[cell * 3] as number) + x;
+    sums[cell * 3 + 1] = (sums[cell * 3 + 1] as number) + y;
+    sums[cell * 3 + 2] = (sums[cell * 3 + 2] as number) + z;
     corner[vertex] = cell;
   }
-  const kept: number[] = [];
-  const seen = new Set<string>();
-  for (let triangle = 0; triangle < mesh.triangles; triangle++) {
-    const [a, b, c] = [corner[triangle * 3] ?? 0, corner[triangle * 3 + 1] ?? 0, corner[triangle * 3 + 2] ?? 0];
+  const kept = new Int32Array(Math.min(triangles, most) * 3);
+  const seen = new Numbered(most);
+  for (let triangle = 0; triangle < triangles; triangle++) {
+    const a = corner[triangle * 3] as number;
+    const b = corner[triangle * 3 + 1] as number;
+    const c = corner[triangle * 3 + 2] as number;
     if (a === b || b === c || a === c) continue;
     // The same three cells in another order face another way, so the order is kept but rotated to start at the least.
-    const first = Math.min(a, b, c);
-    const key = first === a ? `${a},${b},${c}` : first === b ? `${b},${c},${a}` : `${c},${a},${b}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    kept.push(a, b, c);
+    const count = seen.size;
+    const number =
+      a < b && a < c
+        ? seen.of(a * cells.size + b, c)
+        : b < c
+          ? seen.of(b * cells.size + c, a)
+          : seen.of(c * cells.size + a, b);
+    if (number < count) continue;
+    if (count === most) return undefined;
+    kept[count * 3] = a;
+    kept[count * 3 + 1] = b;
+    kept[count * 3 + 2] = c;
   }
-  const out = new Float32Array(kept.length * 3);
-  kept.forEach((cell, index) => {
-    const count = counts[cell] ?? 1;
-    for (let axis = 0; axis < 3; axis++) out[index * 3 + axis] = (sums[cell * 3 + axis] ?? 0) / count;
-  });
+  const shown = kept.slice(0, seen.size * 3);
+  const out = new Float32Array(shown.length * 3);
+  for (let index = 0; index < shown.length; index++) {
+    const cell = shown[index] as number;
+    const count = counts[cell] as number;
+    for (let axis = 0; axis < 3; axis++) out[index * 3 + axis] = (sums[cell * 3 + axis] as number) / count;
+  }
   return {
-    mesh: { positions: out, triangles: kept.length / 3 },
-    cells: { ofCorner: corner, shown: Int32Array.from(kept), count: counts.length },
+    mesh: { positions: out, triangles: seen.size },
+    cells: { ofCorner: corner, shown, count: cells.size },
   };
 }
 

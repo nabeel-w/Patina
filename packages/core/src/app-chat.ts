@@ -73,6 +73,23 @@ export function stepTitle(name: string): string {
   return /^[A-Za-z0-9_.-]{1,64}$/.test(name) ? name : "An unknown tool";
 }
 
+/** What Patina's own messages say to type in a terminal, and what to press for it in the window. */
+const IN_THE_WINDOW: [RegExp, string][] = [
+  [/Type \/concerns to try again/g, "Ask for a second look again"],
+  [
+    /End the conversation with \/exit, then carry on with a higher limit: patina chat --resume .*?--provider and --model\./g,
+    "To carry on, choose the model again with a higher limit, then open this conversation from the earlier ones.",
+  ],
+  [/save it with "patina save --voxel [\d.]+"/g, "save a version"],
+  [/Continue with ChatGPT with "patina chatgpt sign-in"/g, "Sign in from the settings"],
+  [/Sign in again with "patina chatgpt sign-in"/g, "Sign in again in the settings"],
+  [/(Add one|Add it again|add it again) with "patina keys set [a-z-]+"/g, "$1 in the settings"],
+  [/"patina chatgpt status" lists the ones it does\./g, "Choose another one from the list."],
+  [/ ?Start "patina chat" with --provider \S+ --model <name> instead\./g, ""],
+];
+export const forWindow = (text: string) => IN_THE_WINDOW.reduce((it, [from, to]) => it.replace(from, to), text);
+const ownWords = (text: string) => printable(forWindow(text));
+
 const cutTo = (text: string, most: number) =>
   text.length > most ? `${text.slice(0, most)}\n… (${text.length.toLocaleString("en-GB")} characters in all)` : text;
 const shown = (text: string) => cutTo(printable(text), MOST_RESULT);
@@ -88,7 +105,7 @@ export function itemsOf(messages: readonly Message[]): ChatItem[] {
     if (message.role === "user")
       items.push({
         kind: message.fromPatina ? "patina" : "you",
-        text: shown(message.fromPatina ? message.text.replace(/^\[Patina\] /, "") : message.text),
+        text: shown(message.fromPatina ? forWindow(message.text.replace(/^\[Patina\] /, "")) : message.text),
       });
     else if (message.role === "assistant") {
       if (message.text.trim()) items.push({ kind: "agent", text: printable(message.text) });
@@ -169,7 +186,7 @@ export function chatFor(project: string, send: (event: ChatEvent) => void, deps:
         if (event.message) say({ type: "progress", text: printable(event.message).replace(/\s+/g, " ") });
       } else if (event.type === "result")
         say({ type: "stepped", status: event.isError ? "failed" : "done", result: shown(event.text) });
-      else say({ type: "item", item: { kind: "patina", text: printable(event.message) } });
+      else say({ type: "item", item: { kind: "patina", text: ownWords(event.message) } });
     };
     return { say, on, flush };
   };
@@ -199,7 +216,7 @@ export function chatFor(project: string, send: (event: ChatEvent) => void, deps:
       }
       it.running = undefined;
       told.flush();
-      told.say({ type: "ended", ...(message ? { message: printable(message) } : {}), spent: spent(it) });
+      told.say({ type: "ended", ...(message ? { message: ownWords(message) } : {}), spent: spent(it) });
     })();
     return { ok: true as const };
   };
@@ -217,7 +234,11 @@ export function chatFor(project: string, send: (event: ChatEvent) => void, deps:
             provider !== "local" &&
             provider !== "chatgpt" &&
             canEstimateCost(provider, picked?.model ?? "");
-          return { ...choice, priced };
+          return {
+            ...choice,
+            ...(choice.unavailable === undefined ? {} : { unavailable: forWindow(choice.unavailable) }),
+            priced,
+          };
         });
       return { models, ...(last ? { last: `${last.provider}:${last.model}` } : {}) };
     },
@@ -269,10 +290,10 @@ export function chatFor(project: string, send: (event: ChatEvent) => void, deps:
         current = { agent, provider };
         tell = told;
       } catch (error) {
-        return { problem: printable(messageOf(error)) };
+        return { problem: ownWords(messageOf(error)) };
       }
-      // Only a convenience, so a keychain that can't keep it doesn't stop the conversation.
-      await rememberPicked(secrets, picked).catch(() => {});
+      // Only a convenience, so the conversation never waits for it: the system can stop to ask the person about it.
+      void rememberPicked(secrets, picked).catch(() => {});
       const goes = goesTo(whereOf(opened, provider, { url, maxCost: maxCostUsd }), "window");
       return {
         session: agent.sessionId,

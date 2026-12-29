@@ -54,14 +54,14 @@ export function describeShown(
   now: { modelSha256: string | undefined; parameters: Parameters | undefined },
   check: Pick<LastCheck, "modelSha256" | "parameters"> | undefined,
 ): ShownPart {
-  const changed =
-    now.modelSha256 !== part.modelSha256 || !now.parameters || valuesDiffer(part.parameters, now.parameters);
   const doubt =
     check && !sameDesign(part, check)
       ? "The results are about another build of this part, with other values or another model."
-      : changed
-        ? "The project has changed since this part was built. Check the part to see it as it is now."
-        : undefined;
+      : now.modelSha256 !== part.modelSha256
+        ? "The model has changed since this part was built. Check the part to see it as it is now."
+        : !now.parameters || valuesDiffer(part.parameters, now.parameters)
+          ? "This part has other sizes than the ones that are saved."
+          : undefined;
   return {
     key: [part.version ?? part.from, part.at ?? "", part.voxelSizeMm, part.modelSha256.slice(0, 12)].join("|"),
     ...(part.version === undefined ? {} : { version: part.version }),

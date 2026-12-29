@@ -6,7 +6,7 @@ import { type Message, type Model, memorySecrets, type Reply } from "@patina/age
 import { type ChatEvent, ChatEvent as ChatEventShape, ChatOpened, REQUESTS } from "@patina/app-protocol";
 import type { Core } from "@patina/mcp";
 import { hashText, RequirementsStore } from "@patina/requirements";
-import { type ChatDeps, chatFor, itemsOf, stepTitle } from "./app-chat.ts";
+import { type ChatDeps, chatFor, forWindow, itemsOf, stepTitle } from "./app-chat.ts";
 import { pickedFrom } from "./chat.ts";
 
 const FILE = `material: pla-fdm
@@ -77,6 +77,14 @@ describe("the conversation in the window", () => {
     expect(items.at(-1)).toEqual({ kind: "agent", text: "A plain **shelf**." });
     expect(events.find((it) => it.event.type === "stepped")?.event).toMatchObject({ status: "done" });
     expect(events.every((it) => it.session === opened.session)).toBe(true);
+    await chat.close();
+  });
+
+  test("a conversation never waits for the keychain to keep which model was picked", async () => {
+    const secrets = memorySecrets();
+    // As when macOS asks the person first, and nobody answers.
+    const { chat } = window([], { secrets: () => ({ ...secrets, set: () => new Promise<void>(() => {}) }) });
+    expect((await open(chat)).model).toBe("small");
     await chat.close();
   });
 
@@ -198,4 +206,21 @@ test("a very long conversation is cut at its start, so that it fits in one messa
   expect(items[0]).toMatchObject({ kind: "patina", text: expect.stringContaining("too long to show") });
   expect(items.at(-1)).toMatchObject({ text: expect.stringMatching(/^199 /) });
   expect(JSON.stringify(items).length).toBeLessThan(2_000_000);
+});
+
+test("the window never tells anyone to type a command that belongs to a terminal", async () => {
+  // Every message of the agent's that names one, as it stands in the code, so that a new one is noticed here.
+  const root = join(import.meta.dir, "../../agent/src");
+  const said: string[] = [];
+  for (const file of ["loop.ts", "reviewer.ts", "providers.ts", "catalogue.ts"])
+    for (const line of (await readFile(join(root, file), "utf8")).split("\n")) {
+      if (/^\s*(\/\/|\/?\*)/.test(line)) continue;
+      const text = line.replace(/\$\{[^}]*\}/g, "1").replace(/\\'/g, "'");
+      if (/patina (keys|chat|chatgpt|save)\b|\/(concerns|exit)\b/.test(text)) said.push(text);
+    }
+  expect(said.length).toBeGreaterThan(5);
+  for (const text of said) {
+    const told = forWindow(text.replace(/set 1/g, "set openai"));
+    expect(told).not.toMatch(/patina (keys|chat|chatgpt|save)\b|\/(concerns|exit)\b/);
+  }
 });

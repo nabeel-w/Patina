@@ -1,8 +1,19 @@
 import { describe, expect, test } from "bun:test";
-import { APP_PROTOCOL_VERSION, ERRORS, MAX_LINE, type ProjectView } from "./messages.ts";
+import { APP_PROTOCOL_VERSION, ERRORS, MAX_LINE, type ProjectView, type Result } from "./messages.ts";
 import { CoreClient, type Handlers, notificationLine, RequestFailed, server } from "./rpc.ts";
 
 const VIEW: ProjectView = { waiting: 0, notes: [], requirements: [], versions: [], guide: [] };
+
+const VERSION: Result<"version.detail"> = {
+  title: "",
+  text: "",
+  version: { mark: "none", label: "", text: "" },
+  reason: "",
+  voxelSizeMm: 0.5,
+  results: [],
+  sizes: [],
+  since: "",
+};
 
 const handlers = (changes: Partial<Handlers> = {}): Handlers => ({
   hello: async () => ({ version: APP_PROTOCOL_VERSION, project: "/p", name: "p" }),
@@ -14,7 +25,7 @@ const handlers = (changes: Partial<Handlers> = {}): Handlers => ({
   "review.list": async () => ({ steps: [], afterApproval: "" }),
   "review.look": async () => ({ text: "", choices: [] }),
   "review.decide": async () => ({ message: "", failed: false, approved: false }),
-  "version.detail": async () => ({ title: "", text: "" }),
+  "version.detail": async () => VERSION,
   "part.mesh": async () => ({ problem: "No part has been built yet. Build it first." }),
   "part.chunk": async () => ({ data: "" }),
   "parameters.read": async () => ({ problem: "" }),
@@ -127,7 +138,7 @@ describe("the core's side", () => {
   });
 
   test("an answer too long for the app to read is an error instead", async () => {
-    const use = handlers({ "version.detail": async () => ({ title: "v1", text: "x".repeat(MAX_LINE) }) });
+    const use = handlers({ "version.detail": async () => ({ ...VERSION, text: "x".repeat(MAX_LINE) }) });
     const [, reply] = await answers([hello, request(1, "version.detail", { number: 1 })], use);
     expect(reply.error).toEqual({ code: ERRORS.failed, message: "The answer to version.detail is too long to send." });
   });

@@ -228,6 +228,8 @@ export function describeMeasured(result: RequirementResult): string {
 export function shortValue(result: RequirementResult): string {
   const { values, unit, requirement } = result;
   if (passesByStrips(result)) return "";
+  if (requirement.check === "single_body" && values.length === 1)
+    return values[0] === 1 ? "1 piece" : `${values[0]} pieces`;
   const scale = unit === "kg" ? 1000 : 1;
   const side = (value: number, limit: number | undefined) => (limit === undefined ? 0 : Math.sign(value - limit));
   const text = values.map((value, index) => {
@@ -242,7 +244,7 @@ export function shortValue(result: RequirementResult): string {
     });
     return Number((value * scale).toPrecision(digits ?? 6)).toString();
   });
-  const shown = unit === "kg" ? "g" : unit === "deg" ? "°" : unit;
+  const shown = unit === "kg" ? "g" : unit === "deg" ? "°" : unit === "mm3" ? "mm³" : unit;
   return text.length ? `${text.join(" × ")}${shown === "°" || !shown ? shown : ` ${shown}`}` : "";
 }
 

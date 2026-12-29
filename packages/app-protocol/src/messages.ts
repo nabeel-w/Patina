@@ -82,7 +82,14 @@ export type ShownPart = z.infer<typeof ShownPart>;
 /** What the panels show, decided word for word by the core. The same as the terminal app's. */
 export const ProjectView = z.object({
   waiting: z.number().int().nonnegative(),
-  notes: z.array(z.object({ mark: Mark, text: z.string() })),
+  notes: z.array(
+    z.object({
+      mark: Mark,
+      text: z.string(),
+      /** Says when and how the part was checked, which `standing` says too, so the window needs only one of them. */
+      standing: z.literal(true).optional(),
+    }),
+  ),
   requirements: z.array(Row),
   versions: z.array(Row),
   guide: z.array(GuideStep).max(4),
@@ -290,6 +297,8 @@ export const Slider = z.object({
   default: z.number(),
   value: z.number(),
   saved: z.number(),
+  /** The value that the latest check tried, when it isn't saved. */
+  trying: z.number().optional(),
 });
 export type Slider = z.infer<typeof Slider>;
 
@@ -494,8 +503,14 @@ export const REQUESTS = {
         voxelSizeMm: z.number(),
         /** The voxel size that checks and saves start from, from the project's patina.yaml or Patina's own. */
         startVoxelMm: z.number().optional(),
+        /** The largest voxels with which a version can pass. */
+        fineVoxelMm: z.number().optional(),
       }),
-      z.object({ problem: z.string() }),
+      z.object({
+        problem: z.string(),
+        startVoxelMm: z.number().optional(),
+        fineVoxelMm: z.number().optional(),
+      }),
     ]),
   },
   /**
@@ -507,6 +522,8 @@ export const REQUESTS = {
       kind: WorkKind,
       parameters: z.record(z.string().max(200), z.number().finite()),
       note: z.string().max(2_000).optional(),
+      /** Starts a check or a save with voxels small enough for a version to pass, as "--voxel 0.25" would, or smaller. */
+      fine: z.boolean().optional(),
     }),
     result: z.object({ id: z.number().int().positive() }),
   },
@@ -515,7 +532,23 @@ export const REQUESTS = {
   /** One saved version's results, and what changed from the one before. */
   "version.detail": {
     params: z.object({ number: z.number().int().positive() }),
-    result: z.object({ title: z.string(), text: z.string() }),
+    result: z.object({
+      title: z.string(),
+      /** The whole of it in words, as the terminal app shows it. */
+      text: z.string(),
+      /** The same as data, for the window. */
+      version: Row,
+      /** The verdict's own reason. */
+      reason: z.string(),
+      voxelSizeMm: z.number(),
+      results: z.array(Row).max(500),
+      /** Each size, with what it was in the version before when that differs. */
+      sizes: z.array(z.object({ name: z.string(), value: z.number(), was: z.number().optional() })).max(500),
+      /** The version before it, if there is one that can be read. */
+      before: z.number().int().positive().optional(),
+      /** What else changed since then, in plain words. */
+      since: z.string(),
+    }),
   },
 } as const;
 
@@ -533,6 +566,8 @@ export const NOTIFICATIONS = {
   "version.picture": z.object({ number: z.number().int().positive(), png: z.string().max(3_000_000) }),
 } as const;
 export type Notification = keyof typeof NOTIFICATIONS;
+/** What a notification carries. */
+export type Said<N extends Notification> = z.infer<(typeof NOTIFICATIONS)[N]>;
 
 /**
  * Requests that ask something outside this computer's own files, such as a provider's list of models. The core answers

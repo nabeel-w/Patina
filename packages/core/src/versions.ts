@@ -124,6 +124,8 @@ const LastCheck = z.object({
   modelSha256: Sha256,
   requirementsSha256: Sha256,
   parameters: z.array(z.object({ name: z.string(), value: z.number(), default: z.number() })),
+  /** The values that were only tried, as with a slider or --param, and what params.json had for each then. */
+  tried: z.record(z.string(), z.object({ value: z.number(), saved: z.number().optional() })).optional(),
   checks: z.array(RequirementResult),
 });
 export type LastCheck = z.infer<typeof LastCheck>;
@@ -132,6 +134,14 @@ export type LastCheck = z.infer<typeof LastCheck>;
 export const valuesDiffer = (used: LastCheck["parameters"], saved: Parameters) =>
   used.some((it) => (saved[it.name] ?? it.default) !== it.value) ||
   Object.keys(saved).some((name) => !used.some((it) => it.name === name));
+
+/** The values that were tried and that params.json still doesn't have. Any that changed there since aren't among them. */
+const stillTried = (tried: NonNullable<LastCheck["tried"]>, now: Parameters): Parameters =>
+  Object.fromEntries(
+    Object.entries(tried).flatMap(([name, { value, saved }]) =>
+      now[name] === saved && now[name] !== value ? [[name, value]] : [],
+    ),
+  );
 
 const Values = z.record(z.string(), z.number());
 
@@ -347,7 +357,8 @@ export class ProjectVersions {
   > {
     await this.#refuseLinks();
     const model = await this.currentModel();
-    const chosen = { ...(await this.currentParameters()), ...options.parameters };
+    const saved = await this.currentParameters();
+    const chosen = { ...saved, ...options.parameters };
     const requirements = await this.#requirements();
     const toCheck = requirements?.toCheck;
     if (!toCheck) {
@@ -366,7 +377,13 @@ export class ProjectVersions {
         const checks = options.withoutSimulation
           ? withSimulatedOpen(toCheck, result.checks, result.voxelSizeMm)
           : result.checks;
-        if (!options.signal?.aborted) await this.#keepLastCheck({ ...result, checks }, model.text, requirements.text);
+        const tried = Object.fromEntries(
+          Object.entries(options.parameters ?? {})
+            .filter(([name, value]) => saved[name] !== value)
+            .map(([name, value]) => [name, { value, ...(saved[name] === undefined ? {} : { saved: saved[name] }) }]),
+        );
+        if (!options.signal?.aborted)
+          await this.#keepLastCheck({ ...result, checks }, model.text, requirements.text, tried);
         const { stlPath: _, vdbPath: __, ...rest } = result;
         return {
           ...rest,
@@ -525,7 +542,12 @@ export class ProjectVersions {
   }
 
   /** Showing the results later is an extra, so a failure here must not make the check look failed. */
-  async #keepLastCheck(result: BuildResult, model: Buffer, requirements: Buffer) {
+  async #keepLastCheck(
+    result: BuildResult,
+    model: Buffer,
+    requirements: Buffer,
+    tried: NonNullable<LastCheck["tried"]> = {},
+  ) {
     const record: LastCheck = {
       format: 1,
       checkedAt: new Date().toISOString(),
@@ -533,6 +555,7 @@ export class ProjectVersions {
       modelSha256: sha256(model),
       requirementsSha256: sha256(requirements),
       parameters: result.parameters.map(({ name, value, default: fallback }) => ({ name, value, default: fallback })),
+      ...(Object.keys(tried).length ? { tried } : {}),
       checks: result.checks,
     };
     const write = async () => {
@@ -544,10 +567,11 @@ export class ProjectVersions {
   }
 
   /**
-   * The latest check, and what changed since, in words. Undefined if there is none, or its file is damaged. Throws if a
+   * The latest check, and what changed since, in words. `trying` has the values it was made with that aren't saved, as
+   * after moving a slider: they are what the person looks at, so they don't make it out of date. Undefined if there is none, or its file is damaged. Throws if a
    * file can't be read just now, as when a virus scanner has it open, so that the caller can try again. Only for showing: the file sits in the project, so anything that can edit files there could change it.
    */
-  async lastCheck(): Promise<(LastCheck & { changed: string[] }) | undefined> {
+  async lastCheck(): Promise<(LastCheck & { changed: string[]; trying: Parameters }) | undefined> {
     try {
       await refuseLink(join(this.folder, ".patina"));
       await refuseLink(join(this.folder, LAST_CHECK));
@@ -559,9 +583,10 @@ export class ProjectVersions {
       const requirements = await readIfPresent(join(this.folder, "requirements.yaml"));
       const changed: string[] = [];
       if (!model || sha256(model.text) !== record.modelSha256) changed.push("the model");
-      if (!saved || valuesDiffer(record.parameters, saved)) changed.push("the parameter values");
+      const trying = saved ? stillTried(record.tried ?? {}, saved) : {};
+      if (!saved || valuesDiffer(record.parameters, { ...saved, ...trying })) changed.push("the parameter values");
       if (!requirements || sha256(requirements) !== record.requirementsSha256) changed.push("the requirements");
-      return { ...record, changed };
+      return { ...record, changed, trying };
     } catch (error) {
       if (error instanceof PatinaError) return undefined;
       throw error;

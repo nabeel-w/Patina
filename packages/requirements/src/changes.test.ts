@@ -158,6 +158,14 @@ material: alsi10mg-lpbf-as-built
     });
   });
 
+  test("a size reads as a size, and a force keeps the brackets of a direction (#235)", () => {
+    const size = "requirements:\n  - { check: size, max: [60, 40, 60], unit: mm }\n";
+    const added = diffRequirements(read("requirements:\n  - { check: single_body }\n"), read(size));
+    expect(added.map((it) => it.description)).toContain("Requirement added: size, maximum 60 × 40 × 60 mm");
+    const [turned] = diff(approved.replace("[0, 0, -500]", "[0, -500, 0]"));
+    expect(turned?.description).toContain("[0, 0, -500] N to [0, -500, 0] N");
+  });
+
   test("a size limit loosened in one direction counts as looser", () => {
     const before = "requirements:\n  - { check: size, max: [60, 40, 60], unit: mm }\n";
     const after = "requirements:\n  - { check: size, max: [50, 40, 70], unit: mm }\n";

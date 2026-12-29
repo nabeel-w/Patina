@@ -421,6 +421,16 @@ test("a version opens with its results and what changed from the one before", as
   expect(second.text).toContain("What changed from version 1:");
   expect(second.text).toContain("Parameter     Plate: 4 → 6");
   expect(second.text).not.toContain("\u001b");
+  // The same as data, for the window.
+  expect(first).toMatchObject({ version: { mark: "none", label: "– Not passed" }, voxelSizeMm: 0.25 });
+  expect(first.results.map((it) => it.mark)).toContain("fail");
+  expect(first.before).toBeUndefined();
+  expect(first.since).toBe("This is the first version.");
+  expect(second.version).toMatchObject({ mark: "pass", label: "✓ Passed" });
+  expect(second.sizes).toContainEqual({ name: "Plate", value: 6, was: 4 });
+  expect(second.before).toBe(1);
+  expect(second.since).toBe("Since version 1: The model is the same. It takes as much material.");
+  expect(JSON.stringify(second)).not.toContain("\\u001b");
   await expect(versionDetail(folder, 9)).rejects.toThrow("There is no version 9.");
 });
 
@@ -430,7 +440,10 @@ test("a version says when the one before it can't be read", async () => {
   await versions.save({ voxelSizeMm: 0.25 }, build());
   await versions.save({ voxelSizeMm: 0.25 }, build());
   await writeFile(join(versions.pathOf(1), "results.json"), "not json");
-  expect((await versionDetail(folder, 2)).text).toContain("Version 1, the one before it, can't be read:");
+  const detail = await versionDetail(folder, 2);
+  expect(detail.text).toContain("Version 1, the one before it, can't be read:");
+  expect(detail.since).toBe("Version 1, the one before it, can't be read.");
+  expect(detail.before).toBeUndefined();
 });
 
 test("two versions side by side show each result, the values and the model's changed lines", async () => {
@@ -521,6 +534,19 @@ test("the guide goes from an idea to a saved version, one step at a time", async
   expect(view.standing).toBeUndefined();
 });
 
+test("the guide tells a suggested change from requirements that were never approved", async () => {
+  await writeFile(at("requirements.yaml"), FILE);
+  expect((await readProject(folder)).guide[1]?.text).toBe("Read the requirements and approve them.");
+  await approve(FILE);
+  const store = new RequirementsStore(folder);
+  await store.propose(FILE.replace("30", "50"), { proposedBy: "agent over MCP", reason: "Why" });
+  expect((await readProject(folder)).guide[1]).toEqual({
+    step: "approve",
+    state: "now",
+    text: "A change to your requirements was suggested. Read it, then approve or reject it.",
+  });
+});
+
 test("the guide says when a check found a failure, and never calls it passed", async () => {
   await approve(FILE);
   await check("fail");
@@ -530,6 +556,21 @@ test("the guide says when a check found a failure, and never calls it passed", a
   expect(view.standing).toMatchObject({ mark: "fail", text: "1 of 2 passed", voxelSizeMm: 0.5 });
   await check("inconclusive");
   expect((await readProject(folder)).standing).toMatchObject({ mark: "doubt", text: "1 of 2 passed" });
+});
+
+test("the guide suggests a finer save when nothing failed and the voxels were too large to pass", async () => {
+  await approve(FILE);
+  for (const [outcome, found] of [
+    ["inconclusive", "Nothing failed."],
+    ["pass", "Everything passed."],
+  ] as const) {
+    await check(outcome);
+    expect((await readProject(folder)).guide[3]?.text).toBe(
+      `${found} Save it with 0.25 mm voxels, which a version needs to pass.`,
+    );
+  }
+  await check("fail");
+  expect((await readProject(folder)).guide[3]?.text).toContain("Change the part");
 });
 
 test("a saved version is the part shown, until another is built after it", async () => {
@@ -546,8 +587,13 @@ test("a saved version is the part shown, until another is built after it", async
   expect(checked).toMatchObject({ label: "Latest check, not saved", voxelSizeMm: 0.5 });
   expect(checked?.version).toBeUndefined();
   expect(checked?.key).not.toBe(saved?.key);
-  // Checked with a value that isn't in params.json, so the project as it stands gives another part.
-  expect(checked?.doubt).toContain("The project has changed since");
+  // Tried with a value that isn't saved. The results are about the same part, so nothing is in doubt.
+  expect(checked?.doubt).toBeUndefined();
+  await writeFile(at("params.json"), '{ "Plate": 7 }');
+  expect((await readProject(folder)).part?.doubt).toContain("other sizes than the ones that are saved");
+  await rm(at("params.json"));
+  await writeFile(at("model", "Part.cs"), "// another part\n");
+  expect((await readProject(folder)).part?.doubt).toContain("The model has changed since");
 });
 
 test("a part that the results aren't about says so", async () => {

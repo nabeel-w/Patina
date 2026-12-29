@@ -216,7 +216,8 @@ function proposalStep(store: RequirementsStore, proposal: Proposal, by: string) 
         text: (columns: number) => `${describeProposal(proposal, columns)}\n${note}`,
         choices: ["reject", "skip"] as Choice[],
         parts: {
-          by: oneLine(proposal.proposedBy),
+          // How it came in means nothing to the person who reads it.
+          by: oneLine(proposal.proposedBy).replace(/^agent over MCP$/, "an agent"),
           reason: oneLine(proposal.reason),
           at: proposal.createdAt,
           about: note ? [note.trim()] : [],
