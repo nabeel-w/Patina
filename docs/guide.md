@@ -3,7 +3,7 @@
 This takes you from installing Patina to a part that has been checked, and explains what each check can and can't tell you. No engineering degree is needed, but **Patina doesn't replace an engineer.** If a part could hurt someone when it breaks, have a qualified person look at it, and test a real one.
 
 > [!NOTE]
-> **Nothing has been released yet,** so for now you [set Patina up from source](../README.md#try-it) and [start the app from there](../apps/desktop/README.md#running-it). The app has been tried very little on a Mac so far, so expect rough edges.
+> **Nothing has been released yet,** so for now you [set Patina up from source](../README.md#try-it) and [start the app from there](../apps/desktop/README.md#running-it). The app has been tried on one Mac, and on Windows and Linux only by automatic tests, so expect rough edges.
 
 ## How it works
 
@@ -26,10 +26,17 @@ This guide writes commands as `patina …`. From source, that is `bun run patina
 
 ## 2. Try an example, without any AI
 
-1. Open Patina. Under **New to Patina?**, choose **Make the example and open it**.
-2. On the right, choose **Start review**. Read the requirements, then press **Approve**.
-3. Under **Parameters**, choose **Build and check the part**.
-4. Look at each requirement and its result. Then move a slider, such as the plate thickness, and see what changes.
+![Patina's window with a bracket that passed](assets/window.png)
+
+The line at the top always says what comes next, with a button for it.
+
+1. Open Patina. Under **Look around first**, choose **Try the example**.
+2. Press **Read it over**. Read the requirements, then press **Approve**.
+3. Press **Check the part**. Each requirement on the right gets a result. Open one to see how it was found.
+4. Open **Sizes**, move a slider, such as the plate thickness, and see what changes. Nothing is kept until you save a version.
+5. Turn the part, or cut it open with the scissors above it.
+
+Lost? `Cmd+K` on a Mac, or `Ctrl+K`, finds everything the app can do.
 
 The safety factor will say "Inconclusive". That isn't an error: the bracket's lattice is too fine for the simulation at this voxel size, and Patina says so instead of guessing. [Reading the results](#5-read-the-results) says what to make of that.
 
@@ -37,12 +44,14 @@ The safety factor will say "Inconclusive". That isn't an error: the bracket's la
 
 | You have | What to do | Good to know |
 | --- | --- | --- |
-| **A Claude plan** | Install [Claude Code](https://code.claude.com) and sign in to it. In Patina, choose **Agent → Start Claude Code**. Or run `patina connect claude`, then start Claude Code in the project's folder | Patina uses your own Claude Code and never sees your login |
+| **A Claude plan** | Install [Claude Code](https://code.claude.com) and sign in to it. In Patina, open the **Claude Code** tab and choose **Start Claude Code**. Or run `patina connect claude`, then start Claude Code in the project's folder | Patina uses your own Claude Code and never sees your login |
 | **A ChatGPT plan** | Install Codex and its adapter, `codex-acp`, and sign in to Codex. Then run `patina agent codex` | Tried on macOS with a real plan |
-| | Or choose **Settings → ChatGPT plan → Sign in**, for Patina's own agent | Not tried with a real account yet. OpenAI may not allow it for Patina |
+| | Or choose **Settings → A ChatGPT plan → Sign in**, for the **Chat** tab | Not tried with a real account yet. OpenAI may not allow it for Patina |
 | **A GitHub Copilot plan** | Install Copilot CLI and sign in to it, then run `patina agent copilot` | Tried on macOS |
-| **An API key** | **Settings → API keys → Add a key** | You pay for each use. Not tried with a real key yet |
+| **An API key** | **Settings → An API key**, then add yours | You pay for each use. Not tried with a real key yet |
 | **None of these** | [A model on your own computer](agent.md#local-models) | Free and private, but much weaker |
+
+With a plan, a key or a model of your own set up, choose **Choose who to design with** under **Chat**. It says where your messages go before you send the first one.
 
 An agent's own tools, such as its shell, run outside Patina's sandbox. **Read what it asks to run before you allow it.** Never let it approve requirements for you.
 
@@ -52,7 +61,7 @@ An agent's own tools, such as its shell, run outside Patina's sandbox. **Read wh
 
 > Design a bracket that holds a small shelf. It carries 3 kg on its top face. Two 4.5 mm screws hold it to the wall. It will be printed in Ti-6Al-4V, as built. It can be at most 60 mm out from the wall, 40 mm wide and 60 mm tall, and weigh at most 150 g. Safety factor 2.
 
-**Approve what it has to do.** The agent turns that into requirements, and they wait for you. Choose **Start review** in the app. Before you press **Approve**, ask yourself:
+**Approve what it has to do.** The agent turns that into requirements, and they wait for you. Choose **Read it over** in the app. Before you press **Approve**, ask yourself:
 
 - **Is each number what I meant?** 3 kg pushes down with about 30 N. The review marks changes that make a limit looser with ▼.
 - **Is anything missing?** A load that isn't listed isn't checked. Think of someone leaning on the part, or knocking it.
@@ -63,9 +72,13 @@ An agent's own tools, such as its shell, run outside Patina's sandbox. **Read wh
 
 **Look at the part.** Turn it in the 3D view and cut it open. Are the holes where your screws go? Does it look like what you asked for? A part can pass every check and still be the wrong shape.
 
-**Save it.** Under **Parameters**, choose **Save these values as a version**, or run `patina save`. Patina builds the part again, checks it, and decides whether this version passed. It can pass only with voxels of 0.25 mm or smaller, so use `patina save --voxel 0.25`.
+**Save it.** Choose **Save a version**, and keep **Check it finely** ticked, or run `patina save --voxel 0.25`. Patina builds the part again, checks it, and decides whether this version passed. It can pass only with voxels of 0.25 mm or smaller. When it does, the copper part turns green.
 
-**Use it.** `patina export 1` writes a 3MF file for your slicer. `patina report 1 --format pdf` writes down what was asked, what was found and how, for someone else to check.
+**Compare.** Press a version to see its results and sizes, or put two side by side:
+
+![Two versions side by side: version 3 didn't pass and is bare copper, version 4 passed and is green](assets/window-compare.png)
+
+**Use it.** Choose **Export or report…**. **3MF** is the file for your slicer, as `patina export 1` writes. **Report, PDF** is what `patina report 1 --format pdf` writes: it puts down what was asked, what was found and how, for someone else to check.
 
 ## 5. Read the results
 
@@ -158,7 +171,7 @@ The results end with a note that you haven't approved the requirements, which is
 
 | What you see | What to do |
 | --- | --- |
-| "requirements.yaml has changed since it was last approved" | Open the project in the app and choose **Start review**. If you didn't change it, find out who did before you approve |
+| "requirements.yaml has changed since it was last approved" | Open the project in the app and choose **Read it over**. If you didn't change it, find out who did before you approve |
 | A build runs out of time or memory | Use larger voxels, or raise the limits in `patina.yaml` |
 | The same result stays inconclusive | Read its reason. If the limit is met only just, make the part a little thicker. If it is at the edge of a screw hole, or the material can't be simulated, no change of shape will settle it |
 | The agent goes round in circles | Tell it to go back to the best design so far. Patina keeps it |

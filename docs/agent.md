@@ -170,7 +170,7 @@ It shows the requirements with the latest results, and the saved versions, and l
 
 ### Connecting your own Claude Code
 
-**Built**, as commands, and as a panel in the desktop app, which runs the person's own Claude Code in a terminal after connecting it the same way. Patina never sees its sign-in, and its own shell and file tools run outside Patina's sandbox, under its own permissions.
+**Built**, as commands, and as a tab in the desktop app, which runs the person's own Claude Code in a terminal after connecting it the same way. Patina never sees its sign-in, and its own shell and file tools run outside Patina's sandbox, under its own permissions.
 
 ```sh
 bun run patina connect claude --project /path/to/project
@@ -273,6 +273,7 @@ bun run patina keys remove anthropic
 - **`--max-cost` sets a limit in US dollars** for the whole conversation, resumed parts included. Patina stops before a reply that would likely go past it, judging by what the last reply cost. The first reply of a new conversation isn't checked, because nothing has been spent yet. It is refused for a model whose cost Patina can't estimate, and a reply whose cost it can't tell stops the conversation. The token limit always applies.
 - **Images aren't sent** to a model yet, because most local models can't read them. The tool reply says how many were made.
 - **The model's words are marked,** so the model can't write a line that looks like a result. The app draws a line beside them, and plain text starts each of them with `agent>` and Patina's own with `[Patina]`.
+- **The desktop app has the same conversation in a panel of its own** ([decision 44](decisions.md)): the same tools, limits and saved conversations, with a list to pick the model from, and buttons to stop, to ask for a second look and to start again. The model's Markdown is drawn without HTML or links, and never in a result's colours. Tried on macOS with a stand-in for a model, never with a real one.
 - **It fills the screen at a terminal.** Replies appear as they are written, each tool step is one line that opens, and `Ctrl+K` lists every command. With `--plain`, or when its input or output isn't a terminal, it prints lines of text.
 - **Ollama's context is short by default,** and it drops the start of a long conversation without saying so. Patina's instructions and tools alone need several thousand tokens, so start Ollama with a longer one, such as `OLLAMA_CONTEXT_LENGTH=32768 ollama serve`.
 
@@ -301,7 +302,7 @@ bun run patina chat --model <name> --url http://127.0.0.1:8080/v1 --guided   # a
 - **Any agent stops after the same error four times in a row,** because small models often repeat one.
 - **Tried with** Ollama 0.40.26 and with llama.cpp's `llama-server` b13759, which needs `--jinja` for tools. Other compatible servers haven't been tried.
 - **A long conversation can fill the context.** Ollama then drops its start without a word, and `llama-server` stops with an error. 16,384 tokens and `qwen3:8b` took 7 GB of memory. Give it more if your computer has room.
-- The desktop app's agent panel can't start the guided mode yet. Use a terminal.
+- In the desktop app, tick **Building blocks only** when you pick the model.
 
 [The benchmark](../bench/README.md#result-in-the-guided-mode) shows what to expect from it.
 

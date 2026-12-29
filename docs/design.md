@@ -44,21 +44,37 @@ Stress and temperature maps use a perceptually even scale such as Inferno. Rainb
 
 - **Interface:** Inter. **Code and measurements:** JetBrains Mono, so digits line up in columns.
 - Corners 6 px, borders 1 px, spacing in steps of 4 px.
-- No glows, gradients or decorative texture. Rust is a colour here, not a texture. Only the 3D part looks like metal.
-- Animation only shows that something is running, and respects the system's reduced-motion setting.
+- No glows or decorative texture on the interface. Rust is a colour here, not a texture. Only the 3D part looks like metal, in a softly lit space of its own.
+- One Rust button at a time, for whatever does the next step.
+
+## Motion and fun
+
+Decided in [decision 45](decisions.md). Animation shows that something is running, that something has just appeared, or that something was done:
+
+- Panels, dialogs and messages come in within a quarter of a second, and the camera turns to a view instead of jumping.
+- **The part is bare copper until a saved version passes.** Verdigris then spreads over it once, and that version keeps it. The words "✓ Passed" are always beside it. A check that isn't saved never shows it.
+- A project's first part, first version and first pass each get one message. It says what was done, never how good a part is.
+- **Playful words never touch a result, a limit or a review.**
+- With the system's reduced-motion setting, nothing moves.
 
 ## Desktop
 
-![Desktop mock-up](assets/mockup-gui.png)
+![Patina's window: the chat on the left, a lattice bracket green with patina in the centre, its four passed requirements on the right, and four versions below](assets/window.png)
 
-- **Left:** conversation, with tool steps collapsed to one line each
-- **Centre:** the part, with section cut, overlays and view controls
-- **Right:** requirements, with a second tab for parameter sliders
-- **Bottom:** version history
+- **Top:** the project, the four steps (describe, approve, check, save), and one line with what comes next and the button for it
+- **Left:** conversation, with tool steps collapsed to one line each, and Claude Code in a second tab
+- **Centre:** the part, with section cut, overlays and view controls, and a caption that says which part it is
+- **Right:** requirements in plain words with rounded values, which open for the method, the source and the exact number. A second tab has the sizes
+- **Bottom:** version history, as pictures
+- `Ctrl+K` or `Cmd+K` finds everything the window can do
 
 The three columns resize and collapse. On narrow windows the side panels become tabs, and the part stays visible.
 
-What changes from the mock-up:
+A review, and anything else that needs care, takes the whole window, with its buttons always on screen. A dialog hangs from the top, so that nothing moves from under the pointer when it grows.
+
+A simulation's colours take no light from the scene, so a colour on the part is the same colour on the scale beside it.
+
+What changed from the [mock-up](assets/mockup-gui.png):
 
 - v5 shows a green tick while its stress check is failing. **A version may only show a pass when every requirement passes.**
 - A failed row links to its location, so clicking it moves the camera to the problem.
@@ -68,15 +84,15 @@ What changes from the mock-up:
 
 ## Terminal
 
-![Terminal mock-up](assets/mockup-tui.png)
+![The terminal app: each requirement with its result, and four saved versions](assets/terminal.png)
 
 - Same colours, with a 16-colour fallback
 - Below 100 columns, requirements move under the conversation
 - Previews appear as images in terminals that support them, and as block characters elsewhere
-- Pressing `o` opens the current version in the desktop app
-- Every action has a key and appears in a `Ctrl+K` command menu
+- Every action has a key and appears in a `Ctrl+K` command menu. A letter alone is never a key, because people type there
+- "Leave" comes last in that menu, and asks first
 
-What changes from the mock-up:
+What changed from the [mock-up](assets/mockup-tui.png):
 
 - Borders use Seam, so rust is reserved for what matters.
 - The status bar shows the AI model in use, and cost.
