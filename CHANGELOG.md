@@ -131,7 +131,7 @@ Use only the headings you need, in this order:
 
 - The desktop app is easier to read: requirements in plain words with rounded values, which open for the exact number and how it was found, versions as pictures, a review that takes the whole window, and settings that start from what you have (#235).
 - The part in the desktop app looks better, with softer light, shadows, smoother curves and twice as many triangles. Stress and temperature colours now match their scale exactly (#235).
-- The columns of the desktop app can be resized, and become tabs in a narrow window (#231).
+- The columns of the desktop app can be resized and folded away, and become tabs in a narrow window (#231).
 - In the terminal app, `/clear` and Ctrl+L clear the screen, and saved conversations moved to Ctrl+S. It also has more room in a small terminal (#235).
 - In the guided mode, a wall or a gap that is too close to its limit to confirm now comes with a size that would be enough (#223).
 - Patina's own agent stops when the same error comes back four times in a row, instead of using up its limit (#68).

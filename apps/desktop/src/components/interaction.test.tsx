@@ -1001,6 +1001,35 @@ test("the chat says where messages go before the first one, sends on Enter, and 
   expect(stopped).toBe(1);
 });
 
+test("a side column folds away and comes back, with the mouse or the keyboard, and stays alive (#231)", async () => {
+  const { Columns, useFolded } = await import("./columns.tsx");
+  const { act } = await import("react");
+  localStorage.clear();
+  // biome-ignore lint/correctness/noComponentHookFactories: React may only load once happy-dom has given it a document.
+  function Page() {
+    const cells = { left: <input id="draft" />, middle: "part", below: "versions", right: "limits", bar: null };
+    return <Columns width={1280} narrow={false} shown="left" {...useFolded()} {...cells} />;
+  }
+  const container = await show(<Page />);
+  const left = () => container.querySelector("#column-left") as HTMLElement;
+  const draft = container.querySelector("#draft");
+  await click(container, "Hide the chat");
+  expect(left().hidden).toBe(true);
+  // Only one handle is left, and what was typed in the chat is still there.
+  expect(container.querySelectorAll('[role="separator"]').length).toBe(1);
+  expect(container.querySelector("#draft")).toBe(draft);
+  expect(JSON.parse(Object.values(localStorage).join("")).left).toBe(true);
+  await click(container, "Show the chat");
+  expect(left().hidden).toBe(false);
+
+  const handle = container.querySelector('[role="separator"]') as HTMLElement;
+  handle.focus();
+  await act(async () => handle.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+  expect(left().hidden).toBe(true);
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("Show the chat");
+  localStorage.clear();
+});
+
 test("the words and the patina of a part never stand beside another one", async () => {
   const marks: string[] = [];
   mock.module("@/lib/scene.ts", () => ({

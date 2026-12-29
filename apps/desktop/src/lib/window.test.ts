@@ -141,3 +141,9 @@ test("stopping keeps what was already read, and says which step stopped", () => 
   const refused = talk(stopped, { type: "refused", problem: "Choose a model first." });
   expect(refused.items.at(-1)).toMatchObject({ kind: "patina", text: "Choose a model first." });
 });
+
+test("a folded column gives its room to the other, and keeps its own width", () => {
+  const wide = { left: 9_999, right: 360 };
+  expect(fitWidths(wide, 1280, { left: false, right: true }).left).toBeGreaterThan(fitWidths(wide, 1280).left);
+  expect(fitWidths({ left: 380, right: 360 }, 1280, { left: true, right: false })).toEqual({ left: 380, right: 360 });
+});

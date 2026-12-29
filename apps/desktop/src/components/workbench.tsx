@@ -6,7 +6,7 @@ import { ChevronDown, FolderOpen, Search, Settings, Sparkles, X } from "lucide-r
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { AgentPanel, type Route } from "@/components/agent-panel.tsx";
 import { type ChatHandle, ChatPanel } from "@/components/chat-panel.tsx";
-import { Columns, useWindowWidth } from "@/components/columns.tsx";
+import { Columns, useFolded, useWindowWidth } from "@/components/columns.tsx";
 import { ComparePanel } from "@/components/compare-panel.tsx";
 import { type NextActions, NextStep, Steps } from "@/components/guide.tsx";
 import { type LimitsApi, LimitsDialog } from "@/components/limits-dialog.tsx";
@@ -144,6 +144,7 @@ function Project({
   const restarts = state.status === "ready" ? state.restarts : 0;
   const name = state.status === "ready" ? state.name : (project.split(/[\\/]/).at(-1) ?? project);
   const { width, narrow } = useWindowWidth();
+  const { folded, fold } = useFolded();
   const [over, setOver] = useState<Over>();
   const close = useCallback(() => setOver(undefined), []);
   const [side, setSide] = useState<Side>("requirements");
@@ -293,10 +294,12 @@ function Project({
   const toSide = (which: Side) => {
     setSide(which);
     setNarrowTab(which);
+    fold("right", false);
   };
   const toAgent = (which: Route) => {
     setRoute(which);
     setNarrowTab("chat");
+    fold("left", false);
     // Once its panel is on screen.
     if (which === "patina") requestAnimationFrame(() => chatBox.current?.focus());
   };
@@ -346,6 +349,12 @@ function Project({
         : [],
     ),
     ...(comparing ? [] : colours),
+    ...(narrow
+      ? []
+      : (["left", "right"] as const).map((it) => ({
+          label: `${folded[it] ? "Show" : "Hide"} the ${it === "left" ? "chat" : "requirements"}`,
+          run: () => fold(it, !folded[it]),
+        }))),
     { label: "Open another project", detail: "Choose a folder", run: openOther(projectsApi.choose) },
     { label: "Settings", detail: "AI models, defaults and updates", run: () => setOver({ what: "settings" }) },
   ];
@@ -435,6 +444,8 @@ function Project({
       <Columns
         width={width}
         narrow={narrow}
+        folded={folded}
+        fold={fold}
         shown={narrowTab === "chat" ? "left" : narrowTab === "versions" ? "below" : "right"}
         bar={
           <Tabs

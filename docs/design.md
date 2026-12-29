@@ -68,7 +68,7 @@ Decided in [decision 46](decisions.md). Animation shows that something is runnin
 - **Bottom:** version history, as pictures
 - `Ctrl+K` or `Cmd+K` finds everything the window can do
 
-The three columns resize. On narrow windows the side panels become tabs, and the part stays visible.
+The side columns resize and fold away, with the mouse or the keyboard. On narrow windows the side panels become tabs, and the part stays visible.
 
 A review, and anything else that needs care, takes the whole window, with its buttons always on screen. A dialog hangs from the top, so that nothing moves from under the pointer when it grows.
 
