@@ -4,13 +4,19 @@
 import {
   CoreClient,
   type Method,
+  type Notification,
   type Params,
   type ProjectView,
   RequestFailed,
   type Result,
+  type Said,
   type WorkDone,
   type WorkStage,
 } from "@patina/app-protocol";
+
+/** What the core says by itself, besides the project's changes, which are the session's own state. */
+type Notice = Exclude<Notification, "project.changed">;
+const NOTICES: Notice[] = ["work.stage", "work.done", "chat.event", "version.picture"];
 
 /** A stage of slow work, or its end, as the core said it. */
 export type WorkNotice = ({ method: "work.stage" } & WorkStage) | ({ method: "work.done" } & WorkDone);
@@ -45,7 +51,7 @@ export class Session {
   #client: CoreClient | undefined;
   #generation = -1;
   readonly #listeners = new Set<(state: CoreState) => void>();
-  readonly #workListeners = new Set<(notice: WorkNotice) => void>();
+  readonly #noticeListeners = new Map<Notice, Set<(params: never) => void>>();
   #listening: Promise<() => void> | undefined;
   #disconnected = false;
 
@@ -63,10 +69,22 @@ export class Session {
     return () => void this.#listeners.delete(listener);
   };
 
-  /** What the core says about slow work the window started, until the returned function is called. */
+  /** Hears one kind of notice from whichever core is running, until the returned function is called. */
+  on = <N extends Notice>(method: N, listener: (params: Said<N>) => void) => {
+    const listeners = this.#noticeListeners.get(method) ?? new Set();
+    this.#noticeListeners.set(method, listeners.add(listener as (params: never) => void));
+    return () => void listeners.delete(listener as (params: never) => void);
+  };
+
+  /** What the core says about slow work the window started. */
   onWork = (listener: (notice: WorkNotice) => void) => {
-    this.#workListeners.add(listener);
-    return () => void this.#workListeners.delete(listener);
+    const stops = [
+      this.on("work.stage", (it) => listener({ method: "work.stage", ...it })),
+      this.on("work.done", (it) => listener({ method: "work.done", ...it } as WorkNotice)),
+    ];
+    return () => {
+      for (const stop of stops) stop();
+    };
   };
 
   /** Starts listening. If it was disconnected before the listener was ready, the listener is removed at once. */
@@ -147,10 +165,10 @@ export class Session {
       client.on("project.changed", (view) => {
         if (current() && this.#state.status === "ready") this.#set({ ...this.#state, view });
       });
-      for (const method of ["work.stage", "work.done"] as const)
+      for (const method of NOTICES)
         client.on(method, (params) => {
           if (!current()) return;
-          for (const listener of this.#workListeners) listener({ method, ...params } as WorkNotice);
+          for (const listener of this.#noticeListeners.get(method) ?? []) listener(params as never);
         });
       this.#set({ status: "ready", project: hello.project, name: hello.name, restarts, view: this.#view() });
       const view = await client.request("project.view", {});

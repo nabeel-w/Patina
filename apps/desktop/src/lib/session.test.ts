@@ -4,7 +4,7 @@ import { MARK_STYLE, wordOf } from "@patina/ui";
 import { keysOf } from "./keys.ts";
 import { type Bridge, type CoreEvent, type CoreState, Session } from "./session.ts";
 
-const VIEW: ProjectView = { waiting: 2, notes: [], requirements: [], versions: [] };
+const VIEW: ProjectView = { waiting: 2, notes: [], requirements: [], versions: [], guide: [] };
 const LATER: ProjectView = { ...VIEW, waiting: 0 };
 
 type Request = { id: number; method: string; params: unknown };

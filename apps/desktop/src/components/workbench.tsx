@@ -1,209 +1,47 @@
 "use client";
 
-import type { ProjectView, VersionComparison } from "@patina/app-protocol";
-import { Button, Panel } from "@patina/ui";
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { AgentPanel } from "@/components/agent-panel.tsx";
+import type { GuideStep, ProjectView, VersionComparison } from "@patina/app-protocol";
+import { Button, cn, Dialog, IconButton, Menu, type MenuItem, Tabs, tabPanel } from "@patina/ui";
+import { ChevronDown, FolderOpen, Search, Settings, Sparkles, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { AgentPanel, type Route } from "@/components/agent-panel.tsx";
+import { type ChatHandle, ChatPanel } from "@/components/chat-panel.tsx";
+import { Columns, useWindowWidth } from "@/components/columns.tsx";
 import { ComparePanel } from "@/components/compare-panel.tsx";
-import { type ParametersApi, ParametersPanel } from "@/components/parameters-panel.tsx";
+import { type NextActions, NextStep, Steps } from "@/components/guide.tsx";
+import { type LimitsApi, LimitsDialog } from "@/components/limits-dialog.tsx";
+import { type Command, Palette } from "@/components/palette.tsx";
 import { RequirementsPanel } from "@/components/requirements-panel.tsx";
-import { type ReviewApi, ReviewPanel } from "@/components/review-panel.tsx";
+import { type ReviewApi, ReviewDialog } from "@/components/review-panel.tsx";
 import { type SettingsApi, SettingsPanel } from "@/components/settings-panel.tsx";
+import { SizesPanel } from "@/components/sizes-panel.tsx";
 import { UpdateBar } from "@/components/updates.tsx";
-import { VersionsPanel } from "@/components/versions-panel.tsx";
-import { type LoadedPart, type LockedRange, type Place, Viewer } from "@/components/viewer.tsx";
+import { SaveDialog, ShareDialog } from "@/components/version-dialogs.tsx";
+import { VersionDialog, VersionsPanel } from "@/components/versions-panel.tsx";
+import { type Caption, type LockedRange, type Place, Viewer } from "@/components/viewer.tsx";
+import { type Recent, Welcome } from "@/components/welcome.tsx";
+import { fetchPart } from "@/lib/fetch-part.ts";
+import { keep, kept } from "@/lib/kept.ts";
+import { MILESTONES, patinaOf, useMilestones } from "@/lib/milestones.ts";
 import { type CoreState, Session } from "@/lib/session.ts";
 import {
   approveChange,
   coreStatus,
   inWindow,
-  makeExample,
-  openProject,
+  projectsApi,
   restartCore,
+  shareApi,
   tauriBridge,
   terminalBridge,
   updatesApi,
 } from "@/lib/tauri.ts";
 import { type Updates, useUpdates } from "@/lib/updates.ts";
-import { decodeChunks, decodeField, type Field, type FieldKind } from "@/lib/view.ts";
+import { type ChatApi, useChat } from "@/lib/use-chat.ts";
+import { type DesignApi, useDesign } from "@/lib/use-design.ts";
+import type { FieldKind } from "@/lib/view.ts";
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const CLOSED: CoreState = { status: "closed" };
-
-/** The last part built, fetched in pieces from the core. */
-async function fetchPart(
-  session: Session,
-  version?: number,
-  stopped: () => boolean = () => false,
-): Promise<LoadedPart | { problem: string }> {
-  const mesh = await session.request("part.mesh", version === undefined ? {} : { version });
-  if ("problem" in mesh) return mesh;
-  const pieces = async (id: string, count: number) => {
-    const chunks: string[] = [];
-    for (let index = 0; index < count; index++) {
-      // A part that is no longer wanted isn't fetched further, so that it can't push out the one that is.
-      if (stopped()) throw new Error("The part is no longer wanted.");
-      chunks.push((await session.request("part.chunk", { id, index })).data);
-    }
-    return chunks;
-  };
-  const positions = decodeChunks(await pieces(mesh.id, mesh.chunks), mesh.triangles);
-  const fields: Field[] = [];
-  for (const it of mesh.stress)
-    fields.push({
-      kind: "stress",
-      name: it.load,
-      lowest: 0,
-      highest: it.highestMpa,
-      ...decodeField(await pieces(it.id, it.chunks), mesh.triangles, "stress"),
-    });
-  if (mesh.temperature)
-    fields.push({
-      kind: "temperature",
-      name: "",
-      lowest: mesh.temperature.lowestCelsius,
-      highest: mesh.temperature.highestCelsius,
-      ...decodeField(await pieces(mesh.temperature.id, mesh.temperature.chunks), mesh.triangles, "temperature"),
-    });
-  return {
-    positions,
-    box: { min: mesh.min, max: mesh.max },
-    cellMm: mesh.cellMm,
-    fullTriangles: mesh.fullTriangles,
-    fields,
-    ...(mesh.madeBy ? { madeBy: mesh.madeBy } : {}),
-  };
-}
-
-/** Changes whenever the core says something about the latest build or the versions, which is when the part may have. */
-const partKey = (view: ProjectView) => JSON.stringify([view.notes, view.versions[0]]);
-
-/** The first-run offer (#59): a copy of the example bracket, which opens and checks without any AI model. */
-function TryExample({ made }: { made: () => void }) {
-  const [path, setPath] = useState("~/Patina/Example bracket");
-  const [problem, setProblem] = useState<string>();
-  const [busy, setBusy] = useState(false);
-  return (
-    <form
-      className="mx-auto mt-6 flex max-w-xl flex-col gap-3 rounded-md border border-seam bg-iron p-6"
-      onSubmit={(event) => {
-        event.preventDefault();
-        setBusy(true);
-        setProblem(undefined);
-        makeExample(path).then(made, (error) => {
-          setProblem(messageOf(error));
-          setBusy(false);
-        });
-      }}
-    >
-      <h2 className="text-lg font-semibold">New to Patina? Try the example bracket</h2>
-      <p className="text-sm text-ash">
-        Patina puts a copy of its example bracket in a new folder, with requirements for you to read and approve. You
-        can then check the part without connecting any AI model.
-      </p>
-      <label className="text-xs text-ash" htmlFor="example-path">
-        New folder for the example
-      </label>
-      <input
-        id="example-path"
-        className="rounded-md border border-seam bg-slag px-2 py-1 font-mono text-sm text-bone"
-        value={path}
-        onChange={(event) => setPath(event.target.value)}
-        spellCheck={false}
-      />
-      {problem ? (
-        <p role="alert" className="text-sm text-crimson">
-          {problem}
-        </p>
-      ) : null}
-      <Button variant="secondary" type="submit" disabled={busy || !path.trim()}>
-        {busy ? "Making the example…" : "Make the example and open it"}
-      </Button>
-    </form>
-  );
-}
-
-/** Shown once, after the example opens: how to see a checked part, and an AI to connect, which can wait. */
-function FirstSteps({ settings, skip }: { settings: () => void; skip: () => void }) {
-  return (
-    <section
-      aria-label="First steps"
-      className="flex flex-wrap items-center justify-between gap-3 border-b border-seam bg-iron px-4 py-2 text-sm"
-    >
-      <p>
-        To see a checked part, approve the example&apos;s requirements in the review on the right, then build and check
-        it under Parameters. To design your own part, connect an AI model in the settings, or do it later.
-      </p>
-      <span className="flex gap-2">
-        <Button variant="secondary" onClick={settings}>
-          Connect an AI model
-        </Button>
-        <Button variant="ghost" onClick={skip}>
-          Not now
-        </Button>
-      </span>
-    </section>
-  );
-}
-
-function OpenProject({ problem: shown, made }: { problem?: string; made: () => void }) {
-  const [path, setPath] = useState("");
-  const [problem, setProblem] = useState(shown);
-  return (
-    <>
-      <form
-        className="mx-auto mt-24 flex max-w-xl flex-col gap-3 rounded-md border border-seam bg-iron p-6"
-        onSubmit={(event) => {
-          event.preventDefault();
-          openProject(path).catch((error) => setProblem(messageOf(error)));
-        }}
-      >
-        <h1 className="text-lg font-semibold">Open a project</h1>
-        <p className="text-sm text-ash">
-          A project is a folder with a model, as for "patina watch --project". Type the folder&apos;s path.
-        </p>
-        <label className="text-xs text-ash" htmlFor="project-path">
-          Project folder
-        </label>
-        <input
-          id="project-path"
-          className="rounded-md border border-seam bg-slag px-2 py-1 font-mono text-sm text-bone placeholder:text-ash"
-          value={path}
-          onChange={(event) => setPath(event.target.value)}
-          placeholder="~/parts/bracket"
-          spellCheck={false}
-        />
-        {problem ? (
-          <p role="alert" className="text-sm text-crimson">
-            {problem}
-          </p>
-        ) : null}
-        <Button variant="primary" type="submit" disabled={!path.trim()}>
-          Open
-        </Button>
-      </form>
-      <TryExample made={made} />
-    </>
-  );
-}
-
-/** One line on the core, so that a restart is never silent. */
-function CoreStatus({ state }: { state: CoreState }) {
-  if (state.status === "ready")
-    return (
-      <span className="text-xs text-ash">{state.restarts ? `Core restarted ${state.restarts}×` : "Core running"}</span>
-    );
-  if (state.status === "starting" || state.status === "restarting")
-    return (
-      <span role="status" className="text-xs text-amber">
-        <span className="mr-1 inline-block animate-pulse" aria-hidden="true">
-          ●
-        </span>
-        {state.status === "starting" ? "Starting the core…" : "Starting the core again…"}
-      </span>
-    );
-  return null;
-}
 
 /** The window, with what there is to say about updates above it, whether or not a project is open. */
 export function Workbench() {
@@ -211,16 +49,15 @@ export function Workbench() {
   return (
     <div className="flex h-full flex-col">
       <UpdateBar updates={updates} />
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <Project updates={updates} />
+      <div className="min-h-0 flex-1">
+        <Window updates={updates} />
       </div>
     </div>
   );
 }
 
-function Project({ updates }: { updates: Updates }) {
+function Window({ updates }: { updates: Updates }) {
   const session = useMemo(() => (inWindow() ? new Session(tauriBridge) : undefined), []);
-  const terminals = terminalBridge;
   const subscribe = useCallback(
     (listener: () => void) => (session ? session.subscribe(listener) : () => undefined),
     [session],
@@ -245,8 +82,152 @@ function Project({ updates }: { updates: Updates }) {
     };
   }, [session]);
 
+  if (!session)
+    return (
+      <main className="p-6 text-sm text-ash">
+        This page is Patina&apos;s desktop window. Open it with the Patina app, which starts the core beside it.
+      </main>
+    );
+  if (state.status === "closed") return <Welcome api={projectsApi} />;
+  if (state.status === "stopped")
+    return (
+      <Welcome key={state.reason} api={projectsApi} problem={state.reason}>
+        {state.project ? (
+          <span>
+            <Button onClick={() => void restartCore()}>Try {state.project} again</Button>
+          </span>
+        ) : null}
+      </Welcome>
+    );
+  const { view, project } = state;
+  if (!view)
+    return (
+      <main className="p-6">
+        <p role="status" className="text-sm text-ash">
+          Opening {project}…
+        </p>
+      </main>
+    );
+  // The panels stay while the core starts again, so nothing the person typed is lost. They can't send until it's back.
+  return <Project key={project} session={session} state={{ ...state, view }} updates={updates} />;
+}
+
+type Side = "requirements" | "sizes";
+type Narrow = "chat" | Side | "versions";
+type Over =
+  | { what: "review" | "limits" | "save" | "settings" | "palette" }
+  | { what: "share"; version?: number }
+  | { what: "version"; number: number };
+
+const isNumber = (value: unknown): value is number => typeof value === "number";
+
+/** What the core says about the part on screen, with its verdict when it is a saved version. */
+function captionOf(view: ProjectView): Caption | undefined {
+  if (!view.part) return undefined;
+  const { key: _, ...rest } = view.part;
+  return { ...rest, passed: passedOf(view, rest.version) };
+}
+const passedOf = (view: ProjectView, version: number | undefined) =>
+  version !== undefined && view.versions.find((it) => it.version === version)?.mark === "pass";
+
+function Project({
+  session,
+  state,
+  updates,
+}: {
+  session: Session;
+  state: Exclude<CoreState, { status: "closed" | "stopped" }> & { view: ProjectView };
+  updates: Updates;
+}) {
+  const { view, project } = state;
+  const ready = state.status === "ready";
+  const restarts = state.status === "ready" ? state.restarts : 0;
+  const name = state.status === "ready" ? state.name : (project.split(/[\\/]/).at(-1) ?? project);
+  const { width, narrow } = useWindowWidth();
+  const [over, setOver] = useState<Over>();
+  const close = useCallback(() => setOver(undefined), []);
+  const [side, setSide] = useState<Side>("requirements");
+  const [narrowTab, setNarrowTab] = useState<Narrow>("chat");
+  const [route, setRoute] = useState<Route>("patina");
+  const chatBox = useRef<ChatHandle>(null);
+
+  const api = useMemo(() => {
+    const ask = session.request.bind(session);
+    const review: ReviewApi = {
+      list: () => ask("review.list", {}),
+      look: (id) => ask("review.look", { id, columns: 100 }),
+      decide: (id, choice) => ask("review.decide", { id, choice }),
+      approve: approveChange,
+    };
+    const design: DesignApi = {
+      read: () => ask("parameters.read", {}),
+      start: (kind, values, note, fine) =>
+        ask("work.start", {
+          kind,
+          parameters: values,
+          ...(note === undefined ? {} : { note }),
+          ...(fine === undefined ? {} : { fine }),
+        }),
+      stop: () => ask("work.stop", {}),
+      onWork: session.onWork,
+    };
+    const limits: LimitsApi = {
+      readLimits: () => ask("limits.read", {}),
+      proposeLimits: (asked) => ask("limits.propose", asked),
+      readFile: () => ask("requirements.read", {}),
+      proposeFile: (text, reason) => ask("requirements.propose", { text, reason }),
+    };
+    const chat: ChatApi = {
+      models: () => ask("chat.models", {}),
+      open: (asked) => ask("chat.open", asked),
+      send: (text) => ask("chat.send", { text }),
+      concerns: () => ask("chat.concerns", {}),
+      stop: () => ask("chat.stop", {}),
+      sessions: () => ask("chat.sessions", {}),
+      onChat: (listener) => session.on("chat.event", listener),
+    };
+    const settings: SettingsApi = {
+      read: () => ask("settings.read", {}),
+      saveDefaults: (defaults) => ask("settings.defaults", { defaults }),
+    };
+    const detail = (number: number) => ask("version.detail", { number });
+    return { review, design, limits, chat, settings, detail };
+  }, [session]);
+
+  const partKey = view.part?.key ?? "";
+  // The sizes follow the part and anything the core has said about the files, such as a change to params.json.
+  const design = useDesign(api.design, JSON.stringify([partKey, view.notes, view.guide, view.versions[0], restarts]));
+  const chat = useChat(api.chat, ready, restarts);
+  const { told, dismiss } = useMilestones(project, view);
+
+  // Which part is on screen: the one the core shows, or a version the person chose. A newer part takes over from it.
+  const [chosen, setChosen] = useState<number>();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new part is the signal to show it.
+  useEffect(() => setChosen(undefined), [partKey]);
+  const loadPart = useMemo(() => (stopped: () => boolean) => fetchPart(session, chosen, stopped), [session, chosen]);
+  const chosenRow = view.versions.find((it) => it.version === chosen);
+  const caption: Caption | undefined =
+    chosenRow && chosen !== view.part?.version
+      ? {
+          label: `Version ${chosenRow.version}`,
+          ...(chosenRow.version ? { version: chosenRow.version } : {}),
+          ...(chosenRow.at ? { at: chosenRow.at } : {}),
+          passed: passedOf(view, chosen),
+        }
+      : captionOf(view);
+
+  // The patina grows only over a version that has just passed, once. Any that passed before simply has it.
+  const patinaFor = caption?.passed ? caption.version : undefined;
+  const [patina, setPatina] = useState<"none" | "kept" | "spread">("none");
+  useEffect(() => {
+    if (patinaFor === undefined) return setPatina("none");
+    const key = `patina:${project}`;
+    const seen = kept(key, isNumber) ?? 0;
+    setPatina(patinaOf(patinaFor, seen));
+    if (patinaFor > seen) keep(key, patinaFor);
+  }, [patinaFor, project]);
+
   const [focus, setFocus] = useState<Place>();
-  const [side, setSide] = useState<"requirements" | "parameters">("requirements");
   /** Two versions side by side, or a reason they can't be. */
   const [compared, setCompared] = useState<VersionComparison>();
   /** One range for both parts, of one kind of value, while comparing, when the person locks it. */
@@ -262,7 +243,7 @@ function Project({ updates }: { updates: Updates }) {
   const loaders = useMemo(
     () =>
       new Map(
-        session && compared && "versions" in compared
+        compared && "versions" in compared
           ? compared.versions.flatMap((row) =>
               row.version
                 ? [[row.version, (stopped: () => boolean) => fetchPart(session, row.version, stopped)] as const]
@@ -272,216 +253,393 @@ function Project({ updates }: { updates: Updates }) {
       ),
     [session, compared],
   );
-  /** Counts the work that ended, each of which may have built the part again. */
-  const [builds, setBuilds] = useState(0);
-  const built = useCallback(() => setBuilds((it) => it + 1), []);
-  const loadPart = useMemo(
-    () => session && ((stopped: () => boolean) => fetchPart(session, undefined, stopped)),
-    [session],
-  );
-  const parameters: ParametersApi | undefined = useMemo(
-    () =>
-      session && {
-        read: () => session.request("parameters.read", {}),
-        start: (kind, values, note) =>
-          session.request("work.start", { kind, parameters: values, ...(note ? { note } : {}) }),
-        onWork: session.onWork,
-      },
-    [session],
-  );
+  const comparing = compared && "versions" in compared ? compared : undefined;
+  const compare = (from: number, to: number) =>
+    void session
+      .request("version.compare", { from, to })
+      .then(setCompared, (error) => setCompared({ problem: messageOf(error) }));
 
-  const settingsApi: SettingsApi | undefined = useMemo(
-    () =>
-      session && {
-        read: () => session.request("settings.read", {}),
-        saveDefaults: (defaults) => session.request("settings.defaults", { defaults }),
-      },
+  // The versions' pictures, asked for once each. The core draws them in its own time.
+  const [pictures, setPictures] = useState<ReadonlyMap<number, string>>(new Map());
+  useEffect(
+    () => session.on("version.picture", ({ number, png }) => setPictures((it) => new Map(it).set(number, png))),
     [session],
   );
-  const [showSettings, setShowSettings] = useState(false);
-  /** Set when the person made the example in this window, until they skip or open the settings. */
-  const [firstRun, setFirstRun] = useState(false);
-  const made = useCallback(() => setFirstRun(true), []);
+  const numbers = view.versions.flatMap((it) => (it.version ? [it.version] : [])).join(",");
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a core that started again has forgotten what was asked.
+  useEffect(() => {
+    if (!ready || !numbers) return;
+    session.request("version.pictures", { numbers: numbers.split(",").map(Number) }).catch(() => undefined);
+  }, [session, ready, numbers, restarts]);
 
-  const review: ReviewApi | undefined = useMemo(
-    () =>
-      session && {
-        list: () => session.request("review.list", {}),
-        look: (id) => session.request("review.look", { id, columns: 100 }),
-        decide: (id, choice) => session.request("review.decide", { id, choice }),
-        approve: approveChange,
-      },
-    [session],
-  );
-
-  if (!session || !review || !loadPart || !parameters || !settingsApi)
-    return (
-      <main className="p-6 text-sm text-ash">
-        This page is Patina&apos;s desktop window. Open it with the Patina app, which starts the core beside it.
-      </main>
+  const [recent, setRecent] = useState<Recent[]>([]);
+  useEffect(() => {
+    projectsApi.recent().then(
+      (all) => setRecent(all.filter((it) => it.path !== project)),
+      () => undefined,
     );
+  }, [project]);
+  const [problem, setProblem] = useState<string>();
+  const openOther = (work: () => Promise<unknown>) => () => {
+    setProblem(undefined);
+    work().catch((error) => setProblem(messageOf(error)));
+  };
 
-  if (state.status === "closed") return <OpenProject made={made} />;
-  if (state.status === "stopped")
-    return (
-      <main className="mx-auto mt-24 flex max-w-xl flex-col gap-3">
-        <p role="alert" className="text-sm text-crimson">
-          {state.reason}
-        </p>
-        {state.project ? (
-          <Button variant="primary" onClick={() => void restartCore()}>
-            Start the core again
-          </Button>
-        ) : null}
-        <OpenProject made={made} />
-      </main>
-    );
+  const toSide = (which: Side) => {
+    setSide(which);
+    setNarrowTab(which);
+  };
+  const toAgent = (which: Route) => {
+    setRoute(which);
+    setNarrowTab("chat");
+    // Once its panel is on screen.
+    if (which === "patina") requestAnimationFrame(() => chatBox.current?.focus());
+  };
+  const act: NextActions = {
+    describe: () => toAgent("patina"),
+    review: () => setOver({ what: "review" }),
+    check: () => void design.start("check"),
+    save: () => setOver({ what: "save" }),
+    sizes: () => toSide("sizes"),
+    share: () => setOver({ what: "share" }),
+  };
+  const { fineVoxelMm, voxelSizeMm } = design;
+  const finer =
+    fineVoxelMm !== undefined && fineVoxelMm < voxelSizeMm
+      ? { voxelMm: fineVoxelMm, go: () => void design.start("check", undefined, true) }
+      : undefined;
+  const go = (step: GuideStep["step"]) => {
+    if (step === "describe") act.describe();
+    else if (step === "approve") view.waiting || view.guide[1]?.state === "now" ? act.review() : toSide("requirements");
+    else if (step === "check") toSide("requirements");
+    else if (view.guide[3]?.state === "now") act.save();
+    else setNarrowTab("versions");
+  };
 
-  // The panels stay while the core starts again, so nothing the person typed is lost. They can't send until it's back.
-  const view = state.view;
-  const ready = state.status === "ready";
+  const [colours, setColours] = useState<Command[]>([]);
+  const commands: Command[] = [
+    { label: "Check the part", detail: "Build it and measure it", run: act.check },
+    ...(finer
+      ? [{ label: "Check the part finely", detail: `With ${finer.voxelMm} mm voxels, slower`, run: finer.go }]
+      : []),
+    { label: "Save a version", run: act.save },
+    { label: "Read what waits for approval", detail: `${view.waiting} waiting`, run: act.review },
+    { label: "Edit the limits", run: () => setOver({ what: "limits" }) },
+    { label: "Change sizes", run: act.sizes },
+    { label: "Talk to Patina's agent", run: act.describe },
+    { label: "Go to Claude Code", run: () => toAgent("claude") },
+    { label: "Export or report", detail: "3MF, STL, VDB, PDF or Markdown", run: act.share },
+    ...view.versions.flatMap((it) =>
+      it.version
+        ? [
+            {
+              label: `Open version ${it.version}`,
+              detail: it.note,
+              run: () => setOver({ what: "version" as const, number: it.version as number }),
+            },
+          ]
+        : [],
+    ),
+    ...(comparing ? [] : colours),
+    { label: "Open another project", detail: "Choose a folder", run: openOther(projectsApi.choose) },
+    { label: "Settings", detail: "AI models, defaults and updates", run: () => setOver({ what: "settings" }) },
+  ];
+  useEffect(() => {
+    const keys = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() !== "k" || !(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey)
+        return;
+      // In Claude Code's terminal, Ctrl+K is the program's.
+      if (!event.metaKey && (event.target as HTMLElement | null)?.closest?.(".xterm")) return;
+      event.preventDefault();
+      setOver((it) => it ?? { what: "palette" });
+    };
+    window.addEventListener("keydown", keys);
+    return () => window.removeEventListener("keydown", keys);
+  }, []);
+
+  const projects: MenuItem[] = [
+    { label: "Open a project…", icon: FolderOpen, select: openOther(projectsApi.choose) },
+    {
+      label: "Try the example",
+      detail: "In ~/Patina/Example bracket",
+      icon: Sparkles,
+      select: openOther(() => projectsApi.makeExample("~/Patina/Example bracket")),
+    },
+    ...recent.map((it) => ({ label: it.name, detail: it.path, select: openOther(() => projectsApi.open(it.path)) })),
+  ];
+
+  const sides = [
+    { id: "requirements" as const, label: "Requirements" },
+    { id: "sizes" as const, label: "Sizes" },
+  ];
+
   return (
     <div className="flex h-full flex-col">
-      <header className="flex items-center justify-between border-b border-seam bg-iron px-4 py-2">
-        <h1 className="font-semibold">{state.status === "ready" ? state.name : state.project}</h1>
-        <span className="flex items-center gap-3">
-          <CoreStatus state={state} />
-          <Button
-            variant="ghost"
-            aria-pressed={showSettings}
-            onClick={() => {
-              setFirstRun(false);
-              setShowSettings((it) => !it);
-            }}
-          >
-            Settings
-          </Button>
+      <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-seam bg-iron px-3 py-1.5">
+        <span className="flex min-w-0 items-center gap-2">
+          {/* biome-ignore lint/performance/noImgElement: the logo is a file of the app itself. */}
+          <img src="/logo.svg" alt="Patina" className="size-6" />
+          <h1 className="min-w-0">
+            <Menu items={projects} className="max-w-56 border-transparent bg-transparent px-2">
+              <span className="truncate font-semibold">{name}</span>
+              <ChevronDown aria-hidden="true" size={14} className="shrink-0 text-ash" />
+            </Menu>
+          </h1>
+        </span>
+        <Steps guide={view.guide} go={go} />
+        <span className="flex items-center gap-1">
+          <IconButton
+            icon={Search}
+            label="Find anything (Ctrl or Cmd with K)"
+            onClick={() => setOver({ what: "palette" })}
+          />
+          <IconButton icon={Settings} label="Settings" onClick={() => setOver({ what: "settings" })} />
         </span>
       </header>
-      {firstRun && !showSettings ? (
-        <FirstSteps
-          settings={() => {
-            setFirstRun(false);
-            setShowSettings(true);
-          }}
-          skip={() => setFirstRun(false)}
-        />
-      ) : null}
-      {/* Kept while hidden, so that a conversation in a panel goes on behind the settings. */}
-      <div hidden={!showSettings} className="min-h-0 flex-1 overflow-y-auto">
-        {showSettings ? (
-          <SettingsPanel
-            api={settingsApi}
-            terminal={terminals}
-            ready={ready}
-            close={() => setShowSettings(false)}
-            updates={updates}
-          />
-        ) : null}
-      </div>
-      {state.status === "restarting" ? (
+      {state.status === "restarting" || state.status === "starting" ? (
         <p role="status" className="border-b border-seam px-4 py-1 text-sm text-amber">
-          {state.reason}
+          {state.status === "restarting"
+            ? `${state.reason} Starting it again. What you typed is still here.`
+            : "Starting Patina's core…"}
         </p>
       ) : null}
-      {view ? (
-        <main
-          hidden={showSettings}
-          className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-y-auto p-3 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,2fr)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden"
-        >
-          <div className="flex min-h-[32rem] flex-col gap-3 lg:min-h-0 [&>*]:flex-1">
-            <AgentPanel bridge={terminals} ready={ready} />
-          </div>
-          <div className="flex min-h-0 flex-col gap-3 lg:overflow-y-auto [&>*]:shrink-0">
-            {compared && "versions" in compared ? (
-              <>
-                <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
-                  {[...loaders].map(([number, load]) => (
-                    <Viewer
-                      key={number}
-                      title={`Version ${number}`}
-                      load={load}
-                      version={`v${number}`}
-                      locked={locked}
-                    />
-                  ))}
-                </div>
-                <ComparePanel compared={compared} close={() => setCompared(undefined)} />
-              </>
-            ) : (
-              <Viewer
-                load={loadPart}
-                version={`${partKey(view)}|${builds}`}
-                focus={focus}
-                clearFocus={() => setFocus(undefined)}
-                locked={locked}
-              />
-            )}
+      {problem ? (
+        <div className="flex items-start justify-between gap-3 border-b border-seam px-4 py-1">
+          <p role="alert" className="text-sm whitespace-pre-wrap text-crimson">
+            {problem}
+          </p>
+          <IconButton
+            icon={X}
+            size={14}
+            className="size-6"
+            label="Hide this message"
+            onClick={() => setProblem(undefined)}
+          />
+        </div>
+      ) : null}
+      <NextStep
+        view={view}
+        act={act}
+        status={design.status}
+        ready={ready}
+        stop={design.stop}
+        dismiss={design.dismiss}
+        finer={finer}
+      />
+
+      <Columns
+        width={width}
+        narrow={narrow}
+        shown={narrowTab === "chat" ? "left" : narrowTab === "versions" ? "below" : "right"}
+        bar={
+          <Tabs
+            name="narrow"
+            label="Panels"
+            className="mb-1 overflow-x-auto"
+            tabs={[{ id: "chat", label: "Agent" }, ...sides, { id: "versions", label: "Versions" }]}
+            value={narrowTab}
+            change={(id: Narrow) => {
+              setNarrowTab(id);
+              if (id === "requirements" || id === "sizes") setSide(id);
+            }}
+          />
+        }
+        left={
+          <AgentPanel bridge={terminalBridge} ready={ready} route={route} change={setRoute}>
+            <ChatPanel
+              handle={chatBox}
+              api={api.chat}
+              chat={chat}
+              ready={ready}
+              settings={() => setOver({ what: "settings" })}
+            />
+          </AgentPanel>
+        }
+        middle={
+          comparing ? (
+            <div className="grid h-full grid-rows-[minmax(0,1fr)_minmax(0,1fr)] gap-2">
+              <div className="grid min-h-0 grid-cols-2 gap-2">
+                {[...loaders].map(([number, load]) => (
+                  <Viewer
+                    key={number}
+                    title={`Version ${number}`}
+                    compact
+                    load={load}
+                    version={`v${number}`}
+                    locked={locked}
+                    patina={passedOf(view, number) ? "kept" : "none"}
+                  />
+                ))}
+              </div>
+              <ComparePanel compared={comparing} close={() => setCompared(undefined)} />
+            </div>
+          ) : (
+            <Viewer
+              load={loadPart}
+              version={`${partKey}|${restarts}`}
+              caption={caption}
+              patina={patina}
+              focus={focus}
+              clearFocus={() => setFocus(undefined)}
+              locked={locked}
+              offer={setColours}
+              news={
+                told ? (
+                  <div
+                    role="status"
+                    className="patina-enter flex items-center gap-2 rounded-md border border-copper bg-slag py-1 pr-1 pl-3 text-sm"
+                  >
+                    <Sparkles aria-hidden="true" size={16} className="shrink-0 text-copper" />
+                    {MILESTONES[told]}
+                    <IconButton icon={X} size={14} className="size-6" label="Hide this message" onClick={dismiss} />
+                  </div>
+                ) : undefined
+              }
+              empty={
+                view.part ? undefined : (
+                  <div className="flex max-w-sm flex-col items-center gap-3">
+                    <p className="text-base font-semibold text-bone">Your part will appear here</p>
+                    <p>
+                      {view.guide[1]?.state === "done"
+                        ? "Press Check the part, and Patina builds it and measures it."
+                        : "Tell the agent what you need, then read and approve what the part has to do."}
+                    </p>
+                  </div>
+                )
+              }
+            />
+          )
+        }
+        below={
+          <div className={cn("flex h-full flex-col", !narrow && "pt-2")}>
             {compared && "problem" in compared ? (
-              <p role="alert" className="text-sm text-amber">
+              <p role="alert" className="pb-2 text-sm text-amber">
                 {compared.problem}
               </p>
             ) : null}
             <VersionsPanel
+              className={cn("flex-1", !narrow && "max-h-52")}
               versions={view.versions}
-              open={(number) => session.request("version.detail", { number })}
-              compare={(from, to) =>
-                void session
-                  .request("version.compare", { from, to })
-                  .then(setCompared, (error) =>
-                    setCompared({ problem: error instanceof Error ? error.message : String(error) }),
-                  )
-              }
+              folded={comparing !== undefined && !narrow}
+              pictures={pictures}
+              shown={caption?.version}
+              open={(number) => setOver({ what: "version", number })}
+              compare={compare}
             />
           </div>
-          <div className="flex min-h-0 flex-col gap-3 lg:overflow-y-auto [&>*]:shrink-0">
-            <div role="tablist" aria-label="Side panel" className="flex gap-1">
-              {(["requirements", "parameters"] as const).map((tab) => (
-                <Button
-                  key={tab}
-                  role="tab"
-                  id={`tab-${tab}`}
-                  aria-selected={side === tab}
-                  aria-controls={`side-${tab}`}
-                  variant={side === tab ? "secondary" : "ghost"}
-                  onClick={() => setSide(tab)}
-                >
-                  {tab === "requirements" ? "Requirements" : "Parameters"}
+        }
+        right={
+          <section
+            aria-label="Requirements and sizes"
+            className="flex h-full min-w-0 flex-col overflow-hidden rounded-md border border-seam bg-iron"
+          >
+            {narrow ? null : (
+              <div className="border-b border-seam px-3">
+                <Tabs name="side" label="Requirements or sizes" tabs={sides} value={side} change={setSide} />
+              </div>
+            )}
+            {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region has to take focus to scroll by keyboard. */}
+            <div tabIndex={0} className="relative min-h-0 flex-1 overflow-y-auto p-3">
+              <div {...tabPanel("side", "requirements")} hidden={side !== "requirements"}>
+                <RequirementsPanel
+                  view={view}
+                  show={(row, places) => {
+                    const [worst] = places;
+                    if (!worst) return;
+                    // The place is on the part that was checked, so a comparison or an older version makes way for it.
+                    setCompared(undefined);
+                    setChosen(undefined);
+                    setFocus({ ...worst, label: row.short?.name ?? row.text });
+                  }}
+                />
+              </div>
+              <div {...tabPanel("side", "sizes")} hidden={side !== "sizes"}>
+                <SizesPanel design={design} ready={ready} />
+              </div>
+            </div>
+            <footer className="flex flex-wrap gap-2 border-t border-seam p-2">
+              <Button disabled={!ready || design.status?.running} onClick={act.check}>
+                Check the part
+              </Button>
+              {side === "sizes" ? (
+                <Button disabled={!ready || design.status?.running || !design.sliders} onClick={act.save}>
+                  Save a version
                 </Button>
-              ))}
-            </div>
-            <div
-              id="side-requirements"
-              role="tabpanel"
-              aria-labelledby="tab-requirements"
-              hidden={side !== "requirements"}
-            >
-              <RequirementsPanel
-                ready={ready}
-                view={view}
-                readFile={() => session.request("requirements.read", {})}
-                propose={(text, reason) => session.request("requirements.propose", { text, reason })}
-                show={(row, places) => {
-                  const [worst] = places;
-                  if (!worst) return;
-                  // The place is on the latest part, so the comparison makes way for it.
-                  setCompared(undefined);
-                  setFocus({ ...worst, label: row.text });
-                }}
-              />
-            </div>
-            {/* Kept while hidden, so that values the person moved stay. */}
-            <div id="side-parameters" role="tabpanel" aria-labelledby="tab-parameters" hidden={side !== "parameters"}>
-              <Panel title="Parameters">
-                <ParametersPanel api={parameters} ready={ready} changed={`${partKey(view)}|${builds}`} built={built} />
-              </Panel>
-            </div>
-            <ReviewPanel ready={ready} waiting={view.waiting} api={review} />
-          </div>
-        </main>
-      ) : (
-        <main className="p-6 text-sm text-ash">Reading the project…</main>
-      )}
+              ) : (
+                <Button disabled={!ready} onClick={() => setOver({ what: "limits" })}>
+                  Edit limits
+                </Button>
+              )}
+              {view.waiting ? (
+                <Button disabled={!ready} onClick={act.review}>
+                  Review ({view.waiting})
+                </Button>
+              ) : null}
+            </footer>
+          </section>
+        }
+      />
+
+      {over?.what === "review" ? (
+        <ReviewDialog api={api.review} close={close} ready={ready} next={{ label: "Check the part", go: act.check }} />
+      ) : null}
+      {over?.what === "limits" ? (
+        <LimitsDialog api={api.limits} close={close} ready={ready} sent={() => setOver({ what: "review" })} />
+      ) : null}
+      {over?.what === "save" ? (
+        <SaveDialog
+          voxelSizeMm={design.voxelSizeMm}
+          fineVoxelMm={design.fineVoxelMm}
+          close={close}
+          save={(note, fine) => void design.start("save", note, fine)}
+        />
+      ) : null}
+      {over?.what === "share" ? (
+        <ShareDialog
+          versions={view.versions}
+          {...(over.version === undefined ? {} : { first: over.version })}
+          api={shareApi}
+          close={close}
+        />
+      ) : null}
+      {over?.what === "version" ? (
+        <VersionDialog
+          number={over.number}
+          read={api.detail}
+          close={close}
+          show={() => {
+            setCompared(undefined);
+            setFocus(undefined);
+            setChosen(over.number);
+            close();
+          }}
+          compare={(from, to) => {
+            close();
+            void compare(from, to);
+          }}
+          share={() => setOver({ what: "share", version: over.number })}
+        />
+      ) : null}
+      {over?.what === "settings" ? (
+        <Dialog title="Settings" close={close}>
+          <SettingsPanel
+            api={api.settings}
+            terminal={terminalBridge}
+            ready={ready}
+            updates={updates}
+            {...(chat.opened ? { model: chat.opened.model } : {})}
+            useClaude={() => {
+              close();
+              toAgent("claude");
+            }}
+            useChat={() => {
+              close();
+              toAgent("patina");
+            }}
+          />
+        </Dialog>
+      ) : null}
+      {over?.what === "palette" ? <Palette commands={commands} close={close} /> : null}
     </div>
   );
 }

@@ -155,7 +155,7 @@ export function TerminalPanel({
       />
       {state.status === "idle" || state.status === "ended" ? (
         <div className="flex items-center gap-2">
-          <Button variant="primary" disabled={!ready} onClick={begin}>
+          <Button disabled={!ready} onClick={begin}>
             {state.status === "ended" ? `${startLabel} again` : startLabel}
           </Button>
           {state.status === "ended" ? <span className="text-xs text-ash">{state.text}</span> : null}

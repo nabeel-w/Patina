@@ -1,0 +1,187 @@
+// The values the person has moved, and the slow work that uses them (#55, #235). It is kept above the panels, so that
+// "Check" means the same wherever it is pressed. Every build, check and version is the core's: nothing here decides one.
+import type { Result, Slider, WorkKind } from "@patina/app-protocol";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { WorkNotice } from "./session.ts";
+
+export type DesignApi = {
+  read: () => Promise<Result<"parameters.read">>;
+  start: (kind: WorkKind, parameters: Record<string, number>, note?: string, fine?: boolean) => Promise<{ id: number }>;
+  stop: () => Promise<unknown>;
+  onWork: (listener: (notice: WorkNotice) => void) => () => void;
+};
+
+/** How long to wait after a change before a rough build, and before a check once the person lets go. */
+export type Delays = { previewMs: number; checkMs: number };
+const DELAYS: Delays = { previewMs: 150, checkMs: 900 };
+
+export type WorkStatus = { kind: WorkKind; text: string; running: boolean; problem?: boolean };
+
+/** A value the person moved, and what params.json had then, to see whether that changed since. */
+export type Moved = Record<string, { value: number; from: number }>;
+
+/** The moved values that still count: those of fields the model has, and that differ from params.json. */
+export function stillMoved(moved: Moved, sliders: Slider[]): Moved {
+  const saved = new Map(sliders.map((it) => [it.name, it.saved]));
+  return Object.fromEntries(
+    Object.entries(moved).filter(([name, { value }]) => saved.has(name) && saved.get(name) !== value),
+  );
+}
+
+/** The values of the latest check that params.json doesn't have. */
+export const triedValues = (sliders: Slider[]): Moved =>
+  Object.fromEntries(
+    sliders.flatMap(({ name, trying, saved }) =>
+      trying === undefined ? [] : [[name, { value: trying, from: saved }] as const],
+    ),
+  );
+
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+export function useDesign(api: DesignApi, changed: string, delays: Delays = DELAYS) {
+  const [sliders, setSliders] = useState<Slider[]>();
+  /** The voxel size that checks and saves start from: the project's, or Patina's 0.5 mm. */
+  const [voxelSizeMm, setVoxelSizeMm] = useState(0.5);
+  /** The largest voxels with which a version can pass, once the core has said. */
+  const [fineVoxelMm, setFineVoxelMm] = useState<number>();
+  const [problem, setProblem] = useState<string>();
+  const [moved, setMoved] = useState<Moved>({});
+  const [status, setStatus] = useState<WorkStatus>();
+  const latest = useRef(0);
+  const timers = useRef<{ preview?: ReturnType<typeof setTimeout>; check?: ReturnType<typeof setTimeout> }>({});
+  const holding = useRef(false);
+  const current = useRef(moved);
+  current.current = moved;
+  /** The tried values that were already taken over, so that putting one back isn't undone. */
+  const taken = useRef("{}");
+
+  // The sliders, again whenever the project changes. Only what the person moved stays as they put it, so that a value
+  // that changed outside the window, such as in params.json, is shown and is never written over.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `changed` is only the signal to read again.
+  useEffect(() => {
+    let live = true;
+    api.read().then(
+      (read) => {
+        if (!live) return;
+        if (read.startVoxelMm !== undefined) setVoxelSizeMm(read.startVoxelMm);
+        setFineVoxelMm(read.fineVoxelMm);
+        if ("problem" in read) {
+          setProblem(read.problem);
+          setSliders(undefined);
+          return;
+        }
+        setProblem(undefined);
+        setSliders(read.sliders);
+        // The results on screen can be about values that someone tried without saving, such as an agent, or this window
+        // before it was closed. The sliders show those too, unless the person has moved one here.
+        const tried = triedValues(read.sliders);
+        const news = JSON.stringify(tried);
+        const old = news === taken.current;
+        taken.current = news;
+        setMoved((it) => {
+          const mine = stillMoved(it, read.sliders);
+          return Object.keys(mine).length || old ? mine : tried;
+        });
+      },
+      (error) => live && setProblem(messageOf(error)),
+    );
+    return () => {
+      live = false;
+    };
+  }, [api, changed]);
+
+  useEffect(
+    () =>
+      api.onWork((notice) => {
+        if (notice.id !== latest.current) return;
+        if (notice.method === "work.stage") return setStatus({ kind: notice.kind, text: notice.text, running: true });
+        setStatus(
+          notice.ok
+            ? { kind: notice.kind, text: notice.text, running: false }
+            : { kind: notice.kind, text: notice.problem, problem: true, running: false },
+        );
+        // After a save, params.json has the moved values too, and reading the sliders again lets go of them.
+      }),
+    [api],
+  );
+
+  const settle = useCallback(() => {
+    clearTimeout(timers.current.preview);
+    clearTimeout(timers.current.check);
+  }, []);
+  // A slider let go of outside itself still counts as let go.
+  useEffect(() => {
+    const letGo = () => {
+      holding.current = false;
+    };
+    window.addEventListener("pointerup", letGo);
+    window.addEventListener("pointercancel", letGo);
+    return () => {
+      window.removeEventListener("pointerup", letGo);
+      window.removeEventListener("pointercancel", letGo);
+      settle();
+    };
+  }, [settle]);
+
+  /** Starts work with the moved values. The core takes every other one from params.json. */
+  const start = useCallback(
+    async (kind: WorkKind, note?: string, fine?: boolean) => {
+      if (kind !== "preview") settle();
+      setStatus({ kind, text: kind === "save" ? "Saving…" : "Starting…", running: true });
+      const values = Object.fromEntries(Object.entries(current.current).map(([name, it]) => [name, it.value]));
+      try {
+        latest.current = (await api.start(kind, values, note, fine)).id;
+      } catch (error) {
+        setStatus({ kind, text: messageOf(error), problem: true, running: false });
+      }
+    },
+    [api, settle],
+  );
+
+  /** A rough build soon, and a check once nothing has moved for a while and the person has let go. */
+  const schedule = useCallback(() => {
+    settle();
+    timers.current.preview = setTimeout(() => void start("preview"), delays.previewMs);
+    const check = () => {
+      if (holding.current) timers.current.check = setTimeout(check, delays.checkMs);
+      else void start("check");
+    };
+    timers.current.check = setTimeout(check, delays.checkMs);
+  }, [delays, settle, start]);
+
+  const change = useCallback((next: Moved) => {
+    current.current = next;
+    setMoved(next);
+  }, []);
+  /** Moves a value, or puts it back when it is the one in params.json. */
+  const set = useCallback(
+    (slider: Slider, value: number) => {
+      const { [slider.name]: before, ...rest } = current.current;
+      change(value === slider.saved ? rest : { ...rest, [slider.name]: { value, from: before?.from ?? slider.saved } });
+      schedule();
+    },
+    [change, schedule],
+  );
+  /** Keeps a moved value although params.json changed under it. */
+  const keepMine = useCallback(
+    (slider: Slider) => {
+      const mine = current.current[slider.name];
+      if (mine) change({ ...current.current, [slider.name]: { value: mine.value, from: slider.saved } });
+    },
+    [change],
+  );
+  const hold = useCallback(() => {
+    holding.current = true;
+  }, []);
+  const dismiss = useCallback(() => setStatus((it) => (it?.running ? it : undefined)), []);
+  const stop = useCallback(() => {
+    settle();
+    void api.stop().catch(() => undefined);
+  }, [api, settle]);
+
+  return useMemo(
+    () => ({ sliders, voxelSizeMm, fineVoxelMm, problem, moved, status, start, stop, set, keepMine, hold, dismiss }),
+    [sliders, voxelSizeMm, fineVoxelMm, problem, moved, status, start, stop, set, keepMine, hold, dismiss],
+  );
+}
+export type Design = ReturnType<typeof useDesign>;

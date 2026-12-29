@@ -1,6 +1,10 @@
 export { Button, type ButtonProps } from "./button.tsx";
 export { cn } from "./cn.ts";
+export { Dialog } from "./dialog.tsx";
+export { IconButton } from "./icon-button.tsx";
 export { MARK_STYLE, wordOf } from "./marks.ts";
+export { Menu, type MenuItem } from "./menu.tsx";
 export { Panel } from "./panel.tsx";
 export { ResultBadge } from "./result-badge.tsx";
+export { type Tab, Tabs, tabPanel } from "./tabs.tsx";
 export { COLOURS, type Colour, contrast, ON_ACTION, ROLES, SURFACES, TEXT } from "./tokens.ts";

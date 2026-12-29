@@ -1,19 +1,17 @@
 "use client";
 
-import { Button, cn, Panel } from "@patina/ui";
-import { useEffect, useRef, useState } from "react";
-import type * as Three from "three";
+import type { ShownPart } from "@patina/app-protocol";
+import { Button, IconButton, Menu, Panel, ResultBadge } from "@patina/ui";
+import { Box as BoxIcon, Check, ChevronDown, House, Lock, LockOpen, Palette, Scissors } from "lucide-react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import type { LoadedPart } from "@/lib/fetch-part.ts";
 import { INFERNO_GRADIENT, inferno } from "@/lib/inferno.ts";
+import type { Axes, PartScene } from "@/lib/scene.ts";
 import {
   type Axis,
-  type Box,
-  cameraFor,
-  centreOf,
   colourTriangles,
   FIELD_WORDS,
-  type Field,
   type FieldKind,
-  radiusOf,
   rangeOf,
   readingAt,
   sectionPlane,
@@ -21,20 +19,13 @@ import {
   VIEWS,
   type ViewName,
 } from "@/lib/view.ts";
+import { exactly, when } from "@/lib/when.ts";
 
 /** A place on the part to look at, in mm, as a result gives it. */
 export type Place = { atMm: Vec3; radiusMm: number; label: string };
 
-export type LoadedPart = {
-  positions: Float32Array;
-  box: Box;
-  cellMm?: number;
-  fullTriangles: number;
-  /** What a simulation found on each triangle, such as each load's stress. */
-  fields: Field[];
-  /** For the last part, whether a check or a plain build made it. */
-  madeBy?: "build" | "check";
-};
+/** What is on screen, in the core's words. `passed` is the core's verdict on the saved version it is. */
+export type Caption = Omit<ShownPart, "key" | "voxelSizeMm"> & { voxelSizeMm?: number; passed?: boolean };
 
 /**
  * A range that stays put while the person compares versions, or no range to fit each part's own (#57). It holds only
@@ -46,53 +37,108 @@ export type LockedRange = {
   lock: (range?: [number, number], kind?: FieldKind) => void;
 };
 
-/** What the viewer holds while the part is on screen. Kept outside React, because three.js changes it in place. */
-type Scene = {
-  three: typeof Three;
-  renderer: Three.WebGLRenderer;
-  camera: Three.PerspectiveCamera;
-  controls: { target: Three.Vector3; update(): boolean; dispose(): void };
-  scene: Three.Scene;
-  mesh: Three.Mesh;
-  plane: Three.Plane;
-  marker: Three.Mesh;
-  draw(): void;
-  stop(): void;
-};
+const AXES = ["x", "y", "z"] as const;
+const SELECT = "rounded-md border border-seam bg-slag px-1.5 py-1 text-xs text-bone";
 
-const COLOURS = { part: "#c98a5b", background: "#12100e", marker: "#ef5b5b", cut: "#a8998a" };
+/** Which way x, y and z point, so that a result's words and a cut can be matched to the part. */
+function AxesMark({ axes }: { axes: Axes }) {
+  return (
+    <svg viewBox="-20 -20 40 40" className="size-14 font-mono" aria-hidden="true">
+      {axes.map(([right, up], index) => (
+        <g key={AXES[index]}>
+          <line x1={0} y1={0} x2={right * 11} y2={-up * 11} className="stroke-ash" strokeWidth={1.2} />
+          <text
+            x={right * 16}
+            y={-up * 16}
+            className="fill-bone"
+            fontSize={7}
+            textAnchor="middle"
+            dominantBaseline="central"
+          >
+            {AXES[index]}
+          </text>
+        </g>
+      ))}
+    </svg>
+  );
+}
+
+/** Which part this is, and when it was made, so that nobody takes an old one for the new one. */
+export function PartCaption({ caption }: { caption: Caption }) {
+  const { label, voxelSizeMm, at, doubt, passed } = caption;
+  return (
+    <div className="flex flex-col items-start gap-1 text-xs">
+      <p className="flex flex-wrap items-center gap-2 text-bone">
+        <span className="font-medium">{label}</span>
+        {passed ? <ResultBadge mark="pass" label="✓ Passed" /> : null}
+        <span className="text-ash" title={at ? exactly(at) : undefined}>
+          {[voxelSizeMm ? `${voxelSizeMm} mm voxels` : undefined, at ? when(at) : undefined]
+            .filter(Boolean)
+            .join(" · ")}
+        </span>
+      </p>
+      {doubt ? (
+        <p role="status" className="text-amber">
+          ? {doubt}
+        </p>
+      ) : null}
+    </div>
+  );
+}
 
 /**
  * The part in 3D (#52): orbit, zoom, the standard views, a section cut, and a move to a place that a result names.
- * What it shows is only the shape, never a result. The three.js code loads only in the window, after the page.
+ * What it shows is the shape. The patina on it only repeats the core's verdict on a saved version, beside the words
+ * (decision 45). The three.js code loads only in the window, after the page.
  */
 export function Viewer({
   load,
+  version,
+  caption,
   focus,
   clearFocus,
-  version,
   locked,
+  patina = "none",
   title = "Part",
+  offer,
+  news,
+  compact = false,
+  empty,
 }: {
   /** Fetches the part. `stopped` says when it is no longer wanted, so that it can stop fetching. */
   load: (stopped: () => boolean) => Promise<LoadedPart | { problem: string }>;
+  /** Changes when the part does, so that it is fetched again. */
+  version: string;
+  caption?: Caption;
   focus?: Place;
   clearFocus?: () => void;
   locked?: LockedRange;
+  /** "spread" shows the verdigris growing over a version that has just passed. "kept" is one that passed before. */
+  patina?: "none" | "kept" | "spread";
+  /** Told what the part can be coloured by, and how, so that the list of everything offers it too. */
+  offer?: (colours: { label: string; run: () => void }[]) => void;
+  /** Something to say over the part for a moment, such as a milestone. */
+  news?: ReactNode;
+  /** Fewer controls and no caption, for two beside each other. */
+  compact?: boolean;
   /** The panel's title, which also keeps the controls' ids apart when two viewers are on screen. */
   title?: string;
-  /** Changes when the part does, so that it is fetched again. */
-  version: string;
+  /** Shown when there is no part yet, in place of the reason. */
+  empty?: ReactNode;
 }) {
   const host = useRef<HTMLDivElement>(null);
-  const scene = useRef<Scene | undefined>(undefined);
+  const scene = useRef<PartScene | undefined>(undefined);
   const [part, setPart] = useState<LoadedPart>();
   const [problem, setProblem] = useState<string>();
   const [axis, setAxis] = useState<Axis>("z");
-  const [cut, setCut] = useState(100);
+  /** How far along the axis the part is cut, in percent, or undefined for the whole part. */
+  const [cut, setCut] = useState<number>();
+  /** Set when a cut was taken away to show a place, which the cut could have hidden. */
+  const [lifted, setLifted] = useState(false);
   /** Which simulated value colours the part, or -1 for its shape alone. */
   const [colour, setColour] = useState(-1);
   const [hover, setHover] = useState<string>();
+  const [axes, setAxes] = useState<Axes>();
   const field = part?.fields[colour];
   const lockedHere = Boolean(field && locked?.range && locked.kind === field.kind);
   const range: [number, number] | undefined = field
@@ -103,7 +149,7 @@ export function Viewer({
   const words = field ? FIELD_WORDS[field.kind] : undefined;
   const id = (name: string) => `${name}-${title.replace(/\W+/g, "-").toLowerCase()}`;
 
-  // Fetch the part, and build the scene around it, again whenever `version` says the part changed.
+  // Fetch the part, again whenever `version` says it changed, and put it in the scene.
   // biome-ignore lint/correctness/useExhaustiveDependencies: `version` is only the signal to fetch the part again.
   useEffect(() => {
     let current = true;
@@ -117,11 +163,13 @@ export function Viewer({
           setPart(undefined);
           return;
         }
-        const three = await import("three");
-        const { OrbitControls } = await import("three/addons/controls/OrbitControls.js");
-        if (!current || !host.current) return;
-        scene.current?.stop();
-        scene.current = build(three, OrbitControls, host.current, loaded);
+        if (!scene.current && host.current) {
+          const { PartScene } = await import("@/lib/scene.ts");
+          const made = await PartScene.create(host.current, setAxes, compact ? 0 : 48);
+          if (!current) return made.stop();
+          scene.current = made;
+          made.setPart(loaded.positions, loaded.box, true);
+        } else scene.current?.setPart(loaded.positions, loaded.box, false);
         setPart(loaded);
         setColour((it) => (it < loaded.fields.length ? it : -1));
       } catch (error) {
@@ -133,336 +181,301 @@ export function Viewer({
     };
   }, [load, version]);
 
-  useEffect(() => () => scene.current?.stop(), []);
+  useEffect(
+    () => () => {
+      scene.current?.stop();
+      scene.current = undefined;
+    },
+    [],
+  );
 
   // The overlay, or the plain metal.
   const [low, high] = range ?? [];
   useEffect(() => {
-    const it = scene.current;
-    if (!it || !part) return;
-    const material = it.mesh.material as Three.MeshStandardMaterial;
-    if (field && low !== undefined && high !== undefined) {
-      const colours = colourTriangles(field, [low, high], inferno);
-      it.mesh.geometry.setAttribute("color", new it.three.BufferAttribute(colours, 3));
-      material.vertexColors = true;
-      material.color.set("#ffffff");
-      // Matt, so that the colours read as they are on the scale.
-      material.metalness = 0;
-      material.roughness = 0.85;
-    } else {
-      material.vertexColors = false;
-      material.color.set(COLOURS.part);
-      material.metalness = 0.55;
-      material.roughness = 0.45;
-    }
-    material.needsUpdate = true;
-    it.draw();
+    if (!part) return;
+    scene.current?.setColours(
+      field && low !== undefined && high !== undefined ? colourTriangles(field, [low, high], inferno) : undefined,
+    );
   }, [part, field, low, high]);
+
+  useEffect(() => {
+    if (part) scene.current?.setPatina(patina);
+  }, [part, patina]);
+
+  useEffect(() => {
+    if (part) scene.current?.setCut(cut === undefined ? undefined : { axis, fraction: cut / 100 });
+  }, [axis, cut, part]);
 
   // What the value is where the pointer is.
   useEffect(() => {
     const it = scene.current;
     setHover(undefined);
     if (!it || !field) return;
-    const raycaster = new it.three.Raycaster();
-    const pointer = new it.three.Vector2();
     let frame = 0;
     const move = (event: PointerEvent) => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
-        const box = it.renderer.domElement.getBoundingClientRect();
-        pointer.set(
-          ((event.clientX - box.left) / box.width) * 2 - 1,
-          -((event.clientY - box.top) / box.height) * 2 + 1,
-        );
-        raycaster.setFromCamera(pointer, it.camera);
-        // The first hit that the section cut leaves showing.
-        const hit = raycaster.intersectObject(it.mesh).find((found) => it.plane.distanceToPoint(found.point) >= 0);
-        setHover(hit?.faceIndex == null ? undefined : readingAt(field, hit.faceIndex));
+        const triangle = it.triangleAt(event.clientX, event.clientY);
+        setHover(triangle === undefined ? undefined : readingAt(field, triangle));
       });
     };
     const leave = () => {
       cancelAnimationFrame(frame);
       setHover(undefined);
     };
-    it.renderer.domElement.addEventListener("pointermove", move);
-    it.renderer.domElement.addEventListener("pointerleave", leave);
+    it.canvas.addEventListener("pointermove", move);
+    it.canvas.addEventListener("pointerleave", leave);
     return () => {
-      cancelAnimationFrame(frame);
-      it.renderer.domElement.removeEventListener("pointermove", move);
-      it.renderer.domElement.removeEventListener("pointerleave", leave);
+      leave();
+      it.canvas.removeEventListener("pointermove", move);
+      it.canvas.removeEventListener("pointerleave", leave);
     };
   }, [field]);
 
-  // The section cut.
+  // A place from a result: the camera turns to it and a ring marks it. A cut could have taken that place away, which
+  // would leave the ring in empty space, so the part is made whole first.
+  const loaded = part !== undefined;
+  const marked = useRef(false);
   useEffect(() => {
-    const it = scene.current;
-    if (!it || !part) return;
-    const { normal, constant } = sectionPlane(part.box, axis, cut / 100);
-    it.plane.normal.set(...normal);
-    it.plane.constant = constant;
-    it.draw();
-  }, [axis, cut, part]);
+    if (!loaded || (!focus && !marked.current)) return;
+    marked.current = focus !== undefined;
+    if (focus)
+      setCut((it) => {
+        setLifted(it !== undefined);
+        return undefined;
+      });
+    scene.current?.mark(focus);
+  }, [focus, loaded]);
 
-  // A place from a result: the camera turns to it and a ring marks it.
+  const fields = part?.fields;
   useEffect(() => {
-    const it = scene.current;
-    if (!it || !part) return;
-    if (!focus) {
-      it.marker.visible = false;
-      look(it, "isometric", centreOf(part.box), radiusOf(part.box));
-      return;
-    }
-    const radius = Math.max(focus.radiusMm, radiusOf(part.box) / 40);
-    it.marker.position.set(...focus.atMm);
-    it.marker.scale.setScalar(radius);
-    it.marker.visible = true;
-    look(it, "isometric", focus.atMm, radius * 4);
-  }, [focus, part]);
+    if (!offer) return;
+    offer(
+      fields?.length
+        ? [
+            ...fields.map((it, index) => ({
+              label: `Colour by ${FIELD_WORDS[it.kind].option(it.name)}`,
+              run: () => setColour(index),
+            })),
+            { label: "Show the shape only, without colours", run: () => setColour(-1) },
+          ]
+        : [],
+    );
+  }, [fields, offer]);
 
-  const show = (view: ViewName) => {
-    const it = scene.current;
-    if (it && part) look(it, view, centreOf(part.box), radiusOf(part.box));
-  };
+  const show = (view: ViewName) => scene.current?.look(view);
 
   return (
     <Panel
       title={title}
-      className="min-h-80"
+      bare
+      className="h-full"
       actions={
-        <div className="flex flex-wrap gap-1" role="toolbar" aria-label="Views">
-          {(Object.keys(VIEWS) as ViewName[]).map((view) => (
-            <Button key={view} variant="ghost" disabled={!part} onClick={() => show(view)}>
-              {VIEWS[view].label}
-            </Button>
-          ))}
+        <div className="flex flex-wrap items-center gap-1 py-1">
+          <div className="flex items-center" role="toolbar" aria-label="Views">
+            <IconButton
+              icon={House}
+              label="See the whole part"
+              disabled={!part}
+              onClick={() => {
+                if (focus) clearFocus?.();
+                show("isometric");
+              }}
+            />
+            {compact
+              ? null
+              : (["front", "right", "top"] as const).map((view) => (
+                  <Button
+                    key={view}
+                    variant="ghost"
+                    className="px-2 text-xs"
+                    disabled={!part}
+                    onClick={() => show(view)}
+                  >
+                    {VIEWS[view].label}
+                  </Button>
+                ))}
+          </div>
+          <IconButton
+            icon={Scissors}
+            label={cut === undefined ? "Cut the part open, to see inside" : "Show the whole part again"}
+            aria-pressed={cut !== undefined}
+            disabled={!part}
+            onClick={() => {
+              setLifted(false);
+              setCut((it) => (it === undefined ? 50 : undefined));
+            }}
+          />
+          {part?.fields.length ? (
+            <Menu
+              label="Colour the part by"
+              align="right"
+              className="px-2 py-1 text-xs"
+              items={[
+                { label: "Shape only", ...(colour < 0 ? { icon: Check } : {}), select: () => setColour(-1) },
+                ...part.fields.map((it, index) => ({
+                  label: `Colour by ${FIELD_WORDS[it.kind].option(it.name)}`,
+                  ...(colour === index ? { icon: Check } : {}),
+                  select: () => setColour(index),
+                })),
+              ]}
+            >
+              <Palette aria-hidden="true" size={14} />
+              <span className="max-w-40 truncate">
+                {field ? FIELD_WORDS[field.kind].option(field.name) : "Shape only"}
+              </span>
+              <ChevronDown aria-hidden="true" size={12} className="text-ash" />
+            </Menu>
+          ) : null}
         </div>
       }
     >
-      <div className="flex h-full min-h-72 flex-col gap-2">
-        <div
-          ref={host}
-          className={cn("relative min-h-64 flex-1 overflow-hidden rounded-md bg-soot", !part && "hidden")}
-          role="img"
-          aria-label={part ? `The part, ${describe(part)}` : "The part"}
-        />
-        {problem ? (
-          <p role="alert" className="text-sm text-amber">
-            {problem}
-          </p>
-        ) : !part ? (
-          <p className="text-sm text-ash">Reading the part…</p>
-        ) : (
-          <>
+      <div
+        ref={host}
+        className={
+          part
+            ? "absolute inset-0 bg-[radial-gradient(ellipse_at_50%_40%,var(--color-seam),var(--color-iron)_55%,var(--color-soot))]"
+            : "hidden"
+        }
+        role="img"
+        aria-label={part ? `The part, ${describe(part)}` : "The part"}
+        title={part ? "Drag to turn it, scroll to zoom, and right-drag to move it." : undefined}
+      />
+      {!part ? (
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 overflow-auto p-6 text-center text-sm text-ash">
+          <BoxIcon aria-hidden="true" size={40} strokeWidth={1} className="text-copper" />
+          {problem ? (
+            (empty ?? (
+              <p role="alert" className="max-w-sm text-amber">
+                {problem}
+              </p>
+            ))
+          ) : (
+            <p role="status">Fetching the part…</p>
+          )}
+        </div>
+      ) : (
+        <>
+          <div className="pointer-events-none absolute inset-x-3 top-3 flex flex-col items-start gap-2 text-xs [&>*]:pointer-events-auto">
+            {news}
+            {problem ? (
+              <p role="alert" className="rounded-md border border-seam bg-iron px-2 py-1 text-amber">
+                {problem}
+              </p>
+            ) : null}
             {focus ? (
-              <p role="status" className="flex flex-wrap items-center gap-2 text-sm text-bone">
+              <div
+                role="status"
+                className="patina-enter flex max-w-md flex-wrap items-center gap-2 rounded-md border border-seam bg-iron px-2 py-1 text-bone"
+              >
                 <span>
-                  Showing {focus.label}, marked with a red ring, about {focus.radiusMm.toFixed(1)} mm across from its
-                  middle.
-                  {part.madeBy === "build"
-                    ? " The place is from the latest check, but this part was built since, maybe with other values, so the ring may not sit on the same spot."
-                    : ""}
+                  {focus.label}: marked in red, about {focus.radiusMm.toFixed(1)} mm from its middle.
+                  {lifted ? " The cut is off, so that you can see it." : ""}
+                  {caption?.doubt ? " This part may not be the one with that result, so the ring can be off." : ""}
                 </span>
                 {clearFocus ? (
-                  <Button variant="ghost" onClick={clearFocus}>
+                  <Button variant="ghost" className="px-1 py-0 text-xs text-copper" onClick={clearFocus}>
                     Show the whole part
                   </Button>
                 ) : null}
-              </p>
+              </div>
             ) : null}
-            <p className="text-xs text-ash">
-              {describe(part)}. Drag to turn it, scroll to zoom, and right-drag to move it. It shows the shape only, not
-              whether it passes.
-            </p>
-            {part.fields.length ? (
-              <fieldset className="flex flex-col gap-1 text-xs text-ash">
-                <legend className="sr-only">Simulation</legend>
-                <div className="flex flex-wrap items-center gap-2">
-                  <label htmlFor={id("colour")}>Colour by</label>
-                  <select
-                    id={id("colour")}
-                    className="rounded-md border border-seam bg-slag px-1 py-0.5 text-bone"
-                    value={colour}
-                    onChange={(event) => setColour(Number(event.target.value))}
-                  >
-                    <option value={-1}>shape only</option>
-                    {part.fields.map((it, index) => (
-                      <option key={`${it.kind} ${it.name}`} value={index}>
-                        {FIELD_WORDS[it.kind].option(it.name)}
-                      </option>
-                    ))}
-                  </select>
-                  {field && range && locked ? (
-                    <Button
-                      variant="ghost"
-                      aria-pressed={lockedHere}
-                      onClick={() => (lockedHere ? locked.lock(undefined) : locked.lock(range, field.kind))}
-                    >
-                      {lockedHere ? "Unlock the range" : "Lock this range"}
-                    </Button>
-                  ) : null}
-                </div>
-                {field && range && words ? (
-                  <>
-                    <div className="flex items-center gap-2 font-mono">
-                      <span>
-                        {range[0].toFixed(words.fromZero ? 0 : words.digits)} {words.unit}
-                      </span>
-                      <span
-                        aria-hidden="true"
-                        className="h-3 flex-1 rounded-sm"
-                        style={{ background: INFERNO_GRADIENT }}
+            {cut !== undefined ? (
+              <fieldset className="patina-enter flex items-center gap-2 rounded-md border border-seam bg-iron px-2 py-1 text-ash">
+                <legend className="sr-only">Section cut</legend>
+                <label htmlFor={id("cut-axis")}>Cut across</label>
+                <select
+                  id={id("cut-axis")}
+                  className={SELECT}
+                  value={axis}
+                  onChange={(event) => setAxis(event.target.value as Axis)}
+                >
+                  {AXES.map((it) => (
+                    <option key={it} value={it}>
+                      {it}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  aria-label="Where to cut"
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={cut}
+                  onChange={(event) => setCut(Number(event.target.value))}
+                  className="w-32 accent-copper"
+                />
+                <output className="w-16 text-right font-mono text-bone">
+                  {sectionPlane(part.box, axis, cut / 100).atMm.toFixed(1)} mm
+                </output>
+              </fieldset>
+            ) : null}
+          </div>
+          <div className="pointer-events-none absolute inset-x-3 bottom-3 flex items-end justify-between gap-3">
+            <div className="flex min-w-0 flex-col items-start gap-2">
+              {field && range && words ? (
+                <div className="pointer-events-auto w-72 max-w-full rounded-md border border-seam bg-iron p-2 text-xs text-ash">
+                  <div className="flex items-center gap-2 font-mono text-bone">
+                    <span>{range[0].toFixed(words.fromZero ? 0 : words.digits)}</span>
+                    <span
+                      aria-hidden="true"
+                      className="h-2.5 flex-1 rounded-sm"
+                      style={{ background: INFERNO_GRADIENT }}
+                    />
+                    <span>
+                      {range[1].toFixed(words.fromZero ? 0 : words.digits)} {words.unit}
+                    </span>
+                    {locked ? (
+                      <IconButton
+                        icon={lockedHere ? Lock : LockOpen}
+                        label={lockedHere ? "Unlock the range" : "Lock this range, to compare versions on one scale"}
+                        size={12}
+                        className="size-6"
+                        aria-pressed={lockedHere}
+                        onClick={() => (lockedHere ? locked.lock(undefined) : locked.lock(range, field.kind))}
                       />
-                      <span>
-                        {range[1].toFixed(words.fromZero ? 0 : words.digits)} {words.unit}
-                      </span>
-                    </div>
-                    <p>
+                    ) : null}
+                  </div>
+                  <p role="status" className="mt-1 font-mono text-bone">
+                    {hover ?? `Point at the part to read the ${words.noun}.`}
+                  </p>
+                  <details className="mt-1">
+                    <summary>What the colours mean</summary>
+                    <p className="mt-1">
                       {part.cellMm
                         ? `Each triangle shows the highest ${words.noun} of the part's own triangles that it stands for. `
                         : ""}
                       {words.explain}
                       {lockedHere ? " The range is locked, so versions compare on the same scale." : ""}
                     </p>
-                    <p role="status" className="font-mono text-bone">
-                      {hover ?? `Point at the part to read the ${words.noun} there.`}
-                    </p>
-                  </>
-                ) : null}
-              </fieldset>
-            ) : null}
-            <fieldset className="flex flex-wrap items-center gap-2 text-xs text-ash">
-              <legend className="sr-only">Section cut</legend>
-              <label htmlFor={id("cut-axis")}>Cut across</label>
-              <select
-                id={id("cut-axis")}
-                className="rounded-md border border-seam bg-slag px-1 py-0.5 text-bone"
-                value={axis}
-                onChange={(event) => setAxis(event.target.value as Axis)}
-              >
-                <option value="x">x</option>
-                <option value="y">y</option>
-                <option value="z">z</option>
-              </select>
-              <label htmlFor={id("cut-at")}>at</label>
-              <input
-                id={id("cut-at")}
-                type="range"
-                min={0}
-                max={100}
-                value={cut}
-                onChange={(event) => setCut(Number(event.target.value))}
-                className="accent-rust"
-              />
-              <output htmlFor={`${id("cut-axis")} ${id("cut-at")}`} className="font-mono text-bone">
-                {cut === 100 ? "no cut" : `${sectionPlane(part.box, axis, cut / 100).atMm.toFixed(1)} mm`}
-              </output>
-            </fieldset>
-          </>
-        )}
-      </div>
+                  </details>
+                </div>
+              ) : null}
+              {compact ? null : (
+                <div
+                  className="rounded-md border border-seam bg-iron px-2 py-1"
+                  title={`${describe(part)}. It shows the shape only, not whether it passes.`}
+                >
+                  {caption ? <PartCaption caption={caption} /> : null}
+                  <p className="font-mono text-xs text-ash max-lg:hidden">{sizeOf(part)} mm</p>
+                </div>
+              )}
+            </div>
+            {axes && !compact ? <AxesMark axes={axes} /> : null}
+          </div>
+        </>
+      )}
     </Panel>
   );
 }
 
+const sizeOf = (part: LoadedPart) =>
+  part.box.max.map((it, index) => (it - (part.box.min[index] as number)).toFixed(1)).join(" × ");
+
 function describe(part: LoadedPart) {
-  const size = part.box.max.map((it, index) => (it - (part.box.min[index] as number)).toFixed(1)).join(" × ");
   const triangles = Math.round(part.positions.length / 9).toLocaleString("en-GB");
   const simplified = part.cellMm
     ? `, simplified for showing from ${part.fullTriangles.toLocaleString("en-GB")} triangles to ${triangles}, with corners merged within ${part.cellMm.toFixed(2)} mm`
     : `, ${triangles} triangles`;
-  return `${size} mm${simplified}`;
-}
-
-/** Moves the camera to look at `target` from a standard direction, without animation. */
-function look(it: Scene, view: ViewName, target: Vec3, radius: number) {
-  it.camera.position.set(...cameraFor(view, target, radius, it.camera.fov));
-  it.camera.up.set(0, view === "top" ? 1 : 0, view === "top" ? 0 : 1);
-  it.controls.target.set(...target);
-  it.camera.near = radius / 100;
-  it.camera.far = radius * 100;
-  it.camera.updateProjectionMatrix();
-  it.controls.update();
-  it.draw();
-}
-
-function build(
-  three: typeof Three,
-  OrbitControls: new (camera: Three.Camera, element: HTMLElement) => Scene["controls"],
-  host: HTMLDivElement,
-  part: LoadedPart,
-): Scene {
-  const renderer = new three.WebGLRenderer({ antialias: true });
-  renderer.setPixelRatio(window.devicePixelRatio);
-  renderer.localClippingEnabled = true;
-  renderer.setClearColor(COLOURS.background);
-  host.replaceChildren(renderer.domElement);
-  const scene = new three.Scene();
-  const camera = new three.PerspectiveCamera(35, 1, 0.1, 1000);
-  camera.up.set(0, 0, 1);
-  scene.add(new three.HemisphereLight("#f2e6d5", "#25201b", 1.2));
-  const light = new three.DirectionalLight("#ffffff", 1.6);
-  light.position.set(1, -2, 3);
-  camera.add(light);
-  scene.add(camera);
-
-  const geometry = new three.BufferGeometry();
-  geometry.setAttribute("position", new three.BufferAttribute(part.positions, 3));
-  geometry.computeVertexNormals();
-  const plane = new three.Plane(new three.Vector3(0, 0, -1), part.box.max[2]);
-  const material = new three.MeshStandardMaterial({
-    color: COLOURS.part,
-    metalness: 0.55,
-    roughness: 0.45,
-    clippingPlanes: [plane],
-    side: three.DoubleSide,
-  });
-  const mesh = new three.Mesh(geometry, material);
-  scene.add(mesh);
-
-  const marker = new three.Mesh(
-    new three.SphereGeometry(1, 24, 16),
-    new three.MeshBasicMaterial({ color: COLOURS.marker, wireframe: true }),
-  );
-  marker.visible = false;
-  scene.add(marker);
-
-  const controls = new OrbitControls(camera, renderer.domElement);
-  const draw = () => renderer.render(scene, camera);
-  (controls as unknown as { addEventListener(type: string, listener: () => void): void }).addEventListener(
-    "change",
-    draw,
-  );
-  const fit = () => {
-    const { clientWidth, clientHeight } = host;
-    if (!clientWidth || !clientHeight) return;
-    renderer.setSize(clientWidth, clientHeight);
-    camera.aspect = clientWidth / clientHeight;
-    camera.updateProjectionMatrix();
-    draw();
-  };
-  const resize = new ResizeObserver(fit);
-  resize.observe(host);
-  const it: Scene = {
-    three,
-    renderer,
-    camera,
-    controls,
-    scene,
-    mesh,
-    plane,
-    marker,
-    draw,
-    stop() {
-      resize.disconnect();
-      controls.dispose();
-      geometry.dispose();
-      material.dispose();
-      renderer.dispose();
-      renderer.domElement.remove();
-    },
-  };
-  fit();
-  look(it, "isometric", centreOf(part.box), radiusOf(part.box));
-  return it;
+  return `${sizeOf(part)} mm${simplified}`;
 }
