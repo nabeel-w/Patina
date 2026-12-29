@@ -1,4 +1,4 @@
-//! Terminal panels (#53): the person's own Claude Code, Patina's built-in conversation, or `patina review`, each in a
+//! Terminal panels (#53): the person's own Claude Code, or one of Patina's own account commands, each in a
 //! pseudo-terminal that the window draws with xterm.js. The window names only which of these to start. The program,
 //! its arguments and its folder are chosen here, so the page can't run anything else.
 
@@ -20,8 +20,6 @@ pub const PROVIDERS: [&str; 5] = ["anthropic", "openai", "bedrock", "openrouter"
 pub enum Kind {
     /// The person's own, unmodified Claude Code, found on their PATH, with Patina's tools connected.
     Claude,
-    /// Patina's built-in conversation, `patina chat`.
-    Chat,
     /// `patina keys set <provider>`, which asks for the key without showing it, in the settings.
     KeysSet(&'static str),
     /// `patina keys remove <provider>`.
@@ -44,7 +42,6 @@ impl Kind {
         };
         match name {
             "claude" => Ok(Kind::Claude),
-            "chat" => Ok(Kind::Chat),
             "chatgpt-sign-in" => Ok(Kind::ChatGptSignIn),
             "chatgpt-sign-out" => Ok(Kind::ChatGptSignOut),
             "claude-disconnect" => Ok(Kind::ClaudeDisconnect),
@@ -60,8 +57,7 @@ impl Kind {
     fn place(self) -> u8 {
         match self {
             Kind::Claude => 0,
-            Kind::Chat => 1,
-            _ => 3,
+            _ => 1,
         }
     }
 }
@@ -82,8 +78,6 @@ pub fn command_for(
     project: &str,
     path: Option<OsString>,
 ) -> Result<(PathBuf, Vec<String>), String> {
-    let project_args =
-        |command: &str| vec![command.to_string(), "--project".into(), project.into()];
     match kind {
         Kind::Claude => {
             let claude = find_on_path("claude", path).ok_or(
@@ -92,18 +86,14 @@ pub fn command_for(
             )?;
             Ok((claude, vec![]))
         }
-        // The window shows the requirements and versions itself.
-        Kind::Chat => Ok((
-            core.to_path_buf(),
-            [project_args("chat"), vec!["--no-panels".into()]].concat(),
-        )),
         Kind::ClaudeDisconnect => Ok((
             core.to_path_buf(),
-            [
-                vec!["disconnect".into(), "claude".into()],
-                project_args("--project")[1..].to_vec(),
-            ]
-            .concat(),
+            vec![
+                "disconnect".into(),
+                "claude".into(),
+                "--project".into(),
+                project.into(),
+            ],
         )),
         Kind::KeysSet(provider) => Ok((
             core.to_path_buf(),
@@ -393,6 +383,8 @@ mod tests {
             Kind::parse("keys-remove:bedrock"),
             Ok(Kind::KeysRemove("bedrock"))
         );
+        // The window has its own conversation (decision 44).
+        assert!(Kind::parse("chat").unwrap_err().contains("no panel"));
         assert!(Kind::parse("sh").unwrap_err().contains("no panel"));
         assert!(
             Kind::parse("keys-set:../../x")
@@ -453,20 +445,8 @@ mod tests {
     }
 
     #[test]
-    fn the_core_runs_chat_and_review_in_the_project() {
+    fn a_missing_claude_code_is_said_so() {
         let core = Path::new("/apps/patina");
-        assert_eq!(
-            command_for(Kind::Chat, core, "/p", None).unwrap(),
-            (
-                core.to_path_buf(),
-                vec![
-                    "chat".into(),
-                    "--project".into(),
-                    "/p".into(),
-                    "--no-panels".into()
-                ]
-            )
-        );
         assert!(
             command_for(Kind::Claude, core, "/p", None)
                 .unwrap_err()
@@ -540,7 +520,7 @@ mod tests {
         let folder = std::env::temp_dir();
         let id = Terminals::open(
             &terminals,
-            Kind::Chat,
+            Kind::Claude,
             program,
             folder.to_str().unwrap(),
             (80, 24),

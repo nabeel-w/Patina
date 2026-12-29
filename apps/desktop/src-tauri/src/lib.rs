@@ -3,6 +3,7 @@
 
 mod approval;
 mod core;
+mod projects;
 mod terminal;
 mod updates;
 
@@ -166,6 +167,7 @@ fn open_core(app: &AppHandle, state: &App, project: String) -> Result<(), String
         terminals.close_all();
     }
     open.project = Some(project.clone());
+    projects::remember(app, &project);
     open.generation += 1;
     let generation = open.generation;
     let last = Arc::new(Mutex::new(None));
@@ -199,6 +201,68 @@ fn open_project(app: AppHandle, state: State<'_, App>, path: String) -> Result<S
     Ok(folder)
 }
 
+/// Asks for a folder with the system's dialog, then opens it. None when the person chose nothing.
+#[tauri::command(async)]
+fn choose_project(app: AppHandle, state: State<'_, App>) -> Result<Option<String>, String> {
+    let Some(chosen) = projects::choose_folder(&app)? else {
+        return Ok(None);
+    };
+    let folder = project_folder(&chosen.to_string_lossy(), None)?;
+    open_core(&app, &state, folder.clone())?;
+    Ok(Some(folder))
+}
+
+/// The projects opened before, the newest first, without those whose folder has gone.
+#[tauri::command(async)]
+fn recent_projects(app: AppHandle) -> Vec<projects::Recent> {
+    projects::recent(&app)
+}
+
+/// Writes a saved version as a file, where the person says, with Patina's own `patina export` or `patina report` (#212).
+/// Returns what the command said, or None when the person chose no place.
+#[tauri::command(async)]
+fn share_version(
+    app: AppHandle,
+    state: State<'_, App>,
+    version: u32,
+    format: String,
+) -> Result<Option<String>, String> {
+    let format = projects::Format::parse(&format)?;
+    let project = current_project(&state)?;
+    let Some(path) = projects::choose_file(&app, format, &project, version)? else {
+        return Ok(None);
+    };
+    let out = path
+        .to_str()
+        .ok_or("That name has a character Patina can't use. Choose another.")?;
+    let output = patina_command()?
+        .args(format.args(&project, version, out))
+        // Not the project folder, for the same reason as in approve_change.
+        .current_dir(std::env::temp_dir())
+        .output()
+        .map_err(|error| format!("Patina couldn't write the file. {error}"))?;
+    let said = |bytes: &[u8]| String::from_utf8_lossy(bytes).trim().to_string();
+    if output.status.success() {
+        return Ok(Some(said(&output.stdout)));
+    }
+    let problem = said(&output.stderr);
+    Err(if problem.is_empty() {
+        "Patina couldn't write the file, and didn't say why.".into()
+    } else {
+        problem
+    })
+}
+
+/// Patina's own command, for one short piece of work, with nothing to read from.
+fn patina_command() -> Result<std::process::Command, String> {
+    let mut command = std::process::Command::new(core_program()?);
+    if let Some(path) = terminal::child_path() {
+        command.env("PATH", path);
+    }
+    command.stdin(std::process::Stdio::null());
+    Ok(command)
+}
+
 /// Makes the example project in a new or empty folder, with Patina's own `patina example`, then opens it (#59).
 #[tauri::command(async)]
 fn make_example(app: AppHandle, state: State<'_, App>, path: String) -> Result<String, String> {
@@ -210,14 +274,9 @@ fn make_example(app: AppHandle, state: State<'_, App>, path: String) -> Result<S
     if !folder.is_absolute() {
         return Err("Type the whole path of the folder, such as ~/Patina/Example.".into());
     }
-    let mut command = std::process::Command::new(core_program()?);
-    if let Some(path) = terminal::child_path() {
-        command.env("PATH", path);
-    }
-    let output = command
+    let output = patina_command()?
         .arg("example")
         .arg(&folder)
-        .stdin(std::process::Stdio::null())
         .output()
         .map_err(|error| format!("Patina couldn't make the example. {error}"))?;
     if !output.status.success() {
@@ -260,11 +319,7 @@ fn approve_change(
         .lock()
         .map_err(|_| "Patina is in a bad state. Close it and open it again.")?;
     let project = current_project(&state)?;
-    let mut command = std::process::Command::new(core_program()?);
-    if let Some(path) = terminal::child_path() {
-        command.env("PATH", path);
-    }
-    let output = command
+    let output = patina_command()?
         .args([
             "approval-plan",
             "--project",
@@ -276,7 +331,6 @@ fn approve_change(
         ])
         // Not the project folder, which can come from anyone and hold files that a program would read from where it runs.
         .current_dir(std::env::temp_dir())
-        .stdin(std::process::Stdio::null())
         .output()
         .map_err(|error| {
             format!("Nothing was approved, because Patina's core couldn't start. {error}")
@@ -442,6 +496,7 @@ fn folder_from(args: &[String]) -> Option<String> {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_dialog::init())
         .manage(App(Mutex::default(), Arc::default()))
         .manage(updates::Shown::default())
         .setup(|app| {
@@ -457,7 +512,10 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             core_status,
             open_project,
+            choose_project,
+            recent_projects,
             make_example,
+            share_version,
             approve_change,
             restart_core,
             core_send,
