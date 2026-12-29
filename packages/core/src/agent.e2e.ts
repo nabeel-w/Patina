@@ -7,7 +7,6 @@ import { join } from "node:path";
 import { Agent, type Model, type Reply, SessionStore } from "@patina/agent";
 import { hashText, RequirementsStore } from "@patina/requirements";
 import { projectCore } from "./mcp.ts";
-import { hasSandbox } from "./sandbox.ts";
 
 const root = join(import.meta.dir, "../../..");
 let folder: string;
@@ -30,22 +29,18 @@ const reply = (text: string, name?: string, input: Record<string, unknown> = {})
   usage: { inputTokens: 1, outputTokens: 1 },
 });
 
-test.if(hasSandbox())(
-  "builds and checks the example bracket, and stops because the worker says it passed",
-  async () => {
-    const replies = [reply("A quick build.", "build"), reply("Confirming.", "check", { voxelSizeMm: 0.25 })];
-    const model: Model = { name: "stand-in", generate: async () => replies.shift() ?? reply("Done.") };
-    const store = new SessionStore(folder);
-    const agent = await Agent.start({ project: folder, core: projectCore(folder), model, store });
-    try {
-      const stop = await agent.send("Check the bracket", new AbortController().signal);
-      expect(stop).toMatchObject({ kind: "passed" });
-      const results = agent.messages.filter((it) => it.role === "tool");
-      expect(results.map((it) => it.role === "tool" && it.isError)).toEqual([false, false]);
-    } finally {
-      await agent.close();
-      store.close();
-    }
-  },
-  300_000,
-);
+test("builds and checks the example bracket, and stops because the worker says it passed", async () => {
+  const replies = [reply("A quick build.", "build"), reply("Confirming.", "check", { voxelSizeMm: 0.25 })];
+  const model: Model = { name: "stand-in", generate: async () => replies.shift() ?? reply("Done.") };
+  const store = new SessionStore(folder);
+  const agent = await Agent.start({ project: folder, core: projectCore(folder), model, store });
+  try {
+    const stop = await agent.send("Check the bracket", new AbortController().signal);
+    expect(stop).toMatchObject({ kind: "passed" });
+    const results = agent.messages.filter((it) => it.role === "tool");
+    expect(results.map((it) => it.role === "tool" && it.isError)).toEqual([false, false]);
+  } finally {
+    await agent.close();
+    store.close();
+  }
+}, 300_000);

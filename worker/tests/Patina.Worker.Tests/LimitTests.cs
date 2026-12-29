@@ -3,7 +3,7 @@ using Xunit;
 
 namespace Patina.Worker.Tests;
 
-// Some of these start other programs, which the macOS sandbox refuses, so they use the unprotected worker. Limits have to
+// Some of these start other programs, which the sandbox refuses, so they use the unprotected worker. Limits have to
 // hold on their own too.
 public class LimitTests
 {
@@ -67,6 +67,43 @@ public class LimitTests
             """));
 
         Assert.Equal(FailureKind.OutOfMemory, error.Data!.Kind);
+    }
+
+    /// <summary>Many Linux systems keep temporary files in memory. A deleted one uses it for as long as it is open.</summary>
+    [Theory]
+    [InlineData("")]
+    [InlineData("System.IO.File.Delete(name);")]
+    public async Task Files_in_memory_count(string after)
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "Uses a folder that only Linux has.");
+        var folder = Path.Combine("/dev/shm", $"patina-test-{Guid.NewGuid():N}");
+        await using var worker = await WorkerProcess.Start(unscreened: true);
+        worker.OutputFolder = Directory.CreateDirectory(folder).FullName;
+        worker.Limits = worker.Limits with { MemoryMb = 512, TimeSeconds = 30 };
+        try
+        {
+            var error = await worker.FailToBuild(Models.WithBuild($$"""
+                var open = new List<System.IO.Stream>();
+                for (var i = 0; i < 60; i++)
+                {
+                    var name = "file" + i;
+                    var file = System.IO.File.Create(name);
+                    file.Write(new byte[20 << 20]);
+                    file.Flush();
+                    open.Add(file);
+                    {{after}}
+                    System.Threading.Thread.Sleep(20);
+                }
+                Console.WriteLine("ESCAPED");
+                return Sphere(lib);
+                """));
+
+            Assert.Equal(FailureKind.OutOfMemory, error.Data!.Kind);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
     }
 
     // The heap limit makes each of these allocations fail long before the process is large enough to be stopped.

@@ -63,6 +63,7 @@ for (const part of [`host/fxr/${version}`, `shared/Microsoft.NETCore.App/${versi
   await copy(join(dotnet, part), "dotnet", part);
 }
 await copy(launcher, exe("patina-sandbox"));
+if (process.platform === "linux") await copy(join(root, "sandbox/allow-on-ubuntu.sh"), "allow-on-ubuntu.sh");
 
 /**
  * The Visual C++ runtime, which PicoGK needs and Windows doesn't always have. Microsoft lets a program keep its own copy

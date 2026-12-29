@@ -33,6 +33,7 @@ on:
       - worker/**/packages.lock.json
       - sandbox/Cargo.lock
       - sandbox/src/**
+      - sandbox/allow-on-ubuntu.sh
 
 permissions:
   contents: read
@@ -209,6 +210,31 @@ jobs:
         if: always()
         with: { name: window-windows-x64, path: window.png, retention-days: 7 }
 
+  # Ubuntu's own protection stops most programs from making a sandbox, and a container doesn't show that.
+  ubuntu:
+    name: Install on Ubuntu 24.04 itself
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: "*-linux-x64"
+          merge-multiple: true
+      - run: tar -xf try.tar
+      - name: Install it, use it and uninstall it
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends ./patina-cad-*.deb
+          cat /etc/apparmor.d/patina-cad
+          try/try /usr/bin/patina "$VERSION" try/Bracket.cs
+          # Only Patina may, so the rule didn't open it to every program.
+          if bwrap --unshare-user --ro-bind / / true; then echo "Every program can make a sandbox."; exit 1; fi
+          sudo apt-get remove -y -qq patina-cad
+          test ! -e /etc/apparmor.d/patina-cad
+          if sudo aa-status | grep patina; then echo "The rule is still in use."; exit 1; fi
+
   linux:
     name: Install on ${{ matrix.image }}
     needs: build
@@ -255,10 +281,12 @@ jobs:
           runuser -u person -- xvfb-run -a -s "-screen 0 1400x900x24" bash /tmp/window.sh
           cp /tmp/window.png /work/window.png
           apt-get remove -y -qq patina-cad > /dev/null
-          test ! -e /usr/bin/patina && test ! -e /usr/lib/patina-cad
+          test ! -e /usr/bin/patina && test ! -e /usr/lib/patina-cad && test ! -e /etc/apparmor.d/patina-cad
           SCRIPT
-          # WebKit starts its pages in a sandbox of its own, which a container forbids.
-          docker run --rm --security-opt seccomp=unconfined --security-opt apparmor=unconfined --shm-size 1g \
+          # WebKit starts its pages in a sandbox of its own, as Patina does with models, which a container forbids.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          docker run --rm --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
+            --security-opt systempaths=unconfined --shm-size 1g \
             -e VERSION -v "$PWD:/work" "${{ matrix.image }}" bash /work/inside.sh
       - name: Name the picture
         if: always()

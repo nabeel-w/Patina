@@ -18,7 +18,7 @@ import {
 } from "@patina/acp";
 import { printable, UsageError } from "./build.ts";
 import { serverCommand } from "./connect.ts";
-import { hasSandbox, NO_SANDBOX } from "./sandbox.ts";
+import { sandboxProblem } from "./sandbox.ts";
 
 export const AGENT_USAGE = `       patina agent [--project <folder>]
                                        List the agents Patina can start: ${AGENTS.map((it) => it.id).join(", ")}
@@ -57,7 +57,6 @@ export function listAgents(found: FoundAgent[]): string {
 export function beforeYouStart(agent: FoundAgent, project: string): string {
   return [
     `Starting ${agent.name} (${agent.path}) in ${project}, with Patina's tools.`,
-    ...(hasSandbox() ? [] : [NO_SANDBOX]),
     "",
     "Before you start:",
     "- Patina runs the models the agent writes in a sandbox, with no network and no access to your files.",
@@ -248,7 +247,8 @@ export async function runAgentCommand(args: string[], deps: AgentDeps = terminal
     );
     return 1;
   }
-  deps.write(`${beforeYouStart(agent, project)}\n`);
+  const problem = await sandboxProblem();
+  deps.write(`${problem ? `${problem}\n\n` : ""}${beforeYouStart(agent, project)}\n`);
   const lines = deps.open();
   const ending = new AbortController();
   // Ended from outside, or its window was closed. The agent is another process, so without this it could carry on alone.

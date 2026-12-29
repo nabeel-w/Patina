@@ -62,6 +62,7 @@ internal sealed partial class ChildProcess(ISandbox sandbox, double memoryMb)
         };
         SetEnvironment(start.Environment, folder, memoryLimit);
 
+        var filesInMemory = OperatingSystem.IsLinux() ? new FilesInMemory(folder) : null;
         using var process = Start(start);
         using var launched = OperatingSystem.IsWindows() && wrapper != file ? new LaunchedProgram(process, Path.GetFileName(file)) : null;
         using var stop = cancel.Register(() => Kill(process, launched));
@@ -83,7 +84,7 @@ internal sealed partial class ChildProcess(ISandbox sandbox, double memoryMb)
         {
             while (await Task.WhenAny(ended, Task.Delay(MemoryCheck, CancellationToken.None)) != ended)
             {
-                if (outOfMemory || (launched?.Memory() ?? ProcessMemory.Used(process)) <= memoryLimit)
+                if (outOfMemory || (launched?.Memory() ?? ProcessMemory.Used(process)) + (filesInMemory?.Used() ?? 0) <= memoryLimit)
                     continue;
                 outOfMemory = true;
                 Kill(process, launched);
@@ -97,6 +98,7 @@ internal sealed partial class ChildProcess(ISandbox sandbox, double memoryMb)
             throw;
         }
         KillGroup(process.Id); // Anything it left running.
+        OpenFolders(folder);
         await Task.WhenAny(Task.WhenAll(output.Finished, errors.Finished), Task.Delay(LastOutput, CancellationToken.None));
         var printed = output.ToString();
         var started = printed.StartsWith(StartMarker.Line, StringComparison.Ordinal);
@@ -156,6 +158,27 @@ internal sealed partial class ChildProcess(ISandbox sandbox, double memoryMb)
             Console.Error.WriteLine($"Could not stop everything a build started: {error.Message}");
         }
         KillGroup(process.Id);
+    }
+
+    /// <summary>A program can lock a folder that it made, and then nobody could delete it.</summary>
+    private static void OpenFolders(string folder)
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+        try
+        {
+            if (File.GetAttributes(folder).HasFlag(FileAttributes.ReparsePoint))
+                return; // A link leads to a folder that isn't ours to change.
+            const UnixFileMode ours = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+            if ((File.GetUnixFileMode(folder) & ours) != ours)
+                File.SetUnixFileMode(folder, ours);
+            foreach (var inside in Directory.EnumerateDirectories(folder))
+                OpenFolders(inside);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // Deleting it says what is wrong.
+        }
     }
 
     /// <summary>

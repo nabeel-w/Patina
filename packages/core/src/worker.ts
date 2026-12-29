@@ -102,7 +102,7 @@ declare const PATINA_BUILT_FROM: string | undefined;
  * The checkout this file is in. Compiled into one program, the file has no folder on disk, so the installation is
  * found from the program instead.
  */
-function installed(): Installation {
+export function installed(): Installation {
   if (!isCompiled()) return checkout;
   const builtFrom = typeof PATINA_BUILT_FROM === "string" ? PATINA_BUILT_FROM : undefined;
   // A link to the program, such as one in /usr/local/bin, has nothing beside it.

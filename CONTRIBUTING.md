@@ -25,7 +25,7 @@ Pick a task whose blockers are closed, and comment on it before you start.
 
 ## Setting up
 
-You need [Bun](https://bun.sh) 1.4.4 or later and Node 22 or later. macOS also needs the Xcode command line tools, Linux needs a C compiler, and Windows needs the Visual Studio C++ build tools.
+You need [Bun](https://bun.sh) 1.4.4 or later and Node 22 or later. macOS also needs the Xcode command line tools, Linux needs a C compiler and Bubblewrap, and Windows needs the Visual Studio C++ build tools.
 
 ```sh
 bun run setup   # installs .NET, Rust and packages inside this folder
@@ -33,6 +33,8 @@ bun run test
 ```
 
 Everything goes into `.tools`, so deleting the folder removes it all. Every pull request runs setup, checks, tests and a build on macOS ARM64, Windows x64 and Linux x64. The tests are split into parts that run at the same time on separate computers. To run one of them yourself, name it, as in `bun run test code`. [`scripts/dev.ts`](scripts/dev.ts) lists them.
+
+On Ubuntu 24.04, the tests put the sandbox launcher in more places than [the rule for it](docs/installing.md#linux) can name. Run `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0` before them. It lasts until you restart, and lets every program make a sandbox until then.
 
 ## Making a change
 

@@ -3,7 +3,7 @@
 This takes you from installing Patina to a part that has been checked, and explains what each check can and can't tell you. No engineering degree is needed, but **Patina doesn't replace an engineer.** If a part could hurt someone when it breaks, have a qualified person look at it, and test a real one.
 
 > [!NOTE]
-> **Only Windows and a Mac with Apple Silicon can build and check parts so far.** On Linux you can open projects and look at them. Nothing has been released yet either, so for now you [set Patina up from source](../README.md#try-it) and [start the app from there](../apps/desktop/README.md#running-it). The app has been tried very little on a Mac so far, so expect rough edges.
+> **Nothing has been released yet,** so for now you [set Patina up from source](../README.md#try-it) and [start the app from there](../apps/desktop/README.md#running-it). The app has been tried very little on a Mac so far, so expect rough edges.
 
 ## How it works
 
@@ -162,6 +162,6 @@ The results end with a note that you haven't approved the requirements, which is
 | A build runs out of time or memory | Use larger voxels, or raise the limits in `patina.yaml` |
 | The same result stays inconclusive | Read its reason. If the limit is met only just, make the part a little thicker. If it is at the edge of a screw hole, or the material can't be simulated, no change of shape will settle it |
 | The agent goes round in circles | Tell it to go back to the best design so far. Patina keeps it |
-| Building is refused on Linux | Patina can't run a model safely there yet ([#61](https://github.com/nabeel-w/Patina/issues/61)) |
+| "Patina only runs models inside a sandbox, so nothing was run" | Read the rest of the message. On Ubuntu 24.04, an administrator may have to [allow the sandbox once](installing.md#linux). It can't start in most containers, or inside another program's sandbox |
 
 Found a mistake in a check? Please [open an issue](https://github.com/nabeel-w/Patina/issues). A wrong pass is the most serious bug that Patina can have.

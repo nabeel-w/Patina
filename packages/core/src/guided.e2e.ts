@@ -1,5 +1,5 @@
 // The guided mode's pieces with the real core and worker, so that the C# it writes for each block really builds (#68).
-// Building needs the sandbox, so this runs only on macOS and Windows. It needs "bun run build" first. See "test" in scripts/dev.ts.
+// It needs "bun run build" first. See "test" in scripts/dev.ts.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -8,7 +8,6 @@ import { Agent, type Model, type Reply, SessionStore } from "@patina/agent";
 import { GUIDED_EXAMPLE } from "@patina/mcp";
 import { hashText, RequirementsStore } from "@patina/requirements";
 import { projectCore } from "./mcp.ts";
-import { hasSandbox } from "./sandbox.ts";
 
 let folder: string;
 
@@ -86,20 +85,14 @@ async function run(project: string, calls: [string, Record<string, unknown>][]) 
   }
 }
 
-test.if(hasSandbox())(
-  "a part made of every block builds, and the worker checks it",
-  async () => {
-    const { stop, last } = await run(await newProject("blocks", REQUIREMENTS), calls);
-    for (const region of ["back", "slope", "seat", "top", "screws"]) expect(last).toContain(`- ${region}: `);
-    expect(stop).toMatchObject({ kind: "passed" });
-  },
-  300_000,
-);
+test("a part made of every block builds, and the worker checks it", async () => {
+  const { stop, last } = await run(await newProject("blocks", REQUIREMENTS), calls);
+  for (const region of ["back", "slope", "seat", "top", "screws"]) expect(last).toContain(`- ${region}: `);
+  expect(stop).toMatchObject({ kind: "passed" });
+}, 300_000);
 
-test.if(hasSandbox())(
-  "the example that a small model is shown builds, and prints without supports",
-  async () => {
-    const requirements = `requirements:
+test("the example that a small model is shown builds, and prints without supports", async () => {
+  const requirements = `requirements:
   - { check: size, max: [45, 50, 80], unit: mm }
   - { check: single_body }
   - { check: overhang_angle, min: 45, unit: deg }
@@ -107,11 +100,9 @@ test.if(hasSandbox())(
   - { check: through_holes, count: 4, min: 4.8, max: 5.2, unit: mm }
 not_covered: []
 `;
-    const { stop, last } = await run(await newProject("example", requirements), [
-      ["put_bracket", GUIDED_EXAMPLE],
-      ["check", { voxelSizeMm: 0.2 }],
-    ]);
-    expect(stop, last).toMatchObject({ kind: "passed" });
-  },
-  300_000,
-);
+  const { stop, last } = await run(await newProject("example", requirements), [
+    ["put_bracket", GUIDED_EXAMPLE],
+    ["check", { voxelSizeMm: 0.2 }],
+  ]);
+  expect(stop, last).toMatchObject({ kind: "passed" });
+}, 300_000);

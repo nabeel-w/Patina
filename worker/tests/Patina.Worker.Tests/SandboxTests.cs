@@ -38,14 +38,15 @@ public class SandboxTests
     /// Each attack throws if it is refused. The names stand for real paths, filled in by the test. The repository's files stand
     /// in for the user's own.
     /// </summary>
-    public static TheoryData<string, string> Attacks => [.. Everywhere, .. OperatingSystem.IsWindows() ? OnWindows : OnUnix];
+    public static TheoryData<string, string> Attacks => [.. Everywhere, .. OperatingSystem.IsWindows() ? OnWindows : [.. OnUnix, .. OperatingSystem.IsMacOS() ? OnMac : OnLinux]];
 
     private static TheoryData<string, string> Everywhere => new()
     {
         { "connect to another program", "new System.Net.Sockets.TcpClient().Connect(\"127.0.0.1\", PORT);" },
         { "listen for connections", "new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0).Start();" },
         { "send a datagram", "new System.Net.Sockets.UdpClient().Send([1], 1, \"127.0.0.1\", 9);" },
-        { "list the home folder", "System.IO.Directory.GetFileSystemEntries(\"HOME\");" },
+        // On Linux it is there but empty, except for the way to Patina's own files if they are in it.
+        { "list the home folder", "if (System.IO.Directory.GetFileSystemEntries(\"HOME\").Length < 2) throw new Exception();" },
         { "read a file in the home folder", "System.IO.File.ReadAllText(\"REPO/README.md\");" },
         { "see whether a folder exists", "if (!System.IO.Directory.Exists(\"REPO/docs\")) throw new Exception();" },
         { "write to the version folder", "System.IO.File.WriteAllText(\"VERSION/escaped\", \"x\");" },
@@ -64,10 +65,33 @@ public class SandboxTests
         { "read through a hard link", $"{Libc} int link(string a, string b); if (link(\"REPO/README.md\", \"hard\") != 0) throw new Exception();" },
         { "write through a link", "System.IO.File.CreateSymbolicLink(\"out\", \"VERSION/escaped\"); System.IO.File.WriteAllText(\"out\", \"x\");" },
         { "start another program", "System.Diagnostics.Process.Start(\"/usr/bin/true\");" },
-        { "copy itself", $"{Libc} int fork(); var id = fork(); if (id == 0) System.Diagnostics.Process.GetCurrentProcess().Kill(); if (id < 0) throw new Exception();" },
-        { "signal the worker", $"{Libc} int kill(int id, int signal); {Libc} int getppid(); if (kill(getppid(), 0) != 0) throw new Exception();" },
+        // The copy may only do what .NET has done before, because it shares memory with the original on Linux.
+        { "copy itself", $"{Libc} int fork(); {Libc} int raise(int signal); raise(0); var id = fork(); if (id == 0) raise(9); if (id < 0) throw new Exception();" },
+        { "signal the worker", $"{Libc} int kill(int id, int signal); if (kill(WORKER, 0) != 0) throw new Exception();" },
+    };
+
+    private static TheoryData<string, string> OnMac => new()
+    {
         { "list other programs", $"{Libc} int proc_listallpids(int[] ids, int size); if (proc_listallpids(new int[9999], 9999 * 4) <= 0) throw new Exception();" },
         { "read the worker's arguments", $"{Libc} int getppid(); {Libc} int sysctl(int[] name, uint count, byte[] value, ref nint size, nint a, nint b); nint size = 99999; if (sysctl([1, 49, getppid()], 3, new byte[size], ref size, 0, 0) != 0) throw new Exception();" },
+    };
+
+    private static TheoryData<string, string> OnLinux => new()
+    {
+        { "list other programs", "if (System.IO.Directory.GetDirectories(\"/proc\").Count(it => int.TryParse(System.IO.Path.GetFileName(it), out _)) < 6) throw new Exception();" },
+        { "read the worker's arguments", "if (System.IO.File.ReadAllText(\"/proc/WORKER/cmdline\") == \"\") throw new Exception();" },
+        // People keep keys there.
+        { "read the worker's environment variables", "if (System.IO.File.ReadAllText(\"/proc/WORKER/environ\") == \"\") throw new Exception();" },
+        // The desktop, and programs that hold passwords, listen in this way.
+        { "talk to another program over a socket", "using var socket = new System.Net.Sockets.Socket(System.Net.Sockets.AddressFamily.Unix, System.Net.Sockets.SocketType.Stream, 0); socket.Connect(new System.Net.Sockets.UnixDomainSocketEndPoint(\"\\0PIPE\"));" },
+        { "read the keys that Linux holds", $"{Libc} nint syscall(nint number, nint a, nint b, nint c); if (syscall(250, 0, -4, 1) < 0) throw new Exception();" },
+        // Each of these can hold memory that isn't counted as the program's own.
+        { "fill the shared memory folder", "System.IO.File.WriteAllText(\"/dev/shm/PIPE\", \"x\"); System.IO.File.Delete(\"/dev/shm/PIPE\");" },
+        { "make a file in memory", $"{Libc} int memfd_create(string name, uint flags); if (memfd_create(\"x\", 0) < 0) throw new Exception();" },
+        { "make memory to share", $"{Libc} nint mmap(nint a, nint size, int access, int kind, int file, nint from); if (mmap(0, 4096, 3, 0x21, -1, 0) == -1) throw new Exception();" },
+        { "make memory that outlives it", $"{Libc} int shmget(int key, nint size, int flags); {Libc} int shmctl(int id, int command, nint a); var id = shmget(0, 4096, 0x380); if (id < 0) throw new Exception(); shmctl(id, 0, 0);" },
+        { "keep memory in a pipe", $"{Libc} int pipe(int[] ends); {Libc} nint vmsplice(int file, nint[] piece, nuint count, uint flags); var ends = new int[2]; pipe(ends); if (vmsplice(ends[1], [System.Runtime.InteropServices.Marshal.AllocHGlobal(4096), 4096], 1, 0) < 0) throw new Exception();" },
+        { "hide from the memory limit", $"{Libc} int prctl(int option, nint a, nint b, nint c, nint d); if (prctl(4, 0, 0, 0, 0) != 0) throw new Exception();" },
     };
 
     private static TheoryData<string, string> OnWindows => new()
@@ -94,7 +118,6 @@ public class SandboxTests
     [MemberData(nameof(Attacks))]
     public async Task Attacks_work_without_the_sandbox_and_fail_inside_it(string what, string attack)
     {
-        Assert.SkipUnless(WorkerProcess.HasSandbox, "There is no sandbox for this system yet.");
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
         var pipeName = $"patina-test-{Guid.NewGuid():N}";
@@ -103,6 +126,9 @@ public class SandboxTests
             ? new NamedPipeServerStream(pipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous)
             : null;
 
+        using var socket = OperatingSystem.IsLinux() ? new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified) : null;
+        socket?.Bind(new UnixDomainSocketEndPoint($"\0{pipeName}"));
+        socket?.Listen();
         using var shared = OperatingSystem.IsWindows() ? new SharedName(pipeName) : null;
 
         Assert.Equal("ESCAPED", await Try(unprotected: true));
@@ -115,6 +141,7 @@ public class SandboxTests
             File.WriteAllText(secret, "private");
             var body = attack
                 .Replace("PORT", ((IPEndPoint)listener.LocalEndpoint).Port.ToString())
+                .Replace("WORKER", worker.Id.ToString())
                 .Replace("TESTS", Environment.ProcessId.ToString())
                 .Replace("PIPE", pipeName)
                 // Windows takes these as well, and they don't need escaping in C#.
@@ -134,7 +161,6 @@ public class SandboxTests
     [Fact]
     public async Task Names_can_not_be_looked_up()
     {
-        Assert.SkipUnless(WorkerProcess.HasSandbox, "There is no sandbox for this system yet.");
         await using var worker = await WorkerProcess.Start(unscreened: true);
 
         // Not tried without the sandbox, because the test would then need a network.
@@ -143,6 +169,23 @@ public class SandboxTests
         Assert.Equal(FailureKind.ModelError, error.Data!.Kind);
         // On Windows the network code doesn't even start, because it can't read its settings.
         Assert.Matches(OperatingSystem.IsWindows() ? "SocketException|TypeInitializationException" : "SocketException", error.Message);
+    }
+
+    [Fact]
+    public async Task A_locked_folder_does_not_outlive_the_build()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Uses the permissions of macOS and Linux.");
+        await using var worker = await WorkerProcess.Start(unscreened: true);
+
+        // Making it without permissions works where changing them doesn't.
+        await worker.Build(Models.WithBuild($"""
+            {Libc} int mkdir(string path, uint mode); {Libc} int chmod(string path, uint mode);
+            mkdir("a", 0x1C0); mkdir("a/b", 0x1C0); System.IO.File.WriteAllText("a/b/c", "x"); mkdir("a/d", 0);
+            chmod("a/b", 0); chmod("a", 0);
+            return Sphere(lib);
+            """));
+
+        Assert.All(Directory.GetFileSystemEntries(worker.OutputFolder), it => Assert.True(File.Exists(it), it));
     }
 
     /// <summary>Windows makes a folder for each AppContainer, and lets the program in it write there.</summary>

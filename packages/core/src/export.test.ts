@@ -94,13 +94,8 @@ async function saved(requirements = REQUIREMENTS) {
 const never: Annotate = async () => {
   throw new Error("Not needed");
 };
-const run = async (
-  format: Format,
-  name: string,
-  write = never,
-  signal = new AbortController().signal,
-  platform: NodeJS.Platform = "linux",
-) => exportVersion(project, await project.read(1), { format, path: at(name), platform }, signal, write);
+const run = async (format: Format, name: string, write = never, signal = new AbortController().signal) =>
+  exportVersion(project, await project.read(1), { format, path: at(name) }, signal, write);
 
 const readBytes = (path: string) => Buffer.from(new Uint8Array(readFileSync(path)));
 
@@ -241,24 +236,13 @@ test("a VDB gets the same facts, from a checked copy of the voxels", async () =>
   expect(readFileSync(at("out/part.vdb"), "utf8")).toBe("voxels with notes");
 });
 
-test("without a sandbox, a VDB is a plain copy, and Patina says so", async () => {
+test("a VDB that can't get its text isn't exported", async () => {
   await saved();
-  const refuse =
-    (kind: "sandbox_unavailable" | "invalid_output"): Annotate =>
-    async () => {
-      throw new PatinaError({ message: "No.", data: { kind } });
-    };
-  expect(await run("vdb", "out/part.vdb", refuse("sandbox_unavailable"), undefined, "linux")).toContain(
-    "not from Patina",
-  );
-  expect(readFileSync(at("out/part.vdb"), "utf8")).toBe("voxels");
-  // macOS and Windows have one, so there it needs repair.
-  const refused = refuse("sandbox_unavailable");
-  await expect(run("vdb", "out/other.vdb", refused, undefined, "darwin")).rejects.toThrow("No.");
-  await expect(run("vdb", "out/other.vdb", refused, undefined, "win32")).rejects.toThrow("No.");
-  // Any other problem is a problem.
-  await expect(run("vdb", "out/other.vdb", refuse("invalid_output"))).rejects.toThrow("No.");
-  expect(readdirSync(at("out"))).toEqual(["part.vdb"]);
+  const refuse: Annotate = async () => {
+    throw new PatinaError({ message: "No.", data: { kind: "sandbox_unavailable" } });
+  };
+  await expect(run("vdb", "out/part.vdb", refuse)).rejects.toThrow("No.");
+  expect(existsSync(at("out/part.vdb"))).toBe(false);
 });
 
 test.each([

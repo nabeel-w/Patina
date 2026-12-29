@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::Request;
+use crate::unix::{absolute, close_inherited_files, real};
 
 const BASE_PROFILE: &str = include_str!("macos.sb");
 
@@ -24,7 +25,6 @@ unsafe extern "C" {
         error: *mut *mut c_char,
     ) -> c_int;
     fn sandbox_check(pid: c_int, operation: *const c_char, filter: c_int, ...) -> c_int;
-    fn close(file: c_int) -> c_int;
 }
 
 /// Only returns if something went wrong. In that case the program has not started.
@@ -39,32 +39,14 @@ pub fn run(request: &Request) -> String {
 }
 
 fn prepare(request: &Request) -> Result<Command, String> {
+    // Seatbelt compares real paths, so `/tmp` has to become `/private/tmp`.
     let program = real(&request.program)?;
     let (profile, parameters) = profile(&program, &request.readable, &request.writable)?;
-    close_inherited_files()?;
+    close_inherited_files().map_err(|problem| format!("{problem} {REPORT}"))?;
     apply(&profile, &parameters)?;
     let mut command = Command::new(program);
     command.args(&request.arguments);
     Ok(command)
-}
-
-/// Seatbelt compares real paths, so `/tmp` has to become `/private/tmp`.
-fn real(path: &Path) -> Result<PathBuf, String> {
-    path.canonicalize().map_err(|error| {
-        format!(
-            "{} can't be used: {error}. Check that it exists, then try again.",
-            path.display()
-        )
-    })
-}
-
-fn absolute(path: &Path) -> Result<PathBuf, String> {
-    std::path::absolute(path).map_err(|error| {
-        format!(
-            "{} can't be used: {error}. Check that it exists, then try again.",
-            path.display()
-        )
-    })
 }
 
 /// The rules, and the paths they mention as name and value pairs.
@@ -102,20 +84,6 @@ fn profile(
         ));
     }
     Ok((rules, parameters))
-}
-
-/// The sandbox checks a file when it is opened, so one that is already open would stay usable.
-fn close_inherited_files() -> Result<(), String> {
-    let open: Vec<c_int> = std::fs::read_dir("/dev/fd")
-        .map_err(|error| format!("Open files can't be listed: {error}. {REPORT}"))?
-        .filter_map(|entry| entry.ok()?.file_name().to_str()?.parse().ok())
-        .filter(|file| *file > 2)
-        .collect();
-    for file in open {
-        // SAFETY: nothing in this program still uses these. Closing one that is already closed is harmless.
-        unsafe { close(file) };
-    }
-    Ok(())
 }
 
 fn in_sandbox() -> bool {

@@ -2,7 +2,7 @@
 
 `patina bench` gives an AI model the design problems in [problems](problems/README.md), with nobody at the keyboard, and reports what Patina measured. It shows whether a change to the instructions, the tools or the model helps.
 
-**Status:** built, and tested with stand-ins for the models. One problem runs with the real geometry worker in CI, on macOS and Windows. **One small local model has been measured, [in the guided mode](#result-in-the-guided-mode), and solved none of the eight problems that can be solved.** No cloud model has been measured yet. It needs macOS or Windows, because [building does](../docs/architecture.md). On Linux it says so and starts nothing.
+**Status:** built, and tested with stand-ins for the models. One problem runs with the real geometry worker in CI, on macOS, Windows and Linux. **One small local model has been measured, [in the guided mode](#result-in-the-guided-mode), and solved none of the eight problems that can be solved.** No cloud model has been measured yet.
 
 ```sh
 bun run patina bench --model qwen3 --problem 01                 # a local model, one problem

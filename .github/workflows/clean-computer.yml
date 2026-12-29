@@ -55,9 +55,6 @@ jobs:
           mv clean/patina-${{ matrix.target }} clean/patina
           cp examples/bracket/model/Bracket.cs clean/
           bun build --compile scripts/clean-computer.ts --outfile clean/try
-          if [ "$RUNNER_OS" = Linux ]; then
-            cp worker/tests/Patina.UnprotectedWorker/bin/Release/net10.0/patina-unprotected-worker* clean/patina/worker/
-          fi
           tar -cf clean.tar clean # Keeps the permissions, which an artifact doesn't.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -72,9 +69,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { image: "debian:12-slim", needs: "apt-get update && apt-get install -y --no-install-recommends libssl3" }
-          - { image: "ubuntu:22.04", needs: "true" }
-          - { image: "almalinux:9", needs: "true" }
+          - { image: "debian:12-slim", needs: "apt-get update && apt-get install -y --no-install-recommends libssl3 bubblewrap" }
+          - { image: "ubuntu:22.04", needs: "apt-get update && apt-get install -y --no-install-recommends bubblewrap" }
+          - { image: "almalinux:9", needs: "dnf install -y bubblewrap" }
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -86,7 +83,14 @@ jobs:
         run: |
           docker run --name prepared ${{ matrix.image }} sh -c "${{ matrix.needs }}"
           docker commit prepared ready
-      - run: docker run --rm --network none -v "$PWD/clean:/clean:ro" ready /clean/try /clean/patina /clean/Bracket.cs
+      # An ordinary container doesn't allow a sandbox inside it.
+      - name: Refuse where no sandbox can start
+        run: docker run --rm --network none -v "$PWD/clean:/clean:ro" ready /clean/try /clean/patina /clean/Bracket.cs refuses
+      - name: Build where one can, as outside a container
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          docker run --rm --network none --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
+            --security-opt systempaths=unconfined -v "$PWD/clean:/clean:ro" ready /clean/try /clean/patina /clean/Bracket.cs
 
   windows:
     name: Try on Windows Server Core, without the Visual C++ runtime

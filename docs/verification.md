@@ -16,7 +16,7 @@ Simulated checks run at [two voxel sizes](simulation.md#when-a-number-cant-be-tr
 
 ### Checking a part
 
-**Built**, as `patina check` and as part of `patina save`. It works on a project folder, on macOS and Windows for now. Patina builds the model, and the same step that writes the STL runs each requirement in `requirements.yaml` on that part. The model can't reach this step.
+**Built**, as `patina check` and as part of `patina save`. It works on a project folder. Patina builds the model, and the same step that writes the STL runs each requirement in `requirements.yaml` on that part. The model can't reach this step.
 
 - **A requirement that Patina can't check yet is listed as "Not checked".** It never counts as a pass.
 - **A region that `requirements.yaml` names has to be marked by the model.** Otherwise nothing is checked, and the error names what is missing. See [named regions](architecture.md#named-regions).

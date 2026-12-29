@@ -8,7 +8,8 @@ namespace Patina.Worker;
 internal static partial class ProcessMemory
 {
     /// <summary>
-    /// In bytes. On macOS and Linux this covers the process group that patina-runner creates for itself. On Windows it
+    /// In bytes. On macOS and Linux this covers the process group that patina-runner creates for itself. On Linux it also
+    /// covers whatever the process started, because the sandbox's launcher stays the parent of the program. On Windows it
     /// covers only the process itself.
     /// </summary>
     public static long Used(Process process)
@@ -18,7 +19,7 @@ internal static partial class ProcessMemory
             if (OperatingSystem.IsMacOS())
                 return Group(process.Id).Append(process.Id).Distinct().Sum(Footprint);
             if (OperatingSystem.IsLinux())
-                return LinuxGroup(process.Id).Append(process.Id).Distinct().Sum(LinuxUsed);
+                return LinuxFamily(process.Id).Sum(LinuxUsed);
             return WindowsUsed(process);
         }
         catch (Exception error) when (error is InvalidOperationException or IOException or UnauthorizedAccessException)
@@ -84,7 +85,21 @@ internal static partial class ProcessMemory
         return proc_pid_rusage(id, 0, info) == 0 ? *(long*)(info + footprintOffset) : 0;
     }
 
-    private static IEnumerable<int> LinuxGroup(int group)
+    /// <summary>The process, its group, and everything that they started.</summary>
+    private static HashSet<int> LinuxFamily(int id)
+    {
+        var all = LinuxProcesses().ToList();
+        var family = all.Where(it => it.Group == id).Select(it => it.Id).Append(id).ToHashSet();
+        int before;
+        do
+        {
+            before = family.Count;
+            family.UnionWith(all.Where(it => family.Contains(it.Parent)).Select(it => it.Id).ToList());
+        } while (family.Count > before);
+        return family;
+    }
+
+    private static IEnumerable<(int Id, int Parent, int Group)> LinuxProcesses()
     {
         foreach (var folder in Directory.EnumerateDirectories("/proc"))
         {
@@ -100,17 +115,20 @@ internal static partial class ProcessMemory
                 continue; // It has just ended.
             }
             // "id (name) state parent group ...". The name can contain spaces and brackets.
-            if (stat[(stat.LastIndexOf(')') + 2)..].Split(' ')[2] == group.ToString())
-                yield return id;
+            var fields = stat[(stat.LastIndexOf(')') + 2)..].Split(' ');
+            yield return (id, int.Parse(fields[1]), int.Parse(fields[2]));
         }
     }
 
+    private static readonly string[] LinuxKinds = ["VmRSS:", "VmSwap:", "HugetlbPages:", "VmPTE:"];
+
+    // Linux counts large pages apart, and also what it needs itself to find the memory.
     private static long LinuxUsed(int id)
     {
         try
         {
             return File.ReadLines($"/proc/{id}/status")
-                .Where(line => line.StartsWith("VmRSS:") || line.StartsWith("VmSwap:"))
+                .Where(line => LinuxKinds.Any(line.StartsWith))
                 .Sum(line => long.Parse(line.Split(':')[1].Replace("kB", "").Trim()) * 1024);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
