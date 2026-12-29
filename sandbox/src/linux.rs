@@ -268,13 +268,14 @@ const ENOSYS: u32 = 38;
 /// Refused with "not permitted". Most of them need rights that the program doesn't have anyway, but each is also a way into the
 /// kernel, where a fault could let a model out. The numbers are from asm/unistd_64.h.
 #[rustfmt::skip]
-const REFUSED_CALLS: [u32; 48] = [
+const REFUSED_CALLS: [u32; 52] = [
     // Copies of the program. Threads are allowed, below.
     57, 58, // fork, vfork
     // The network, and talking to other programs. Inside, the program has a network card to itself.
     41, 53, // socket, socketpair
     // Memory that isn't counted as the program's own once it lets go of it.
     29, 64, 68, 240, 319, 447, // shmget, semget, msgget, mq_open, memfd_create, memfd_secret
+    278, 275, 276, 206, // vmsplice, splice, tee, io_setup
     // Looking into other programs.
     101, 310, 311, 438, // ptrace, process_vm_readv, process_vm_writev, pidfd_getfd
     // Other sandboxes and disks.
@@ -307,6 +308,7 @@ fn filter() -> Vec<u8> {
     const OTHER_NUMBERS: u32 = 0x4000_0000; // The same calls once more, with other numbers ("x32").
     const MMAP: u32 = 9;
     const CLONE: u32 = 56;
+    const SENDFILE: u32 = 40;
     const CLONE3: u32 = 435;
     const PRCTL: u32 = 157;
     const PR_SET_DUMPABLE: u32 = 4;
@@ -336,6 +338,9 @@ fn filter() -> Vec<u8> {
     steps.extend([
         // A filter can't see its flags. The C library then uses the older clone.
         step(EQUALS, CLONE3, 0, 1),
+        give(REFUSE | ENOSYS),
+        // It can keep parts of a file in a pipe. .NET copies in another way when it is missing.
+        step(EQUALS, SENDFILE, 0, 1),
         give(REFUSE | ENOSYS),
         // Only new threads.
         step(EQUALS, CLONE, 0, 4),

@@ -120,13 +120,15 @@ internal static partial class ProcessMemory
         }
     }
 
-    // The last one is what Linux needs to find the memory, which a program can make large without using any.
+    private static readonly string[] LinuxKinds = ["VmRSS:", "VmSwap:", "HugetlbPages:", "VmPTE:"];
+
+    // Linux counts large pages apart, and also what it needs itself to find the memory.
     private static long LinuxUsed(int id)
     {
         try
         {
             return File.ReadLines($"/proc/{id}/status")
-                .Where(line => line.StartsWith("VmRSS:") || line.StartsWith("VmSwap:") || line.StartsWith("VmPTE:"))
+                .Where(line => LinuxKinds.Any(line.StartsWith))
                 .Sum(line => long.Parse(line.Split(':')[1].Replace("kB", "").Trim()) * 1024);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)

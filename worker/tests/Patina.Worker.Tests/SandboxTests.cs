@@ -90,6 +90,7 @@ public class SandboxTests
         { "make a file in memory", $"{Libc} int memfd_create(string name, uint flags); if (memfd_create(\"x\", 0) < 0) throw new Exception();" },
         { "make memory to share", $"{Libc} nint mmap(nint a, nint size, int access, int kind, int file, nint from); if (mmap(0, 4096, 3, 0x21, -1, 0) == -1) throw new Exception();" },
         { "make memory that outlives it", $"{Libc} int shmget(int key, nint size, int flags); {Libc} int shmctl(int id, int command, nint a); var id = shmget(0, 4096, 0x380); if (id < 0) throw new Exception(); shmctl(id, 0, 0);" },
+        { "keep memory in a pipe", $"{Libc} int pipe(int[] ends); {Libc} nint vmsplice(int file, nint[] piece, nuint count, uint flags); var ends = new int[2]; pipe(ends); if (vmsplice(ends[1], [System.Runtime.InteropServices.Marshal.AllocHGlobal(4096), 4096], 1, 0) < 0) throw new Exception();" },
         { "hide from the memory limit", $"{Libc} int prctl(int option, nint a, nint b, nint c, nint d); if (prctl(4, 0, 0, 0, 0) != 0) throw new Exception();" },
     };
 
@@ -168,6 +169,23 @@ public class SandboxTests
         Assert.Equal(FailureKind.ModelError, error.Data!.Kind);
         // On Windows the network code doesn't even start, because it can't read its settings.
         Assert.Matches(OperatingSystem.IsWindows() ? "SocketException|TypeInitializationException" : "SocketException", error.Message);
+    }
+
+    [Fact]
+    public async Task A_locked_folder_does_not_outlive_the_build()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Uses the permissions of macOS and Linux.");
+        await using var worker = await WorkerProcess.Start(unscreened: true);
+
+        // Making it without permissions works where changing them doesn't.
+        await worker.Build(Models.WithBuild($"""
+            {Libc} int mkdir(string path, uint mode); {Libc} int chmod(string path, uint mode);
+            mkdir("a", 0x1C0); mkdir("a/b", 0x1C0); System.IO.File.WriteAllText("a/b/c", "x"); mkdir("a/d", 0);
+            chmod("a/b", 0); chmod("a", 0);
+            return Sphere(lib);
+            """));
+
+        Assert.All(Directory.GetFileSystemEntries(worker.OutputFolder), it => Assert.True(File.Exists(it), it));
     }
 
     /// <summary>Windows makes a folder for each AppContainer, and lets the program in it write there.</summary>

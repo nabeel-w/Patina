@@ -41,6 +41,7 @@ import { printable, UsageError } from "./build.ts";
 import { designNow } from "./design.ts";
 import { projectCore } from "./mcp.ts";
 import { review } from "./review.ts";
+import { sandboxProblem } from "./sandbox.ts";
 import { appFor, parseColours } from "./watch.ts";
 
 export const CHAT_USAGE = `       patina chat [--model <name>] [--url <server>] [--guided] [--thinking <level>] [--project <folder>] [--resume [<session>]]
@@ -510,8 +511,9 @@ async function runInApp(
         notice = `Patina couldn't open ${last.model}, the model you picked last. ${messageOf(error)}`;
       }
   }
+  const problem = await sandboxProblem();
   const introOf = ({ opened, provider }: Current) =>
-    `${opened.notice ? `${opened.notice}\n\n` : ""}${beforeYouStart(opened.model.name, whereOf(opened, provider, options), options.project, true)}`;
+    `${problem ? `${problem}\n\n` : ""}${opened.notice ? `${opened.notice}\n\n` : ""}${beforeYouStart(opened.model.name, whereOf(opened, provider, options), options.project, true)}`;
   const limits = options.maxCost === undefined ? {} : { limits: { costUsd: options.maxCost } };
   let shown = new Map<string, Listed>();
   /** A model picked but not yet used. It becomes the current one only once a conversation has started with it. */
@@ -603,7 +605,7 @@ export async function runChat(args: string[], deps: ChatDeps = terminal): Promis
     }
     const { model } = opened;
     const where = whereOf(opened, options.provider, options);
-    const notice = opened.notice ? `${opened.notice}\n\n` : "";
+    const notice = [opened.notice, await sandboxProblem()].flatMap((it) => (it ? [`${it}\n\n`] : [])).join("");
     const limits = options.maxCost === undefined ? {} : { limits: { costUsd: options.maxCost } };
     deps.write(`${notice}${beforeYouStart(model.name, where, options.project)}\n`);
     let agent: Agent;

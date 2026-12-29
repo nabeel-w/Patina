@@ -347,7 +347,7 @@ Measured on one Windows 11 PC, with 21 builds at 0.5 mm and 11 at 0.25 mm. The f
 
 - **It can't be turned off.** If the launcher or Bubblewrap is missing, or Linux refuses any part of the sandbox, the build fails and nothing runs. Patina uses only `/usr/bin/bwrap`, so another program called `bwrap` can't take its place. The launcher inside checks that each namespace is a new one and that the filter is on.
 - **A filter refuses system calls that a model has no use for,** because the kernel is all that is left to attack. It refuses new processes, sockets, tracing, mounts, `io_uring`, `bpf` and others with "not permitted", and ends a program that uses the call numbers of another architecture. The process that Bubblewrap keeps inside has the filter too. The list is in `sandbox/src/linux.rs`.
-- **Memory can't be hidden from the limit.** Memory that a program can fill and let go of, such as a file in memory, wouldn't count as its own, so the filter refuses to make any.
+- **Memory outside the program counts, or is refused.** Memory that a program can fill and let go of, such as a file in memory, wouldn't count as its own, so the filter refuses the ways to make it that we know of. Many Linux systems keep `/tmp` in memory. There, what that disk grows by during a build counts towards the limit.
 - **Ubuntu 23.10 and later** let only programs with a rule make such a sandbox. `sandbox/allow-on-ubuntu.sh` adds one for the launcher, and for nothing else ([installing](installing.md#linux)). Where the rule is missing, the error gives the command.
 - **Tests try to escape** here too, with the same attacks as on macOS and ones that only Linux has, such as `/proc`, abstract sockets and shared memory.
 

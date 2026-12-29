@@ -46,6 +46,7 @@ import { openModel, parseChat } from "./chat.ts";
 import { skillText } from "./connect.ts";
 import { materialIn } from "./design.ts";
 import { projectCore } from "./mcp.ts";
+import { sandboxProblem } from "./sandbox.ts";
 import { GeometryWorker, isCompiled, PatinaError } from "./worker.ts";
 
 export const BENCH_USAGE = `       patina bench --model <name> [--url <server>] [--guided] [--thinking <level>] [options]
@@ -385,6 +386,9 @@ const real: BenchDeps = {
   problems: () => loadProblems(join(root, "bench", "problems")),
   runs: RUNS,
   async prepare() {
+    // Before a model has cost anything.
+    const problem = await sandboxProblem();
+    if (problem) throw new PatinaError({ message: `${problem}\nNothing was started.` });
     const worker = await GeometryWorker.start();
     const { picogkVersion, workerVersion, dotnetVersion } = worker.versions;
     await worker.close();

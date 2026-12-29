@@ -14,7 +14,11 @@ public sealed class WorkerProcess : IAsyncDisposable
     private readonly string _folder = Directory.CreateTempSubdirectory("patina-test-").FullName;
     private int _lastId;
 
-    private WorkerProcess(Process process) => _process = process;
+    private WorkerProcess(Process process)
+    {
+        _process = process;
+        OutputFolder = Path.Combine(_folder, "version");
+    }
 
     /// <summary>Sent with every build.</summary>
     public Limits Limits { get; set; } = new() { TimeSeconds = DefaultLimits.TimeSeconds, MemoryMb = DefaultLimits.MemoryMb };
@@ -25,7 +29,7 @@ public sealed class WorkerProcess : IAsyncDisposable
     /// <summary>Asks for each load's stress and movement in a file, as saving a version does.</summary>
     public bool KeepFields { get; set; }
 
-    public string OutputFolder => Path.Combine(_folder, "version");
+    public string OutputFolder { get; set; }
 
     public int Id => _process.Id;
 
