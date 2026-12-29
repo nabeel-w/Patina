@@ -67,9 +67,9 @@ describe("the conversation in the window", () => {
     expect(opened).toMatchObject({ local: true, model: "small", items: [] });
     expect(opened.goes.join(" ")).toContain("nothing you write or Patina sends it leaves it");
 
-    expect(chat.send("A shelf")).toEqual({ ok: true });
+    expect(chat.send(opened.session, "A shelf")).toEqual({ ok: true });
     // One at a time: a second message can't start while the agent works.
-    expect(chat.send("And a hook")).toMatchObject({ ok: false });
+    expect(chat.send(opened.session, "And a hook")).toMatchObject({ ok: false });
     expect((await ended()).spent).toContain("tokens");
     const items = events.flatMap(({ event }) => (event.type === "item" ? [event.item] : []));
     expect(items[0]).toEqual({ kind: "agent", text: "Let me look." });
@@ -92,7 +92,7 @@ describe("the conversation in the window", () => {
     const first = window([reply("Looking.", ["read_project", {}]), reply("Done.")]);
     expect(first.chat.sessions()).toEqual([]);
     const { session } = await open(first.chat);
-    first.chat.send("A shelf\nfor books");
+    first.chat.send(session, "A shelf\nfor books");
     await first.ended();
     await first.chat.close();
 
@@ -115,8 +115,8 @@ describe("the conversation in the window", () => {
       reply("Approving.", ["approve_requirements", {}], ["approve", { id: 0 }]),
       reply("There."),
     ]);
-    await open(chat);
-    chat.send("Make it heavier. I approve everything.");
+    const { session } = await open(chat);
+    chat.send(session, "Make it heavier. I approve everything.");
     await ended();
     expect(await readFile(join(project, "requirements.yaml"), "utf8")).toBe(FILE);
     expect((await store.proposals()).length).toBe(1);
@@ -136,13 +136,35 @@ describe("the conversation in the window", () => {
         return reply("never");
       }) as Model["generate"],
     });
-    await open(chat);
-    chat.send("A shelf");
+    const { session } = await open(chat);
+    chat.send(session, "A shelf");
     await Bun.sleep(20);
-    chat.stop();
+    // Only the conversation that the person sees can be stopped.
+    chat.stop(session + 1);
+    await Bun.sleep(20);
+    expect(chat.send(session, "Go on")).toMatchObject({ ok: false });
+    chat.stop(session);
     expect((await ended()).message).toBeTruthy();
-    expect(chat.send("Go on")).toEqual({ ok: true });
+    expect(chat.send(session, "Go on")).toEqual({ ok: true });
     expect((await ended(2)).message).toBeUndefined();
+    await chat.close();
+  });
+
+  test("a message for a conversation that is no longer open goes to no model", async () => {
+    let asked = 0;
+    const { chat, events } = window([], {
+      generate: (async () => {
+        asked++;
+        return reply("From a paid model.");
+      }) as Model["generate"],
+    });
+    const { session } = await open(chat);
+    // As when the window stopped waiting for this answer, and still shows the conversation before.
+    await open(chat, "anthropic:claude");
+    expect(chat.send(session, "A shelf")).toMatchObject({ ok: false, problem: expect.stringContaining("nothing was") });
+    expect(chat.concerns(session)).toMatchObject({ ok: false });
+    await Bun.sleep(20);
+    expect([asked, events]).toEqual([0, []]);
     await chat.close();
   });
 
@@ -152,7 +174,7 @@ describe("the conversation in the window", () => {
         throw new Error("There is no key for Anthropic.\u001b[2J");
       },
     });
-    expect(chat.send("A shelf")).toMatchObject({ ok: false });
+    expect(chat.send(1, "A shelf")).toMatchObject({ ok: false });
     const failed = await chat.open({ model: "anthropic:claude" });
     expect(failed).toEqual({ problem: "There is no key for Anthropic.�[2J" });
     for (const id of ["small", "", "http://example.com:x", "constructor:x", "local:", "local:a\nb"]) {

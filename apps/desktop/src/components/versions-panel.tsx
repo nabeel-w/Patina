@@ -44,7 +44,7 @@ function ComparePicker({ numbers, compare }: { numbers: number[]; compare: (from
   );
 }
 
-/** A version's shape, in copper. One that passed keeps its patina, as the part does (decision 45), beside the badge that says it. */
+/** A version's shape, in copper. One that passed keeps its patina, as the part does (decision 46), beside the badge that says it. */
 function Picture({ png, passed }: { png?: string; passed: boolean }) {
   return (
     <span className="relative flex h-20 w-32 items-center justify-center overflow-hidden rounded-md bg-soot">

@@ -1,4 +1,4 @@
-// Three firsts of a project (decision 45), each told once and kept only in the window's storage. They name what was
+// Three firsts of a project (decision 46), each told once and kept only in the window's storage. They name what was
 // done. Whether a part is good is never theirs to say: "passed" here is the core's own verdict on a saved version.
 import type { ProjectView } from "@patina/app-protocol";
 import { useEffect, useRef, useState } from "react";

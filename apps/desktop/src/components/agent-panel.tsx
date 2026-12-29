@@ -8,7 +8,7 @@ import { TerminalPanel } from "./terminal-panel.tsx";
 export type Route = "patina" | "claude";
 
 /**
- * The two ways to an agent (#53, decision 44): Patina's own, as a conversation in the window, or the person's own Claude
+ * The two ways to an agent (#53, decision 45): Patina's own, as a conversation in the window, or the person's own Claude
  * Code in a terminal. Both stay open when the person switches between them, so either can carry on. Neither can approve
  * a requirement or decide a result.
  */

@@ -180,9 +180,9 @@ function Project({
     const chat: ChatApi = {
       models: () => ask("chat.models", {}),
       open: (asked) => ask("chat.open", asked),
-      send: (text) => ask("chat.send", { text }),
-      concerns: () => ask("chat.concerns", {}),
-      stop: () => ask("chat.stop", {}),
+      send: (id, text) => ask("chat.send", { session: id, text }),
+      concerns: (id) => ask("chat.concerns", { session: id }),
+      stop: (id) => ask("chat.stop", { session: id }),
       sessions: () => ask("chat.sessions", {}),
       onChat: (listener) => session.on("chat.event", listener),
     };
@@ -196,14 +196,20 @@ function Project({
 
   const partKey = view.part?.key ?? "";
   // The sizes follow the part and anything the core has said about the files, such as a change to params.json.
-  const design = useDesign(api.design, JSON.stringify([partKey, view.notes, view.guide, view.versions[0], restarts]));
+  const signal = JSON.stringify([partKey, view.notes, view.guide, view.versions[0], restarts]);
+  const design = useDesign(api.design, signal, restarts);
   const chat = useChat(api.chat, ready, restarts);
   const { told, dismiss } = useMilestones(project, view);
 
   // Which part is on screen: the one the core shows, or a version the person chose. A newer part takes over from it.
   const [chosen, setChosen] = useState<number>();
+  // A marked place was on the part before, so it goes too.
+  const [focus, setFocus] = useState<Place>();
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new part is the signal to show it.
-  useEffect(() => setChosen(undefined), [partKey]);
+  useEffect(() => {
+    setChosen(undefined);
+    setFocus(undefined);
+  }, [partKey]);
   const loadPart = useMemo(() => (stopped: () => boolean) => fetchPart(session, chosen, stopped), [session, chosen]);
   const chosenRow = view.versions.find((it) => it.version === chosen);
   const caption: Caption | undefined =
@@ -227,7 +233,6 @@ function Project({
     if (patinaFor > seen) keep(key, patinaFor);
   }, [patinaFor, project]);
 
-  const [focus, setFocus] = useState<Place>();
   /** Two versions side by side, or a reason they can't be. */
   const [compared, setCompared] = useState<VersionComparison>();
   /** One range for both parts, of one kind of value, while comparing, when the person locks it. */

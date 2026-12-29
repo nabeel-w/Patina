@@ -1,4 +1,4 @@
-// The conversation in the desktop window (decision 44, #235): the same agent, tools, limits and saved conversations as
+// The conversation in the desktop window (decision 45, #235): the same agent, tools, limits and saved conversations as
 // "patina chat", sent to the window as it happens. The model has only Patina's tools, so it can't approve a requirement,
 // decide a result or save a version. A key never comes through here: the page names a model, and the core reads the key.
 import { existsSync } from "node:fs";
@@ -31,7 +31,7 @@ import {
 } from "./chat.ts";
 import { designNow } from "./design.ts";
 import { projectCore } from "./mcp.ts";
-import { hasSandbox, NO_SANDBOX } from "./sandbox.ts";
+import { sandboxProblem } from "./sandbox.ts";
 
 export type ChatDeps = {
   secrets: () => Secrets;
@@ -200,10 +200,16 @@ export function chatFor(project: string, send: (event: ChatEvent) => void, deps:
   };
 
   /** Runs one turn, and says how it ended whatever happens. */
-  const work = (run: (it: Open, signal: AbortSignal) => Promise<string | undefined>) => {
+  const work = (session: number, run: (it: Open, signal: AbortSignal) => Promise<string | undefined>) => {
     const it = current;
     const told = tell;
     if (!it || !told) return { ok: false as const, problem: "Choose a model first." };
+    // Another conversation can have opened after the window stopped waiting for it, perhaps with a paid model.
+    if (it.agent.sessionId !== session)
+      return {
+        ok: false as const,
+        problem: "Another conversation is open now, so nothing was sent. Choose a model again.",
+      };
     if (it.running) return { ok: false as const, problem: "The agent is still working. Stop it, or wait for it." };
     const controller = new AbortController();
     it.running = controller;
@@ -294,20 +300,21 @@ export function chatFor(project: string, send: (event: ChatEvent) => void, deps:
       }
       // Only a convenience, so the conversation never waits for it: the system can stop to ask the person about it.
       void rememberPicked(secrets, picked).catch(() => {});
+      const noSandbox = await sandboxProblem().catch(() => undefined);
       const goes = goesTo(whereOf(opened, provider, { url, maxCost: maxCostUsd }), "window");
       return {
         session: agent.sessionId,
         model: printable(opened.model.name),
         local: provider === "local",
-        goes: [...(hasSandbox() ? [] : [NO_SANDBOX]), ...(opened.notice ? [opened.notice] : []), ...goes],
+        goes: [...(noSandbox ? [noSandbox] : []), ...(opened.notice ? [opened.notice] : []), ...goes],
         items: itemsOf(agent.messages),
-        spent: spent(current),
+        spent: spent({ agent, provider }),
       };
     },
 
-    send(text: string) {
+    send(session: number, text: string) {
       if (!text.trim()) return { ok: false as const, problem: "Type a message first." };
-      const it = work(async ({ agent }, signal) => {
+      const it = work(session, async ({ agent }, signal) => {
         const stop: Stop = await agent.send(text, signal);
         return stop.kind === "answered" ? undefined : stop.message;
       });
@@ -315,17 +322,17 @@ export function chatFor(project: string, send: (event: ChatEvent) => void, deps:
     },
 
     /** A second look at the design by the same model. Only its opinion, and it says so. */
-    concerns() {
+    concerns(session: number) {
       const told = tell;
-      return work(async ({ agent }, signal) => {
+      return work(session, async ({ agent }, signal) => {
         const { words, note } = await agent.concerns(signal);
         if (words) told?.say({ type: "item", item: { kind: "reviewer", text: printable(words) } });
         return note;
       });
     },
 
-    stop() {
-      current?.running?.abort();
+    stop(session: number) {
+      if (current?.agent.sessionId === session) current.running?.abort();
     },
 
     /** The saved conversations, newest first, each named by how it began. An empty one isn't listed. */

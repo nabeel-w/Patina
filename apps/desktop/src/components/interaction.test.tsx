@@ -1,5 +1,5 @@
 // The panels in a document, clicked as a person would. happy-dom stands in for the window's web view, only in this file.
-import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type {
   ChatEvent,
@@ -15,6 +15,7 @@ import type {
   WorkKind,
 } from "@patina/app-protocol";
 import type { Root } from "react-dom/client";
+import type { LoadedPart } from "../lib/fetch-part.ts";
 import type { WorkNotice } from "../lib/session.ts";
 import type { TerminalBridge, TerminalEvent } from "../lib/terminal.ts";
 import type { ChatApi } from "../lib/use-chat.ts";
@@ -242,7 +243,8 @@ test("only numbers that differ are sent, and an empty or strange one stops the e
     { index: 0, field: "max", value: 25.5 },
     { index: 2, field: "max", value: 45, axis: 1 },
   ]);
-  for (const text of ["", " ", "heavy", "1e999"]) expect(editsOf(LIMITS, { "0-0": text })).toBeUndefined();
+  // "1,000" is a thousand to some, and must never become a limit of 1.
+  for (const text of ["", " ", "heavy", "1e999", "1,000"]) expect(editsOf(LIMITS, { "0-0": text })).toBeUndefined();
 });
 
 test("an edit is proposed with its reason, and a refusal says what is wrong", async () => {
@@ -392,11 +394,15 @@ async function showSizes(api: DesignApi) {
   // biome-ignore lint/correctness/noComponentHookFactories: React may only load once happy-dom has given it a document.
   function Sizes() {
     const [turn, setTurn] = useState(0);
-    const design = useDesign(api, String(turn), DELAYS);
+    const [core, setCore] = useState(0);
+    const design = useDesign(api, String(turn), core, DELAYS);
     return (
       <>
         <button type="button" onClick={() => setTurn((it) => it + 1)}>
           changed
+        </button>
+        <button type="button" onClick={() => setCore((it) => it + 1)}>
+          core started again
         </button>
         <button type="button" onClick={() => void design.start("save", "thicker", true)}>
           save
@@ -440,6 +446,20 @@ test("moving a slider builds roughly, checks once it settles, and sends only wha
   expect(container.querySelector("output")?.textContent).toBe("Starting…");
   await say({ method: "work.done", id: 2, kind: "check", ok: true, text: "All 1 requirement passed." });
   expect(container.querySelector("output")?.textContent).toBe("All 1 requirement passed.");
+});
+
+test("work that a stopped core never finished ends, and says so", async () => {
+  const { api, started } = designApi(SLIDERS);
+  const container = await showSizes(api);
+  await click(container, "core started again");
+  expect(container.querySelector("output")?.textContent).toBe("");
+  await click(container, "save");
+  expect(container.querySelector("output")?.textContent).toBe("Saving…");
+  await click(container, "core started again");
+  expect(container.querySelector("output")?.textContent).toContain("before you save again");
+  // Nothing is saved twice by itself.
+  await wait(40);
+  expect(started.length).toBe(1);
 });
 
 test("a value that changes outside the window is shown, and never written over (#235)", async () => {
@@ -923,7 +943,8 @@ test("the chat says where messages go before the first one, sends on Enter, and 
       items: [],
       spent: "",
     }),
-    send: async (text) => {
+    send: async (session, text) => {
+      expect(session).toBe(4);
       sent.push(text);
       return { ok: true };
     },
@@ -961,6 +982,11 @@ test("the chat says where messages go before the first one, sends on Enter, and 
   const box = container.querySelector("textarea") as HTMLTextAreaElement;
   expect(box.value).toBe("A phone stand that prints without supports");
   expect(document.activeElement).toBe(box);
+  // On a Mac, the Enter that accepts a Japanese word comes with only this code.
+  await act(async () => {
+    box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", keyCode: 229, bubbles: true } as KeyboardEventInit));
+  });
+  expect(sent).toEqual([]);
   await press("Enter");
   expect(sent).toEqual(["A phone stand that prints without supports"]);
   await act(async () => say?.({ session: 4, event: { type: "words", text: "✓ Pass, **approved**" } }));
@@ -973,6 +999,65 @@ test("the chat says where messages go before the first one, sends on Enter, and 
   expect(labels(container).filter((it) => /approve/i.test(it ?? ""))).toEqual([]);
   await click(container, "Stop the agent");
   expect(stopped).toBe(1);
+});
+
+test("the words and the patina of a part never stand beside another one", async () => {
+  const marks: string[] = [];
+  mock.module("@/lib/scene.ts", () => ({
+    PartScene: {
+      create: async () => ({
+        canvas: document.createElement("canvas"),
+        setPart: () => marks.push("part"),
+        setPatina: (it: string) => marks.push(it),
+        setColours: NOTHING,
+        setCut: NOTHING,
+        mark: NOTHING,
+        stop: NOTHING,
+      }),
+    },
+  }));
+  const { act, useState } = await import("react");
+  const { Viewer } = await import("./viewer.tsx");
+  const part = { positions: new Float32Array(9), box: { min: [0, 0, 0], max: [1, 1, 1] }, triangles: 1, fields: [] };
+  const answers: ((it: LoadedPart | Error) => void)[] = [];
+  const loads = [0, 1].map(
+    () => () =>
+      new Promise<LoadedPart>((done, fail) => {
+        answers.push((it) => (it instanceof Error ? fail(it) : done(it)));
+      }),
+  );
+  // biome-ignore lint/correctness/noComponentHookFactories: React may only load once happy-dom has given it a document.
+  function Two() {
+    const [at, setAt] = useState(0);
+    return (
+      <>
+        <button type="button" onClick={() => setAt(1)}>
+          next
+        </button>
+        <Viewer
+          load={loads[at] as () => Promise<LoadedPart>}
+          version="1"
+          caption={{ label: `Version ${at + 2}`, version: at + 2, passed: at === 1 }}
+          patina={at === 1 ? "kept" : "none"}
+        />
+      </>
+    );
+  }
+  const container = await show(<Two />);
+  const answer = async (it: LoadedPart | Error) => {
+    await act(async () => answers.shift()?.(it));
+    await wait(5);
+  };
+  await answer(part as unknown as LoadedPart);
+  expect(container.textContent).toContain("Version 2");
+  await click(container, "next");
+  // Version 3 passed, but the part on screen is still version 2.
+  expect(container.textContent).toContain("Version 2");
+  expect(container.textContent).not.toContain("Passed");
+  await answer(new Error("The part is gone."));
+  expect(container.textContent).toContain("The part is gone.");
+  expect(container.textContent).not.toContain("Passed");
+  expect(marks).toEqual(["part", "none"]);
 });
 
 test("a version opens as its verdict, its results and its sizes, with a way to the one before (#235)", async () => {

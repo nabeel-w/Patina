@@ -89,16 +89,16 @@ export function PartCaption({ caption }: { caption: Caption }) {
 /**
  * The part in 3D (#52): orbit, zoom, the standard views, a section cut, and a move to a place that a result names.
  * What it shows is the shape. The patina on it only repeats the core's verdict on a saved version, beside the words
- * (decision 45). The three.js code loads only in the window, after the page.
+ * (decision 46). The three.js code loads only in the window, after the page.
  */
 export function Viewer({
   load,
   version,
-  caption,
+  caption: wantedCaption,
   focus,
   clearFocus,
   locked,
-  patina = "none",
+  patina: wantedPatina = "none",
   title = "Part",
   offer,
   news,
@@ -130,6 +130,14 @@ export function Viewer({
   const scene = useRef<PartScene | undefined>(undefined);
   const [part, setPart] = useState<LoadedPart>();
   const [problem, setProblem] = useState<string>();
+  /** What the part on screen was fetched for. */
+  const [fetched, setFetched] = useState<{ load: typeof load; version: string }>();
+  // Until the new part is here, or if it never comes, the old one keeps its own words and metal: a verdict must never
+  // stand beside another part than its own.
+  const told = useRef({ caption: wantedCaption, patina: wantedPatina });
+  if (!part || (fetched?.load === load && fetched.version === version))
+    told.current = { caption: wantedCaption, patina: wantedPatina };
+  const { caption, patina } = told.current;
   const [axis, setAxis] = useState<Axis>("z");
   /** How far along the axis the part is cut, in percent, or undefined for the whole part. */
   const [cut, setCut] = useState<number>();
@@ -171,6 +179,7 @@ export function Viewer({
           made.setPart(loaded.positions, loaded.box, true);
         } else scene.current?.setPart(loaded.positions, loaded.box, false);
         setPart(loaded);
+        setFetched({ load, version });
         setColour((it) => (it < loaded.fields.length ? it : -1));
       } catch (error) {
         if (current) setProblem(error instanceof Error ? error.message : String(error));

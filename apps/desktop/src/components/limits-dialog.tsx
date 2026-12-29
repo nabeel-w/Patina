@@ -3,6 +3,7 @@
 import type { LimitForm, Params, RequirementsFile, Result } from "@patina/app-protocol";
 import { Button, Dialog, Tabs, tabPanel } from "@patina/ui";
 import { useEffect, useState } from "react";
+import { typedNumber } from "@/lib/typed.ts";
 
 type Answer = { ok: true } | { ok: false; problem: string };
 export type LimitsApi = {
@@ -23,8 +24,7 @@ export function editsOf(limits: LimitForm[], typed: Record<string, string>) {
     for (const [at, { field, axis, value }] of limit.fields.entries()) {
       const text = typed[keyOf(limit, at)];
       if (text === undefined) continue;
-      // Number("") is 0, which would turn an empty field into a limit.
-      const number = text.trim() === "" ? Number.NaN : Number(text.trim().replace(",", "."));
+      const number = typedNumber(text);
       if (!Number.isFinite(number)) return undefined;
       if (number !== value)
         edits.push({ index: limit.index, field, value: number, ...(axis === undefined ? {} : { axis }) });
@@ -174,7 +174,7 @@ export function LimitsDialog({
         )}
         {edits === undefined ? (
           <p role="alert" className="mt-3 text-sm text-amber">
-            ? One of these isn&apos;t a number yet.
+            ? One of these isn&apos;t a number yet. Leave out any comma between thousands, as in 1000.
           </p>
         ) : null}
         <p className="mt-4 text-xs text-ash">

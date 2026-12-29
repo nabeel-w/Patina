@@ -371,6 +371,8 @@ export const SettingsView = z.object({
 export type SettingsView = z.infer<typeof SettingsView>;
 
 /** Each request: what it takes and what it gives back. */
+const Session = z.number().int().positive();
+
 export const REQUESTS = {
   /** The first message. The core answers with its own version and the project it opened. */
   hello: {
@@ -460,10 +462,13 @@ export const REQUESTS = {
     }),
     result: ChatOpened,
   },
-  /** Sends a message, or asks for a second look at the design. It answers at once, and "chat.event" says the rest. */
-  "chat.send": { params: z.object({ text: z.string().min(1).max(100_000) }), result: Answered },
-  "chat.concerns": { params: z.object({}), result: Answered },
-  "chat.stop": { params: z.object({}), result: z.object({}) },
+  /**
+   * Sends a message, or asks for a second look at the design. It answers at once, and "chat.event" says the rest. Each
+   * names the conversation the person sees, so that nothing goes to a model that another one was opened with.
+   */
+  "chat.send": { params: z.object({ session: Session, text: z.string().min(1).max(100_000) }), result: Answered },
+  "chat.concerns": { params: z.object({ session: Session }), result: Answered },
+  "chat.stop": { params: z.object({ session: Session }), result: z.object({}) },
   /** The saved conversations of this project, newest first. */
   "chat.sessions": {
     params: z.object({}),

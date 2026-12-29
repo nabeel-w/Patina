@@ -49,7 +49,7 @@ Stress and temperature maps use a perceptually even scale such as Inferno. Rainb
 
 ## Motion and fun
 
-Decided in [decision 45](decisions.md). Animation shows that something is running, that something has just appeared, or that something was done:
+Decided in [decision 46](decisions.md). Animation shows that something is running, that something has just appeared, or that something was done:
 
 - Panels, dialogs and messages come in within a quarter of a second, and the camera turns to a view instead of jumping.
 - **The part is bare copper until a saved version passes.** Verdigris then spreads over it once, and that version keeps it. The words "✓ Passed" are always beside it. A check that isn't saved never shows it.
@@ -68,7 +68,7 @@ Decided in [decision 45](decisions.md). Animation shows that something is runnin
 - **Bottom:** version history, as pictures
 - `Ctrl+K` or `Cmd+K` finds everything the window can do
 
-The three columns resize and collapse. On narrow windows the side panels become tabs, and the part stays visible.
+The three columns resize. On narrow windows the side panels become tabs, and the part stays visible.
 
 A review, and anything else that needs care, takes the whole window, with its buttons always on screen. A dialog hangs from the top, so that nothing moves from under the pointer when it grows.
 

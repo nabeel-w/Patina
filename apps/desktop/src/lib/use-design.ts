@@ -38,7 +38,8 @@ export const triedValues = (sliders: Slider[]): Moved =>
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-export function useDesign(api: DesignApi, changed: string, delays: Delays = DELAYS) {
+/** `core` changes when the core starts again, which ends the work it was doing without a word. */
+export function useDesign(api: DesignApi, changed: string, core = 0, delays: Delays = DELAYS) {
   const [sliders, setSliders] = useState<Slider[]>();
   /** The voxel size that checks and saves start from: the project's, or Patina's 0.5 mm. */
   const [voxelSizeMm, setVoxelSizeMm] = useState(0.5);
@@ -109,6 +110,25 @@ export function useDesign(api: DesignApi, changed: string, delays: Delays = DELA
     clearTimeout(timers.current.preview);
     clearTimeout(timers.current.check);
   }, []);
+  const known = useRef(core);
+  useEffect(() => {
+    if (known.current === core) return;
+    known.current = core;
+    settle();
+    setStatus((it) =>
+      it?.running
+        ? {
+            kind: it.kind,
+            text:
+              it.kind === "save"
+                ? "Patina's core stopped while it saved. See whether the version is in the list before you save again."
+                : "Patina's core stopped before this was done. Start it again.",
+            problem: true,
+            running: false,
+          }
+        : it,
+    );
+  }, [core, settle]);
   // A slider let go of outside itself still counts as let go.
   useEffect(() => {
     const letGo = () => {

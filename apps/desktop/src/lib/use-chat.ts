@@ -1,4 +1,4 @@
-// The conversation with Patina's agent, as the window holds it (decision 44). Every word of Patina's own comes from the
+// The conversation with Patina's agent, as the window holds it (decision 45). Every word of Patina's own comes from the
 // core. What the model writes stays marked as the agent's.
 import type { ChatEvent, ChatItem, ChatOpened, Params, Result } from "@patina/app-protocol";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
@@ -6,9 +6,9 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "r
 export type ChatApi = {
   models: () => Promise<Result<"chat.models">>;
   open: (asked: Params<"chat.open">) => Promise<ChatOpened>;
-  send: (text: string) => Promise<Result<"chat.send">>;
-  concerns: () => Promise<Result<"chat.concerns">>;
-  stop: () => Promise<unknown>;
+  send: (session: number, text: string) => Promise<Result<"chat.send">>;
+  concerns: (session: number) => Promise<Result<"chat.concerns">>;
+  stop: (session: number) => Promise<unknown>;
   sessions: () => Promise<Result<"chat.sessions">>;
   onChat: (listener: (event: ChatEvent) => void) => () => void;
 };
@@ -140,18 +140,22 @@ export function useChat(api: ChatApi, ready: boolean, core: number) {
     });
   }, [ready, core, open]);
 
-  const ask = useCallback(async (work: () => Promise<Result<"chat.send">>, text?: string) => {
+  const ask = useCallback(async (work: (session: number) => Promise<Result<"chat.send">>, text?: string) => {
+    const mine = session.current;
+    if (mine === undefined) return;
     dispatch({ type: "sent", ...(text === undefined ? {} : { text }) });
     try {
-      const answer = await work();
+      const answer = await work(mine);
       if (!answer.ok) dispatch({ type: "refused", problem: answer.problem });
     } catch (error) {
       dispatch({ type: "refused", problem: messageOf(error) });
     }
   }, []);
-  const send = useCallback((text: string) => ask(() => api.send(text), text), [api, ask]);
-  const concerns = useCallback(() => ask(() => api.concerns()), [api, ask]);
-  const stop = useCallback(() => void api.stop().catch(() => undefined), [api]);
+  const send = useCallback((text: string) => ask((mine) => api.send(mine, text), text), [api, ask]);
+  const concerns = useCallback(() => ask(api.concerns), [api, ask]);
+  const stop = useCallback(() => {
+    if (session.current !== undefined) void api.stop(session.current).catch(() => undefined);
+  }, [api]);
 
   return useMemo(
     () => ({ ...state, opened, opening, problem, open, reopen, send, concerns, stop }),

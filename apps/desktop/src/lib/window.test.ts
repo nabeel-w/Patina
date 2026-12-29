@@ -42,7 +42,7 @@ test("a time is said as people say it, and one that can't be read is left out", 
   expect(exactly("soon")).toBe("soon");
 });
 
-test("the patina needs a saved version that passed, and grows over each only once (decision 45)", () => {
+test("the patina needs a saved version that passed, and grows over each only once (decision 46)", () => {
   expect(patinaOf(undefined, 0)).toBe("none");
   expect(patinaOf(3, 2)).toBe("spread");
   expect(patinaOf(3, 3)).toBe("kept");

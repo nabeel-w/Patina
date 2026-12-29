@@ -1,4 +1,4 @@
-// What a model writes, drawn as React elements (decision 44). Its HTML is shown as text and never becomes part of the
+// What a model writes, drawn as React elements (decision 45). Its HTML is shown as text and never becomes part of the
 // page, a link is only words, a picture is never fetched, and nothing gets a colour that marks a result.
 import { Lexer, type Token, type Tokens } from "marked";
 import type { ReactNode } from "react";

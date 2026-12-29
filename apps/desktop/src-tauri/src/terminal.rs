@@ -383,7 +383,7 @@ mod tests {
             Kind::parse("keys-remove:bedrock"),
             Ok(Kind::KeysRemove("bedrock"))
         );
-        // The window has its own conversation (decision 44).
+        // The window has its own conversation (decision 45).
         assert!(Kind::parse("chat").unwrap_err().contains("no panel"));
         assert!(Kind::parse("sh").unwrap_err().contains("no panel"));
         assert!(

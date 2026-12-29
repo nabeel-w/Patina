@@ -15,6 +15,7 @@ import {
   Square,
 } from "lucide-react";
 import { Fragment, type Ref, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
+import { typedNumber } from "@/lib/typed.ts";
 import type { Chat, ChatApi, Shown } from "@/lib/use-chat.ts";
 import { when } from "@/lib/when.ts";
 import { Markdown } from "./markdown.tsx";
@@ -166,7 +167,7 @@ function ModelDialog({
     };
   }, [found, find]);
   const model = found?.models.find((it) => it.id === picked);
-  const cost = Number(limit.replace(",", "."));
+  const cost = typedNumber(limit);
   const badLimit = limit.trim() !== "" && !(Number.isFinite(cost) && cost > 0);
   const some = found?.models.some((it) => it.model && !it.unavailable);
 
@@ -302,7 +303,7 @@ function ModelDialog({
 export type ChatHandle = { focus(): void };
 
 /**
- * The conversation with Patina's own agent (decision 44). It has only Patina's tools, so it can suggest requirements
+ * The conversation with Patina's own agent (decision 45). It has only Patina's tools, so it can suggest requirements
  * and build and check parts, and can't approve, decide a result or save a version.
  */
 export function ChatPanel({
@@ -443,8 +444,10 @@ export function ChatPanel({
               value={text}
               onChange={(event) => setText(event.target.value)}
               onKeyDown={(event) => {
-                // While an input method is choosing a character, Enter belongs to it.
-                if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+                // While an input method is choosing a character, Enter belongs to it. WebKit, on a Mac, says so only with
+                // the key code 229.
+                if (event.key !== "Enter" || event.shiftKey) return;
+                if (event.nativeEvent.isComposing || event.keyCode === 229) return;
                 event.preventDefault();
                 send();
               }}

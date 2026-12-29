@@ -237,10 +237,10 @@ export function handlersFor(
     },
     "chat.models": () => chat.models(),
     "chat.open": (asked) => chat.open(asked),
-    "chat.send": async ({ text }) => chat.send(text),
-    "chat.concerns": async () => chat.concerns(),
-    "chat.stop": async () => {
-      chat.stop();
+    "chat.send": async ({ session, text }) => chat.send(session, text),
+    "chat.concerns": async ({ session }) => chat.concerns(session),
+    "chat.stop": async ({ session }) => {
+      chat.stop(session);
       return {};
     },
     "chat.sessions": async () => ({ sessions: chat.sessions() }),

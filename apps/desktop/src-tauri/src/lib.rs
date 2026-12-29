@@ -260,10 +260,22 @@ fn patina_command() -> Result<std::process::Command, String> {
         command.env("PATH", path);
     }
     command.stdin(std::process::Stdio::null());
+    // The command is a console program, which would otherwise open a console window over Patina on Windows.
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(core::CREATE_NO_WINDOW);
+    }
     Ok(command)
 }
 
-/// Makes the example project in a new or empty folder, with Patina's own `patina example`, then opens it (#59).
+/// Whether the example was made in this folder before, so that it can be opened again instead of refused.
+fn has_example(folder: &Path) -> bool {
+    folder.join("model").join("Bracket.cs").is_file() && folder.join("requirements.yaml").is_file()
+}
+
+/// Makes the example project in a new or empty folder, with Patina's own `patina example`, then opens it (#59). One that
+/// was made there before is opened as it is.
 #[tauri::command(async)]
 fn make_example(app: AppHandle, state: State<'_, App>, path: String) -> Result<String, String> {
     let trimmed = path.trim();
@@ -273,6 +285,11 @@ fn make_example(app: AppHandle, state: State<'_, App>, path: String) -> Result<S
     let folder = expand_home(trimmed, home_folder())?;
     if !folder.is_absolute() {
         return Err("Type the whole path of the folder, such as ~/Patina/Example.".into());
+    }
+    if has_example(&folder) {
+        let folder = project_folder(&folder.to_string_lossy(), None)?;
+        open_core(&app, &state, folder.clone())?;
+        return Ok(folder);
     }
     let output = patina_command()?
         .arg("example")
@@ -557,6 +574,18 @@ mod tests {
                 .contains("isn't a folder")
         );
         std::fs::remove_file(file).unwrap();
+    }
+
+    #[test]
+    fn an_example_made_before_is_known_by_its_files() {
+        let folder = std::env::temp_dir().join(format!("patina-example-{}", std::process::id()));
+        std::fs::create_dir_all(folder.join("model")).unwrap();
+        assert!(!has_example(&folder));
+        std::fs::write(folder.join("model").join("Bracket.cs"), "").unwrap();
+        assert!(!has_example(&folder));
+        std::fs::write(folder.join("requirements.yaml"), "").unwrap();
+        assert!(has_example(&folder));
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

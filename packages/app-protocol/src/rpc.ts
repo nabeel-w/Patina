@@ -12,6 +12,7 @@ import {
   type Params,
   REQUESTS,
   type Result,
+  SLOW,
 } from "./messages.ts";
 
 const Id = z.union([z.number().int(), z.string().max(100)]);
@@ -101,6 +102,8 @@ let nextId = 1;
 
 /** How long a request waits for its answer. Every request here is quick: none builds or checks a part. */
 export const ANSWER_MS = 60_000;
+/** The slow ones can wait for the person, whom the system asks before it gives out a key. */
+const SLOWER = 10;
 
 /**
  * The app's side. `send` writes one line to the core: if it throws or rejects, the request fails with its message. Feed
@@ -129,10 +132,11 @@ export class CoreClient {
   request<M extends Method>(method: M, params: Params<M>): Promise<Result<M>> {
     const id = nextId++;
     return new Promise<Result<M>>((resolve, reject) => {
+      const waitMs = this.answerMs * (SLOW.has(method) ? SLOWER : 1);
       const timer = setTimeout(() => {
         if (this.#pending.delete(id))
-          reject(new RequestFailed(`Patina's core didn't answer ${method} within ${this.answerMs / 1000} s.`));
-      }, this.answerMs);
+          reject(new RequestFailed(`Patina's core didn't answer ${method} within ${waitMs / 1000} s.`));
+      }, waitMs);
       this.#pending.set(id, { resolve: resolve as (value: unknown) => void, reject, method, timer });
       const unsent = (error: unknown) => {
         if (!this.#pending.delete(id)) return;

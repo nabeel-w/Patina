@@ -76,8 +76,26 @@ async function replaceWith(target: string, write: (temporary: string) => Promise
   }
 }
 
-/** Keeps the part from a build or a check, with what it was built from, for the agent's images and for both apps. */
-export async function keepLastBuild(project: string, result: BuildResult, modelText: Buffer, from: LastBuild["from"]) {
+/** The keeping that is under way in each project. The window's own work and its chat can both finish a part at once. */
+const keeping = new Map<string, Promise<unknown>>();
+
+/**
+ * Keeps the part from a build or a check, with what it was built from, for the agent's images and for both apps. One at
+ * a time, so that the files of two parts are never mixed.
+ */
+export async function keepLastBuild(...asked: Parameters<typeof keep>): Promise<string> {
+  const [project] = asked;
+  const mine = (keeping.get(project) ?? Promise.resolve()).then(() => keep(...asked));
+  const settled = mine.catch(() => {});
+  keeping.set(project, settled);
+  try {
+    return await mine;
+  } finally {
+    if (keeping.get(project) === settled) keeping.delete(project);
+  }
+}
+
+async function keep(project: string, result: BuildResult, modelText: Buffer, from: LastBuild["from"]) {
   const [stl, info] = [join(project, LAST_BUILD), join(project, LAST_BUILD_INFO)];
   for (const path of [join(project, ".patina"), stl, info]) await refuseLink(path);
   await mkdir(join(project, ".patina"), { recursive: true });

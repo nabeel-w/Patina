@@ -1,6 +1,6 @@
 // The part on screen, in three.js (#52), apart from React, because three.js changes it in place. The scene stays while
 // the part changes, so that moving a size doesn't move the camera. What it draws is only the shape and a simulation's
-// colours. Whether the part passed is the core's to say, and the patina only repeats it (decision 45).
+// colours. Whether the part passed is the core's to say, and the patina only repeats it (decision 46).
 import { COLOURS } from "@patina/ui";
 import type * as Three from "three";
 import { normalsOf } from "./normals.ts";

@@ -239,6 +239,8 @@ describe("the app's side", () => {
     const sent: string[] = [];
     const client = new CoreClient((line) => void sent.push(line), 20);
     await expect(client.request("project.view", {})).rejects.toThrow("didn't answer project.view within 0.02 s");
+    // The system may be asking the person for a key, so opening a model waits longer.
+    await expect(client.request("chat.open", { model: "local:x" })).rejects.toThrow("chat.open within 0.2 s");
     expect(client.waiting).toBe(0);
     client.receive(JSON.stringify({ jsonrpc: "2.0", id: JSON.parse(sent[0] as string).id, result: VIEW }));
     expect(client.waiting).toBe(0);
