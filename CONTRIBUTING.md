@@ -34,7 +34,7 @@ bun run test
 
 Everything goes into `.tools`, so deleting the folder removes it all. Every pull request runs setup, checks, tests and a build on macOS ARM64, Windows x64 and Linux x64. The tests are split into parts that run at the same time on separate computers. To run one of them yourself, name it, as in `bun run test code`. [`scripts/dev.ts`](scripts/dev.ts) lists them.
 
-On Ubuntu 23.10 and later, the tests put the sandbox launcher in more places than [the rule for it](docs/installing.md#linux) can name. Run `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0` before them. It lasts until you restart, and lets every program make a sandbox until then.
+On Ubuntu 24.04, the tests put the sandbox launcher in more places than [the rule for it](docs/installing.md#linux) can name. Run `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0` before them. It lasts until you restart, and lets every program make a sandbox until then.
 
 ## Making a change
 

@@ -162,6 +162,6 @@ The results end with a note that you haven't approved the requirements, which is
 | A build runs out of time or memory | Use larger voxels, or raise the limits in `patina.yaml` |
 | The same result stays inconclusive | Read its reason. If the limit is met only just, make the part a little thicker. If it is at the edge of a screw hole, or the material can't be simulated, no change of shape will settle it |
 | The agent goes round in circles | Tell it to go back to the best design so far. Patina keeps it |
-| "Patina only runs models inside a sandbox, so nothing was run" | Read the rest of the message. On Ubuntu, an administrator may have to [allow the sandbox once](installing.md#linux). It can't start in most containers, or inside another program's sandbox |
+| "Patina only runs models inside a sandbox, so nothing was run" | Read the rest of the message. On Ubuntu 24.04, an administrator may have to [allow the sandbox once](installing.md#linux). It can't start in most containers, or inside another program's sandbox |
 
 Found a mistake in a check? Please [open an issue](https://github.com/nabeel-w/Patina/issues). A wrong pass is the most serious bug that Patina can have.

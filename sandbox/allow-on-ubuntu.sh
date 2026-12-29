@@ -1,5 +1,6 @@
 #!/bin/sh
-# Lets Patina's sandbox start on Ubuntu 23.10 and later, which stop most programs from making a sandbox of their own.
+# Lets Patina's sandbox start on Ubuntu 24.04, which stops most programs from making a sandbox of their own. Ubuntu 26.04
+# allows it by itself, and there this changes nothing that matters.
 #
 #   sudo sh allow-on-ubuntu.sh
 #

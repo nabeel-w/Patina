@@ -30,7 +30,7 @@ Use only the headings you need, in this order:
 
 ### Added
 
-- Patina can build, check and save parts on Linux. Models run in a sandbox there, made with Bubblewrap, with no network, no access to your files and no other programs. On Ubuntu 23.10 and later, a source checkout needs [one command](docs/installing.md#linux) from an administrator first, which Patina shows. The package does it for you (#61).
+- Patina can build, check and save parts on Linux. Models run in a sandbox there, made with Bubblewrap, with no network, no access to your files and no other programs. On Ubuntu 24.04, a source checkout needs [one command](docs/installing.md#linux) from an administrator first, which Patina shows. The package does it for you (#61).
 - Patina can build, check and save parts on Windows. Models run in a sandbox there with no network and no access to your documents, other disks or registry. They can still read the files of programs installed in `C:\Program Files`, as [the architecture document](docs/architecture.md#the-windows-sandbox) says (#62).
 - A [user guide](docs/guide.md) takes you from installing Patina to a checked bracket, and explains each check and what it can't tell you in plain words. Two new example projects, a light block and a test strip, sit beside the bracket (#69).
 - `patina chat --guided` lets a small local model put building blocks together instead of writing C#, and `--thinking` asks it to think less or more. Both work with `patina bench` too, and [the first results](bench/README.md#result-in-the-guided-mode) are published (#68).

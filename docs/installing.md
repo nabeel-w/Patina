@@ -48,7 +48,7 @@ sudo apt install ./patina-cad-<version>-linux-x64.deb
 
 Patina runs every model in a sandbox, which on Linux it makes with [Bubblewrap](https://github.com/containers/bubblewrap). The package brings it along. If you run Patina from source, install it yourself, for example with `sudo apt install bubblewrap`.
 
-**Ubuntu 23.10 and later** stop most programs from making a sandbox. The package adds a rule that lets one program make them, Patina's own sandbox launcher, and takes the rule away when you remove Patina. If you run Patina from source, an administrator has to allow it once, after `bun run build`:
+**Ubuntu 24.04** stops most programs from making a sandbox. Ubuntu 26.04 does too, but it already has a rule for Bubblewrap, so there you can skip this. We haven't tried the versions between them. The package adds a rule that lets one program make them, Patina's own sandbox launcher, and takes the rule away when you remove Patina. If you run Patina from source, an administrator has to allow it once, after `bun run build`:
 
 ```sh
 sudo sh sandbox/allow-on-ubuntu.sh
