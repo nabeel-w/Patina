@@ -5,6 +5,7 @@ import type { Outcome, RequirementResult } from "@patina/protocol";
 import {
   allPassed,
   answersAll,
+  describeMeasured,
   describeNotCovered,
   describeOpenRegions,
   describeResults,
@@ -188,6 +189,20 @@ test("shows an icon, a word, the limit and the reason", () => {
     "✓ Pass          overhang_angle: at least 45 deg, no flat strips, no bridges",
   ]);
   expect(text).toContain("\n                What was found.\n");
+});
+
+test("a pass thanks to allowed flat strips doesn't show a value below its limit", () => {
+  const overhang = { check: "overhang_angle", min: [45], stripMm: 0.5, bridgeMm: 0 } as const;
+  const flat = { ...result("pass", { ...overhang, min: [45] }), values: [0], unit: "deg" };
+  expect(describeMeasured(flat)).toBe(
+    "at least 45 deg, flat strips up to 0.5 mm wide, no bridges. Only narrow flat strips are flatter, and they are allowed",
+  );
+  // Any other result keeps its value: a failure has to say how flat it is.
+  expect(describeMeasured({ ...flat, outcome: "fail" })).toStartWith("0 deg, at least 45 deg");
+  expect(describeMeasured({ ...flat, values: [50] })).toStartWith("50 deg, at least 45 deg");
+  expect(describeMeasured({ ...result("fail", { check: "mass", max: [0.12] }), values: [0.13], unit: "kg" })).toBe(
+    "130 g, at most 120 g",
+  );
 });
 
 test("a file that doesn't say what no check covers gets a reminder, and an empty list doesn't", () => {

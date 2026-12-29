@@ -1,8 +1,13 @@
 import { expect, test } from "bun:test";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { Region } from "@patina/protocol";
 import { UsageError } from "./build.ts";
+import { LAST_BUILD, readLastBuild } from "./last-build.ts";
 import { compareRegions } from "./regions.ts";
-import { describeComparison, parseVersionCommand } from "./version-commands.ts";
+import { checkAndKeep, describeComparison, parseVersionCommand } from "./version-commands.ts";
+import { ProjectVersions, type RunBuild } from "./versions.ts";
 
 test("reads version numbers and options", () => {
   expect(parseVersionCommand("compare", ["1", "0002"]).versions).toEqual([1, 2]);
@@ -100,4 +105,49 @@ test("shows how each region changed", () => {
   expect(show(undefined, [region("rim", 5)])).toEqual([
     "Regions       not known, because one of these was saved before Patina measured them",
   ]);
+});
+
+test("patina check keeps the part that it checked, so that the apps show that one", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "patina-check-"));
+  try {
+    await mkdir(join(folder, "model"));
+    await writeFile(join(folder, "model", "Plate.cs"), "// a plate\n");
+    await writeFile(join(folder, "requirements.yaml"), "requirements:\n  - { check: single_body }\nnot_covered: []\n");
+    const build: RunBuild = async (params) => {
+      const [stlPath, vdbPath] = ["part.stl", "part.vdb"].map((it) => join(params.outputFolder, it)) as [
+        string,
+        string,
+      ];
+      await writeFile(stlPath, "the part that was checked");
+      await writeFile(vdbPath, "voxels");
+      return {
+        result: {
+          volumeMm3: 1,
+          bounds: { min: { x: 0, y: 0, z: 0 }, max: { x: 60, y: 40, z: 5 } },
+          voxelSizeMm: params.voxelSizeMm,
+          parameters: [],
+          vdbPath,
+          stlPath,
+          timings: { compileSeconds: 0, buildSeconds: 0, measureSeconds: 0 },
+          regions: [],
+          checks: (params.requirements?.list ?? []).map((requirement) => ({
+            requirement,
+            outcome: "pass" as const,
+            values: [1],
+            unit: "",
+            explanation: "One body.",
+            method: "Counted",
+            voxelSizeMm: params.voxelSizeMm,
+          })),
+          log: "",
+        },
+        versions: { protocolVersion: 1, workerVersion: "0", dotnetVersion: "10", picogkVersion: "2" },
+      };
+    };
+    await checkAndKeep(new ProjectVersions(folder), { voxelSizeMm: 0.5 }, build);
+    expect(await readFile(join(folder, LAST_BUILD), "utf8")).toBe("the part that was checked");
+    expect(await readLastBuild(folder)).toMatchObject({ from: "check", voxelSizeMm: 0.5, sizeMm: [60, 40, 5] });
+  } finally {
+    await rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+  }
 });

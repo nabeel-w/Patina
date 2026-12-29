@@ -6,7 +6,8 @@ import { notificationLine, type Slider, type WorkKind } from "@patina/app-protoc
 import { readParameters } from "@patina/mcp";
 import type { Stage } from "@patina/protocol";
 import { printable, runBuild } from "./build.ts";
-import { projectCore, readLastBuild } from "./mcp.ts";
+import { readLastBuild } from "./last-build.ts";
+import { projectCore } from "./mcp.ts";
 import { readStartVoxel } from "./project.ts";
 import { summarise } from "./requirements.ts";
 import { ProjectVersions } from "./versions.ts";
@@ -96,10 +97,15 @@ export function workFor(project: string, notify: (line: string) => void, build: 
       (params) => build(params, signal, (it) => stage(it, params.voxelSizeMm)),
     );
     const verdict = saved.results.verdict;
-    const passed = verdict ? `${verdict.passed ? "It passed." : "It didn't pass."} ${verdict.reason}` : "";
+    // The reason already says "It didn't pass" and how many requirements did.
+    const outcome = !verdict
+      ? summarise(saved.results.checks)
+      : verdict.passed
+        ? `It passed. ${verdict.reason}`
+        : verdict.reason;
     return {
       ok: true,
-      text: [`Saved version ${saved.number}.`, summarise(saved.results.checks), passed].filter(Boolean).join(" "),
+      text: `Saved version ${saved.number}. ${outcome}`,
     };
   };
 

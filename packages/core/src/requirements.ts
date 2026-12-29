@@ -199,6 +199,28 @@ export function describeValues({ values, unit }: RequirementResult): string {
   return [text, text && (grams ? "g" : unit)].filter(Boolean).join(" ");
 }
 
+/**
+ * An overhang can pass although its flattest place is far below the limit, because narrow flat strips are allowed. Its
+ * number beside the limit would then read like a failure, so the words say why it passed instead (#235).
+ */
+export const passesByStrips = ({ requirement, outcome, values }: RequirementResult): boolean => {
+  const [flattest, least] = [values[0], requirement.min?.[0]];
+  return (
+    requirement.check === "overhang_angle" &&
+    outcome === "pass" &&
+    flattest !== undefined &&
+    least !== undefined &&
+    flattest < least
+  );
+};
+
+/** The value and its limit on one line, such as "24.7 g, at most 30 g". */
+export function describeMeasured(result: RequirementResult): string {
+  const [value, limit] = [describeValues(result), describeLimit(result.requirement)];
+  if (passesByStrips(result)) return `${limit}. Only narrow flat strips are flatter, and they are allowed`;
+  return [value, limit].filter(Boolean).join(", ");
+}
+
 const countOf = (results: RequirementResult[], outcome: Outcome) =>
   results.filter((it) => it.outcome === outcome).length;
 

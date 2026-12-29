@@ -19,7 +19,7 @@ import { formatErrors, RequirementsStore } from "@patina/requirements";
 
 import { readSliders, workFor } from "./app-work.ts";
 import { runBuild, UsageError } from "./build.ts";
-import { readLastBuild } from "./mcp.ts";
+import { readLastBuild } from "./last-build.ts";
 import { chunksOf, PartMeshError, readPart, readStress, readTemperature, simplify } from "./part-mesh.ts";
 import { compareInApp, readProject, versionDetail, watchProject } from "./project-view.ts";
 import { parseReview, reviewInWindow, type WindowReviewStep } from "./review.ts";

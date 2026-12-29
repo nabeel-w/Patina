@@ -8,12 +8,13 @@ import type { Outcome, RequirementResult, ResultPlace } from "@patina/protocol";
 import { FINE_VOXEL_MM, isSimulated, RequirementsStore } from "@patina/requirements";
 import type { Mark, ProjectView, Row, VersionDetail } from "@patina/tui";
 import { printable } from "./build.ts";
+import { LAST_BUILD_INFO } from "./last-build.ts";
 import { diffLines } from "./line-diff.ts";
 import {
   answersAll,
   describeLimit,
+  describeMeasured,
   describeResults,
-  describeValues,
   LABELS,
   notCoveredBy,
   openRegionsIn,
@@ -23,9 +24,6 @@ import {
 } from "./requirements.ts";
 import { describeComparison } from "./version-commands.ts";
 import { compareVersions, LAST_CHECK, ProjectVersions, type SavedVersion, type UnreadableVersion } from "./versions.ts";
-
-/** What the last build wrote beside its part. A copy of LAST_BUILD_INFO in mcp.ts, which would be a cycle to import. */
-const LAST_BUILD_INFO = join(".patina", "last-build.json");
 
 const MARKS: Record<Outcome, Mark> = { pass: "pass", fail: "fail", inconclusive: "doubt", not_checked: "none" };
 /** Older versions are in "patina versions". */
@@ -43,7 +41,7 @@ const placeOf = ({ atMm, radiusMm }: ResultPlace) => ({
 /** `source` is where the requirement's limit came from, as requirements.yaml says. */
 function resultRow(result: RequirementResult, source?: string): Row {
   const { requirement, outcome, explanation, method, voxelSizeMm } = result;
-  const parts = [describeValues(result), describeLimit(requirement)].filter(Boolean).join(", ");
+  const parts = describeMeasured(result);
   return {
     mark: MARKS[outcome],
     label: LABELS[outcome],

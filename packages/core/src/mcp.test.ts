@@ -11,7 +11,8 @@ import type { BuildParams, EstimateParams, RenderParams, Stage } from "@patina/p
 import { hashText, RequirementsStore } from "@patina/requirements";
 import type { runBuild } from "./build.ts";
 import { UsageError } from "./build.ts";
-import { type FormulaWorker, LAST_BUILD, LAST_BUILD_INFO, parseMcp, projectCore } from "./mcp.ts";
+import { LAST_BUILD, LAST_BUILD_INFO } from "./last-build.ts";
+import { type FormulaWorker, parseMcp, projectCore } from "./mcp.ts";
 import { PatinaError } from "./worker.ts";
 
 let folder: string;

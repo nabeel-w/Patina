@@ -5,7 +5,7 @@ import { lstat, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import { KeptTemperature } from "./kept-fields.ts";
-import { KeptStress, LAST_BUILD, readLastBuild } from "./mcp.ts";
+import { KeptStress, LAST_BUILD, readLastBuild } from "./last-build.ts";
 import { boundsOf, type Mesh, readStl, StlError } from "./stl.ts";
 import { ProjectVersions } from "./versions.ts";
 

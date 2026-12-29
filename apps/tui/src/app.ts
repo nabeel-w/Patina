@@ -2,6 +2,7 @@
 // a conversation it shows only those, for work that another agent does. It shows what the core gives it and passes on
 // what the person types. Only the core approves anything, and only for an answer typed on the review screen.
 import { basename } from "node:path";
+import { format } from "node:util";
 import {
   BoxRenderable,
   type CliRenderer,
@@ -102,7 +103,7 @@ const TICK_MS = 250;
 const NOTICE_MS = 5000;
 
 /** How many slash commands the hints above the message box show at once. */
-const HINTS = 5;
+const HINTS = 6;
 
 /** How long leaving waits for the agent to stop and save its work. */
 const LEAVE_MS = 5000;
@@ -111,7 +112,15 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 export async function runApp(options: AppOptions): Promise<void> {
   const colours = options.colours ?? chooseColours();
   const theme = themeFor(colours);
-  const renderer = options.renderer ?? (await openScreen(theme));
+  // Before the screen opens, so that nothing a library prints can land on it. A test's own renderer has no screen.
+  const release = options.renderer ? () => {} : holdErrors();
+  let renderer: CliRenderer;
+  try {
+    renderer = options.renderer ?? (await openScreen(theme));
+  } catch (error) {
+    release();
+    throw error;
+  }
   const app = new App(options, renderer, theme, colours);
   try {
     await app.start();
@@ -121,7 +130,38 @@ export async function runApp(options: AppOptions): Promise<void> {
     renderer.destroy();
     // Anything printed before the ordinary screen is back would be lost, such as why the command failed.
     await renderer.closed;
+    release();
   }
+}
+
+/** The most text kept from standard error while the app has the screen. */
+const HELD_CHARACTERS = 20_000;
+
+/**
+ * Keeps what is written to standard error off the screen, where it would lie over the conversation until the window is
+ * resized (#235). The returned function writes the newest of it, once the ordinary screen is back.
+ */
+export function holdErrors(stream: Pick<NodeJS.WriteStream, "write"> = process.stderr): () => void {
+  const { write } = stream;
+  const saved = { error: console.error, warn: console.warn };
+  let held = "";
+  const keep = (text: string) => {
+    held = (held + text).slice(-HELD_CHARACTERS);
+  };
+  stream.write = ((data: string | Uint8Array, ...rest: unknown[]) => {
+    keep(typeof data === "string" ? data : new TextDecoder().decode(data));
+    const done = rest.at(-1);
+    if (typeof done === "function") done();
+    return true;
+  }) as typeof stream.write;
+  // Bun's console writes to standard error by itself, not through the stream.
+  console.error = console.warn = (...args: unknown[]) => keep(`${format(...args)}\n`);
+  return () => {
+    stream.write = write;
+    Object.assign(console, saved);
+    if (held) stream.write(held);
+    held = "";
+  };
 }
 
 /** OpenTUI's native library is loaded here, not when it is imported, so this is where an unsuitable system shows. */
@@ -343,13 +383,12 @@ class App {
     { name: "Review the changes that wait for you", key: "Ctrl+R", run: () => this.#startReview() },
     { name: "Scroll up", key: "PageUp", run: () => this.#panels.scroll(-1) },
     { name: "Scroll down", key: "PageDown", run: () => this.#panels.scroll(1) },
-    { name: "Leave", key: "Ctrl+C", run: () => this.#leave() },
+    { name: "Leave", key: "Ctrl+C", run: () => this.#askToLeave() },
   ];
 
   readonly #chatActions: Action[] = [
-    { name: "Stop the agent, or leave when it isn't working", key: "Ctrl+C", run: () => this.#interrupt() },
-    { name: "List every command", key: "Ctrl+K", slash: "/help", run: () => this.#commands() },
     { name: "Review the changes that wait for you", key: "Ctrl+R", slash: "/review", run: () => this.#startReview() },
+    { name: "List every command", key: "Ctrl+K", slash: "/help", run: () => this.#commands() },
     { name: "Ask the model to look for gaps in the design", slash: "/concerns", run: () => this.#concerns() },
     { name: "Hide or show the requirements and versions", key: "Ctrl+P", run: () => this.#togglePanels() },
     { name: "Scroll the requirements and versions up", key: "Alt+Up", run: () => this.#panels.scroll(-0.5) },
@@ -358,7 +397,8 @@ class App {
     { name: "Show or hide the part", key: "Ctrl+G", run: () => this.#togglePreview() },
     { name: "Show the part, or draw it again", slash: "/view", run: () => this.#showPreview() },
     { name: "Open a saved version", key: "Ctrl+Y", slash: "/versions", run: () => this.#pickVersion() },
-    { name: "Open a saved conversation", key: "Ctrl+L", slash: "/sessions", run: () => this.#pickSession() },
+    { name: "Clear the screen", key: "Ctrl+L", slash: "/clear", run: () => this.#clear() },
+    { name: "Open a saved conversation", key: "Ctrl+S", slash: "/sessions", run: () => this.#pickSession() },
     { name: "Start a new conversation", key: "Ctrl+N", slash: "/new", run: () => this.#open(undefined) },
     { name: "Open or close every tool step", key: "Ctrl+T", run: () => this.#conversation.toggleAll() },
     {
@@ -369,7 +409,9 @@ class App {
     { name: "Scroll up", key: "PageUp", run: () => this.#conversation.scroll(-1) },
     { name: "Scroll down", key: "PageDown", run: () => this.#conversation.scroll(1) },
     { name: "Start a new line in the message", key: "Alt+Enter", run: () => this.#input.insertText("\n") },
-    { name: "Leave", slash: "/exit", run: () => this.#leave() },
+    // Last, and never leaving at once: the first item is already chosen when the menu opens (#235).
+    { name: "Stop the agent", key: "Ctrl+C", run: () => this.#stopAgent() },
+    { name: "Leave", slash: "/exit", run: () => this.#askToLeave() },
   ];
 
   readonly #key = (key: KeyEvent) => {
@@ -433,7 +475,8 @@ class App {
     if (name === "ctrl+p") act(() => this.#togglePanels());
     else if (name === "alt+up") act(() => this.#panels.scroll(-0.5));
     else if (name === "alt+down") act(() => this.#panels.scroll(0.5));
-    else if (name === "ctrl+l") act(() => this.#pickSession());
+    else if (name === "ctrl+l") act(() => this.#clear());
+    else if (name === "ctrl+s") act(() => this.#pickSession());
     else if (name === "ctrl+o") act(() => this.#pickModel());
     else if (name === "ctrl+n") act(() => this.#open(undefined));
     else if (name === "ctrl+t") act(() => this.#conversation.toggleAll());
@@ -463,6 +506,8 @@ class App {
         return;
       }
       this.#input.setText("");
+      // Typed in full, so there is nothing left to ask.
+      if (command.slash === "/exit") return this.#leave();
       void command.run();
     } else if (!this.#agent) {
       this.#drawStatus("Choose a model first, with Ctrl+O or /model.");
@@ -579,6 +624,29 @@ class App {
         this.#drawStatus();
       });
     this.#drawStatus();
+  }
+
+  /** From the menu, which must never close the app when there is nothing to stop. */
+  #stopAgent() {
+    if (this.#working) this.#interrupt();
+    else this.#drawStatus("The agent isn't working, so there is nothing to stop.");
+  }
+
+  /** "Stay" is first, so that Enter pressed twice doesn't leave. */
+  #askToLeave() {
+    this.#openMenu(" Leave Patina? ", [
+      { name: "Stay", run: () => {} },
+      { name: "Leave. The conversation is saved", run: () => this.#leave() },
+    ]);
+  }
+
+  /** An empty screen for the same conversation. The model still knows all of it, and opening it again shows it. */
+  #clear() {
+    if (!this.#isFree()) return;
+    this.#conversation.clear();
+    this.#banner = undefined;
+    this.#conversation.view.stickyStart = "bottom";
+    this.#drawStatus("Cleared the screen. The conversation goes on, and /new starts another one.");
   }
 
   /** As in the plain chat: the first Ctrl-C stops the agent, and one with nothing left to stop leaves. */
@@ -820,7 +888,7 @@ class App {
       width: "100%",
       flexGrow: 1,
       marginTop: 1,
-      options: items.map(({ name }) => ({ name, description: "" })),
+      options: this.#fitted(items),
       showDescription: false,
       showScrollIndicator: true,
       wrapSelection: true,
@@ -839,7 +907,7 @@ class App {
     });
     filter.on(InputRenderableEvents.INPUT, () => {
       state.shown = matching(items, filter.plainText);
-      list.options = state.shown.map(({ name }) => ({ name, description: "" }));
+      list.options = this.#fitted(state.shown);
       list.setSelectedIndex(0);
       nothing.visible = !state.shown.length;
     });
@@ -847,6 +915,13 @@ class App {
     this.#menu = state;
     this.#root.add(menu);
     filter.focus();
+  }
+
+  /** The names as they fit the menu, with "…" where one is cut. Filtering still looks at the whole name. */
+  #fitted(items: MenuItem[]) {
+    // The menu's place takes four columns, its border two, and the list's mark and scroll bar four.
+    const columns = Math.max(10, this.renderer.width - 10);
+    return items.map(({ name }) => ({ name: cut(name, columns), description: "" }));
   }
 
   #closeMenu() {
@@ -959,6 +1034,17 @@ class App {
     // The state and the way to the commands come first, because a narrow window cuts off the end.
     this.#status.content = ` ${state}${review}  │  Ctrl+K commands  │  ${clean(this.options.chat.spent?.(this.#usage, this.#agent?.costUnknown === true) ?? `${tokensOf(this.#usage).toLocaleString("en-GB")} tokens`)}  │  ${clean(this.#model ?? "No model yet")}${session}`;
   }
+}
+
+/** The start of a line, with "…" when some of it doesn't fit. */
+export function cut(text: string, columns: number): string {
+  if (Bun.stringWidth(text) <= columns) return text;
+  let kept = "";
+  for (const character of text) {
+    if (Bun.stringWidth(kept + character) > columns - 1) break;
+    kept += character;
+  }
+  return `${kept.trimEnd()}…`;
 }
 
 const tokensOf = (usage: Usage) => usage.inputTokens + usage.outputTokens;
