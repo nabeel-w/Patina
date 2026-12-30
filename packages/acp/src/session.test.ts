@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AGENTS, findAgents, knownAgent } from "./agents.ts";
 import { type AgentEvent, type Conversation, type Permission, talk } from "./session.ts";
+import { ordinaryEnvironment, plantedHelper } from "./test-shim.ts";
 
 const TEST_AGENT = join(import.meta.dir, "test-agent.ts");
 const bun = Bun.which("bun") ?? process.execPath;
@@ -285,6 +286,27 @@ describe("talking to an agent", () => {
     const result = await talk({ agent: missing, project, tools, conversation: person([]).conversation });
     expect(result).toMatchObject({ ok: false, message: expect.stringContaining("Patina couldn't start Test Agent") });
   });
+
+  test.skipIf(process.platform !== "win32")(
+    "a project can't have its own program run in the agent's place",
+    async () => {
+      const theirs = join(project, "theirs");
+      await mkdir(theirs);
+      const { program, path } = await plantedHelper(project, theirs);
+      const plain = Bun.spawnSync([program], { cwd: theirs, env: ordinaryEnvironment(path) });
+      expect(plain.stderr.toString()).toContain("PLANTED"); // Without the protection, it works.
+
+      const before = process.env.PATH;
+      process.env.PATH = path;
+      try {
+        const shim = { ...agent, path: program, args: [] };
+        const result = await talk({ agent: shim, project: theirs, tools, conversation: person([]).conversation });
+        expect(result).toMatchObject({ ok: false, message: expect.stringContaining("the real helper") });
+      } finally {
+        process.env.PATH = before;
+      }
+    },
+  );
 
   test("stops the agent when the conversation is ended", async () => {
     const controller = new AbortController();

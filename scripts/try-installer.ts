@@ -56,6 +56,14 @@ try {
   expect(built.code === 0 && volume > 39_000 && volume < 40_000, "builds the example bracket", built.all);
   const saved = await patina(["save", "--project", project, "--voxel", "0.5"]);
   expect(saved.code === 0 || saved.out.includes("Not passed"), "saves a version", saved.all);
+  // The last step from a download to a part that another program can open (#7). VDB also needs the worker.
+  const part = join(folder, "bracket.3mf");
+  const exported = await patina(["export", "1", "--project", project, "--out", part]);
+  expect(exported.code === 0 && (await stat(part)).size > 100_000, "exports the part as 3MF", exported.all);
+  expect((await readFile(part)).subarray(0, 4).toString("latin1") === "PK\x03\x04", "the 3MF is a 3MF", exported.all);
+  const voxels = join(folder, "bracket.vdb");
+  const asVoxels = await patina(["export", "1", "--project", project, "--format", "vdb", "--out", voxels]);
+  expect(asVoxels.code === 0 && (await stat(voxels)).size > 100_000, "exports the part as VDB", asVoxels.all);
   const report = join(folder, "report.pdf");
   const reported = await patina(["report", "1", "--project", project, "--format", "pdf", "--out", report]);
   expect(reported.code === 0 && (await stat(report)).size > 20_000, "writes a report as PDF", reported.all);

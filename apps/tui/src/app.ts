@@ -844,7 +844,10 @@ class App {
     this.#openMenu(
       " Saved conversations ",
       all.reverse().map((it) => ({
-        name: `${it.id}  ${it.createdAt.slice(0, 16).replace("T", " ")} UTC  ${clean(it.model)}  ${it.messages} messages`,
+        // One line each, because this text comes from the project.
+        name: clean(
+          `${it.id}  ${it.createdAt.slice(0, 16).replace("T", " ")} UTC  ${it.model}  ${it.messages} messages`,
+        ).replaceAll("\n", " "),
         run: () => this.#open(it.id),
       })),
     );

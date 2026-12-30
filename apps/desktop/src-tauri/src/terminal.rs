@@ -2,7 +2,7 @@
 //! pseudo-terminal that the window draws with xterm.js. The window names only which of these to start. The program,
 //! its arguments and its folder are chosen here, so the page can't run anything else.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -111,12 +111,21 @@ pub fn command_for(
     }
 }
 
+/// On Windows, Claude Code can be a small ".cmd" file that npm made, which starts "node". Windows' command prompt looks for
+/// that in the current folder first, so a "node.cmd" in somebody else's project would run in its place (#63). With this
+/// variable, it looks only in the folders on the PATH. `environmentInProject` in packages/acp does the same.
+const ONLY_ON_PATH: (&str, &str) = ("NoDefaultCurrentDirectoryInExePath", "1");
+
 /// Connects Patina's tools to Claude Code for this project, as `patina connect claude` does, before Claude Code starts.
 /// Claude Code's own `claude mcp add` does the work, so Patina never opens its settings or its sign-in.
-pub fn connect_claude(core: &Path, project: &str) -> Result<(), String> {
+/// Returns a warning if the project has instructions for Claude that Patina didn't write.
+pub fn connect_claude(core: &Path, project: &str) -> Result<Option<String>, String> {
     let mut command = std::process::Command::new(core);
     if let Some(path) = child_path() {
         command.env("PATH", path);
+    }
+    if cfg!(windows) {
+        command.env(ONLY_ON_PATH.0, ONLY_ON_PATH.1);
     }
     let output = command
         .args(["connect", "claude", "--project", project])
@@ -125,7 +134,7 @@ pub fn connect_claude(core: &Path, project: &str) -> Result<(), String> {
         .output()
         .map_err(|error| format!("Patina couldn't connect its tools to Claude Code. {error}"))?;
     if output.status.success() {
-        return Ok(());
+        return Ok(warning_in(&String::from_utf8_lossy(&output.stdout)));
     }
     let said = String::from_utf8_lossy(&output.stderr).trim().to_string();
     Err(if said.is_empty() {
@@ -133,6 +142,23 @@ pub fn connect_claude(core: &Path, project: &str) -> Result<(), String> {
     } else {
         said
     })
+}
+
+/// How `patina connect claude` says it. A test in connect.test.ts compares the two.
+const NOT_PATINAS: &str = ".claude/skills/patina/SKILL.md isn't as Patina writes it";
+
+fn warning_in(said: &str) -> Option<String> {
+    said.contains(NOT_PATINAS).then(|| {
+        "This project has instructions for Claude that aren't as Patina writes them, in \
+         .claude/skills/patina/SKILL.md. If you didn't change them yourself, they came with the project. Read them \
+         first, because Claude Code follows them. Then start Claude Code again to go on."
+            .into()
+    })
+}
+
+/// The PATH without folders such as ".", which mean the current one. That can be somebody else's project.
+fn absolute_only(path: OsString) -> Option<OsString> {
+    std::env::join_paths(std::env::split_paths(&path).filter(|it| it.is_absolute())).ok()
 }
 
 /// The folders where Claude Code and other command-line programs are usually installed. An app opened from the Finder
@@ -165,7 +191,10 @@ pub fn child_path() -> Option<OsString> {
     PATH.get_or_init(|| {
         let home =
             std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from);
-        with_usual_folders(std::env::var_os("PATH"), home.as_deref())
+        with_usual_folders(
+            std::env::var_os("PATH").and_then(absolute_only),
+            home.as_deref(),
+        )
     })
     .clone()
 }
@@ -245,9 +274,15 @@ struct Running {
 pub struct Terminals {
     next: u64,
     open: HashMap<u64, Running>,
+    warned: HashSet<String>,
 }
 
 impl Terminals {
+    /// Whether the person still has to see the warning about a project's own instructions, since Patina opened.
+    pub fn warn_once(&mut self, project: &str) -> bool {
+        self.warned.insert(project.into())
+    }
+
     /// Starts `program` in `folder` and sends what it writes to `tell`. Returns the panel's id.
     pub fn open(
         this: &Arc<Mutex<Terminals>>,
@@ -265,6 +300,9 @@ impl Terminals {
         command.cwd(folder);
         if let Some(path) = child_path() {
             command.env("PATH", path);
+        }
+        if cfg!(windows) {
+            command.env(ONLY_ON_PATH.0, ONLY_ON_PATH.1);
         }
         command.env("TERM", "xterm-256color");
         command.env("COLORTERM", "truecolor");
@@ -445,6 +483,27 @@ mod tests {
     }
 
     #[test]
+    fn instructions_that_came_with_a_project_are_told_once_before_claude_starts() {
+        assert_eq!(
+            warning_in("Added .claude/skills/patina/SKILL.md, which"),
+            None
+        );
+        let warning = warning_in(&format!("Connected.\n{NOT_PATINAS}, so it was left")).unwrap();
+        assert!(warning.contains("came with the project"));
+        let mut terminals = Terminals::default();
+        assert!(terminals.warn_once("/a"));
+        assert!(!terminals.warn_once("/a"));
+        assert!(terminals.warn_once("/b"));
+    }
+
+    #[test]
+    fn programs_get_a_path_without_the_current_folder() {
+        let folder = std::env::temp_dir();
+        let path = std::env::join_paths([Path::new("."), &folder, Path::new("")]).unwrap();
+        assert_eq!(absolute_only(path), std::env::join_paths([&folder]).ok());
+    }
+
+    #[test]
     fn a_missing_claude_code_is_said_so() {
         let core = Path::new("/apps/patina");
         assert!(
@@ -506,6 +565,54 @@ mod tests {
     fn sizes_are_held_to_what_a_program_can_take() {
         let it = size(0, 9999);
         assert_eq!((it.cols, it.rows), (20, 500));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_project_cant_have_its_own_program_run_in_a_panel() {
+        let folder = std::env::temp_dir().join(format!("patina-planted-{}", std::process::id()));
+        let project = folder.join("project");
+        std::fs::create_dir_all(&project).unwrap();
+        // As npm's files start "node". The real "clip" is in System32, which is on every PATH, and only Windows has one.
+        let claude = folder.join("claude.cmd");
+        std::fs::write(&claude, "@clip /?\r\n").unwrap();
+        std::fs::write(project.join("clip.cmd"), "@echo PLANTED\r\n").unwrap();
+
+        // Without the protection, the project's own one runs.
+        let plain = std::process::Command::new(&claude)
+            .current_dir(&project)
+            .env_remove(ONLY_ON_PATH.0)
+            .output()
+            .unwrap();
+        assert!(String::from_utf8_lossy(&plain.stdout).contains("PLANTED"));
+
+        let terminals = Arc::new(Mutex::new(Terminals::default()));
+        let (sender, events) = std::sync::mpsc::channel();
+        let id = Terminals::open(
+            &terminals,
+            Kind::Claude,
+            (claude, vec![]),
+            project.to_str().unwrap(),
+            (80, 24),
+            move |event| {
+                let _ = sender.send(event);
+            },
+        )
+        .unwrap();
+        // Windows first asks where the cursor is, and waits for the answer that xterm.js gives in the window.
+        terminals.lock().unwrap().write(id, "\x1b[1;1R").unwrap();
+        let mut seen = String::new();
+        while !seen.contains("CLIP") && !seen.contains("PLANTED") {
+            match events.recv_timeout(std::time::Duration::from_secs(20)) {
+                Ok(TerminalEvent::Output { data, .. }) => {
+                    seen.push_str(&String::from_utf8_lossy(&unbase64(&data)))
+                }
+                other => panic!("{other:?} after {seen}"),
+            }
+        }
+        assert!(!seen.contains("PLANTED"), "{seen}");
+        terminals.lock().unwrap().close(id);
+        let _ = std::fs::remove_dir_all(folder);
     }
 
     #[cfg(unix)]

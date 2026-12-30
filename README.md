@@ -139,6 +139,7 @@ macOS on Apple Silicon, Windows x64 and Linux x64. These are the platforms PicoG
 | [Architecture](docs/architecture.md) | Processes, languages, sandboxing, file formats |
 | [Agent](docs/agent.md) | The design loop, tools, and model providers |
 | [Verification](docs/verification.md) | Every check, its formula, and its limits |
+| [Security](docs/security.md) | What isn't trusted, known limits, and the review before the first release |
 | [Simulation](docs/simulation.md) | The FEA loop, partly built: solvers, materials, loads and results |
 | [Design](docs/design.md) | Logo, colours, screens and terminal layout |
 | [Roadmap](docs/roadmap.md) | Milestones and what finishes each one |
@@ -149,6 +150,8 @@ macOS on Apple Silicon, Windows x64 and Linux x64. These are the platforms PicoG
 ## Safety
 
 Patina's results are engineering estimates, not certification. Have a qualified engineer review and physically test any part whose failure could hurt someone.
+
+Found a security problem? [Report it privately](SECURITY.md).
 
 ## Credits and licence
 

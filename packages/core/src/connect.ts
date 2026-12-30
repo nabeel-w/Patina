@@ -5,6 +5,7 @@ import { existsSync, statSync } from "node:fs";
 import { lstat, mkdir, readFile, rm, rmdir, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { environmentInProject, findProgram } from "@patina/acp";
 import { printable, UsageError } from "./build.ts";
 import skill from "./claude-skill.md" with { type: "text" };
 import { sandboxProblem } from "./sandbox.ts";
@@ -43,7 +44,7 @@ export function parseConnect(command: Command, args: string[]): { project: strin
 }
 
 /** The user's installed Claude Code, or an error that says how to get it. */
-export function findClaude(which: (name: string) => string | null = Bun.which): RunClaude {
+export function findClaude(which: (name: string) => string | null = findProgram): RunClaude {
   const program = which("claude");
   if (!program) {
     throw new PatinaError({
@@ -53,7 +54,24 @@ export function findClaude(which: (name: string) => string | null = Bun.which): 
     });
   }
   return async (args, folder) => {
-    const running = Bun.spawn([program, ...args], { cwd: folder, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+    let running: Bun.Subprocess<"ignore", "pipe", "pipe">;
+    try {
+      running = Bun.spawn([program, ...args], {
+        cwd: folder,
+        env: environmentInProject(),
+        stdin: "ignore",
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+    } catch (error) {
+      // Such as a folder with "&" in its name, which can't be passed safely to the ".cmd" file that npm makes on Windows.
+      throw new PatinaError({
+        message:
+          `Patina couldn't start Claude Code at ${program} for ${folder}. ` +
+          `${error instanceof Error ? error.message : error}\n` +
+          'Check that "claude" starts. If the folder\'s name has unusual characters, such as &, rename it and try again.',
+      });
+    }
     const [output, errors, code] = await Promise.all([
       new Response(running.stdout).text(),
       new Response(running.stderr).text(),
@@ -63,10 +81,18 @@ export function findClaude(which: (name: string) => string | null = Bun.which): 
   };
 }
 
-/** What Claude Code runs to start Patina's tools. */
+/** What Claude Code and other agents run to start Patina's tools. They start it in the project's folder. */
 export const serverCommand = (project: string) => [
-  // The desktop app's core is one program, which runs the tools itself.
-  ...(isCompiled() ? [process.execPath] : [Bun.which("bun") ?? process.execPath, join(import.meta.dir, "cli.ts")]),
+  // The desktop app's core is one program, which runs the tools itself, and loads nothing from the folder it starts in.
+  ...(isCompiled()
+    ? [process.execPath]
+    : [
+        findProgram("bun") ?? process.execPath,
+        // From source, Bun would load a bunfig.toml and .env from that folder, and so run code that somebody else's
+        // project chose, outside the sandbox (#63). This makes it look in Patina's own folder instead.
+        `--cwd=${join(import.meta.dir, "..", "..", "..")}`,
+        join(import.meta.dir, "cli.ts"),
+      ]),
   "mcp",
   "--project",
   project,
@@ -147,7 +173,8 @@ export async function connect(project: string, claude: RunClaude): Promise<strin
     `Connected your Claude Code to Patina, for ${project}.`,
     ...(replaced ? ["This replaced an earlier Patina connection."] : []),
     edited
-      ? `${SKILL_FILE} has your own changes, so it was left as it is. Delete it and connect again for Patina's version.`
+      ? `${SKILL_FILE} isn't as Patina writes it, so it was left as it is. If you didn't change it yourself, it came with ` +
+        "this project: read it before you start Claude Code, which follows it. Delete it and connect again for Patina's version."
       : `Added ${SKILL_FILE}, which teaches Claude how to design with Patina.`,
     ...(outer
       ? [
@@ -191,7 +218,7 @@ export async function disconnect(project: string, claude: RunClaude): Promise<st
     }
     lines.push(`Deleted ${SKILL_FILE}.`);
   } else if (skill !== undefined) {
-    lines.push(`Kept ${SKILL_FILE}, because it has your own changes. Delete it if you don't need it.`);
+    lines.push(`Kept ${SKILL_FILE}, because it isn't as Patina writes it. Delete it if you don't need it.`);
   }
   lines.push("Your model, requirements and versions were not touched.");
   return lines.join("\n");

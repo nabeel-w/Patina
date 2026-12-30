@@ -1,5 +1,5 @@
 // "patina watch" (#39): the requirements, results and versions of a project, kept up to date while any agent works on
-// it, such as the user's own Claude Code. The user can approve proposals here. It needs no model.
+// it, such as the user's own Claude Code. The user can reject or skip proposals here, and approves them in the desktop window. It needs no model.
 import { parseArgs } from "node:util";
 import type { AppOptions, Colours } from "@patina/tui";
 import { UsageError } from "./build.ts";
@@ -8,7 +8,7 @@ import { versionDetail, watchProject } from "./project-view.ts";
 import { parseReview, reviewInApp } from "./review.ts";
 
 export const WATCH_USAGE = `       patina watch [--project <folder>] [--colours full|16|none]
-                                       Show the requirements, results and versions while an agent works, and approve changes`;
+                                       Show the requirements, results and versions while an agent works, and reject changes`;
 
 const COLOURS: readonly string[] = ["full", "16", "none"] satisfies Colours[];
 

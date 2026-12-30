@@ -291,6 +291,9 @@ export function lineReader(lines: Interface) {
 /** Tool names come from the model, so only plain names are shown. */
 const toolName = (name: string) => (/^[A-Za-z0-9_.-]{1,64}$/.test(name) ? name : "an unknown tool");
 
+/** Text from a project's own files, which can't start a line of its own that looks like Patina's. */
+const oneLine = (text: string) => printable(text).replace(/[\n\t]/g, " ");
+
 /** Marks every line, so that the model's words can't pass for Patina's. */
 const said = (text: string, who = "agent") =>
   `${printable(text)
@@ -606,7 +609,7 @@ export async function runChat(args: string[], deps: ChatDeps = terminal): Promis
         deps.write('There are no saved conversations yet. Start one with "patina chat --model <name>".\n');
       for (const it of all)
         deps.write(
-          `${`${it.id}`.padStart(4)}  ${it.createdAt.slice(0, 16).replace("T", " ")} UTC  ${it.model}  ${it.messages} messages\n`,
+          `${oneLine(`${`${it.id}`.padStart(4)}  ${it.createdAt.slice(0, 16).replace("T", " ")} UTC  ${it.model}  ${it.messages} messages`)}\n`,
         );
       return 0;
     }
@@ -649,7 +652,7 @@ export async function runChat(args: string[], deps: ChatDeps = terminal): Promis
       deps.write(`Resuming conversation ${sessionId}, with ${agent.messages.length} messages.\n`);
     const earlier = sessionId === undefined ? undefined : store.list().find((it) => it.id === sessionId)?.model;
     if (earlier && earlier !== model.name)
-      deps.write(`It was started with ${earlier}, and carries on now with ${model.name}.\n`);
+      deps.write(`It was started with ${oneLine(earlier)}, and carries on now with ${model.name}.\n`);
     const lines = deps.open();
     const reader = lineReader(lines);
     let running: AbortController | undefined;
