@@ -603,7 +603,7 @@ The formulas are compared with worked examples that others published, which have
 | Turbulent flow in a square duct, Lienhard 7.7 | Nu 49.82, 23.3 °C | 49.82, 23.32 °C |
 | Fin, Lienhard 4.8, worked out from its mL 0.8656 and tip 0.7150 | η 0.8077 | 0.8077 |
 
-Lienhard is Lienhard and Lienhard, [*A Heat Transfer Textbook*](https://ahtt.mit.edu/), 6th edition. The tests also compare the effectiveness and the fins with a numerical solution, the friction in rectangular channels with the exact one (at most 0.11% off), and their Nusselt numbers with a numerical one (at most 0.5% off). **None of this says how close they are to a printed part.** That comparison is [#76](https://github.com/nabeel-w/Patina/issues/76).
+Lienhard is Lienhard and Lienhard, [*A Heat Transfer Textbook*](https://ahtt.mit.edu/), 6th edition. The tests also compare the effectiveness and the fins with a numerical solution, the friction in rectangular channels with the exact one (at most 0.11% off), and their Nusselt numbers with a numerical one (at most 0.5% off). **None of this says how close they are to a real part.** For that, see [measured heat exchangers](#compared-with-measured-heat-exchangers).
 
 ### Pressure drop and heat transfer of a part
 
@@ -622,6 +622,38 @@ What the numbers leave out:
 - **Dirt on the walls, heat lost to the outside, and flow that doesn't share evenly** between the channels.
 - **Walls of a channel that don't face the other fluid.** They are taken to be as warm as the wall that does, which gives too much heat. With thick walls of a good conductor and slow flow it's little. With thin walls, a poor conductor or fast flow it can be twice too much: for ten square channels of 4 mm with 0.5 mm of steel between them and fast water, 6.7 kW against 3.2 kW with only the shared side counted.
 - **Viscosity that differs at the wall.** In one example in the textbook, with a wall 40 °C warmer than the water, that changes the friction by 13%.
+
+### Compared with measured heat exchangers
+
+The formulas were compared with two exchangers that others built and measured ([#76](https://github.com/nabeel-w/Patina/issues/76)). The limits were fixed before the results of the second one. **The first meets them. The second misses them with slow and with fast flow.** Neither was 3D printed: their channels were machined. So this says nothing about the rough walls of a printed part, and the checks stay inconclusive.
+
+| Exchanger | What is compared | Limit | Off by |
+| --- | --- | --- | --- |
+| 1. Dang and others, 2012 | Effectiveness | 10% | **2.0% to 4.1% low** |
+| | Pressure drop of both sides together | 20% | **8.2% to 13.5% high** |
+| 2. García-Hernando and others, 2009, channels of 0.2 mm | Heat | 15% | **26.1% low to 28.1% high.** 26 of 46 cases miss |
+| | Pressure drop | 20% | **56.0% low to 20.0% high.** 24 of 32 points miss |
+| 2. The same, channels of 0.1 mm | Heat | 15% | **13.1% low to 21.4% high.** 8 of 39 cases miss |
+| | Pressure drop | 20% | **47.0% low to 31.2% high.** 17 of 31 points miss |
+
+**1. Dang and others** ([open access](https://cdn.intechopen.com/pdfs/30769/InTech-Single_phase_heat_transfer_and_fluid_flow_phenomena_of_microchannel_heat_exchangers.pdf), chapter 11 of *Heat Exchangers - Basics Design Applications*) put 10 channels of 0.5 × 0.3 × 32 mm on each side of an aluminium sheet of 1.2 mm. Water flowed through at 0.2321 g/s, entering at 45 to 70 °C, and came back at 0.2043 g/s from 22.5 °C.
+
+- **Patina built the part** at 0.05 mm voxels, from [the example](../examples/heat-exchanger), and measured its channels and the wall itself. They are 6 voxels deep, so in a real check the result would warn that this is too few.
+- **Plastic closed their channels,** which lets hardly any heat through. Patina's part is all metal, so the comparison leaves that side of each channel out. With it, the effectiveness is 13% to 16% higher than they measured.
+- **The two sides differ.** The hot side is 5.5% low to 0.3% high, and the cold side 17.2% to 29.5% high. The cold side alone would miss the limit.
+- **We chose the limits after a first calculation with these measurements,** so this proves less than the second exchanger does.
+- They state 0.9% for the uncertainty of the effectiveness, and none for the pressure drop. We read the values from their figures 17 and 18, within about 0.002 for the effectiveness and 10 Pa.
+
+**2. García-Hernando and others** ([*International Journal of Heat and Mass Transfer* 52, 5433](https://e-archivo.uc3m.es/bitstream/10016/13303/1/experimental_garciahernando_IJHMT_2009_ps.pdf)) cut square channels of 16 mm into both faces of a steel plate of 4 mm: 50 of 0.2 mm, or 100 of 0.1 mm. These are too fine for voxels, so only the formulas are compared, at the published sizes.
+
+- **With fast flow, Patina says too little.** The formulas are for a flow that has settled, and such short channels leave it no room to. The result says so in every one of these cases: the real pressure drop is higher, and more heat goes through.
+- **With slow flow, it says too much heat.** Some runs back along the thick plate, which the formulas leave out. The result warns of that too.
+- **Four of the misses in the pressure drop come without a warning.** One is the slowest flow, where the marker in the figure can't be read well. Three are on one side of the plate, with hot water, which lost more pressure than the others at any flow.
+- **No formula could meet 20% everywhere.** The four measurements in channels of 0.2 mm differ from each other by almost 60% at the same flow, so a number within 20% of the highest can't be within 20% of the lowest. The authors measured channels up to 8% wider or narrower than drawn at 0.2 mm, and 22% at 0.1 mm.
+- **What the paper doesn't give, we worked out from its figures.** The steel's conductivity, 26.6 W/(m K), follows from the resistance of the plate in figure 17. The temperatures at the inlets, about 54 and 33 °C, follow from the flows and Reynolds numbers in figures 9 and 11. They matter little here, because both the measured and the calculated heat use them. With slow flow the paper's own heat is lower than they give, so the hot water was probably cooler there.
+- They state 0.1 °C for the thermocouples, 1% for the flow and 1% of full scale for the pressure. The heat on the two sides differed by up to 15%. They call their heat transfer coefficients qualitative. We read 85 cases and 63 points from the figures, within about 20 W/(m² K) and 2%, and left out markers that cover each other.
+
+The next step would be formulas for a flow that is still settling. In a quick trial with Shah's correlation of 1978 for the pressure drop, which isn't in Patina, the channels of 0.2 mm came out from 32% low to 32% high. So it helps with fast flow, and still misses the limit.
 
 ### Measuring channels
 
@@ -714,6 +746,7 @@ Every check is tested against a known answer before release:
 | Heat exchangers, channels and fins | [Published examples](#heat-transfer-and-pressure-drop), within 1% |
 | Known thin wall, sealed void, overhang, hole between two fluids, blocked channel | Built deliberately, and must be caught |
 | Round, rectangular and finned channels | [Exact sizes](#measuring-channels), within 3% |
+| Two measured heat exchangers | [Their experiments](#compared-with-measured-heat-exchangers). One is within its limits, and one isn't |
 
 Stress cases must also move closer to the answer as voxels shrink, or stay within their limit. We publish the errors with each release, and compare selected parts against an established solver such as CalculiX.
 

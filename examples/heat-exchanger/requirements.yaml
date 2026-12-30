@@ -1,0 +1,30 @@
+# The counterflow test of Dang and others (2012) with hot water at 60 °C. Each limit is made up for the example.
+material: alsi10mg-lpbf-as-built
+fluids:
+  - name: hot
+    inlet: hot_in
+    outlet: hot_out
+    fluid: water
+    flow: 0.2321
+    flow_unit: g/s
+    inlet_temperature: 60
+    inlet_temperature_unit: degC
+    source: "Dang and others, 2012, section 4.2"
+  - name: cold
+    inlet: cold_in
+    outlet: cold_out
+    fluid: water
+    flow: 0.2043
+    flow_unit: g/s
+    inlet_temperature: 22.5
+    inlet_temperature_unit: degC
+    source: "Dang and others, 2012, section 4.2"
+requirements:
+  - { check: single_body, source: "One part" }
+  - { check: separate_fluids, source: "The two waters must not mix" }
+  - { check: min_fluid_wall, min: 0.5, unit: mm, source: "Made up for the example" }
+  - { check: pressure_drop, max: 800, unit: Pa, fluid: hot, source: "Made up for the example" }
+  - { check: pressure_drop, max: 800, unit: Pa, fluid: cold, source: "Made up for the example" }
+  - { check: heat_transfer, min: 15, unit: W, source: "Made up for the example" }
+not_covered:
+  - Whether channels this fine can be printed and cleaned
