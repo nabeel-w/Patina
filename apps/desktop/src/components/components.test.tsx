@@ -105,3 +105,10 @@ test("the sidecar is named for the platform as Tauri expects", () => {
   expect(() => rustTarget("freebsd", "x64")).toThrow("isn't built for");
   expect(() => rustTarget("linux", "ia32")).toThrow("isn't built for");
 });
+
+test("without requirements, the panel says what they are and what to do, as separate sentences", () => {
+  const empty = { ...VIEW, requirements: [] };
+  const html = (waiting: number) => renderToStaticMarkup(<RequirementsPanel view={{ ...empty, waiting }} />);
+  expect(html(0)).toContain("how much load it holds. Describe the part");
+  expect(html(1)).toContain("how much load it holds. Read what waits");
+});

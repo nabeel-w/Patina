@@ -678,6 +678,24 @@ public sealed class FluidPathTests : IDisposable
         }
     }
 
+    // At its foot as little of the sky is free as in a hole through a thin wall. That isn't a doubt about the part.
+    [Theory]
+    [InlineData("bore", 18, 10, 12)]
+    [InlineData("square", 20, 5, 14)]
+    [InlineData("chamfer", 22, 3, 18)]
+    public void A_wall_that_stands_beside_the_ports_changes_nothing(string shape, float wide, float deep, float beside)
+    {
+        var part = Ports(shape, wide, deep, 4, outer: beside + 6);
+        var from = (wide / 2) + beside;
+        part = part with { Solid = With(part.Solid, p => Box(p, new(-44, part.Min.Y, -from - 5), new(-29, part.Max.Y, -from))), Min = part.Min with { X = -45 } };
+        var random = new Random(95);
+        for (var i = 0; i < 4; i++)
+        {
+            var separate = Follow(part, i == 0 ? null : Turn(random), i == 0 ? default : Move(random)).Separate;
+            Assert.True(separate.Outcome == Outcome.Pass, $"{i}: {separate.Explanation}");
+        }
+    }
+
     // Exactly on the grid, the middle of the hole sees more of the sky than anywhere else that we found (second review of #74).
     [Theory]
     [InlineData(60, 3.5f, 1.5f)]

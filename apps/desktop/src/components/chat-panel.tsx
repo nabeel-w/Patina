@@ -27,9 +27,6 @@ export const SAMPLES = [
   "A phone stand that prints without supports",
 ];
 
-/** Why a provider can't be used yet, without the command to type: here a button does it. */
-export const whyNot = (problem: string) => /^.*?[.!?](?=\s|$)/s.exec(problem)?.[0] ?? problem;
-
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** How long a step has run, so that a slow build never looks stuck. */
@@ -119,11 +116,13 @@ function ModelDialog({
   chat,
   close,
   settings,
+  claude,
 }: {
   api: ChatApi;
   chat: Chat;
   close: () => void;
   settings: () => void;
+  claude: () => void;
 }) {
   const [found, setFound] = useState<Result<"chat.models">>();
   const [problem, setProblem] = useState<string>();
@@ -216,7 +215,12 @@ function ModelDialog({
                 </label>
               ) : null}
             </span>
-            <Button variant="primary" disabled={!model || chat.opening || badLimit} onClick={() => void start()}>
+            <Button
+              // Until a model is ready, setting one up is the one main action.
+              variant={found && !some ? "secondary" : "primary"}
+              disabled={!model || chat.opening || badLimit}
+              onClick={() => void start()}
+            >
               {chat.opening ? "Opening…" : "Start talking"}
             </Button>
           </div>
@@ -225,9 +229,20 @@ function ModelDialog({
     >
       {!found && !problem ? <p className="text-sm text-ash">Asking which models you can use…</p> : null}
       {found && !some ? (
-        <p className="mb-4 text-sm">
-          No model is ready yet. You can use a plan you have, a key, or a free model on this computer.
-        </p>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 text-sm">
+          <p className="min-w-0 flex-1">
+            No model is ready yet. You can use a plan you have, a key, or a free model on this computer. Or use your own
+            Claude Code, which has its own tab and its own sign-in.
+          </p>
+          <Button
+            onClick={() => {
+              close();
+              claude();
+            }}
+          >
+            Use Claude Code
+          </Button>
+        </div>
       ) : null}
       {(found?.models.filter((it) => it.model && !it.unavailable).length ?? 0) > 8 ? (
         <input
@@ -290,7 +305,7 @@ function ModelDialog({
             {groups.waiting.map(({ provider, reason }) => (
               <Fragment key={provider}>
                 <dt className="text-bone">{provider}</dt>
-                <dd className="text-ash">{whyNot(reason)}</dd>
+                <dd className="text-ash">{reason}</dd>
               </Fragment>
             ))}
           </dl>
@@ -311,12 +326,15 @@ export function ChatPanel({
   chat,
   ready,
   settings,
+  claude,
   handle,
 }: {
   api: ChatApi;
   chat: Chat;
   ready: boolean;
   settings: () => void;
+  /** Goes to the person's own Claude Code, beside this. */
+  claude: () => void;
   handle?: Ref<ChatHandle>;
 }) {
   const [text, setText] = useState("");
@@ -517,7 +535,9 @@ export function ChatPanel({
           </span>
         </div>
       </div>
-      {choosing ? <ModelDialog api={api} chat={chat} settings={settings} close={() => setChoosing(false)} /> : null}
+      {choosing ? (
+        <ModelDialog api={api} chat={chat} settings={settings} claude={claude} close={() => setChoosing(false)} />
+      ) : null}
       {earlier ? (
         <Dialog title="Earlier conversations" size="small" close={() => setEarlier(undefined)}>
           {earlier.length ? (

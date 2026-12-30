@@ -9,6 +9,7 @@ import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import type { BuildParams, EstimateParams, RenderParams, Stage } from "@patina/protocol";
 import { hashText, RequirementsStore } from "@patina/requirements";
+import { canLinkFiles } from "../../requirements/src/test-links.ts";
 import type { runBuild } from "./build.ts";
 import { UsageError } from "./build.ts";
 import { LAST_BUILD, LAST_BUILD_INFO } from "./last-build.ts";
@@ -154,7 +155,7 @@ describe("builds for the MCP tools", () => {
   test("never write the part through a link", async () => {
     const outside = await mkdtemp(join(tmpdir(), "patina-outside-"));
     try {
-      await symlink(outside, join(folder, ".patina"));
+      await symlink(outside, join(folder, ".patina"), "junction");
       const result = await projectCore(folder, fakeBuild()).build(request, () => {}, live());
       expect(result).toMatchObject({ ok: false });
       expect(readdirSync(outside)).toEqual([]);
@@ -168,13 +169,23 @@ describe("builds for the MCP tools", () => {
     try {
       await writeFile(join(outside, "Secret.cs"), "// secret\n");
       await rm(join(folder, "model"), { recursive: true });
-      await symlink(outside, join(folder, "model"));
+      await symlink(outside, join(folder, "model"), "junction");
       const seen: BuildParams[] = [];
       const folderLink = await projectCore(folder, fakeBuild(seen)).build(request, () => {}, live());
       expect(folderLink).toMatchObject({ ok: false, message: expect.stringContaining("is a link") });
+      expect(seen).toEqual([]);
+    } finally {
+      await rm(outside, { recursive: true, force: true });
+    }
+  });
 
-      await rm(join(folder, "model"));
+  test.skipIf(!canLinkFiles)("never build a model that is a link", async () => {
+    const outside = await mkdtemp(join(tmpdir(), "patina-outside-"));
+    try {
+      await writeFile(join(outside, "Secret.cs"), "// secret\n");
+      await rm(join(folder, "model"), { recursive: true });
       await mkdir(join(folder, "model"));
+      const seen: BuildParams[] = [];
       await symlink(join(outside, "Secret.cs"), join(folder, "model", "Secret.cs"));
       const fileLink = await projectCore(folder, fakeBuild(seen)).build(request, () => {}, live());
       // A linked file doesn't count as a model at all.
@@ -185,7 +196,7 @@ describe("builds for the MCP tools", () => {
     }
   });
 
-  test("replace a link at the part's own path instead of writing through it", async () => {
+  test.skipIf(!canLinkFiles)("replace a link at the part's own path instead of writing through it", async () => {
     const outside = await mkdtemp(join(tmpdir(), "patina-outside-"));
     try {
       await writeFile(join(outside, "target.stl"), "untouched");
@@ -358,7 +369,7 @@ describe("checks for the MCP tools", () => {
     expect(result.message).not.toContain("Correct it");
   });
 
-  test("check refuses a requirements file that is a link", async () => {
+  test.skipIf(!canLinkFiles)("check refuses a requirements file that is a link", async () => {
     const outside = await mkdtemp(join(tmpdir(), "patina-outside-"));
     try {
       await writeFile(join(outside, "r.yaml"), mass);
@@ -476,7 +487,7 @@ describe("estimates and images for the MCP tools", () => {
     const outside = await mkdtemp(join(tmpdir(), "patina-outside-"));
     try {
       await writeFile(join(outside, "last-build.stl"), "solid secret");
-      await symlink(outside, join(folder, ".patina"));
+      await symlink(outside, join(folder, ".patina"), "junction");
       const { asked, start } = fakeWorker();
       const result = await projectCore(folder, fakeBuild(), start).render(
         { views: [view], widthPx: 400, heightPx: 300 },
@@ -576,7 +587,7 @@ describe("estimates and images for the MCP tools", () => {
     expect(result.ok && result.part).toBeUndefined();
   });
 
-  test("a build never writes the part's record through a link", async () => {
+  test.skipIf(!canLinkFiles)("a build never writes the part's record through a link", async () => {
     const outside = join(folder, "outside.json");
     await writeFile(outside, "keep");
     await mkdir(join(folder, ".patina"));
@@ -597,7 +608,7 @@ describe("estimates and images for the MCP tools", () => {
     expect(result.ok && result.part).toBeUndefined();
   });
 
-  test("render never reads a part through a link", async () => {
+  test.skipIf(!canLinkFiles)("render never reads a part through a link", async () => {
     const outside = await mkdtemp(join(tmpdir(), "patina-outside-"));
     try {
       await writeFile(join(outside, "secret.stl"), "solid secret");

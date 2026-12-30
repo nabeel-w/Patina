@@ -397,9 +397,9 @@ A hole that passes here is mostly not in the exported file at all, because it fa
 
 | | Pass | Fail | Inconclusive |
 | --- | --- | --- | --- |
-| 140 between two marked ports | 0 | 131 | 9 |
-| 70 between two that nobody marked | 0 | 32 | 38 |
-| 70 of the same, with 1 voxel of solid between the hole and the face | 0 | 14 | 56 |
+| 140 between two marked ports | 0 | 137 | 3 |
+| 70 between two that nobody marked | 0 | 0 | 70 |
+| 70 of the same, with 1 voxel of solid between the hole and the face | 0 | 0 | 70 |
 | 360 between two counterbores, 2 to 4 wide | 0 | 360 | 0 |
 | 140 from a marked port to the outside | **7** | 35 | 98 |
 | 70 from one that nobody marked | **2** | 2 | 66 |
@@ -420,7 +420,7 @@ What matters is the solid that is left, not the size of the port or how the mode
 | --- | --- | --- | --- |
 | 210 with ports of all these shapes, 70 of them not marked | 208 | 0 | 2 |
 | 70 with ports on two raised blocks | 68 | 0 | 2 |
-| 42 with a wall standing 12 to 24 voxels beside the ports | 42 | 0 | 0 |
+| 42 with a wall standing 12 to 24 voxels beside the ports | 41 | 0 | 1 |
 | 120 with counterbores | 120 | 0 | 0 |
 | 80 with two straight channels, walls of 3 to 6 voxels | 80 | 0 | 0 |
 | 80 with a bent channel around another | 80 | 0 | 0 |

@@ -43,7 +43,7 @@ test("never puts the example over the person's own files", async () => {
   await writeFile(join(folder, "file"), "mine");
   await expect(makeExample(join(folder, "file"), {})).rejects.toThrow("is a file");
   await mkdir(join(folder, "elsewhere"));
-  await symlink(join(folder, "elsewhere"), join(folder, "link"));
+  await symlink(join(folder, "elsewhere"), join(folder, "link"), "junction");
   await expect(makeExample(join(folder, "link"), {})).rejects.toThrow("is a link");
   // An empty folder is fine.
   await mkdir(join(folder, "empty"));

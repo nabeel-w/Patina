@@ -33,8 +33,9 @@ export function Panel({
     >
       <header
         className={cn(
-          "flex min-h-10 flex-wrap items-center justify-between gap-x-2 border-b border-seam px-3",
-          !heading && "py-1",
+          "flex min-h-10 flex-wrap justify-between gap-x-2 border-b border-seam px-3",
+          // Tabs stand on the line under them.
+          heading ? "items-end" : "items-center py-1",
         )}
       >
         <h2 id={id} className={heading ? "sr-only" : "text-sm font-semibold text-bone"}>

@@ -234,7 +234,7 @@ internal sealed class FluidMouths(FluidGrid grid, FluidSky sky, int[] others)
                 {
                     if (seen[from] >= FluidSky.InFront)
                         continue;
-                    var through = before >= 0 ? before : seen[from] < FluidSky.WellInside ? from : -1;
+                    var through = before >= 0 ? before : sky.IsInHole(from, seen[from]) ? from : -1;
                     inside[from] = through;
                     foreach (var way in grid.All)
                     {

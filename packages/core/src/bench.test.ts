@@ -10,6 +10,7 @@ import { isUnchecked, loadProblems, type Problem, RunStore, type Task } from "@p
 import type { Core } from "@patina/mcp";
 import type { BuildParams, RequirementResult } from "@patina/protocol";
 import { hashText, RequirementsStore } from "@patina/requirements";
+import { canLinkFiles } from "../../requirements/src/test-links.ts";
 import { type BenchDeps, parseBench, runBenchCommand } from "./bench.ts";
 import {
   acpAgent,
@@ -288,7 +289,7 @@ describe("Patina's judgement", () => {
     expect((await judgeWith(standInBuild())(shelf, path, join(folder, "b"), signal())).kind).toBe("no_model");
   });
 
-  test("never follows a link", async () => {
+  test.skipIf(!canLinkFiles)("never follows a link", async () => {
     const path = await project({});
     await writeFile(join(folder, "Secret.cs"), "// secret\n");
     await symlink(join(folder, "Secret.cs"), join(path, "model", "Part.cs"));

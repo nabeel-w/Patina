@@ -4,7 +4,7 @@ import { nextFor } from "../components/guide.tsx";
 import { matching } from "../components/palette.tsx";
 import { formulaText } from "./formula.ts";
 import { areWidths, FIRST_WIDTHS, fitWidths, LEAST_MIDDLE_PX, LEAST_SIDE_PX } from "./layout.ts";
-import { patinaOf, reached } from "./milestones.ts";
+import { mayTell, patinaOf, reached } from "./milestones.ts";
 import { EMPTY, type Talk, talk } from "./use-chat.ts";
 import { exactly, when } from "./when.ts";
 
@@ -58,8 +58,14 @@ test("a milestone names what was done, and only a version that passed reaches th
   expect(reached(view({ versions: [row(2, "pass"), row(1, "none")] }))).toEqual(["version", "pass"]);
 });
 
+test("words about a pass never stand over a part that didn't pass (#240)", () => {
+  expect(mayTell("pass", true)).toBe(true);
+  for (const passed of [false, undefined]) expect(mayTell("pass", passed)).toBe(false);
+  expect(mayTell("version", false)).toBe(true);
+});
+
 test("what to press next follows the core's own steps", () => {
-  const act = { describe() {}, review() {}, check() {}, save() {}, sizes() {}, share() {} };
+  const act = { describe() {}, review() {}, agent() {}, check() {}, save() {}, sizes() {}, share() {} };
   const labels = (step: GuideStep["step"] | undefined, more: Partial<ProjectView> = {}) =>
     nextFor(view({ guide: step ? [{ step, state: "now", text: "" }] : [], ...more }), act).map((it) => it.label);
   const standing = (mark: Row["mark"]) => ({ standing: { mark, text: "", at: "", voxelSizeMm: 0.5 } });
@@ -67,6 +73,7 @@ test("what to press next follows the core's own steps", () => {
   expect(labels("approve", { waiting: 1 })).toEqual(["Read it over"]);
   expect(labels("approve", { waiting: 3 })).toEqual(["Read them (3)"]);
   expect(labels("check")).toEqual(["Check the part"]);
+  expect(labels("check", { noModel: true })).toEqual(["Ask the agent"]);
   expect(labels("save", standing("pass"))).toEqual(["Save a version"]);
   expect(labels("save", standing("doubt"))).toEqual(["Save a version", "Change a size"]);
   // After a failure the part comes first, and saving it anyway stays possible.

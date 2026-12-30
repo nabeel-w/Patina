@@ -7,6 +7,7 @@ import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { type Core, createServer, type DrawnPart, type Stopped, serveStdio } from "@patina/mcp";
 import { isNeverDecided, RequirementsStore } from "@patina/requirements";
+import { showingWork } from "./agent-work.ts";
 import { explain, runBuild, UsageError } from "./build.ts";
 import { describeFluids } from "./fluids.ts";
 import { keepLastBuild, LAST_BUILD, type LastBuild, readLastBuild, refuseLink, sha256 } from "./last-build.ts";
@@ -78,7 +79,7 @@ export function parseMcp(args: string[]): { project: string; recordChecks?: stri
  * Why there is nothing to check, in words for an agent, which may not change the requirements. Undefined when the
  * approved file has requirements to check.
  */
-const UNAPPROVED =
+export const UNAPPROVED =
   "requirements.yaml has changed since the user last approved it in Patina, or was never approved, so nothing was " +
   "checked. A check against requirements that nobody approved could pass a part that doesn't meet them.";
 
@@ -341,10 +342,13 @@ export function projectCore(
   };
 }
 
+/** The same for an agent, which also says in the project when it builds or checks, for the desktop window to show. */
+export const agentCore: typeof projectCore = (project, ...rest) => showingWork(projectCore(project, ...rest), project);
+
 /** Serves until the agent closes the connection. Nothing may print to standard output meanwhile. */
 export async function serveMcp(args: string[]): Promise<number> {
   const { project, recordChecks: folder, withoutSimulation } = parseMcp(args);
-  const tools = projectCore(project, undefined, undefined, withoutSimulation);
+  const tools = agentCore(project, undefined, undefined, withoutSimulation);
   const core = folder === undefined ? tools : recordChecks(tools, project, folder);
   console.error(`Patina is serving its tools over MCP for ${project}. Close standard input to stop.`);
   await serveStdio(() => createServer({ project, core }));

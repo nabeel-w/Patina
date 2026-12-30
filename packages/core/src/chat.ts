@@ -39,7 +39,7 @@ import {
 import type { AppOptions, Colours, ModelChoice } from "@patina/tui";
 import { printable, UsageError } from "./build.ts";
 import { designNow } from "./design.ts";
-import { projectCore } from "./mcp.ts";
+import { agentCore, type projectCore } from "./mcp.ts";
 import { review } from "./review.ts";
 import { sandboxProblem } from "./sandbox.ts";
 import { appFor, parseColours } from "./watch.ts";
@@ -394,7 +394,7 @@ const terminal: ChatDeps = {
   open: () => createInterface({ input: process.stdin, output: process.stdout, terminal: process.stdin.isTTY }),
   write: (text) => process.stdout.write(text),
   model: (options) => openModel(options, keychain()),
-  core: projectCore,
+  core: agentCore,
   interactive: Boolean(process.stdin.isTTY && process.stdout.isTTY),
   app: async (options) => (await import("@patina/tui")).runApp(options),
 };

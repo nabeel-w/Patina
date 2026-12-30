@@ -86,7 +86,8 @@ export class PartScene {
     // Keeps the copper's own colour in bright places, where others wash it out.
     this.#renderer.toneMapping = three.NeutralToneMapping;
     this.#renderer.shadowMap.enabled = true;
-    this.#renderer.shadowMap.type = three.PCFSoftShadowMap;
+    // Soft by itself since three.js took PCFSoftShadowMap away. The lamp's radius says how soft.
+    this.#renderer.shadowMap.type = three.PCFShadowMap;
     // The part and the lamp stand still, so the shadows are drawn again only when the part changes or is cut.
     this.#renderer.shadowMap.autoUpdate = false;
     host.replaceChildren(this.#renderer.domElement);
