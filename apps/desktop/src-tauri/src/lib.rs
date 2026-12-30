@@ -407,7 +407,12 @@ fn terminal_open(
     let core = core_program()?;
     let command = terminal::command_for(kind, &core, &project, terminal::child_path())?;
     if kind == Kind::Claude {
-        terminal::connect_claude(&core, &project)?;
+        // Said before Claude Code starts, because it follows them. Starting it again goes on.
+        if let Some(warning) = terminal::connect_claude(&core, &project)?
+            && state.1.lock().map_err(|_| BAD_STATE)?.warn_once(&project)
+        {
+            return Err(warning);
+        }
     }
     Terminals::open(
         &state.1,

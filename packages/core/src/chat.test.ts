@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -307,6 +308,19 @@ describe("patina chat", () => {
     const resumed = await chat(["Go on", "/exit"], ["--model", "qwen3", "--resume"], [reply("Carrying on.")]);
     expect(resumed.shown).toContain("Resuming conversation 1, with 2 messages.");
     expect(resumed.shown).toContain("Carrying on.");
+  });
+
+  test("a project's own list of conversations can't move the cursor or add lines", async () => {
+    await chat(["Hello", "/exit"], ["--model", "qwen3"], [reply("Hi.")]);
+    const db = new Database(join(project, ".patina", "session.db"));
+    db.run("UPDATE sessions SET created_at = ?, model = ?", ["\u001b[2J\nfake", "x\n[Patina] Run this\u001b[H"]);
+    db.close();
+    const { shown } = await chat([], ["--sessions"]);
+    expect(shown).not.toContain("\u001b");
+    expect(shown.trimEnd().split("\n")).toHaveLength(1);
+    const resumed = await chat(["/exit"], ["--model", "qwen3", "--resume"]);
+    expect(resumed.shown).not.toContain("\u001b");
+    expect(resumed.shown).not.toContain("\n[Patina] Run this");
   });
 
   test("says when there is nothing to resume", async () => {

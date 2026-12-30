@@ -131,6 +131,8 @@ Use only the headings you need, in this order:
 - Every simulation runs at two voxel sizes. The result says so if they differ by more than 10%, or if the highest stress is beside a tight inside corner or at the edge of a support, where it can't be trusted (#46).
 - A Poisson's ratio for 316L stainless steel in the material list (#44).
 
+- A [security policy](SECURITY.md) says how to report a problem privately, and [docs/security.md](docs/security.md) what Patina protects you from, what it doesn't, and what a review before the first release found (#63).
+
 ### Changed
 
 - The desktop app is easier to read: requirements in plain words with rounded values, which open for the exact number and how it was found, versions as pictures, a review that takes the whole window, and settings that start from what you have (#235).
@@ -166,3 +168,10 @@ Use only the headings you need, in this order:
 - The example bracket is one connected piece. Its lattice only touched the plates before. Agents connected over MCP are now told to make shapes overlap (#123).
 - The wall and gap checks are about three times faster on macOS for large lattices, with the same results. A 100 mm lattice with 0.25 mm voxels takes 14 seconds instead of 45, including the build (#124).
 - For contributors: the voxel file tests no longer fail at random on Windows with "being used by another process" (#105).
+- `patina connect claude` says what to do when Claude Code can't start in a folder, such as one with "&" in its name on Windows (#63).
+
+### Security
+
+- On Windows, somebody else's project could run a program of its own outside the sandbox when you connected Claude Code, opened its panel or started another agent there, if that agent was installed with npm. Patina now starts agents so that Windows doesn't look for programs in the project. On every system, it also ignores folders such as `.` on the PATH (#63).
+- When Patina runs from source, agents no longer load a project's `bunfig.toml` and `.env` with Patina's tools, which could run code that the project chose. The compiled `patina` never did. If you connected an agent by hand, connect it again with the [new command](packages/mcp/README.md) (#63).
+- `patina connect claude` and the desktop app warn when a project already has instructions for Claude that Patina didn't write, and the lists of saved conversations no longer print control characters or line breaks from a project (#63).

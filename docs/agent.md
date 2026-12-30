@@ -180,7 +180,7 @@ bun run patina disconnect claude --project /path/to/project
 Connecting does two things, and disconnecting undoes both:
 
 - It runs Claude Code's own `claude mcp add`, for this project and this user only. Patina doesn't open Claude Code's settings or its login, and doesn't change the program.
-- It adds `.claude/skills/patina/SKILL.md` to the project, which teaches Claude the [design loop](#the-loop). If you change that file, Patina leaves it alone from then on.
+- It adds `.claude/skills/patina/SKILL.md` to the project, which teaches Claude the [design loop](#the-loop). If you change that file, Patina leaves it alone from then on. It also leaves one that came with somebody else's project, and says so, because Claude Code would follow it.
 
 **Claude Code's own shell and file tools run outside Patina's sandbox,** under Claude Code's permissions. Only the models that Claude writes run inside it. Read what Claude Code asks to run before you allow it.
 

@@ -3,7 +3,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { type FoundAgent, findAgents } from "@patina/acp";
+import { type FoundAgent, findAgents, findProgram } from "@patina/acp";
 import {
   askReviewer,
   canEstimateCost,
@@ -403,7 +403,7 @@ const real: BenchDeps = {
   source: () => sourceOf(root),
   model: async (options) => (await openModel(options, keychain())).model,
   findAgents: () => findAgents(),
-  findClaude: () => Bun.which("claude"),
+  findClaude: () => findProgram("claude"),
   hasKey: () => hasAnthropicKey(),
   judge: judgeWith(),
 };

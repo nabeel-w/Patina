@@ -5,13 +5,15 @@ Patina's tools over the [Model Context Protocol](https://modelcontextprotocol.io
 Start it with `patina mcp`, in a project folder or with `--project <folder>`. It talks over standard input and output, which is how agents start an MCP server. To connect Claude Code, use [`patina connect claude`](../../docs/agent.md#connecting-your-own-claude-code). For another agent, give it this command:
 
 ```sh
-bun /path/to/patina/packages/core/src/cli.ts mcp --project /path/to/project
+bun --cwd=/path/to/patina /path/to/patina/packages/core/src/cli.ts mcp --project /path/to/project
 ```
+
+Keep `--cwd`. Without it, Bun runs what a `bunfig.toml` in the project names, outside the sandbox. An installed `patina mcp` doesn't need it.
 
 For example, with OpenAI's Codex:
 
 ```sh
-codex mcp add patina -- bun /path/to/patina/packages/core/src/cli.ts mcp --project /path/to/project
+codex mcp add patina -- bun --cwd=/path/to/patina /path/to/patina/packages/core/src/cli.ts mcp --project /path/to/project
 codex mcp remove patina
 ```
 

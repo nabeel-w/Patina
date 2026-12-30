@@ -3,6 +3,7 @@
 Patina is at the design stage, so the most useful contributions right now are ideas, corrections and test cases.
 
 - **Found an error in a formula or a limit?** Open an issue with a source. Mistakes in [verification](docs/verification.md) matter more than any other kind.
+- **Found a security problem?** [Report it privately](SECURITY.md), not in an issue.
 - **Disagree with a choice?** Check [decisions](docs/decisions.md) first. If your reason isn't covered there, open an issue.
 - **Have a part with a known answer?** Tested parts, textbook problems and measured prints all make good validation cases.
 

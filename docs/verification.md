@@ -346,7 +346,7 @@ It doesn't check whether an opening is large enough for powder to come out, or w
 
 ### Leaks between fluids
 
-**Built**, as `separate_fluids` and `min_fluid_wall`, for parts whose `requirements.yaml` [names fluids](../packages/requirements/README.md#fluids). They may pass and fail ([decision 49](decisions.md)).
+**Built**, as `separate_fluids` and `min_fluid_wall`, for parts whose `requirements.yaml` [names fluids](../packages/requirements/README.md#fluids). They may pass and fail ([decision 50](decisions.md)).
 
 ```yaml
 - { check: separate_fluids }

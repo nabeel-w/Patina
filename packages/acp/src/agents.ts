@@ -1,3 +1,5 @@
+import { findProgram } from "./environment.ts";
+
 /** An agent that Patina knows how to start in ACP mode. */
 export type KnownAgent = {
   id: string;
@@ -51,7 +53,7 @@ export const AGENTS: readonly KnownAgent[] = [
 ];
 
 /** Finds the known agents that are installed. `which` is passed in for tests. */
-export function findAgents(which: (command: string) => string | null = Bun.which): FoundAgent[] {
+export function findAgents(which: (command: string) => string | null = findProgram): FoundAgent[] {
   return AGENTS.flatMap((agent) => {
     const path = which(agent.command);
     return path ? [{ ...agent, path }] : [];

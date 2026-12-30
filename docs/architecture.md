@@ -271,7 +271,7 @@ Each result records the PicoGK version, voxel size, solver version and a hash of
 
 ### Versions
 
-**Built**, as `patina save`, `versions`, `compare`, `restore` and `rebuild`. Saving also [checks the part](verification.md#checking-a-part) against `requirements.yaml` and keeps each result in `results.json`, with [whether the version passed](verification.md#passing-a-version). A mistake in `requirements.yaml` stops the save. `save` and `rebuild` run the model, so for now they work only on macOS, like `patina build`.
+**Built**, as `patina save`, `versions`, `compare`, `restore` and `rebuild`. Saving also [checks the part](verification.md#checking-a-part) against `requirements.yaml` and keeps each result in `results.json`, with [whether the version passed](verification.md#passing-a-version). A mistake in `requirements.yaml` stops the save. `save` and `rebuild` run the model in the sandbox, like `patina build`.
 
 - **Saving** builds a copy of the model, then keeps that copy with its parameters, requirements, measurements and voxels. A version appears only when it is complete, and Patina never changes it afterwards.
 - **The input hash** covers the model, parameters, requirements, voxel size, and the PicoGK and worker versions. A second hash covers the results. Both are checked every time a version is read, so one that was edited by hand is refused. They find accidents, not forgery: anyone who can edit the files can also write new hashes.
@@ -309,6 +309,8 @@ Patina compiles and runs code written by an AI model, on your computer. That cod
 2. **System sandbox. Built** on macOS with Seatbelt, on Windows with AppContainer, and on Linux with Bubblewrap. No network, and write access only to one folder inside that version's folder.
 3. **Code screening. Built.** The compiler step allows only the [namespaces a model needs](agent.md#what-a-model-can-use). A call that touches files, the network, other programs, threads, reflection or a viewer window is refused before anything runs, and the error names the call and says what to do instead. This catches mistakes early. It is **not** a security boundary: C# has many ways to hide a call, so the sandbox is what provides the safety. The sandbox tests run with screening off, to prove that it isn't needed.
 4. **No fallback.** Where the system sandbox is unavailable, Patina refuses to run the model. It never offers to run one unprotected.
+
+[Security](security.md) covers the rest: agents, projects from other people, keys and known limits.
 
 ### The macOS sandbox
 
@@ -418,7 +420,7 @@ API keys are stored in the system keychain and never reach the geometry worker.
 | `licences` | The notices of everything above. `scripts/licences.ts` collects them from what was really built in, and stops at a licence that nobody has agreed to |
 
 - **The command looks for the worker only in fixed places:** beside itself on Windows, in the app's `Resources` on macOS, and in `/usr/lib/patina-cad` on Linux. There is deliberately no setting for it, because that could be used to replace the sandbox launcher.
-- **Each installer is installed and used on CI before a release can be published.** `.github/workflows/installers.yml` installs it without questions, runs the command with none of our tools in reach, opens the window, and uninstalls it. It also builds the example bracket, saves it and writes its report. On Linux this runs in containers, and once on Ubuntu 24.04 itself, with Ubuntu's limit on sandboxes switched on.
+- **Each installer is installed and used on CI before a release can be published.** `.github/workflows/installers.yml` installs it without questions, runs the command with none of our tools in reach, opens the window, and uninstalls it. It also builds the example bracket, saves it, exports it as 3MF and VDB, and writes its report. On Linux this runs in containers, and once on Ubuntu 24.04 itself, with Ubuntu's limit on sandboxes switched on.
 - **Release files are signed with [minisign](https://jedisct1.github.io/minisign/),** in a job that builds nothing. There is no Apple or Windows certificate yet ([#211](https://github.com/nabeel-w/Patina/issues/211)). On macOS the app has only an "ad hoc" signature, which Apple Silicon needs to run it at all, and Apple's hardened runtime is off.
 
 | System | Installer | Making it on CI, with nothing compiled before |

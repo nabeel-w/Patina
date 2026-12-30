@@ -1,6 +1,6 @@
 # Roadmap
 
-> **Status:** M0 is in progress. Everything after it is planned. See [what works today](../README.md#what-works-today).
+> **Status:** M0 to M4 are built, apart from tests that need people and real models ([#232](https://github.com/nabeel-w/Patina/issues/232)). Nothing is released yet. M5 has begun. See [what works today](../README.md#what-works-today).
 
 Each milestone ends with something that works and a test that proves it. We don't start the next one until the test passes. Work is tracked in [GitHub milestones](https://github.com/nabeel-w/Patina/milestones), with one or more [epics](https://github.com/nabeel-w/Patina/issues?q=is%3Aissue+label%3Aepic) in each.
 
@@ -47,7 +47,7 @@ Epic: [#6](https://github.com/nabeel-w/Patina/issues/6)
 
 Epic: [#7](https://github.com/nabeel-w/Patina/issues/7)
 
-Sandboxing on Windows and Linux, signed installers, updates, reports, 3MF, user guide, and basic local model support.
+**Built, but not released, and no new user has tried it yet** ([#232](https://github.com/nabeel-w/Patina/issues/232)). Sandboxing on Windows and Linux, signed installers, updates, reports, 3MF, user guide, basic local model support, and a [security review](security.md).
 
 **Done when** the example bracket also builds on Windows and Linux, and a new user can go from download to exported part on each platform.
 

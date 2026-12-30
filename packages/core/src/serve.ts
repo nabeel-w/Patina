@@ -3,6 +3,7 @@
 // messages. Anything else goes to standard error. It ends when its input does.
 import { basename } from "node:path";
 import { parseArgs } from "node:util";
+import { findProgram } from "@patina/acp";
 import { keychain } from "@patina/agent";
 import {
   APP_PROTOCOL_VERSION,
@@ -96,7 +97,12 @@ export function handlersFor(
   project: string,
   notify: (line: string) => void,
   build = runBuild,
-  settingsDeps: () => SettingsDeps = () => ({ secrets: keychain(), which: Bun.which, fetch, materials: materialIds() }),
+  settingsDeps: () => SettingsDeps = () => ({
+    secrets: keychain(),
+    which: findProgram,
+    fetch,
+    materials: materialIds(),
+  }),
   chatDeps: ChatDeps = { secrets: keychain },
 ) {
   let stopWatching: (() => void) | undefined;
