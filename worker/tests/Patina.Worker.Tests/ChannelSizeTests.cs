@@ -203,6 +203,18 @@ public sealed class ChannelSizeTests : IDisposable
         }
     }
 
+    // Only 2 voxels thick, near the end.
+    [Theory]
+    [InlineData(7.2f)]
+    [InlineData(21.5f)]
+    [InlineData(26)]
+    [InlineData(26.7f)]
+    public void A_thinner_plate_is_seen_too(float x)
+    {
+        var found = OfShape(p => MathF.Max(Flat(p, 0, 0, 8, 8), MathF.Min(0.25f - MathF.Abs(p.X - x), Round(p, 0, 0, 3))), 6);
+        Assert.True(found.Doubt is ChannelDoubt.OneAfterAnother || found.NarrowestMm2 < 0.85 * 64, $"{found}");
+    }
+
     // Two channels in one line, the second narrower. It loses more pressure than the first, which only the words can say.
     [Theory]
     [InlineData(20)]

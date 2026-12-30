@@ -88,6 +88,7 @@ public sealed class ChannelBlockTests : IDisposable
     [InlineData(4)]
     [InlineData(5)]
     [InlineData(35)]
+    [InlineData(16)]
     public void An_exchanger_of_two_layers_with_manifolds_passes(int seed)
     {
         var random = new Random(seed);
@@ -149,6 +150,8 @@ public sealed class ChannelBlockTests : IDisposable
             // The manifolds of a single rectangular channel go on with its section, up to their ports.
             Near(edge * (count == 1 && !isRound ? length + depth - port : length), it.WettedAreaMm2, "wetted area");
             Near(4 * section / edge, it.HydraulicDiameterMm, "hydraulic diameter");
+            // The corners of a manifold lead nowhere, so they aren't a narrow place.
+            Assert.True(it.NarrowestMm2 is not { } least || least > 0.85 * Math.Min(Math.PI * port * port / 4, Math.Min(depth * high, section)), $"{it.NarrowestMm2}");
         }
         Assert.True(Vector3.Dot(sizes.Channels![0].Along, sizes.Channels[1].Along) < -0.999f);
         if (!isRound)

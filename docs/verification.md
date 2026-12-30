@@ -629,7 +629,7 @@ What the numbers leave out:
 
 1. It looks for straight pieces that keep their section, from the way that every wall of such a piece is square to a cut across it.
 2. It cuts across each piece many times, until the section moves by a voxel, or changes by more than 3% and a tenth of a voxel along its edge. That is about 6% for a square channel 12 voxels wide. In between it looks at every voxel, so that it doesn't jump over a thin plate with a hole. That gives the flow area, the length of the edge, and the length of the channel. The wetted area is the last two multiplied, and the hydraulic diameter is 4 × flow area / edge.
-3. If a circle or a rectangle fits the cuts, the channel is round or rectangular. Its edge and area have to fit too, so a hexagon isn't round, and a channel with rounded corners isn't rectangular. A corner with a radius below about 2 voxels can still count as sharp, because voxels round it too. Any other shape, such as those, a triangle or a channel with fins that end in the middle, has only a rough guide for a number.
+3. If a circle or a rectangle fits the cuts, the channel is round or rectangular. Its edge and area have to fit too, so a hexagon isn't round, and a channel with rounded corners isn't rectangular. A corner with a radius below about 2 voxels can still count as sharp, because voxels round it too. Its edge then comes out up to 7% too long in a channel 8 voxels wide, and the result can't warn of it. A channel that only twists isn't noticed either. Any other shape, such as those, a triangle or a channel with fins that end in the middle, has only a rough guide for a number.
 4. Channels whose sizes are within 3% of each other count as equal. Their number and their average sizes go into the formulas.
 
 Between two fluids it measures the wall straight through the solid from one to the other, and takes the area over which they face each other. Where the thickness differs, it uses the one thickness that would let as much heat through. The conductivity comes from the material. The two have to flow along each other, within about 25°.
@@ -657,7 +657,7 @@ When it can't be sure, the result says so:
 - **Channels of different sizes side by side.** The flow doesn't share evenly between them, and only the equal ones that touch the most fluid are counted.
 - **Channels one after another,** as where a fluid turns round and comes back.
 - **No straight channels for most of the way,** as in a bent or tapered one or a gyroid. The sizes are then averages over the whole space, and the pressure drop and the heat are only a rough guide.
-- **A narrow place outside the channels,** such as a port, a header or a plate with a hole. It can lose more pressure than all the channels together, and isn't in the number. The result gives its size and how long the narrow part is. Patina looks for it by following the middle of the fluid, so it can miss one where the fluid spreads out or splits.
+- **A narrow place outside the channels,** such as a port, a header or a plate with a hole. It can lose more pressure than all the channels together, and isn't in the number. The result gives its size and how long the narrow part is. It is the least room that Patina found: a hole in a thin plate can be smaller than that. Patina looks for it by following the middle of the fluid, so it can miss one where the fluid spreads out or splits.
 - **Channels for only part of the surface.** The result says how much of it isn't in them and isn't counted for the heat.
 
 ## Level 3: simulation

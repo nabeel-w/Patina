@@ -84,9 +84,9 @@ internal sealed class FluidChannels(FluidGrid grid, DistanceField solid)
             : ChannelDoubt.None;
         double Mean(Func<Channel, double> size) => best.Average(size);
         var (area, edge, length) = (Mean(it => it.Area), Mean(it => it.Edge), Mean(it => it.Length));
-        var (narrow, narrowest) = Rest(nodes, best, best.Count * area, cancel);
-        // One channel that bends or changes, with a straight piece in it.
-        if (best.Count == 1 && narrow > length / 3 && narrowest > 0.5 * area)
+        var (narrow, narrowest) = Rest(nodes, edges, best, best.Count * area, cancel);
+        // One channel that bends or changes, with a straight piece in it. If the rest has other room, it can be a port or a header, unless it's as long.
+        if (best.Count == 1 && narrowest > 0.5 * area && narrow > (narrowest > 0.85 * area ? length / 3 : 0.9 * length))
             return Average(fluid, nodes, inside, inlet, outlet, wetted) with { NarrowestMm2 = narrowest };
         return new(fluid, first.Outline, best.Count, area, Mean(it => it.Wetted), 4 * area / edge, length,
             first.Outline == ChannelOutline.Rectangular ? Mean(it => MathF.Min(it.Width, it.Height) / MathF.Max(it.Width, it.Height)) : null,
@@ -95,22 +95,41 @@ internal sealed class FluidChannels(FluidGrid grid, DistanceField solid)
 
     /// <summary>
     /// Looks at the way outside the channels, such as ports, headers and bends: for how long it has less than about 1.4 times the room of
-    /// the channels, and the least that it has anywhere, in mm and mm². A slanted cut through
-    /// a thin plate shows more than its hole, so the least can be less than that.
+    /// the channels, and the least that it has anywhere, in mm and mm². A slanted cut
+    /// through a thin plate shows more than its hole, so the least can be less than that.
     /// </summary>
     /// <param name="room">Of all the channels together.</param>
-    private (double LengthMm, double? NarrowestMm2) Rest(List<FluidRoutes.Node> nodes, List<Channel> channels, double room, CancellationToken cancel)
+    private (double LengthMm, double? NarrowestMm2) Rest(
+        List<FluidRoutes.Node> nodes, List<(int, int)> edges, List<Channel> channels, double room, CancellationToken cancel)
     {
         const int window = 2, most = 32; // Cross-sections to each side, and pieces of one.
-        var sections = nodes.Skip(FluidRoutes.FirstNode).GroupBy(it => it.Section).OrderBy(it => it.Key).Select(it => it.ToList()).ToList();
+        // Only what leads on to the outlet. The corners of a header, and what a cross-section lost in front of a plate, don't.
+        var next = new List<int>[nodes.Count];
+        var onTheWay = new HashSet<int>();
+        foreach (var (a, b) in edges)
+        {
+            if (a < FluidRoutes.FirstNode)
+            {
+                if (a == FluidRoutes.Sink && b >= FluidRoutes.FirstNode)
+                    onTheWay.Add(b);
+                continue;
+            }
+            var (low, high) = nodes[a].Section < nodes[b].Section ? (a, b) : (b, a);
+            (next[low] ??= []).Add(high);
+        }
+        foreach (var node in Enumerable.Range(FluidRoutes.FirstNode, nodes.Count - FluidRoutes.FirstNode).OrderByDescending(it => nodes[it].Section))
+            if (next[node]?.Exists(onTheWay.Contains) == true)
+                onTheWay.Add(node);
+        var sections = onTheWay.GroupBy(it => nodes[it].Section).OrderBy(it => it.Key).Select(it => it.ToList()).ToList();
         var (length, narrowest) = (0.0, double.PositiveInfinity);
         for (var s = 0; s + 1 < sections.Count; s++)
         {
             cancel.ThrowIfCancellationRequested();
             var (first, last) = (Math.Max(0, s - window), Math.Min(sections.Count - 1, s + 1 + window));
-            if (sections[s].Count > most)
+            var pieces = sections[s].OrderByDescending(it => nodes[it].Points).SelectMany(it => (next[it] ?? []).Where(onTheWay.Contains).Select(to =>
+                (From: nodes[it].Middle, To: nodes[to].Middle, Way: Nearest(sections[last], nodes[to].Middle) - Nearest(sections[first], nodes[it].Middle)))).ToList();
+            if (pieces.Count is 0 or > most)
                 continue;
-            var pieces = sections[s].OrderByDescending(it => it.Points).Select(it => (From: it.Middle, To: Nearest(sections[s + 1], it.Middle), Way: Nearest(sections[last], it.Middle) - Nearest(sections[first], it.Middle))).ToList();
             // Where the fluid spreads out or splits, the middle hardly moves, and says nothing about the way.
             if (pieces.Exists(it => it.Way.Length() < 0.4f * (last - first)))
                 continue;
@@ -130,7 +149,7 @@ internal sealed class FluidChannels(FluidGrid grid, DistanceField solid)
         }
         return (length, double.IsFinite(narrowest) ? narrowest : null);
 
-        static Vector3 Nearest(List<FluidRoutes.Node> section, Vector3 to) => section.MinBy(it => Vector3.DistanceSquared(it.Middle, to)).Middle;
+        Vector3 Nearest(List<int> section, Vector3 to) => section.Select(it => nodes[it].Middle).MinBy(it => Vector3.DistanceSquared(it, to));
 
         // Pieces that a cross-section lost at its edge are often in the same cut as the rest of it.
         double Room(List<Vector3> at, List<Vector3> ways)

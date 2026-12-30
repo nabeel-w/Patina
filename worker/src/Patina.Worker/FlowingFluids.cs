@@ -59,7 +59,7 @@ internal static class FlowingFluids
         var fluids = requirements.Fluids!;
         var asked = it.Fluid is null ? null : fluids.First(fluid => fluid.Name == it.Fluid);
         if (asked is null && fluids.Select(Stream).Any(stream => stream is null) || asked is not null && Stream(asked) is null)
-            return HeatChecks.NoAnswer(it.Check, "The channels of this part couldn't be measured. Use smaller voxels, or straight channels of one size.");
+            return HeatChecks.NoAnswer(it.Check, "Measuring the channels of this part took too long, so there is no number. Use larger voxels, or a smaller part.");
         var exchanger = fluids.Count == 2 && fluids.All(IsComplete) ? Exchanger(requirements, found, Stream(fluids[0]), Stream(fluids[1])) : (null, null, null);
         if (asked is not null)
         {
@@ -79,7 +79,7 @@ internal static class FlowingFluids
     private static (SeparatingWall? Wall, FlowDirection? Way, string? Problem) Exchanger(Requirements requirements, Geometry.FluidPaths found, FluidStream? first, FluidStream? second)
     {
         if (first is null || second is null || found.Contact is not { } contact)
-            return (null, null, "No surface of one fluid faces the other straight through solid, so no wall between them could be measured.");
+            return (null, null, "No wall between the two fluids could be measured. Either no surface of one faces the other straight through solid, or it took too long.");
         if (requirements.Material is null || MaterialList.Starter.Find(requirements.Material) is not { } material)
             return (null, null, "requirements.yaml names no material that Patina knows, so its thermal conductivity isn't known. Add one, such as \"material: alsi10mg-lpbf-as-built\".");
         if (material.ThermalConductivityWPerMmK is not { } conductivity)

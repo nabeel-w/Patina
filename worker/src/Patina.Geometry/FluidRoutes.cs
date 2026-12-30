@@ -21,7 +21,7 @@ internal sealed class FluidRoutes(FluidGrid grid)
 
     public const int FirstNode = 2;
 
-    private const int Source = 0, Sink = 1;
+    public const int Source = 0, Sink = 1;
 
     private static readonly float Diagonal = MathF.Sqrt(3);
 
