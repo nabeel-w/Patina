@@ -29,10 +29,12 @@ public enum FlowDirection
 /// <param name="HydraulicDiameterMm">4 × section ÷ edge.</param>
 /// <param name="AspectRatio">Short side ÷ long side. Only for a rectangular channel, which needs it.</param>
 /// <param name="Elsewhere">The share of the surface that the fluid touches that isn't in these channels, but in ports and headers, from 0 to 1.</param>
+/// <param name="NarrowMm">How much of the way outside these channels has less than about 1.4 times their room, taken together.</param>
+/// <param name="NarrowestMm2">The least room found anywhere outside them, where there can be less, or null if it isn't known.</param>
 /// <param name="Doubt">Why these sizes don't describe the fluid's way well, or null.</param>
 public sealed record FlowChannels(
     ChannelKind Kind, int Count, double FlowAreaMm2, double WettedAreaMm2, double HydraulicDiameterMm, double LengthMm, double? AspectRatio = null,
-    double Elsewhere = 0, string? Doubt = null);
+    double Elsewhere = 0, string? Doubt = null, double NarrowMm = 0, double? NarrowestMm2 = null);
 
 /// <summary>One fluid on its way through the part.</summary>
 /// <param name="Name">Its name in requirements.yaml.</param>

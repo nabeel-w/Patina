@@ -156,7 +156,8 @@ public sealed class ChannelBlockTests : IDisposable
             // The headers lie over each other too.
             var facing = count * wide * length;
             var headers = 2 * depth * ((count * wide) + ((count - 1) * wall));
-            Near(between, sizes.Contact!.ThicknessMm, "wall");
+            // Ports face the other fluid too, through thicker walls.
+            Assert.InRange(sizes.Contact!.ThicknessMm, between * 0.97, between * 1.1);
             Assert.InRange(sizes.Contact.AreaMm2, facing * 0.97, (facing + headers) * 1.03);
         }
     }

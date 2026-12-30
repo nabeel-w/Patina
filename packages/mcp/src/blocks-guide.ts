@@ -72,7 +72,7 @@ Fluids are for a part that something flows through, such as a heat exchanger. Le
   Fluids.Open("hot_in", "hot", mouth.Build(lib));       // where it enters or leaves, across the mouth of the channel
 
 With the blocks, one side of a heat exchanger is a row, a manifold at each end, and the same shape cut and marked. Give the
-other side a layer of its own, above or below, and swap its in and out for counterflow:
+other side a layer of its own, above or below, and swap its in and out for counterflow. This one needs voxels of 0.25 mm:
 
   var row = new Channels(new(0, 0, 0), new(40, 0, 0), Vector3.UnitY, 3, 3) { Count = 5, Wall = 1 };
   var first = new Manifold(row, new(-3, 0, -5), 5) { Depth = 6 };                  // the block's lower face is at z = -5

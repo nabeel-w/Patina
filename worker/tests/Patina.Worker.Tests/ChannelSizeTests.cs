@@ -165,6 +165,73 @@ public sealed class ChannelSizeTests : IDisposable
         Assert.Equal((outline, doubt), (found.Outline, found.Doubt));
     }
 
+    // Round corners and six sides are near to a rectangle and a circle, but not near enough for their sizes.
+    [Theory]
+    [InlineData("rounded", 2, 0.5)]
+    [InlineData("rounded", 2.5, 0.6)]
+    [InlineData("rounded", 3, 0.6)]
+    [InlineData("rounded", 4, 0.6)]
+    [InlineData("rounded", 5, 1.5)]
+    [InlineData("hexagon", 2, 0)]
+    [InlineData("hexagon", 2.2, 0)]
+    [InlineData("hexagon", 4, 0)]
+    public void Shapes_near_a_rectangle_or_a_circle_have_their_own_sizes(string shape, float wide, float corner)
+    {
+        var isRounded = shape == "rounded";
+        var found = OfShape(p => isRounded ? Flat(p, 0, 0, wide - (2 * corner), wide - (2 * corner)) - corner
+            : Enumerable.Range(0, 3).Max(it => MathF.Abs((p.Y * MathF.Cos(it * MathF.PI / 3)) + (p.Z * MathF.Sin(it * MathF.PI / 3)))) - (wide / 2), 5);
+
+        // The width of the hexagon is from side to side.
+        var (area, edge) = isRounded ? ((wide * wide) - ((4 - Math.PI) * corner * corner), (4 * wide) - ((8 - (2 * Math.PI)) * corner))
+            : (Math.Sqrt(3) / 2 * wide * wide, 2 * Math.Sqrt(3) * wide);
+        Assert.Equal((1, ChannelDoubt.None), (found.Count, found.Doubt));
+        Near(area, found.FlowAreaMm2, "flow area");
+        Near(edge * Long, found.WettedAreaMm2, "wetted area");
+        Near(4 * area / edge, found.HydraulicDiameterMm, "hydraulic diameter");
+    }
+
+    // A plate of 3 voxels with a hole in it, in many places, because a search in steps can jump over it.
+    [Fact]
+    public void A_plate_with_a_hole_in_a_channel_is_seen()
+    {
+        for (var x = 7f; x < 24; x += 1.9f)
+        {
+            var found = OfShape(p => MathF.Max(Flat(p, 0, 0, 12, 12), MathF.Min(0.375f - MathF.Abs(p.X - x), Round(p, 0, 0, 5))), 7);
+            Assert.True(found.Doubt != ChannelDoubt.None || found.LengthMm < 25, $"{x}: {found}");
+            // The hole is 19.6 mm² and the channel 144. A slanted cut can show some of what is beside the plate too.
+            Assert.True(found.Doubt is ChannelDoubt.OneAfterAnother or ChannelDoubt.NotStraight || found.NarrowestMm2 < 0.85 * 144, $"{x}: {found}");
+        }
+    }
+
+    // Two channels in one line, the second narrower. It loses more pressure than the first, which only the words can say.
+    [Theory]
+    [InlineData(20)]
+    [InlineData(25)]
+    public void A_narrower_piece_after_a_channel_is_measured_too(float where)
+    {
+        var found = OfShape(p => p.X < where ? Flat(p, 0, 0, 4, 4) : Flat(p, 0, 0, 2, 2), 6);
+        Assert.InRange(found.NarrowestMm2!.Value, 3.6, 4.4);
+        Assert.InRange(found.NarrowMm, (Long - where) * 0.6, (Long - where) * 1.2);
+        Near(16, found.FlowAreaMm2, "flow area");
+    }
+
+    [Theory]
+    [InlineData("s")]
+    [InlineData("jog")]
+    [InlineData("wider")]
+    public void One_channel_that_is_straight_for_a_part_of_its_way_is_doubted(string shape)
+    {
+        var found = OfShape(p => shape switch
+        {
+            // Along x, across to the other side in the middle, and on along x.
+            "s" => MathF.Min(MathF.Min(p.X < 9 ? Flat(p, -6, 0, 4, 4) : 9, p.X > 21 ? Flat(p, 6, 0, 4, 4) : 9),
+                Flat(new(0, p.X, p.Z), 7 + ((p.Y + 6) * 16 / 12), 0, 6.7f, 4) is var on && MathF.Abs(p.Y) < 8 ? on : 9),
+            "jog" => Flat(p, 5 * Math.Clamp((p.X - 14) / 5, 0, 1), 0, 4, 4),
+            _ => Flat(p, 0, 0, 3 + (p.X * 0.015f), 3 + (p.X * 0.015f)),
+        });
+        Assert.True(found.Doubt == ChannelDoubt.NotStraight || (shape == "wider" && found.LengthMm > 20), $"{found}");
+    }
+
     private ChannelSizes Measure(float voxel, Func<Library, Fluids, Voxels> build)
     {
         var (vdb, marks) = (Path.Combine(_folder, $"{Guid.NewGuid():N}.vdb"), Path.Combine(_folder, $"{Guid.NewGuid():N}.vdb"));

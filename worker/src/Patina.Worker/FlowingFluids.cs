@@ -107,7 +107,7 @@ internal static class FlowingFluids
             ChannelDoubt.Unequal => "Channels of different sizes lie side by side, so the flow doesn't share evenly, and only the equal ones are counted.",
             ChannelDoubt.OneAfterAnother => "It goes through some of these channels one after another, which Patina can't work out yet.",
             _ => "Its channels are less than 8 voxels across, too few to measure them well. Use smaller voxels.",
-        });
+        }, it.NarrowMm, it.NarrowestMm2);
 
     private static Checks.Fluids.FluidProperties Properties(Protocol.FluidProperties it) =>
         new(it.DensityKgPerM3, it.HeatCapacityJPerKgK, it.ViscosityPaS, it.ConductivityWPerMK);

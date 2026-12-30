@@ -22,7 +22,7 @@ internal static class RequirementChecks
     }
 
     // Following the fluids of a part with 22 million empty points took 45 s on 4 cores. Longer, and other checks may not get their turn.
-    private static readonly TimeSpan MostTimeForFluids = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan MostTimeForFluids = TimeSpan.FromSeconds(60), MostTimeToMeasure = PicoGKPart.MostTimeToMeasure;
 
     // The coldest a temperature limit could be, in °C.
     private const double AbsoluteZeroCelsius = -273.15;
@@ -264,7 +264,8 @@ internal static class RequirementChecks
         if (fluidsPath is null || part is not IFluidPart followed)
             return (null, "The model marks no fluids, so there is nothing to follow. Mark them with Fluids.Fill and Fluids.Open.");
         using var time = CancellationTokenSource.CreateLinkedTokenSource(deadline);
-        time.CancelAfter(MostTimeForFluids);
+        // Measuring stops by itself, so the leaks always have the same time.
+        time.CancelAfter(MostTimeForFluids + (sizes ? (fluids.Count + 1) * MostTimeToMeasure : TimeSpan.Zero));
         try
         {
             return (followed.FindFluidPaths(fluidsPath, [.. fluids.Select(it => new FluidPath(it.Name, it.Inlet, it.Outlet))], time.Token, sizes), null);

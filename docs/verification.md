@@ -628,28 +628,28 @@ What the numbers leave out:
 **Built** ([#72](https://github.com/nabeel-w/Patina/issues/72)), in `FluidChannels.cs`. It works on the finished part and the space that the [leak check](#leaks-between-fluids) followed. What a model or a building block says about its channels isn't used.
 
 1. It looks for straight pieces that keep their section, from the way that every wall of such a piece is square to a cut across it.
-2. It cuts across each piece many times, until the section changes by more than 3% or moves by a voxel. That gives the flow area, the length of the edge, and the length of the channel. The wetted area is the last two multiplied, and the hydraulic diameter is 4 × flow area / edge.
-3. If a circle or a rectangle fits the cuts, the channel is round or rectangular. Any other shape, such as a triangle or a channel with fins that end in the middle, has only a rough guide for a number.
+2. It cuts across each piece many times, until the section moves by a voxel, or changes by more than 3% and a tenth of a voxel along its edge. That is about 6% for a square channel 12 voxels wide. In between it looks at every voxel, so that it doesn't jump over a thin plate with a hole. That gives the flow area, the length of the edge, and the length of the channel. The wetted area is the last two multiplied, and the hydraulic diameter is 4 × flow area / edge.
+3. If a circle or a rectangle fits the cuts, the channel is round or rectangular. Its edge and area have to fit too, so a hexagon isn't round, and a channel with rounded corners isn't rectangular. A corner with a radius below about 2 voxels can still count as sharp, because voxels round it too. Any other shape, such as those, a triangle or a channel with fins that end in the middle, has only a rough guide for a number.
 4. Channels whose sizes are within 3% of each other count as equal. Their number and their average sizes go into the formulas.
 
-Between two fluids it measures the wall straight through the solid from one to the other, and takes the middle one of all those thicknesses and the area over which they face each other. The conductivity comes from the material. The two have to flow along each other, within about 25°.
+Between two fluids it measures the wall straight through the solid from one to the other, and takes the area over which they face each other. Where the thickness differs, it uses the one thickness that would let as much heat through. The conductivity comes from the material. The two have to flow along each other, within about 25°.
 
 We measured 320 parts with channels, turned and moved at random, against the sizes that they were drawn with. The limit of 3% was fixed before the first result:
 
 | 40 parts each, voxels of 0.25 mm | Voxels across | Flow area | Wetted area | Hydraulic diameter |
 | --- | --- | --- | --- | --- |
 | Round | 12 to 24 | 0.6% low | 0.5% high | 0.3% low |
-| Round | 8 to 12 | 1.5% low | 1.3% low | 0.8% low |
-| Rectangular | 12 to 24 | 0.1% low | 0.4% high | 0.03% low |
-| Rectangular | 8 to 12 | 0.2% low | 0.4% low | 0.1% low |
-| Gaps between fins from side to side | 8 to 14 | 0.1% low | 1.2% high | 0.1% low |
-| Fins that end in the middle | 8 to 14 | 0.2% high | 1.5% low | 1.6% high |
-| Rectangular | 5 to 8 | 0.3% low | 1.0% low | 0.2% low |
+| Round | 8 to 12 | 1.4% low | 1.2% low | 0.7% low |
+| Rectangular | 12 to 24 | 0.03% low | 0.5% high | 0.02% low |
+| Rectangular | 8 to 12 | 0.1% low | 0.4% low | 0.1% low |
+| Gaps between fins from side to side | 8 to 14 | 0.1% low | 1.2% high | 0.04% low |
+| Fins that end in the middle | 8 to 14 | 0.1% high | 1.2% low | 1.4% high |
+| Rectangular | 5 to 8 | 0.3% low | 0.7% low | 0.2% low |
 | Round | 5 to 8 | **3.6% low** | 2.2% low | 1.8% low |
 
 Each number is the furthest off. The number of channels and their shape were right every time. **Below 8 voxels across, the result says that the channels are too narrow to measure well.** We also measured 60 whole exchangers, each with two layers of channels, a manifold at every end, and ports: all passed the leak checks, and all sizes were within 3%.
 
-It adds little time to the leak check: 4 s to 22 s for 56 channels through a block of 70 × 56 × 56 mm at 0.25 mm voxels, 14 million of them, on a Linux machine with 4 processor cores.
+It added 4 to 7 s to a leak check of 23 s, for 56 channels through a block of 70 × 56 × 56 mm at 0.25 mm voxels, 14 million of them, on a Linux machine with 4 processor cores. It stops after 15 s for each fluid and 15 s for the wall. Then there is no number, and the leak checks keep their answer.
 
 When it can't be sure, the result says so:
 
@@ -657,6 +657,8 @@ When it can't be sure, the result says so:
 - **Channels of different sizes side by side.** The flow doesn't share evenly between them, and only the equal ones that touch the most fluid are counted.
 - **Channels one after another,** as where a fluid turns round and comes back.
 - **No straight channels for most of the way,** as in a bent or tapered one or a gyroid. The sizes are then averages over the whole space, and the pressure drop and the heat are only a rough guide.
+- **A narrow place outside the channels,** such as a port, a header or a plate with a hole. It can lose more pressure than all the channels together, and isn't in the number. The result gives its size and how long the narrow part is. Patina looks for it by following the middle of the fluid, so it can miss one where the fluid spreads out or splits.
+- **Channels for only part of the surface.** The result says how much of it isn't in them and isn't counted for the heat.
 
 ## Level 3: simulation
 

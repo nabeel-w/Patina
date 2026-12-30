@@ -112,13 +112,15 @@ public enum ChannelDoubt
 /// <param name="ShortSide">Short side ÷ long side of a rectangular one.</param>
 /// <param name="Along">The way the fluid goes in them.</param>
 /// <param name="Elsewhere">The share of the surface that the fluid touches that isn't in these channels, but in ports and headers, from 0 to 1.</param>
+/// <param name="NarrowMm">How much of the way outside these channels has less than about 1.4 times their room, taken together.</param>
+/// <param name="NarrowestMm2">The least room found anywhere outside them. There can be less. Null if there is nothing to measure there.</param>
 public sealed record ChannelSizes(
     string Fluid, ChannelOutline Outline, int Count, double FlowAreaMm2, double WettedAreaMm2, double HydraulicDiameterMm, double LengthMm, double? ShortSide,
-    Vector3 Along, double Elsewhere, ChannelDoubt Doubt);
+    Vector3 Along, double Elsewhere, ChannelDoubt Doubt, double NarrowMm = 0, double? NarrowestMm2 = null);
 
 /// <summary>The solid that heat goes through from one fluid to another.</summary>
 /// <param name="AreaMm2">Of the surface of one that faces the other straight through solid, the average of both.</param>
-/// <param name="ThicknessMm">Straight through. Half of that area has a thinner wall.</param>
+/// <param name="ThicknessMm">Straight through. Where it differs, the one thickness that lets as much heat through.</param>
 public sealed record FluidContact(string First, string Second, double AreaMm2, double ThicknessMm);
 
 /// <param name="Mouths">Of the fluids that stay inside, the largest of each opening first.</param>

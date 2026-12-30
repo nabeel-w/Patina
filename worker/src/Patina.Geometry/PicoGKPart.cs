@@ -102,6 +102,9 @@ public sealed class PicoGKPart : IPrintablePart, ISolidPart, IFluidPart
         })], shared);
     }
 
+    /// <summary>What measuring the channels of each fluid, and the wall between two, may add to the time.</summary>
+    public static TimeSpan MostTimeToMeasure => FluidSearch.MostTimeToMeasure;
+
     public FluidPaths FindFluidPaths(string vdbPath, IReadOnlyList<FluidPath> needed, CancellationToken cancel = default, bool sizes = false)
     {
         FindPieces(); // Refuses a surface with holes or that is inside out, where empty and solid mean nothing.

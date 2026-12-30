@@ -21,6 +21,13 @@ internal sealed class FluidChannels(FluidGrid grid, DistanceField solid)
     // In voxels. A sharp corner is rounded by up to about 0.7, and anything flat or round is exact to far less.
     private const float MostOff = 0.8f, MostOffOnAverage = 0.15f;
 
+    // How near the edge of a circle has to be to that of a cut. A hexagon's is 5% longer.
+    private const double SameEdge = 0.02;
+
+    // What voxels take off a sharp corner, in voxels of its edge and in square voxels of its area. In the trials that was up to about 0.5,
+    // and 0.9 or more for a corner with a radius of 2 voxels.
+    private const double MostOffACorner = 0.65;
+
     // Of cross-sections to look for a channel in, after the ones that follow each other.
     private const int MostTries = 300;
 
@@ -76,10 +83,70 @@ internal sealed class FluidChannels(FluidGrid grid, DistanceField solid)
             : MathF.Min(first.Width, first.Height) < (FewestVoxels - 0.2f) * _voxel ? ChannelDoubt.TooNarrow
             : ChannelDoubt.None;
         double Mean(Func<Channel, double> size) => best.Average(size);
-        var (area, edge) = (Mean(it => it.Area), Mean(it => it.Edge));
-        return new(fluid, first.Outline, best.Count, area, Mean(it => it.Wetted), 4 * area / edge, Mean(it => it.Length),
+        var (area, edge, length) = (Mean(it => it.Area), Mean(it => it.Edge), Mean(it => it.Length));
+        var (narrow, narrowest) = Rest(nodes, best, best.Count * area, cancel);
+        // One channel that bends or changes, with a straight piece in it.
+        if (best.Count == 1 && narrow > length / 3 && narrowest > 0.5 * area)
+            return Average(fluid, nodes, inside, inlet, outlet, wetted) with { NarrowestMm2 = narrowest };
+        return new(fluid, first.Outline, best.Count, area, Mean(it => it.Wetted), 4 * area / edge, length,
             first.Outline == ChannelOutline.Rectangular ? Mean(it => MathF.Min(it.Width, it.Height) / MathF.Max(it.Width, it.Height)) : null,
-            first.Way, Math.Clamp(1 - share, 0, 1), doubt);
+            first.Way, Math.Clamp(1 - share, 0, 1), doubt, narrow, narrowest);
+    }
+
+    /// <summary>
+    /// Looks at the way outside the channels, such as ports, headers and bends: for how long it has less than about 1.4 times the room of
+    /// the channels, and the least that it has anywhere, in mm and mm². A slanted cut through
+    /// a thin plate shows more than its hole, so the least can be less than that.
+    /// </summary>
+    /// <param name="room">Of all the channels together.</param>
+    private (double LengthMm, double? NarrowestMm2) Rest(List<FluidRoutes.Node> nodes, List<Channel> channels, double room, CancellationToken cancel)
+    {
+        const int window = 2, most = 32; // Cross-sections to each side, and pieces of one.
+        var sections = nodes.Skip(FluidRoutes.FirstNode).GroupBy(it => it.Section).OrderBy(it => it.Key).Select(it => it.ToList()).ToList();
+        var (length, narrowest) = (0.0, double.PositiveInfinity);
+        for (var s = 0; s + 1 < sections.Count; s++)
+        {
+            cancel.ThrowIfCancellationRequested();
+            var (first, last) = (Math.Max(0, s - window), Math.Min(sections.Count - 1, s + 1 + window));
+            if (sections[s].Count > most)
+                continue;
+            var pieces = sections[s].OrderByDescending(it => it.Points).Select(it => (From: it.Middle, To: Nearest(sections[s + 1], it.Middle), Way: Nearest(sections[last], it.Middle) - Nearest(sections[first], it.Middle))).ToList();
+            // Where the fluid spreads out or splits, the middle hardly moves, and says nothing about the way.
+            if (pieces.Exists(it => it.Way.Length() < 0.4f * (last - first)))
+                continue;
+            // Every voxel on the way to the next one, because a plate with a hole can be that thin.
+            var on = pieces.Max(it => Vector3.Distance(it.From, it.To));
+            var cuts = Math.Max(1, (int)MathF.Ceiling(on));
+            for (var i = 0; i < cuts; i++)
+            {
+                var at = pieces.Select(it => grid.PlaceMm(Vector3.Lerp(it.From, it.To, (float)i / cuts))).ToList();
+                if (at.Exists(it => channels.Exists(channel => Holds(channel, it))))
+                    continue;
+                var here = Room(at, [.. pieces.Select(it => Vector3.Normalize(it.Way))]);
+                narrowest = Math.Min(narrowest, here);
+                if (here < 1.4 * room)
+                    length += on / cuts * _voxel;
+            }
+        }
+        return (length, double.IsFinite(narrowest) ? narrowest : null);
+
+        static Vector3 Nearest(List<FluidRoutes.Node> section, Vector3 to) => section.MinBy(it => Vector3.DistanceSquared(it.Middle, to)).Middle;
+
+        // Pieces that a cross-section lost at its edge are often in the same cut as the rest of it.
+        double Room(List<Vector3> at, List<Vector3> ways)
+        {
+            var cuts = new List<Channel>();
+            foreach (var (it, way) in at.Zip(ways))
+            {
+                var fine = 2 * FinestCut;
+                if (cuts.Exists(cut => Holds(cut, it)))
+                    continue;
+                if (Open(it, way) is not { } open || Across(open, way, ref fine) is not { } across)
+                    return double.PositiveInfinity;
+                cuts.Add(new Channel(ChannelOutline.Other, open - (way * 4 * _voxel), way, 8 * _voxel, across.Area, across.Edge, 0, 0, across));
+            }
+            return cuts.Sum(it => it.Area);
+        }
     }
 
     /// <summary>Whether a place is in a channel, by the cut across its middle.</summary>
@@ -284,12 +351,18 @@ internal sealed class FluidChannels(FluidGrid grid, DistanceField solid)
                 && Math.Abs(next.Area - last.Area) < Same * cut.Area)
                 way = Vector3.Normalize((way * 2 * apart) + Place(next.Middle, way) - Place(last.Middle, way));
         }
+        // As fine as this channel allows. A cut in a header can have made it coarser, and then corners look round.
+        fine = FinestCut;
         if (Across(at, way, ref fine) is not { } middle)
             return null;
 
         // Rounding moves an outline by a small part of a voxel.
         var most = (Same * middle.Area) + (0.1 * _voxel * middle.Edge);
         var step = MathF.Max(_voxel, (float)Math.Sqrt(middle.Area) / 8);
+        // About every voxel of the section, and far enough from its edge for a way that is off by up to a voxel at the end.
+        var every = Math.Max(1, (int)(_voxel / middle.Fine));
+        var clear = middle.Open.Where(it => it.Item1 % every == 0 && it.Item2 % every == 0)
+            .Select(it => Place(new Vector2(it.Item1, it.Item2) * middle.Fine, way)).Where(it => solid.Distance(at + it) > 1.5f * _voxel).DefaultIfEmpty().ToList();
         var cuts = new List<Cut> { middle };
         var (forward, back) = (Reach(1), Reach(-1));
         var sizes = cuts.Select(it => Fit(it)).ToList();
@@ -309,18 +382,25 @@ internal sealed class FluidChannels(FluidGrid grid, DistanceField solid)
 
         bool IsSame(float along)
         {
-            if (Across(at + (way * along), way, ref fine) is not { } cut || Math.Abs(cut.Area - middle.Area) > most || (cut.Middle - middle.Middle).Length() > _voxel)
+            var own = fine;
+            if (Across(at + (way * along), way, ref own) is not { } cut || Math.Abs(cut.Area - middle.Area) > most || (cut.Middle - middle.Middle).Length() > _voxel)
                 return false;
             cuts.Add(cut);
             return true;
         }
 
-        // A step can be longer than a wall is thick, and what follows it can have the same section.
+        // A step can be longer than a wall or a plate with a hole is thick, and what follows can have the same section.
         bool IsOpen(float from, float to)
         {
             for (var along = from; along < to; along += _voxel)
-                if (solid.Distance(at + (way * along)) <= 0)
+            {
+                var closed = 0;
+                foreach (var it in clear)
+                    if (solid.Distance(at + it + (way * along)) <= 0)
+                        closed++;
+                if (closed * 20 > clear.Count)
                     return false;
+            }
             return true;
         }
 
@@ -527,10 +607,12 @@ internal sealed class FluidChannels(FluidGrid grid, DistanceField solid)
             return beyond.X > 0 || beyond.Y > 0 ? Vector2.Max(beyond, Vector2.Zero).Length() : MathF.Min(-beyond.X, -beyond.Y);
         });
 
+        // A small shape with round corners, or a hexagon, is as near to a rectangle or a circle, but has another area or edge.
         bool Fits((float Most, float Average) off) => off.Most <= MostOff * _voxel && off.Average <= MostOffOnAverage * _voxel;
-        if (Fits(round) && round.Average <= flat.Average)
+        if (Fits(round) && round.Average <= flat.Average && Math.Abs((cut.Edge / (2 * Math.PI * radius)) - 1) < SameEdge)
             return (ChannelOutline.Round, cut.Area, 2 * Math.PI * radius, 2 * radius, 2 * radius);
-        if (Fits(flat))
+        var (offArea, offEdge) = (((double)width * height) - cut.Area, (2.0 * (width + height)) - cut.Edge);
+        if (Fits(flat) && offArea < 4 * MostOffACorner * _voxel * _voxel && offEdge < 4 * MostOffACorner * _voxel)
             return (ChannelOutline.Rectangular, (double)width * height, 2.0 * (width + height), width, height);
         var (wide, high) = (Extent(x), Extent(y));
         var (moreArea, moreEdge) = Corners(cut);
@@ -591,6 +673,8 @@ internal sealed class FluidChannels(FluidGrid grid, DistanceField solid)
                     to += step;
                     far = Vector2.Distance(from, At(to));
                 }
+                if (far < straight * _voxel)
+                    return null;
                 var way = Vector2.Normalize(At(to) - from);
                 for (var k = i + step; k != to; k += step)
                 {
@@ -674,8 +758,8 @@ internal sealed class FluidChannels(FluidGrid grid, DistanceField solid)
         }, cancel, every);
         if (walls.Count == 0)
             return null;
-        var (half, sum) = (walls.Sum(it => it.Area) / 2, 0.0);
-        return ((areas[0] + areas[1]) / 2, walls.OrderBy(it => it.Thick).First(it => (sum += it.Area) >= half).Thick);
+        // The one thickness that would let as much heat through.
+        return ((areas[0] + areas[1]) / 2, walls.Sum(it => it.Area) / walls.Sum(it => it.Area / it.Thick));
     }
 
     /// <summary>From the surface straight through solid until it is open again. Null if that isn't space of the other fluid.</summary>
