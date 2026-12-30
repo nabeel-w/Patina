@@ -44,8 +44,8 @@ public sealed partial class Fluids
     /// <param name="opening">Letters, digits, "_" and "-", starting with a letter, such as hot_in. At most 64.</param>
     /// <param name="fluid">The name that <see cref="Fill"/> is given.</param>
     /// <param name="where">
-    /// A shape across the mouth of the channel, at least 2 voxels thick, that reaches into the fluid's space and into no other
-    /// fluid's. If other channels are close, intersect it with the fluid's own space. It is copied, so it can be changed afterwards.
+    /// A shape across the mouth of the channel that reaches at least 2 voxels into the fluid's space, and into no other fluid's. If
+    /// other channels are close, intersect it with the fluid's own space. It is copied, so it can be changed afterwards.
     /// </param>
     public void Open(string opening, string fluid, Voxels where)
     {

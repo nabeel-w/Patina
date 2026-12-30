@@ -61,7 +61,7 @@ internal static class FluidProblems
                 if (it.ReachesMm is null && fluid.VolumeMm3 > 0)
                 {
                     yield return $"The opening \"{it.Name}\" doesn't reach into the space of the fluid \"{fluid.Name}\". The shape given to Fluids.Open has to lie " +
-                        "across the mouth of the channel, reach into the space given to Fluids.Fill, and be at least 2 voxels thick.";
+                        "across the mouth of the channel, and reach at least 2 voxels into the space given to Fluids.Fill.";
                 }
             }
         }

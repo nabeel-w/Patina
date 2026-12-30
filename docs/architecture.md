@@ -113,12 +113,12 @@ Fluids.Open("hot_in", "hot", mouth.Build(lib));        // a shape across the mou
 `requirements.yaml` can [name the fluids](../packages/requirements/README.md#fluids) that the part is for. As with regions, the model gives only names and shapes, and Patina looks at the saved voxels itself. The build stops, with the names and a place in mm, when:
 
 - **Two fluids share space.** Any point of the voxel grid inside both is enough. They may touch.
-- **A fluid and the solid share space,** by more than rounding to voxels explains: a point inside both where either surface is a voxel or more away. A baffle 1.5 voxels thick across a channel is found, and so is a space drawn 2 voxels larger than its channel. One drawn up to a voxel too large isn't, or about 0.7 voxels where it has a sharp corner, because the distance counts diagonally there. Between one and two voxels, it depends on where the voxels fall.
+- **A fluid and the solid share space,** by more than rounding to voxels explains: a point inside both where either surface is a voxel or more away. A baffle 1.5 voxels thick across a channel is found, and so is a space drawn 2 voxels larger than its channel. One drawn up to about 0.9 voxels too large isn't, or about 0.7 voxels where it has a sharp corner, because the distance counts diagonally there. Between one and two voxels, it depends on where the voxels fall.
 - **An opening doesn't reach its own fluid,** or also reaches another one.
 - **A space is empty,** or holds less than a voxel.
 - **The model doesn't mark a fluid or an opening that `requirements.yaml` names,** or marks the opening for another fluid.
 
-A shape function whose numbers are far smaller than the real distance can't hide an overlap, because a point with only the shape around it counts as deep inside, whatever the numbers say.
+A shape function whose numbers are far smaller than the real distance can't hide an overlap. Patina doesn't go by those numbers alone: it looks for where the surface crosses the lines between a point and its neighbours, which is the same whatever the scale. Tests cover a baffle 1.5 voxels thick, and two fluids that share 1.1 voxels, with functions that give from 0.001 to 4 times the distance.
 
 Every build shows the volume of each space, as far as the part leaves it empty, and saved versions keep it with the box around each space and opening. A round channel of 8 mm and one of 6 × 10 mm, both 30 mm long, measured at most 1.9% low at 0.5 mm voxels and 0.5% low at 0.25 mm, in five places relative to the voxels. The tests allow 3%. For two gyroid channels in a 60 mm cube at 0.25 mm, 14 million voxels, this took 2.1 s on a Linux machine with 4 processor cores, and 9.7 s for a 100 mm cube.
 

@@ -217,6 +217,57 @@ public sealed class FluidSpaceTests : IDisposable
         Assert.All(found.Fluids, it => Assert.NotNull(it.InSolidMm));
     }
 
+    // The same for a thin overlap and a thin baffle, where no point is deep inside. The baffle blocks the whole channel.
+    [Theory]
+    [InlineData(4f)]
+    [InlineData(1f)]
+    [InlineData(0.03f)]
+    [InlineData(0.01f)]
+    [InlineData(0.001f)]
+    public void A_thin_overlap_is_found_whatever_the_scale_of_a_shape_function(float scale)
+    {
+        const float voxel = 0.5f;
+        foreach (var at in Places)
+        {
+            var found = Find(voxel, lib =>
+            {
+                var part = Drilled(lib, at);
+                part.BoolAdd(Box(lib, at + new Vector3(12, 17, 9), at + new Vector3(12 + (1.5f * voxel), 25, 21), scale));
+                return part;
+            }, (lib, fluids) =>
+            {
+                fluids.Fill("cold", Flat(lib, at));
+                fluids.Fill("other", Box(lib, at + new Vector3(Side - (1.1f * voxel), 18, 10), at + new Vector3(Side + 5, 24, 20), scale));
+            });
+
+            Assert.InRange(Assert.NotNull(found.Fluids[0].InSolidMm).X, at.X + 12, at.X + 12 + (1.5f * voxel));
+            Assert.Single(found.Shared);
+
+            // Nothing is refused that fits, or is less than a voxel too large.
+            var fits = Find(voxel, lib => Drilled(lib, at), (lib, fluids) =>
+            {
+                fluids.Fill("cold", Box(lib, at + new Vector3(0, 18, 10), at + new Vector3(Side, 24, 20), scale));
+                fluids.Fill("other", Box(lib, at + new Vector3(Side, 17.85f, 9.85f), at + new Vector3(Side + 5, 24.15f, 20.15f), scale));
+            });
+            Assert.Null(Problem(fits));
+        }
+    }
+
+    [Theory]
+    [InlineData(-0.5f, 0.5f)] // Only half of it is in the channel, and its faces lie on the grid.
+    [InlineData(-0.5f, 1)]
+    [InlineData(0, 1)]
+    public void An_opening_has_to_reach_two_voxels_into_its_fluid(float from, float to)
+    {
+        var found = Find(0.5f, lib => Drilled(lib, Vector3.Zero), (lib, fluids) =>
+        {
+            fluids.Fill("hot", Round(lib, Vector3.Zero));
+            fluids.Open("hot_in", "hot", Box(lib, new(from, 2, 9), new(to, 14, 21)));
+        });
+
+        Assert.Equal(to >= 1, Problem(found) is null);
+    }
+
     [Fact]
     public void A_space_with_nothing_empty_in_it_or_a_hole_in_its_surface_is_refused()
     {

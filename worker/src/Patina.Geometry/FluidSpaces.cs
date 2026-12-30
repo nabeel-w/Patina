@@ -40,6 +40,8 @@ internal sealed class FluidSpaces(DistanceField solid)
             {
                 for (var x = box.LowX; x < box.HighX; x++)
                 {
+                    if (one.At(x, y, z) >= 0 || other.At(x, y, z) >= 0)
+                        continue;
                     var (first, second) = (Depth(one, x, y, z), Depth(other, x, y, z));
                     if (first > 0 && second > 0 && Math.Max(first, second) > deeper && first + second > found.Depth)
                         found = (first + second, x, y, z);
@@ -68,7 +70,8 @@ internal sealed class FluidSpaces(DistanceField solid)
             {
                 for (var x = box.LowX; x < box.HighX; x++)
                 {
-                    if (Depth(opening, x, y, z) > 0 && Depth(fluid, x, y, z) > 0 && Depth(solid, x, y, z) == 0)
+                    if (opening.At(x, y, z) < 0 && fluid.At(x, y, z) < 0
+                        && Depth(opening, x, y, z) > 0 && Depth(fluid, x, y, z) > 0 && Depth(solid, x, y, z) == 0)
                         (min, max) = (Vector3.Min(min, new(x, y, z)), Vector3.Max(max, new(x, y, z)));
                 }
             }
@@ -77,21 +80,30 @@ internal sealed class FluidSpaces(DistanceField solid)
     }
 
     /// <summary>
-    /// How far inside a shape a point is, in voxels, or 0 if it isn't. A shape function can give numbers far smaller than the real
-    /// distance, which would hide an overlap. A point with only the shape around it is therefore deep inside, whatever they say.
+    /// How far inside a shape a point is, in voxels, or 0 if it isn't. A shape function can give numbers far smaller or larger than
+    /// the real distance, so this never goes by the numbers alone. It looks along the lines to the 26 points around it, and finds
+    /// where the surface crosses them, which is the same whatever the scale. The nearest crossing can be up to 13% further away than
+    /// the surface itself, never closer. A point with only the shape around it is at least a voxel deep.
     /// </summary>
     private float Depth(DistanceField shape, int x, int y, int z)
     {
-        var distance = shape.At(x, y, z) / _voxel;
-        if (distance <= -Rounding)
-            return -distance;
-        if (distance >= 0)
+        var here = shape.At(x, y, z);
+        if (here >= 0)
             return 0;
+        var nearest = float.PositiveInfinity;
         for (var i = -1; i <= 1; i++)
+        {
             for (var j = -1; j <= 1; j++)
+            {
                 for (var k = -1; k <= 1; k++)
-                    if (shape.At(x + i, y + j, z + k) >= 0)
-                        return distance < -Noise ? -distance : 0;
-        return 1;
+                {
+                    if (shape.At(x + i, y + j, z + k) is >= 0 and var outside)
+                        nearest = MathF.Min(nearest, here / (here - outside) * MathF.Sqrt((i * i) + (j * j) + (k * k)));
+                }
+            }
+        }
+        if (float.IsPositiveInfinity(nearest))
+            return MathF.Max(1, -here / _voxel);
+        return nearest > Noise ? nearest : 0;
     }
 }

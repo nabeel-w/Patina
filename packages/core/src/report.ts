@@ -265,7 +265,9 @@ export function reportOf(version: SavedVersion, { image, noImage, approvedNow }:
         [0.2, 0.25, 0.25, 0.3],
         asked.fluids.map((it) => [it.name, it.inlet, it.outlet, it.source ?? "Not stated"]),
       ),
-      paragraph("Patina found both openings of each on the part. It doesn't check yet how the fluids flow."),
+      paragraph(
+        "Patina found both openings in the space of each fluid. It doesn't check yet whether they are at the outside of the part, or how the fluids flow.",
+      ),
     );
 
   if (checks.length) blocks.push(heading(2, "Assumptions"), list(assumptionsOf(checks, voxelSizeMm)));

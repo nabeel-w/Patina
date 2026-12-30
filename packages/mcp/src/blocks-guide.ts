@@ -62,7 +62,9 @@ Fluids are for a part that something flows through, such as a heat exchanger. Le
 - What Build returns is the solid. Mark each fluid that requirements.yaml names, with its inlet and its outlet.
 - Cut the same shape out of the part that you give Fluids.Fill. The build stops if two fluids share any space, if something
   solid is in a fluid's space, or if the space is more than a voxel larger than the channel. The message says where.
-- An opening is a shape at least 2 voxels thick that reaches into its own fluid's space and into no other fluid's. If other
-  channels are close, intersect it with the space of its fluid.
+- Round or smooth the shape of a channel first, and then cut and mark that same shape. Rounding the part afterwards moves its
+  surface away from the space that you marked.
+- An opening is a shape that reaches at least 2 voxels into its own fluid's space, and into no other fluid's. If other channels
+  are close, intersect it with the space of its fluid.
 - At most 8 fluids and 32 openings. Patina measures the volume of each space. It doesn't check yet whether the openings are
   joined, whether a wall between two fluids leaks, or how anything flows, so never say that it did.`;

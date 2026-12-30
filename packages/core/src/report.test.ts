@@ -250,7 +250,7 @@ test("says which fluids flow through the part, from where to where, and what Pat
   };
   const report = await markdown(build, text);
   expect(report).toContain("| hot | hot_in | hot_out | The \\| pump |");
-  expect(report).toContain("It doesn't check yet how the fluids flow.");
+  expect(report).toContain("It doesn't check yet whether they are at the outside of the part, or how the fluids flow.");
   expect(report).toContain("hot: 1508.0 mm³, with the openings hot_in");
   expect(await markdown()).not.toContain("Fluid");
 });

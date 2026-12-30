@@ -164,7 +164,6 @@ public sealed class FluidTests
     [Theory]
     [InlineData("System.IO.File.WriteAllText(\"fluids.vdb\", \"not voxels\");", "can't be read")]
     [InlineData("System.IO.File.WriteAllText(\"fluids.vdb\", \"\");", "can't be read")]
-    [InlineData(File + Saved + " var b = System.IO.File.ReadAllBytes(\"fluids.vdb\"); System.IO.File.WriteAllBytes(\"fluids.vdb\", b[..200]);", "can't be read")]
     [InlineData(File + "f.nAdd(Sphere(lib), \"../../secret\"); " + Saved, "can't be read")]
     [InlineData(File + "f.nAdd(Sphere(lib), \"fluid secret name\"); " + Saved, "can't be read")]
     [InlineData(File + "f.nAdd(Sphere(lib), \"opening secret\"); " + Saved, "can't be read")]
@@ -187,6 +186,23 @@ public sealed class FluidTests
         Assert.Contains(message, error.Message);
         Assert.DoesNotContain("secret", error.Message);
         // The worker goes on.
+        Assert.Null((await worker.Build(Models.WithBuild("return Sphere(lib);"))).Fluids);
+    }
+
+    // Depending on where a file is cut, it can't be read, or OpenVDB asks for more memory than there is. Which one isn't ours to say.
+    [Theory]
+    [InlineData(30)]
+    [InlineData(100)]
+    [InlineData(200)]
+    [InlineData(1000)]
+    public async Task A_cut_fluids_file_stops_only_its_own_build(int bytes)
+    {
+        await using var worker = await WorkerProcess.Start(unscreened: true);
+
+        var error = await worker.FailToBuild(Models.WithBuild(
+            $"{File}{Saved} var b = System.IO.File.ReadAllBytes(\"fluids.vdb\"); System.IO.File.WriteAllBytes(\"fluids.vdb\", b[..{bytes}]); return Sphere(lib);"));
+
+        Assert.Contains(error.Data!.Kind, new[] { FailureKind.InvalidOutput, FailureKind.InvalidFluids, FailureKind.OutOfMemory });
         Assert.Null((await worker.Build(Models.WithBuild("return Sphere(lib);"))).Fluids);
     }
 
