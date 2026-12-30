@@ -30,6 +30,13 @@ Walls need at least 3 voxels, so 1.5 mm at 0.5 mm voxels. A size outside the val
 - new GyroidBlock(Vector3 min, Vector3 max, float cell, float wall) { Rim = 2, Drain = 2, DrainAxis = 0 }
   A box of gyroid with a solid rim and holes that let powder out. Drain is their diameter. DrainAxis is 0, 1 or 2 for x, y or z.
   Face(lib, direction): one face of the rim.
+- new GyroidCore(Vector3 min, Vector3 max, float cell, float wall) { Rim = 2, Header = 4, Port = 6, Window = 8 }
+  A whole block in which two fluids exchange heat through gyroid walls. The first fluid goes in and out through the ends, along x.
+  The second goes in and out through the top, near the ends. Build(lib) gives the solid, with both spaces cut out of it.
+  Space(lib, isFirst): where one fluid flows, for Fluids.Fill.
+  Mouth(lib, isFirst, atEnd): one port, for Fluids.Open. atEnd is the one with the higher x.
+  Header is how deep the headers are, Port their diameter, and Window how far the ones at the top reach along x. Use voxels of at
+  most a quarter of wall, and a wall 5% thicker than min_fluid_wall asks for. min and max are the outside: one cell has to fit between the headers.
 - new BeamLattice(Vector3 min, Vector3 max, float cell, float beam) { Angle = 50 }
   A box of crossed round beams, open everywhere. beam is at most 0.35 of cell. Angle is the least angle to the build plate,
   from 20 to 75. One cell is about cell × 1.41 × tan(Angle) high, and at least one has to fit.
@@ -85,6 +92,17 @@ other side a layer of its own, above or below, and swap its in and out for count
   Fluids.Fill("cold", cold);
   Fluids.Open("cold_in", "cold", first.Mouth(lib));
   Fluids.Open("cold_out", "cold", last.Mouth(lib));
+
+For a gyroid core, all of that is one block. In counterflow:
+
+  var core = new GyroidCore(new(0, 0, 0), new(60, 24, 32), 8, 1);                  // needs voxels of 0.25 mm
+  var part = core.Build(lib);
+  Fluids.Fill("hot", core.Space(lib, true));
+  Fluids.Open("hot_in", "hot", core.Mouth(lib, true, atEnd: false));
+  Fluids.Open("hot_out", "hot", core.Mouth(lib, true, atEnd: true));
+  Fluids.Fill("cold", core.Space(lib, false));
+  Fluids.Open("cold_in", "cold", core.Mouth(lib, false, atEnd: true));
+  Fluids.Open("cold_out", "cold", core.Mouth(lib, false, atEnd: false));
 
 - What Build returns is the solid. Mark each fluid that requirements.yaml names, with its inlet and its outlet.
 - Cut the same shape out of the part that you give Fluids.Fill. The build stops if two fluids share any space, if something

@@ -112,6 +112,17 @@ public sealed class FluidFlowTests
         Assert.Contains("whose fluids stay apart and get through", leaking.Checks[0].Explanation);
     }
 
+    [Theory]
+    [InlineData(0.15, false)]
+    [InlineData(0.25, true)]
+    public void A_gyroid_with_few_voxels_across_says_that_its_surface_is_less_exact(double voxel, bool isDoubted)
+    {
+        var sizes = new Geometry.ChannelSizes("hot", Geometry.ChannelOutline.Lattice, 1, 100, 3000, 3, 40, null, System.Numerics.Vector3.UnitX, 0, Geometry.ChannelDoubt.NotStraight);
+        var doubt = FlowingFluids.Channels(sizes, voxel).Doubt!;
+        Assert.Contains("averages over all of its space", doubt);
+        Assert.Equal(isDoubted, doubt.Contains("less than 18 voxels across"));
+    }
+
     [Fact]
     public void A_volume_flow_is_taken_at_the_inlet()
     {
