@@ -107,7 +107,7 @@ internal static class FlowingFluids
         {
             ChannelDoubt.None => null,
             ChannelDoubt.NotStraight => "Most of its way isn't straight channels of one size, so the sizes are averages over all of its space."
-                + (it.HydraulicDiameterMm < FewestVoxelsForSurface * voxelSizeMm ? " Its channels are less than 18 voxels across, so the surface can be up to 5% too low." : ""),
+                + (it.HydraulicDiameterMm < FewestVoxelsForSurface * voxelSizeMm ? " Its channels are less than 18 voxels across, so the surface can be about 5% too low." : ""),
             ChannelDoubt.Unequal => "Channels of different sizes lie side by side, so the flow doesn't share evenly, and only the equal ones are counted.",
             ChannelDoubt.OneAfterAnother => "It goes through some of these channels one after another, which Patina can't work out yet.",
             _ => "Its channels are less than 8 voxels across, too few to measure them well. Use smaller voxels.",

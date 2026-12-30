@@ -14,9 +14,12 @@ namespace Patina.Sdk;
 /// Size of one cell, in mm. Half cells have to fit between the headers and the rim exactly, so the real size can be up to a sixth
 /// smaller or a quarter larger.
 /// </param>
-/// <param name="wall">Thickness of the walls between the fluids, in mm. At least 3 voxels, better 4, and at most 0.35 of the real cell.</param>
+/// <param name="wall">Thickness of the walls between the fluids, in mm. At least 3 voxels, better 4, and at most a sixth of the real cell.</param>
 public sealed class GyroidCore(Vector3 min, Vector3 max, float cell, float wall)
 {
+    // With thicker walls, some of its channels closed at the sides in the trials, although a gyroid as such stays open up to 0.35 of a cell.
+    private const float MostWall = 1 / 6f;
+
     /// <summary>Thickness of the solid around everything, in mm.</summary>
     public float Rim { get; init; } = 2;
 
@@ -84,8 +87,10 @@ public sealed class GyroidCore(Vector3 min, Vector3 max, float cell, float wall)
             $"A gyroid core needs room for one {cell:0.##} mm cell between its headers and its rim, and has {room.X:0.##} by {room.Y:0.##} by {room.Z:0.##} mm. Make it larger, or the cell smaller.");
         var real = new Vector3(Whole(room.X), Whole(room.Y), Whole(room.Z));
         var least = MathF.Min(real.X, MathF.Min(real.Y, real.Z));
-        Solid.Need(wall <= GyroidSurface.MostWall * least, $"Half cells have to fit this core exactly, which makes them {least:0.##} mm. That needs walls of at most {GyroidSurface.MostWall * least:0.##} mm, or its channels close.");
-        Solid.Need(Window >= least / 2 && 2 * Window < room.X, $"Window has to be between {least / 2:0.##} and {room.X / 2:0.##} mm here, so that both headers of the second fluid fit over the core.");
+        Solid.Need(wall <= MostWall * least, $"Half cells have to fit this core exactly, which makes them {least:0.##} mm. That needs walls of at most {MostWall * least:0.##} mm, or parts of its channels close.");
+        // As much solid as the walls have stays between the two headers at the top.
+        var widestWindow = (room.X - wall) / 2;
+        Solid.Need(Window >= least / 2 && Window <= widestWindow, $"Window has to be between {least / 2:0.##} and {widestWindow:0.##} mm here, so that both headers of the second fluid fit over the core with a wall between them.");
         var widest = MathF.Min(Window, MathF.Min(room.Y, room.Z));
         Solid.Need(Port <= widest, $"The ports have to fit in their headers, so they can be at most {widest:0.##} mm here.");
         return new Shape(this, low, high, new GyroidSurface(low + new Vector3(wall, 0, 0), real), min, max, wall, Channels.BeyondVoxels * lib.fVoxelSize);

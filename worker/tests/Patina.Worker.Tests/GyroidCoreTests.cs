@@ -24,6 +24,7 @@ public sealed class GyroidCoreTests : IDisposable
     [Theory]
     [InlineData(1)]
     [InlineData(2)]
+    [InlineData(0)]
     public void Two_fluids_stay_apart_and_get_through_and_their_sizes_are_right(int seed)
     {
         var random = new Random(seed);
@@ -31,7 +32,10 @@ public sealed class GyroidCoreTests : IDisposable
         var (cell, wall) = (Pick(7, 9), Pick(0.6f, 0.9f));
         var min = new Vector3(Pick(0, 1), Pick(0, 1), Pick(0, 1));
         var max = min + new Vector3(Pick(32, 36), Pick(12, 14), Pick(17, 19));
-        var core = new GyroidCore(min, max, cell, wall) { Rim = 1.5f, Header = 3, Window = Pick(6, 7), Port = Pick(4, 5) };
+        // Every flat face lies exactly on the grid of the voxels.
+        if (seed == 0)
+            (cell, wall, min, max) = (8, 0.75f, Vector3.Zero, new(36, 13.5f, 18));
+        var core = new GyroidCore(min, max, cell, wall) { Rim = 1.5f, Header = 3, Window = seed == 0 ? 6 : Pick(6, 7), Port = seed == 0 ? 4.5f : Pick(4, 5) };
 
         var (vdb, marks) = (Path.Combine(_folder, "part.vdb"), Path.Combine(_folder, "marks.vdb"));
         (double Volume, double Area) first, second;
@@ -77,7 +81,7 @@ public sealed class GyroidCoreTests : IDisposable
     /// The volume where a function is below 0, and the area where it is 0, inside a box. The area is that of a thin layer around it
     /// divided by its thickness (the coarea formula), so nothing here depends on voxels or triangles.
     /// </summary>
-    private static (double Volume, double Area) Exact(Func<Vector3, float> function, Vector3 min, Vector3 max)
+    internal static (double Volume, double Area) Exact(Func<Vector3, float> function, Vector3 min, Vector3 max)
     {
         const float step = 0.125f, reach = 0.2f, small = 0.01f;
         var size = (max - min) / step;
@@ -129,12 +133,13 @@ public sealed class GyroidCoreTests : IDisposable
         using var library = new Library(0.5f);
         var (min, max) = (Vector3.Zero, new Vector3(50, 24, 30));
         string Refused(GyroidCore core) => Assert.Throws<ArgumentException>(() => core.Build(library)).Message;
-        Assert.Contains("wall of a gyroid core needs to be at least 1.5 mm", Refused(new(min, max, 8, 1)));
+        Assert.Contains("wall of a gyroid core needs to be at least 1.5 mm", Refused(new(min, max, 10, 1)));
         Assert.Contains("room for one 25 mm cell", Refused(new(min, max, 25, 2)));
         Assert.Contains("channels close", Refused(new(min, max, 5, 2)));
-        Assert.Contains("Window has to be between", Refused(new(min, max, 8, 1.5f) { Window = 30 }));
-        Assert.Contains("ports have to fit in their headers", Refused(new(min, max, 8, 1.5f) { Port = 9 }));
-        Assert.Contains("rim", Refused(new(min, max, 8, 1.5f) { Rim = float.NaN }));
+        Assert.Contains("with a wall between them", Refused(new(min, max, 10, 1.5f) { Window = 16.9f }));
+        Assert.Contains("Window has to be between", Refused(new(min, max, 10, 1.5f) { Window = 30 }));
+        Assert.Contains("ports have to fit in their headers", Refused(new(min, max, 10, 1.5f) { Port = 9 }));
+        Assert.Contains("rim", Refused(new(min, max, 10, 1.5f) { Rim = float.NaN }));
         Assert.Contains("cell above 0", Refused(new(min, max, float.NaN, 1.5f)));
     }
 }

@@ -233,7 +233,7 @@ internal sealed class FluidChannels(FluidGrid grid, DistanceField solid)
                 (sum, count) = (sum + grid.PlaceMm(at), count + 1);
             return sum / Math.Max(1, count);
         }
-        var volume = inside.Count * Math.Pow(_voxel, 3);
+        var volume = Volume(inside);
         var (from, to) = (Middle(inlet), Middle(outlet));
         // One piece in most cross-sections is a bent channel, and its length is that of the line through their middles.
         var sections = nodes.Skip(FluidRoutes.FirstNode).GroupBy(it => it.Section).OrderBy(it => it.Key).ToList();
@@ -254,6 +254,35 @@ internal sealed class FluidChannels(FluidGrid grid, DistanceField solid)
         var way = to - from;
         return new(fluid, isOne ? ChannelOutline.Other : ChannelOutline.Lattice, 1, volume / length, wetted, 4 * volume / wetted, length, null,
             way == Vector3.Zero ? Vector3.UnitX : Vector3.Normalize(way), 0, ChannelDoubt.NotStraight);
+    }
+
+    /// <summary>
+    /// The space of a fluid in mm³. A point near the surface counts for the part of its voxel that is open. Whole points alone would be
+    /// short by half a voxel at every wall that lies exactly on the grid.
+    /// </summary>
+    private double Volume(PointList inside)
+    {
+        var numbers = grid.Numbers;
+        var (sum, beside) = (0.0, new PointList());
+        foreach (var at in inside.Span)
+        {
+            sum += Open(at);
+            foreach (var way in grid.Faces)
+            {
+                var next = at + way;
+                // What is open there belongs to something else, such as the air in front of a mouth.
+                if ((grid.Notes[next] & FluidGrid.Inside) != 0 || numbers[next] != 0 || solid.Distance(grid.PlaceMm(next)) > 0)
+                    continue;
+                numbers[next] = -1;
+                beside.Add(next);
+                sum += Open(next);
+            }
+        }
+        foreach (var at in beside.Span)
+            numbers[at] = 0;
+        return sum * Math.Pow(_voxel, 3);
+
+        double Open(int at) => Math.Clamp(0.5 + (solid.Distance(grid.PlaceMm(at)) / _voxel), 0, 1);
     }
 
     /// <summary>All straight pieces that keep their section, however short.</summary>

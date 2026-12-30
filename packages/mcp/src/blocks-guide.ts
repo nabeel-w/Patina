@@ -36,7 +36,7 @@ Walls need at least 3 voxels, so 1.5 mm at 0.5 mm voxels. A size outside the val
   Space(lib, isFirst): where one fluid flows, for Fluids.Fill.
   Mouth(lib, isFirst, atEnd): one port, for Fluids.Open. atEnd is the one with the higher x.
   Header is how deep the headers are, Port their diameter, and Window how far the ones at the top reach along x. Use voxels of at
-  most a quarter of wall, and a wall 5% thicker than min_fluid_wall asks for. min and max are the outside: one cell has to fit between the headers.
+  most a quarter of wall, a wall of at most a seventh of cell, and one 10% thicker than min_fluid_wall asks for. min and max are the outside: one cell has to fit between the headers.
 - new BeamLattice(Vector3 min, Vector3 max, float cell, float beam) { Angle = 50 }
   A box of crossed round beams, open everywhere. beam is at most 0.35 of cell. Angle is the least angle to the build plate,
   from 20 to 75. One cell is about cell × 1.41 × tan(Angle) high, and at least one has to fit.
