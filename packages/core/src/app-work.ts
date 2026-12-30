@@ -87,8 +87,12 @@ export function workFor(
     if (problem === UNAPPROVED) return { ok: false, problem: NOT_APPROVED_BY_YOU };
     const aboutRequirements = kind === "requirements" || kind === "unapproved";
     if (!aboutRequirements && !(await versions.hasModel().catch(() => true))) return { ok: false, problem: NO_MODEL };
-    // The worker and the building blocks say so themselves when their problem is the size of the voxels.
-    return { ok: false, problem, ...(/\bsmaller voxels\b/i.test(problem) ? { finerHelps: true as const } : {}) };
+    // The worker and the building blocks say so themselves, in one of these ways, when that is the problem.
+    return {
+      ok: false,
+      problem,
+      ...(/\bsmaller voxel(s| size)\b/i.test(problem) ? { finerHelps: true as const } : {}),
+    };
   };
   const core = projectCore(project, build);
   let count = 0;

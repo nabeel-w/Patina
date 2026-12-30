@@ -6,6 +6,7 @@ import { join } from "node:path";
 import type { BuildResult } from "@patina/protocol";
 import { z } from "zod";
 import { KeptTemperature, keptTemperature } from "./kept-fields.ts";
+import { pastLocks } from "./versions.ts";
 import { PatinaError } from "./worker.ts";
 
 /** A project may come from someone else, so a link could point anywhere. */
@@ -151,7 +152,7 @@ export async function readLastBuild(project: string): Promise<LastBuild | undefi
   const path = join(project, LAST_BUILD_INFO);
   try {
     await refuseLink(path);
-    const parsed = LastBuild.safeParse(JSON.parse(await readFile(path, "utf8")));
+    const parsed = LastBuild.safeParse(JSON.parse(await pastLocks(() => readFile(path, "utf8"))));
     return parsed.success ? parsed.data : undefined;
   } catch {
     return undefined;

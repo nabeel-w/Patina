@@ -279,7 +279,8 @@ export async function reviewInApp(project: string, by = "the user, in Patina's t
 export async function reviewInWindow(project: string, by: string) {
   const found = await reviewSteps(project, by);
   if ("problem" in found) return { problem: printable(found.problem) };
-  const model = await new ProjectVersions(project).hasModel();
+  // Only for the words after an approval, so a problem with the model must never keep the review shut.
+  const model = await new ProjectVersions(project).hasModel().catch(() => true);
   return {
     steps: found.steps,
     afterApproval: model ? `${CHECK_AGAIN} The part has to be checked again.` : "Now ask the agent to make the part.",

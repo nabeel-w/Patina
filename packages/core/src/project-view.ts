@@ -510,14 +510,23 @@ export function watcherOf(folder: string, show: (view: ProjectView) => void, eve
   let timer: ReturnType<typeof setTimeout> | undefined;
   let last: string | undefined;
   let shown: ProjectView | undefined;
+  let troubled = false;
   let looking = Promise.resolve();
   const once = async () => {
     if (stopped) return;
     try {
       // Taken first, so that a change while reading is noticed the next time.
-      const now = await fingerprint(folder);
+      let now = await fingerprint(folder);
       if (now !== last) {
-        const { view, trouble } = await read(folder);
+        let { view, trouble } = await read(folder);
+        // Something else may have a new file open for a moment. Only trouble that stays is shown, because the window
+        // takes what is missing from a view for a change, and lets go of what it said about the last work (#240).
+        for (let again = 0; again < 5 && trouble && !troubled && !stopped; again++) {
+          await Bun.sleep(100);
+          now = await fingerprint(folder);
+          ({ view, trouble } = await read(folder));
+        }
+        troubled = trouble;
         // After trouble it looks again the next time, even if no file changes.
         last = trouble ? undefined : now;
         if (!stopped && !Bun.deepEquals(view, shown)) show(view);

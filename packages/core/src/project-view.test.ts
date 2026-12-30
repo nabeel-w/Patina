@@ -7,7 +7,7 @@ import type { RequirementResult } from "@patina/protocol";
 import { hashText, RequirementsStore } from "@patina/requirements";
 
 import { UsageError } from "./build.ts";
-import { compareInApp, readProject, versionDetail, watchProject } from "./project-view.ts";
+import { compareInApp, readProject, versionDetail, watcherOf, watchProject } from "./project-view.ts";
 import { APPROVE_IN_WINDOW, CHANGED_OUTSIDE, planApproval, reviewInApp, reviewInWindow } from "./review.ts";
 import { checkAndKeep } from "./version-commands.ts";
 import { LAST_CHECK, ProjectVersions, type RunBuild } from "./versions.ts";
@@ -364,11 +364,11 @@ test("watching shows the project at once, then again only after a change", async
   expect(seen).toHaveLength(count);
 });
 
-test("a check file that can't be read for a moment is read again, although nothing changed", async () => {
+test("a check file that can't be read is said so once, and is read again, although nothing changed", async () => {
   await approve(FILE);
   await check();
   const { lastCheck } = ProjectVersions.prototype;
-  let failures = 2;
+  let failures = 8; // The first look tries 6 times before it says so.
   ProjectVersions.prototype.lastCheck = async function () {
     if (failures-- > 0) throw Object.assign(new Error("EBUSY: resource busy"), { code: "EBUSY" });
     return lastCheck.call(this);
@@ -600,6 +600,40 @@ test("without a model, the next step is to ask the agent for one (#240)", async 
     text: "Ask the agent to make the part. It has no model yet.",
   });
   expect(await reviewInWindow(folder, "test")).toMatchObject({ afterApproval: "Now ask the agent to make the part." });
+});
+
+test("a problem with the model never keeps the review shut (#240)", async () => {
+  await approve(FILE);
+  await rm(at("model"), { recursive: true });
+  await writeFile(at("model"), "not a folder");
+  expect(await reviewInWindow(folder, "test")).toMatchObject({ steps: [], afterApproval: expect.any(String) });
+});
+
+test("a file that can't be read for a moment isn't shown as a change, and one that stays so is (#240)", async () => {
+  await approve(FILE);
+  const seen: ProjectView[] = [];
+  const watcher = watcherOf(folder, (view) => seen.push(view), 60_000);
+  try {
+    await watcher.look();
+    expect(seen.map((it) => it.approved ?? false)).toEqual([true]);
+    // A folder in the file's place can't be read on any system.
+    await rm(at("requirements.yaml"));
+    await mkdir(at("requirements.yaml"));
+    const looked = watcher.look();
+    await Bun.sleep(120);
+    await rm(at("requirements.yaml"), { recursive: true });
+    await writeFile(at("requirements.yaml"), FILE);
+    await looked;
+    expect(seen.map((it) => it.approved ?? false)).toEqual([true]);
+
+    await rm(at("requirements.yaml"));
+    await mkdir(at("requirements.yaml"));
+    await watcher.look();
+    expect(seen.length).toBe(2);
+    expect(seen[1]?.approved).toBeUndefined();
+  } finally {
+    watcher.stop();
+  }
 });
 
 test("requirements that wait are never called missing (#240)", async () => {

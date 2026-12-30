@@ -171,8 +171,14 @@ test("a refusal is worded for the person, and offers finer voxels only where the
   expect(refused).not.toHaveProperty("finerHelps");
 
   await approve();
-  ({ work, done } = start(standIn({ fail: "A bolt hole is too narrow. Make it wider, or use smaller voxels." })));
-  expect(await done(work.start("check", {}))).toMatchObject({ ok: false, finerHelps: true });
+  for (const fail of [
+    "A bolt hole is too narrow. Make it wider, or use smaller voxels.",
+    // As FluidProblems.cs says it.
+    "Mark where the fluid is, or use a smaller voxel size if the channel is narrower than 3 voxels.",
+  ]) {
+    ({ work, done } = start(standIn({ fail })));
+    expect(await done(work.start("check", {}))).toMatchObject({ ok: false, finerHelps: true });
+  }
   ({ work, done } = start(standIn({ fail: "The model didn't finish." })));
   expect(await done(work.start("check", {}))).not.toHaveProperty("finerHelps");
 

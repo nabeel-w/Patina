@@ -244,7 +244,7 @@ async function refuseLink(path: string) {
 
 async function readIfPresent(path: string): Promise<Buffer | undefined> {
   try {
-    return await readFile(path);
+    return await pastLocks(() => readFile(path));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
     throw error;
@@ -315,7 +315,7 @@ export class ProjectVersions {
     if (!ModelFile.safeParse(file).success)
       throw failed(`The model can't be called "${file}". Rename it to something like Bracket.cs.`);
     const path = join(folder, file);
-    return { file, path, text: await readFile(path) };
+    return { file, path, text: await pastLocks(() => readFile(path)) };
   }
 
   /** Whether there is a model at all. One that can't be used counts too, because building it says why. */

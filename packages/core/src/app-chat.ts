@@ -85,6 +85,10 @@ const IN_THE_WINDOW: [RegExp, string][] = [
   [/Continue with ChatGPT with "patina chatgpt sign-in"/g, "Sign in from the settings"],
   [/Sign in again with "patina chatgpt sign-in"/g, "Sign in again in the settings"],
   [/(Add one|Add it again|add it again) with "patina keys set [a-z-]+"/g, "$1 in the settings"],
+  [
+    /You can connect Codex, .*? with "patina agent codex"\. Or use .*? "patina chat --provider openai"\./g,
+    "You can set up another AI model in the settings, or use your own Claude Code in its tab.",
+  ],
   [/"patina chatgpt status" lists the ones it does\./g, "Choose another one from the list."],
   [/ ?Start "patina chat" with --provider \S+ --model <name> instead\./g, ""],
 ];
