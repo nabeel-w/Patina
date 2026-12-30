@@ -4,7 +4,7 @@
 import { z } from "zod";
 
 /** Raise it whenever a message changes. The first message carries it, and a mismatch is refused. */
-export const APP_PROTOCOL_VERSION = 4;
+export const APP_PROTOCOL_VERSION = 5;
 
 /** Which colour a label gets. The label itself always says the same in words, with an icon. */
 export const Mark = z.enum(["pass", "fail", "doubt", "none"]);
@@ -96,6 +96,12 @@ export const ProjectView = z.object({
   /** How the requirements stand, such as "3 of 4 passed". Missing without a check that still counts. */
   standing: z.object({ mark: Mark, text: z.string(), at: z.iso.datetime(), voxelSizeMm: z.number() }).optional(),
   part: ShownPart.optional(),
+  /** Whether requirements.yaml is the file the person approved. */
+  approved: z.literal(true).optional(),
+  /** Set when there is no model to build, so that nothing offers to check it. */
+  noModel: z.literal(true).optional(),
+  /** What an agent is building or checking now. Only for showing: any program could have written it. */
+  agent: z.string().optional(),
 });
 export type ProjectView = z.infer<typeof ProjectView>;
 
@@ -310,10 +316,16 @@ export type WorkKind = z.infer<typeof WorkKind>;
 export const WorkStage = z.object({ id: z.number().int().positive(), kind: WorkKind, text: z.string() });
 export type WorkStage = z.infer<typeof WorkStage>;
 
-/** How slow work ended: what it came to, or why it didn't finish. */
+/** How slow work ended: what it came to, or why it didn't finish, and whether smaller voxels could help with that. */
 export const WorkDone = z.union([
   z.object({ id: z.number().int().positive(), kind: WorkKind, ok: z.literal(true), text: z.string() }),
-  z.object({ id: z.number().int().positive(), kind: WorkKind, ok: z.literal(false), problem: z.string() }),
+  z.object({
+    id: z.number().int().positive(),
+    kind: WorkKind,
+    ok: z.literal(false),
+    problem: z.string(),
+    finerHelps: z.literal(true).optional(),
+  }),
 ]);
 export type WorkDone = z.infer<typeof WorkDone>;
 

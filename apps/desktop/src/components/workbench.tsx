@@ -22,7 +22,7 @@ import { type Caption, type LockedRange, type Place, Viewer } from "@/components
 import { type Recent, Welcome } from "@/components/welcome.tsx";
 import { fetchPart } from "@/lib/fetch-part.ts";
 import { keep, kept } from "@/lib/kept.ts";
-import { MILESTONES, patinaOf, useMilestones } from "@/lib/milestones.ts";
+import { MILESTONES, mayTell, patinaOf, useMilestones } from "@/lib/milestones.ts";
 import { type CoreState, Session } from "@/lib/session.ts";
 import {
   approveChange,
@@ -37,15 +37,29 @@ import {
 } from "@/lib/tauri.ts";
 import { type Updates, useUpdates } from "@/lib/updates.ts";
 import { type ChatApi, useChat } from "@/lib/use-chat.ts";
-import { type DesignApi, useDesign } from "@/lib/use-design.ts";
+import { type DesignApi, useDesign, workFacts } from "@/lib/use-design.ts";
 import type { FieldKind } from "@/lib/view.ts";
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
-const CLOSED: CoreState = { status: "closed" };
 
-/** The window, with what there is to say about updates above it, whether or not a project is open. */
+/** The window, or outside Patina's app a word about where it belongs. */
 export function Workbench() {
-  const updates = useUpdates(inWindow() ? updatesApi : undefined);
+  // The page is made at build time, outside the window, so the first one drawn has to be the same (#240).
+  const inside = useSyncExternalStore(never, inWindow, () => false);
+  return inside ? <Inside /> : <Outside />;
+}
+
+const never = () => () => undefined;
+
+const Outside = () => (
+  <main className="p-6 text-sm text-ash">
+    This page is Patina&apos;s desktop window. Open it with the Patina app, which starts the core beside it.
+  </main>
+);
+
+/** What there is to say about updates is above everything, whether or not a project is open. */
+function Inside() {
+  const updates = useUpdates(updatesApi);
   return (
     <div className="flex h-full flex-col">
       <UpdateBar updates={updates} />
@@ -57,19 +71,10 @@ export function Workbench() {
 }
 
 function Window({ updates }: { updates: Updates }) {
-  const session = useMemo(() => (inWindow() ? new Session(tauriBridge) : undefined), []);
-  const subscribe = useCallback(
-    (listener: () => void) => (session ? session.subscribe(listener) : () => undefined),
-    [session],
-  );
-  const state = useSyncExternalStore(
-    subscribe,
-    () => session?.state ?? CLOSED,
-    () => CLOSED,
-  );
+  const session = useMemo(() => new Session(tauriBridge), []);
+  const state = useSyncExternalStore(session.subscribe, () => session.state);
 
   useEffect(() => {
-    if (!session) return;
     let gone = false;
     void session.connect().then(async () => {
       // The core may have started, or stopped, before the window listened.
@@ -82,12 +87,6 @@ function Window({ updates }: { updates: Updates }) {
     };
   }, [session]);
 
-  if (!session)
-    return (
-      <main className="p-6 text-sm text-ash">
-        This page is Patina&apos;s desktop window. Open it with the Patina app, which starts the core beside it.
-      </main>
-    );
   if (state.status === "closed") return <Welcome api={projectsApi} />;
   if (state.status === "stopped")
     return (
@@ -171,6 +170,7 @@ function Project({
         }),
       stop: () => ask("work.stop", {}),
       onWork: session.onWork,
+      facts: () => workFacts("view" in session.state ? session.state.view : undefined),
     };
     const limits: LimitsApi = {
       readLimits: () => ask("limits.read", {}),
@@ -198,7 +198,7 @@ function Project({
   const partKey = view.part?.key ?? "";
   // The sizes follow the part and anything the core has said about the files, such as a change to params.json.
   const signal = JSON.stringify([partKey, view.notes, view.guide, view.versions[0], restarts]);
-  const design = useDesign(api.design, signal, restarts);
+  const design = useDesign(api.design, signal, restarts, undefined, workFacts(view));
   const chat = useChat(api.chat, ready, restarts);
   const { told, dismiss } = useMilestones(project, view);
 
@@ -260,6 +260,17 @@ function Project({
     [session, compared],
   );
   const comparing = compared && "versions" in compared ? compared : undefined;
+  const latest = () => {
+    setCompared(undefined);
+    setChosen(undefined);
+  };
+  /** What is beside the results when they aren't about it. */
+  const beside = comparing
+    ? "You are comparing two versions."
+    : chosenRow && chosen !== view.part?.version
+      ? `You are looking at version ${chosenRow.version}.`
+      : undefined;
+  const onScreen = beside === undefined ? undefined : { says: beside, back: latest };
   const compare = (from: number, to: number) =>
     void session
       .request("version.compare", { from, to })
@@ -306,6 +317,7 @@ function Project({
   const act: NextActions = {
     describe: () => toAgent("patina"),
     review: () => setOver({ what: "review" }),
+    agent: () => toAgent(route),
     check: () => void design.start("check"),
     save: () => setOver({ what: "save" }),
     sizes: () => toSide("sizes"),
@@ -468,6 +480,7 @@ function Project({
               chat={chat}
               ready={ready}
               settings={() => setOver({ what: "settings" })}
+              claude={() => toAgent("claude")}
             />
           </AgentPanel>
         }
@@ -499,8 +512,8 @@ function Project({
               clearFocus={() => setFocus(undefined)}
               locked={locked}
               offer={setColours}
-              news={
-                told ? (
+              news={(onScreen) =>
+                told && mayTell(told, onScreen?.passed) ? (
                   <div
                     role="status"
                     className="patina-enter flex items-center gap-2 rounded-md border border-copper bg-slag py-1 pr-1 pl-3 text-sm"
@@ -517,7 +530,9 @@ function Project({
                     <p className="text-base font-semibold text-bone">Your part will appear here</p>
                     <p>
                       {view.guide[1]?.state === "done"
-                        ? "Press Check the part, and Patina builds it and measures it."
+                        ? view.noModel
+                          ? "Ask the agent to make it. Then Patina builds it and measures it."
+                          : "Press Check the part, and Patina builds it and measures it."
                         : "Tell the agent what you need, then read and approve what the part has to do."}
                     </p>
                   </div>
@@ -550,7 +565,7 @@ function Project({
             className="flex h-full min-w-0 flex-col overflow-hidden rounded-md border border-seam bg-iron"
           >
             {narrow ? null : (
-              <div className="border-b border-seam px-3">
+              <div className="flex min-h-10 items-end border-b border-seam px-3">
                 <Tabs name="side" label="Requirements or sizes" tabs={sides} value={side} change={setSide} />
               </div>
             )}
@@ -559,6 +574,7 @@ function Project({
               <div {...tabPanel("side", "requirements")} hidden={side !== "requirements"}>
                 <RequirementsPanel
                   view={view}
+                  onScreen={onScreen}
                   show={(row, places) => {
                     const [worst] = places;
                     if (!worst) return;
@@ -597,7 +613,12 @@ function Project({
       />
 
       {over?.what === "review" ? (
-        <ReviewDialog api={api.review} close={close} ready={ready} next={{ label: "Check the part", go: act.check }} />
+        <ReviewDialog
+          api={api.review}
+          close={close}
+          ready={ready}
+          next={view.noModel ? { label: "Ask the agent", go: act.agent } : { label: "Check the part", go: act.check }}
+        />
       ) : null}
       {over?.what === "limits" ? (
         <LimitsDialog api={api.limits} close={close} ready={ready} sent={() => setOver({ what: "review" })} />

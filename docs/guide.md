@@ -72,7 +72,7 @@ An agent's own tools, such as its shell, run outside Patina's sandbox. **Read wh
 
 **Look at the part.** Turn it in the 3D view and cut it open. Are the holes where your screws go? Does it look like what you asked for? A part can pass every check and still be the wrong shape.
 
-**Save it.** Choose **Save a version**, and keep **Check it finely** ticked, or run `patina save --voxel 0.25`. Patina builds the part again, checks it, and decides whether this version passed. It can pass only with voxels of 0.25 mm or smaller. When it does, the copper part turns green.
+**Save it.** Choose **Save a version**, and keep **Check it finely** ticked, or run `patina save --voxel 0.25`. Patina builds the part again, checks it, and decides whether this version passed. It can pass only with voxels of 0.25 mm or smaller, and an inconclusive result can need smaller ones still: open it to see what would settle it. When the version passes, the copper part turns green.
 
 **Compare.** Press a version to see its results and sizes, or put two side by side:
 

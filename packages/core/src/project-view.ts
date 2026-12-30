@@ -7,6 +7,7 @@ import { materialIds } from "@patina/mcp";
 import type { Outcome, Requirement, RequirementResult, ResultPlace } from "@patina/protocol";
 import { FINE_VOXEL_MM, isSimulated, PLAIN_CHECKS, plainName, RequirementsStore } from "@patina/requirements";
 import type { Mark, VersionDetail } from "@patina/tui";
+import { agentWork } from "./agent-work.ts";
 import { printable } from "./build.ts";
 import { LAST_BUILD_INFO, sha256 } from "./last-build.ts";
 import { diffLines } from "./line-diff.ts";
@@ -115,7 +116,16 @@ async function read(folder: string): Promise<{ view: ProjectView; trouble: boole
   const doubt = (text: string) => void notes.push({ mark: "doubt", text: oneLine(text) });
   const view: ProjectView = { waiting: 0, notes, requirements: [], versions: [], guide: [] };
   /** What the guide is worked out from, as far as it could be read. */
-  const facts: Facts = { asked: false, approved: false, checked: undefined, finer: false, saved: false };
+  const facts: Facts = {
+    asked: false,
+    approved: false,
+    model: true,
+    checked: undefined,
+    doubt: undefined,
+    saved: false,
+  };
+  const agent = await agentWork(folder);
+  if (agent) view.agent = agent;
   const done = () => ({ view: { ...view, guide: guideFor(view, facts) }, trouble });
   try {
     view.versions = await versionRows(folder);
@@ -124,6 +134,8 @@ async function read(folder: string): Promise<{ view: ProjectView; trouble: boole
     trouble = true;
     doubt(`? The versions can't be read. ${messageOf(error)}`);
   }
+  facts.model = await new ProjectVersions(folder).hasModel().catch(() => true);
+  if (!facts.model) view.noModel = true;
   try {
     const store = new RequirementsStore(folder, { materials: materialIds() });
     const link = await store.linkProblem();
@@ -132,7 +144,8 @@ async function read(folder: string): Promise<{ view: ProjectView; trouble: boole
       return done();
     }
     const { proposals, unreadable } = await store.waiting();
-    view.waiting = proposals.length + unreadable.length;
+    const proposed = proposals.length + unreadable.length;
+    view.waiting = proposed;
     // Before the file is read as requirements, because a mistake in it must not hide that nobody approved it.
     const { state } = await store.approvalState();
     if (state === "unapproved") {
@@ -143,9 +156,15 @@ async function read(folder: string): Promise<{ view: ProjectView; trouble: boole
     const asked = requirementsFrom(text, join(folder, "requirements.yaml"));
     facts.asked = Boolean(asked);
     facts.approved = state === "approved";
+    if (facts.approved) view.approved = true;
     if (state === "approved" && asked) notes.push({ mark: "none", text: "You approved these requirements." });
     if (!asked) {
-      notes.push({ mark: "none", text: "There are no requirements yet. An agent can propose them." });
+      notes.push({
+        mark: "none",
+        text: proposed
+          ? `No requirements are approved yet. ${proposed === 1 ? "A proposal waits" : `${proposed} proposals wait`} for you to read.`
+          : "There are no requirements yet. An agent can propose them.",
+      });
       await showPart(folder, view, undefined);
       return done();
     }
@@ -161,9 +180,7 @@ async function read(folder: string): Promise<{ view: ProjectView; trouble: boole
     if (usable) {
       view.standing = standingOf(usable);
       facts.checked = usable.checks.every((it) => it.outcome === "pass");
-      facts.finer =
-        usable.voxelSizeMm > FINE_VOXEL_MM &&
-        usable.checks.every((it) => it.outcome === "pass" || it.outcome === "inconclusive");
+      facts.doubt = doubtOf(usable);
       const trying = Object.entries(usable.trying);
       // The newest version may be what params.json says, but these results are about something else.
       facts.saved = !trying.length && (await isSaved(folder, text));
@@ -217,13 +234,30 @@ async function read(folder: string): Promise<{ view: ProjectView; trouble: boole
 type Facts = {
   asked: boolean;
   approved: boolean;
+  /** Whether there is a model to build. */
+  model: boolean;
   /** Whether everything passed in a check that still counts. Undefined without one. */
   checked: boolean | undefined;
-  /** Whether that check used voxels too large for a version to pass, and found no failure. */
-  finer: boolean;
+  /** What keeps that check from being enough for a version, when it found no failure. */
+  doubt: Doubt;
   /** Whether the newest version is the design as it is now. */
   saved: boolean;
 };
+
+/**
+ * "coarse" when only the size of the voxels is in the way, so that a finer save can pass. Otherwise how many results
+ * are open that `FINE_VOXEL_MM` isn't known to settle: a simulated one says what it needs only in words, and what it needs can
+ * change with the voxels, so this never promises that they are enough.
+ */
+type Doubt = "coarse" | number | undefined;
+
+function doubtOf({ checks, voxelSizeMm }: Pick<LastCheck, "checks" | "voxelSizeMm">): Doubt {
+  if (!checks.every((it) => it.outcome === "pass" || it.outcome === "inconclusive")) return undefined;
+  const open = checks.filter((it) => it.outcome === "inconclusive");
+  const coarse = voxelSizeMm > FINE_VOXEL_MM;
+  const settled = open.filter((it) => coarse && (it.finerVoxelSizeMm ?? 0) >= FINE_VOXEL_MM);
+  return open.length - settled.length || (coarse ? "coarse" : undefined);
+}
 
 /** "3 of 4 passed", marked by its worst result, so that one failure is never hidden behind the rest. */
 function standingOf({ checks, checkedAt, voxelSizeMm }: LastCheck): NonNullable<ProjectView["standing"]> {
@@ -269,7 +303,7 @@ const howSaved = ({ versions: [newest] }: ProjectView) =>
   newest?.mark === "pass" ? "This design is saved, and it passed." : "This design is saved, but it didn't pass.";
 
 /** What was done and what comes next. It only points the way: nothing here decides a result or allows a step. */
-function guideFor(view: ProjectView, { asked, approved, checked, finer, saved }: Facts): GuideStep[] {
+function guideFor(view: ProjectView, { asked, approved, model, checked, doubt, saved }: Facts): GuideStep[] {
   const described = asked || view.waiting > 0;
   const agreed = asked && approved && view.waiting === 0;
   const done = [described, agreed, agreed && checked !== undefined, agreed && saved];
@@ -286,16 +320,20 @@ function guideFor(view: ProjectView, { asked, approved, checked, finer, saved }:
     ],
     [
       "check",
-      "Build the part and check it against the requirements.",
+      model
+        ? "Build the part and check it against the requirements."
+        : "Ask the agent to make the part. It has no model yet.",
       failing ? "Checked, and not everything passed." : "Everything passed in the latest check.",
     ],
     [
       "save",
-      failing && !finer
-        ? "Change the part and check it again. You can also save it as it is."
-        : finer
-          ? `${failing ? "Nothing failed." : "Everything passed."} Save it with ${FINE_VOXEL_MM} mm voxels, which a version needs to pass.`
-          : "Save it as a version, to keep it.",
+      doubt === "coarse"
+        ? `${failing ? "Nothing failed." : "Everything passed."} Save it with ${FINE_VOXEL_MM} mm voxels, which a version needs to pass.`
+        : doubt
+          ? `Nothing failed, but ${doubt === 1 ? "1 result is" : `${doubt} results are`} inconclusive. Open ${doubt === 1 ? "it" : "them"} to see what would settle ${doubt === 1 ? "it" : "them"}. You can also save the design as it is.`
+          : failing
+            ? "Change the part and check it again. You can also save it as it is."
+            : "Save it as a version, to keep it.",
       howSaved(view),
     ],
   ];
@@ -462,21 +500,33 @@ async function fingerprint(folder: string): Promise<string> {
       ),
     ),
   );
-  return states.join("\n");
+  // Not when that file changes, which an agent at work does every few seconds, but when its words do, or they lapse.
+  return [...states, await agentWork(folder)].join("\n");
 }
 
-/** Shows the project now, and again after each change to it, until the returned function is called. */
-export function watchProject(folder: string, show: (view: ProjectView) => void, everyMs = 1000): () => void {
+/** Shows the project now, and again after each change to it, until `stop`. `look` does it at once, and waits for it. */
+export function watcherOf(folder: string, show: (view: ProjectView) => void, everyMs = 1000) {
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let last: string | undefined;
   let shown: ProjectView | undefined;
-  const look = async () => {
+  let troubled = false;
+  let looking = Promise.resolve();
+  const once = async () => {
+    if (stopped) return;
     try {
       // Taken first, so that a change while reading is noticed the next time.
-      const now = await fingerprint(folder);
+      let now = await fingerprint(folder);
       if (now !== last) {
-        const { view, trouble } = await read(folder);
+        let { view, trouble } = await read(folder);
+        // Something else may have a new file open for a moment. Only trouble that stays is shown, because the window
+        // takes what is missing from a view for a change, and lets go of what it said about the last work (#240).
+        for (let again = 0; again < 5 && trouble && !troubled && !stopped; again++) {
+          await Bun.sleep(100);
+          now = await fingerprint(folder);
+          ({ view, trouble } = await read(folder));
+        }
+        troubled = trouble;
         // After trouble it looks again the next time, even if no file changes.
         last = trouble ? undefined : now;
         if (!stopped && !Bun.deepEquals(view, shown)) show(view);
@@ -485,11 +535,26 @@ export function watchProject(folder: string, show: (view: ProjectView) => void, 
     } catch {
       // Such as a file that is being replaced. The next look tries again.
     }
-    if (!stopped) timer = setTimeout(look, everyMs);
   };
-  void look();
-  return () => {
-    stopped = true;
-    clearTimeout(timer);
+  // One at a time, so that an older view never comes after a newer one.
+  const look = () => {
+    looking = looking.then(once);
+    return looking;
+  };
+  const again = async () => {
+    await look();
+    if (!stopped) timer = setTimeout(again, everyMs);
+  };
+  void again();
+  return {
+    look,
+    stop: () => {
+      stopped = true;
+      clearTimeout(timer);
+    },
   };
 }
+
+/** The same, for whoever only watches. The function returned stops it. */
+export const watchProject = (folder: string, show: (view: ProjectView) => void, everyMs?: number) =>
+  watcherOf(folder, show, everyMs).stop;

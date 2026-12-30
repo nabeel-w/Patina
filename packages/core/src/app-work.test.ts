@@ -162,6 +162,48 @@ test("a check needs approved requirements, as patina check does", async () => {
   expect(result.problem).toContain("approve");
 });
 
+test("a refusal is worded for the person, and offers finer voxels only where they help (#240)", async () => {
+  await writeFile(join(folder, "requirements.yaml"), "material: pla-fdm\nrequirements: []\n");
+  let { work, done } = start(standIn());
+  const refused = await done(work.start("check", {}));
+  expect(refused.problem).toContain("Read it over and approve it");
+  expect(refused.problem).not.toContain("the user");
+  expect(refused).not.toHaveProperty("finerHelps");
+
+  await approve();
+  for (const fail of [
+    "A bolt hole is too narrow. Make it wider, or use smaller voxels.",
+    // As FluidProblems.cs says it.
+    "Mark where the fluid is, or use a smaller voxel size if the channel is narrower than 3 voxels.",
+  ]) {
+    ({ work, done } = start(standIn({ fail })));
+    expect(await done(work.start("check", {}))).toMatchObject({ ok: false, finerHelps: true });
+  }
+  ({ work, done } = start(standIn({ fail: "The model didn't finish." })));
+  expect(await done(work.start("check", {}))).not.toHaveProperty("finerHelps");
+
+  await rm(join(folder, "model", "Plate.cs"));
+  for (const kind of ["check", "save"] as const) {
+    const missing = await done(work.start(kind, {}));
+    expect(missing.problem).toBe("There is no model to build yet. Ask the agent for one, in Chat or in Claude Code.");
+  }
+});
+
+test("the window sees the project as the work left it before it hears that the work is done (#240)", async () => {
+  await approve();
+  const order: string[] = [];
+  const say = (line: string) => {
+    const { method } = JSON.parse(line);
+    if (method === "work.done") order.push(method);
+  };
+  const work = workFor(folder, say, standIn(), async () => {
+    order.push(`version ${(await readProject(folder)).versions[0]?.version}`);
+  });
+  work.start("save", {});
+  for (let tries = 0; tries < 400 && order.length < 2; tries++) await Bun.sleep(5);
+  expect(order).toEqual(["version 1", "work.done"]);
+});
+
 test("a check runs at 0.5 mm and sums up the results, without saving anything", async () => {
   await approve();
   const { work, done } = start(standIn());

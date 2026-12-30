@@ -6,6 +6,7 @@ import type {
   Choice,
   Decided,
   LimitForm,
+  ProjectView,
   RequirementsFile,
   Result,
   ReviewList,
@@ -446,6 +447,127 @@ test("moving a slider builds roughly, checks once it settles, and sends only wha
   expect(container.querySelector("output")?.textContent).toBe("Starting…");
   await say({ method: "work.done", id: 2, kind: "check", ok: true, text: "All 1 requirement passed." });
   expect(container.querySelector("output")?.textContent).toBe("All 1 requirement passed.");
+});
+
+test("what was said about finished work goes away once it may not be true any more (#240)", async () => {
+  const { NextStep } = await import("./guide.tsx");
+  const { useDesign, workFacts } = await import("../lib/use-design.ts");
+  const { act, useState } = await import("react");
+  const { api, say } = designApi(SLIDERS);
+  const view = (more: Partial<ProjectView>): ProjectView => ({
+    waiting: 0,
+    notes: [],
+    requirements: [],
+    versions: [],
+    guide: [{ step: "check", state: "now", text: "Check it." }],
+    ...more,
+  });
+  let now = view({});
+  let show2: (it: ProjectView) => void = NOTHING;
+  const change = (it: ProjectView) =>
+    act(async () => {
+      now = it;
+      show2(it);
+    });
+  const go = { describe() {}, review() {}, agent() {}, check() {}, save() {}, sizes() {}, share() {} };
+  const watched: DesignApi = { ...api, facts: () => workFacts(now) };
+  // biome-ignore lint/correctness/noComponentHookFactories: React may only load once happy-dom has given it a document.
+  function Line() {
+    const [seen, setSeen] = useState(now);
+    show2 = setSeen;
+    const design = useDesign(watched, "", 0, DELAYS, workFacts(seen));
+    return (
+      <>
+        <button type="button" onClick={() => void design.start("check")}>
+          start
+        </button>
+        <NextStep
+          view={seen}
+          act={go}
+          status={design.status}
+          ready
+          stop={NOTHING}
+          dismiss={design.dismiss}
+          finer={{ voxelMm: 0.25, go: NOTHING }}
+        />
+      </>
+    );
+  }
+  const container = await show(<Line />);
+  const alert = () => container.querySelector('[role="alert"]')?.textContent;
+  const refuse = async (id: number, more = {}) => {
+    await click(container, "start");
+    await say({ method: "work.done", id, kind: "check", ok: false, problem: "Not approved.", ...more });
+  };
+  await refuse(1);
+  expect(alert()).toBe("Not approved.");
+  // Finer voxels don't help with an approval, so they aren't offered.
+  expect(container.textContent).not.toContain("Try with 0.25 mm voxels");
+  // A new note alone doesn't change what was said.
+  await change(view({ notes: [{ mark: "none", text: "Something else." }] }));
+  expect(alert()).toBe("Not approved.");
+  await change(view({ approved: true }));
+  expect(alert()).toBeUndefined();
+
+  // An agent's check does the same.
+  await refuse(2, { finerHelps: true });
+  expect(container.textContent).toContain("Try with 0.25 mm voxels");
+  const standing = { mark: "pass" as const, text: "1 of 1 passed", at: "2026-01-01T00:00:00.000Z", voxelSizeMm: 0.5 };
+  await change(view({ approved: true, standing }));
+  expect(alert()).toBeUndefined();
+
+  // The project as the work left it can come in the same moment as the end of the work, and that end is new.
+  await click(container, "start");
+  await act(async () => {
+    now = view({ approved: true, standing: { ...standing, at: "2026-01-02T00:00:00.000Z" } });
+    show2(now);
+    await say({ method: "work.done", id: 3, kind: "check", ok: true, text: "All 1 requirement passed." });
+  });
+  expect(container.textContent).toContain("All 1 requirement passed.");
+});
+
+test("an agent at work shows beside the steps, and leaves no main button (#240)", async () => {
+  const { NextStep } = await import("./guide.tsx");
+  const go = { describe() {}, review() {}, agent() {}, check() {}, save() {}, sizes() {}, share() {} };
+  const view: ProjectView = {
+    waiting: 0,
+    notes: [],
+    requirements: [],
+    versions: [],
+    standing: { mark: "pass", text: "", at: "2026-01-01T00:00:00.000Z", voxelSizeMm: 0.5 },
+    guide: [{ step: "save", state: "now", text: "Save it." }],
+  };
+  const line = (it: ProjectView) => <NextStep view={it} act={go} ready stop={NOTHING} dismiss={NOTHING} />;
+  const container = await show(line(view));
+  expect(container.querySelectorAll(".bg-rust")).toHaveLength(1);
+  const { act } = await import("react");
+  await act(async () => root?.render(line({ ...view, agent: "An agent is checking the part." })));
+  expect(container.querySelector('[role="status"]')?.textContent).toBe("An agent is checking the part.");
+  expect(container.querySelectorAll(".bg-rust")).toHaveLength(0);
+  // Any program could have written that word, so it takes nothing away.
+  expect(labels(container)).toContain("Save a version");
+});
+
+test("results beside another part than their own say so, with a way back (#240)", async () => {
+  const { RequirementsPanel } = await import("./requirements-panel.tsx");
+  let back = 0;
+  const view: ProjectView = {
+    waiting: 0,
+    guide: [],
+    notes: [],
+    versions: [],
+    standing: { mark: "fail", text: "0 of 1 passed", at: "2026-01-01T00:00:00.000Z", voxelSizeMm: 0.25 },
+    requirements: [{ mark: "fail", label: "✕ Fail", text: "size: 6.58 mm" }],
+  };
+  const container = await show(
+    <RequirementsPanel view={view} onScreen={{ says: "You are looking at version 1.", back: () => back++ }} />,
+  );
+  expect(container.querySelector('[role="status"]')?.textContent).toContain("You are looking at version 1.");
+  await click(container, "Show the latest part");
+  expect(back).toBe(1);
+  const { act } = await import("react");
+  await act(async () => root?.render(<RequirementsPanel view={view} />));
+  expect(container.querySelector('[role="status"]')).toBeNull();
 });
 
 test("work that a stopped core never finished ends, and says so", async () => {
@@ -931,7 +1053,7 @@ test("the chat says where messages go before the first one, sends on Enter, and 
           model: "x",
           detail: "",
           priced: true,
-          unavailable: 'No key yet. Type "x".',
+          unavailable: "Nothing answered (REFUSED: Can't connect. Is it on?). Start it.",
         },
       ],
     }),
@@ -960,17 +1082,19 @@ test("the chat says where messages go before the first one, sends on Enter, and 
   };
   // biome-ignore lint/correctness/noComponentHookFactories: React may only load once happy-dom has given it a document.
   function Talk() {
-    return <ChatPanel api={api} chat={useChat(api, true, 1)} ready settings={NOTHING} />;
+    return <ChatPanel api={api} chat={useChat(api, true, 1)} ready settings={NOTHING} claude={NOTHING} />;
   }
   const { act } = await import("react");
   const container = await show(<Talk />);
   // A sample waits until there is someone to send it to.
   await click(container, "A phone stand that prints without supports");
   await wait(5);
-  // One that isn't ready is no choice. It says why, without a command to type, and a button sets it up.
+  // One that isn't ready is no choice. It says the whole reason, whatever is in it, and a button sets it up.
   const [small, ...others] = [...container.querySelectorAll<HTMLInputElement>('input[type="radio"]')];
   expect(others).toEqual([]);
-  expect(container.querySelector("dl")?.textContent).toBe("OpenAINo key yet.");
+  expect(container.querySelector("dl")?.textContent).toBe(
+    "OpenAINothing answered (REFUSED: Can't connect. Is it on?). Start it.",
+  );
   expect(labels(container)).toContain("Set up an AI model");
   // The only one there is needs no picking.
   expect(small?.checked).toBe(true);

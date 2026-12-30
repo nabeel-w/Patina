@@ -30,7 +30,7 @@ import {
   whereOf,
 } from "./chat.ts";
 import { designNow } from "./design.ts";
-import { projectCore } from "./mcp.ts";
+import { agentCore, type projectCore } from "./mcp.ts";
 import { sandboxProblem } from "./sandbox.ts";
 
 export type ChatDeps = {
@@ -81,9 +81,14 @@ const IN_THE_WINDOW: [RegExp, string][] = [
     "To carry on, choose the model again with a higher limit, then open this conversation from the earlier ones.",
   ],
   [/save it with "patina save --voxel [\d.]+"/g, "save a version"],
+  [/Start Ollama, or give the address with --url\./g, "Start Ollama, then open this list again."],
   [/Continue with ChatGPT with "patina chatgpt sign-in"/g, "Sign in from the settings"],
   [/Sign in again with "patina chatgpt sign-in"/g, "Sign in again in the settings"],
   [/(Add one|Add it again|add it again) with "patina keys set [a-z-]+"/g, "$1 in the settings"],
+  [
+    /You can connect Codex, .*? with "patina agent codex"\. Or use .*? "patina chat --provider openai"\./g,
+    "You can set up another AI model in the settings, or use your own Claude Code in its tab.",
+  ],
   [/"patina chatgpt status" lists the ones it does\./g, "Choose another one from the list."],
   [/ ?Start "patina chat" with --provider \S+ --model <name> instead\./g, ""],
 ];
@@ -278,7 +283,7 @@ export function chatFor(project: string, send: (event: ChatEvent) => void, deps:
         const told = teller(() => session);
         agent = await Agent.start({
           project,
-          core: (deps.core ?? projectCore)(project),
+          core: (deps.core ?? agentCore)(project),
           model: opened.model,
           store,
           design: () => designNow(project),

@@ -1,7 +1,7 @@
 "use client";
 
 import type { ProjectView, ResultPlace, Row } from "@patina/app-protocol";
-import { cn, IconButton, MARK_STYLE, ResultBadge } from "@patina/ui";
+import { Button, cn, IconButton, MARK_STYLE, ResultBadge } from "@patina/ui";
 import { ChevronRight, CircleHelp, LocateFixed } from "lucide-react";
 import { useId, useState } from "react";
 import { keysOf } from "@/lib/keys.ts";
@@ -110,21 +110,46 @@ export function Results({ rows, show }: { rows: Row[]; show?: ShowPlaces }) {
   );
 }
 
-/** How the part stands against what was asked, in the core's words. Nothing here decides a result. */
-export function RequirementsPanel({ view, show }: { view: ProjectView; show?: ShowPlaces }) {
+/**
+ * How the part stands against what was asked, in the core's words. Nothing here decides a result. `onScreen` says what
+ * is shown beside it when the person chose something else than the latest part, because the results aren't about that.
+ */
+export function RequirementsPanel({
+  view,
+  show,
+  onScreen,
+}: {
+  view: ProjectView;
+  show?: ShowPlaces;
+  onScreen?: { says: string; back: () => void } | undefined;
+}) {
   const { standing, notes, requirements } = view;
   if (!requirements.length)
     return (
       <div className="flex flex-col gap-3">
         <Notes notes={notes} />
         <p className="text-sm text-ash">
-          Requirements are the promises your part has to keep, such as how heavy it may be or how much load it holds.
-          Describe the part in the chat, and the agent suggests them. Nothing counts until you approve it.
+          Requirements are the promises your part has to keep, such as how heavy it may be or how much load it holds.{" "}
+          {view.waiting
+            ? "Read what waits, and approve it if it is what you need."
+            : "Describe the part in the chat, and the agent suggests them."}{" "}
+          Nothing counts until you approve it.
         </p>
       </div>
     );
   return (
     <div className="flex flex-col gap-2">
+      {standing && onScreen ? (
+        <div
+          role="status"
+          className="flex items-center justify-between gap-2 rounded-md bg-slag p-2 text-xs text-amber"
+        >
+          <span>These results are from the latest check. {onScreen.says}</span>
+          <Button className="shrink-0 px-2 py-1 text-xs" onClick={onScreen.back}>
+            Show the latest part
+          </Button>
+        </div>
+      ) : null}
       {standing ? (
         <p className="flex flex-wrap items-baseline justify-between gap-x-3">
           <span className={cn("text-base font-semibold", MARK_STYLE[standing.mark].text)}>{standing.text}</span>

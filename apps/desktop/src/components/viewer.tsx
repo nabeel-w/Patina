@@ -117,8 +117,8 @@ export function Viewer({
   patina?: "none" | "kept" | "spread";
   /** Told what the part can be coloured by, and how, so that the list of everything offers it too. */
   offer?: (colours: { label: string; run: () => void }[]) => void;
-  /** Something to say over the part for a moment, such as a milestone. */
-  news?: ReactNode;
+  /** Something to say over the part for a moment, such as a milestone. Told which part that is. */
+  news?: (caption: Caption | undefined) => ReactNode;
   /** Fewer controls and no caption, for two beside each other. */
   compact?: boolean;
   /** The panel's title, which also keeps the controls' ids apart when two viewers are on screen. */
@@ -366,7 +366,7 @@ export function Viewer({
       ) : (
         <>
           <div className="pointer-events-none absolute inset-x-3 top-3 flex flex-col items-start gap-2 text-xs [&>*]:pointer-events-auto">
-            {news}
+            {news?.(caption)}
             {problem ? (
               <p role="alert" className="rounded-md border border-seam bg-iron px-2 py-1 text-amber">
                 {problem}

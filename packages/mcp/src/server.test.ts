@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/client";
 import { type CallToolResult, InMemoryTransport } from "@modelcontextprotocol/server";
 import { checks, hashText, RequirementsStore } from "@patina/requirements";
+import { canLinkFiles } from "../../requirements/src/test-links.ts";
 import { BLOCKS_GUIDE } from "./blocks-guide.ts";
 import { GUIDED_EXAMPLE } from "./guided.ts";
 import {
@@ -452,7 +453,7 @@ describe("propose_requirements", () => {
   test("never reads or writes through a link", async () => {
     const outside = await mkdtemp(join(tmpdir(), "patina-outside-"));
     try {
-      await symlink(outside, join(project, ".patina"));
+      await symlink(outside, join(project, ".patina"), "junction");
       const { text, isError } = await call("propose_requirements", { text: looser, reason: "More" });
       expect(isError).toBe(true);
       expect(text).toContain("is a link");
@@ -571,7 +572,7 @@ describe("read_project", () => {
     expect(outside).not.toContain(fake);
   });
 
-  test("never reads through a link", async () => {
+  test.skipIf(!canLinkFiles)("never reads through a link", async () => {
     const outside = await mkdtemp(join(tmpdir(), "patina-outside-"));
     try {
       await writeFile(join(outside, "Secret.cs"), "outside");
@@ -773,11 +774,19 @@ describe("write_model", () => {
   test("never follows a link out of the project", async () => {
     const outside = await mkdtemp(join(tmpdir(), "patina-outside-"));
     try {
-      await symlink(outside, join(project, "model"));
+      await symlink(outside, join(project, "model"), "junction");
       const folderLink = await call("write_model", { file: "Bracket.cs", code: MODEL });
       expect(folderLink.isError).toBe(true);
       expect(folderLink.text).toContain("is a link");
-      await rm(join(project, "model"));
+      expect(await readdir(outside)).toEqual([]);
+    } finally {
+      await rm(outside, { recursive: true, force: true });
+    }
+  });
+
+  test.skipIf(!canLinkFiles)("never writes to a model that is a link", async () => {
+    const outside = await mkdtemp(join(tmpdir(), "patina-outside-"));
+    try {
       await writeFile(join(outside, "Bracket.cs"), "outside");
       await mkdir(join(project, "model"));
       await symlink(join(outside, "Bracket.cs"), join(project, "model", "Bracket.cs"));
@@ -1384,6 +1393,9 @@ describe("check", () => {
     });
     const fine = (await call("check", { voxelSizeMm: 0.25 })).text;
     expect(fine).toContain('save this version with "patina save --voxel 0.25"');
+    // The button first, because the person has the window open to approve (#240).
+    expect(fine.indexOf('"Save a version" in Patina\'s window')).toBeGreaterThan(0);
+    expect(fine.indexOf("Save a version")).toBeLessThan(fine.indexOf("patina save"));
     expect(fine).not.toContain("can't pass a version");
     core.checkResult = async () => ({ ...CHECKED, outcomes: ["pass", "not_checked"], summary: "1 not checked." });
     const partly = await call("check");

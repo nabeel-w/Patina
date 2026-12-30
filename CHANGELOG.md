@@ -134,6 +134,8 @@ Use only the headings you need, in this order:
 
 ### Changed
 
+- The desktop app shows when an agent is building or checking the part, whichever tab is open (#240).
+- After a check that passed, agents point to **Save a version** in the desktop app before the command for a terminal (#240).
 - The desktop app is easier to read: requirements in plain words with rounded values, which open for the exact number and how it was found, versions as pictures, a review that takes the whole window, and settings that start from what you have (#235).
 - The part in the desktop app looks better, with softer light, shadows, smoother curves and twice as many triangles. Stress and temperature colours now match their scale exactly (#235).
 - The columns of the desktop app can be resized and folded away, and become tabs in a narrow window (#231).
@@ -145,6 +147,10 @@ Use only the headings you need, in this order:
 
 ### Fixed
 
+- The desktop app no longer keeps a message about a check after an approval or a newer check made it untrue, and offers smaller voxels only where they can help (#240).
+- The next step in the desktop app no longer says that 0.25 mm voxels are enough when a result may need smaller ones. Without a model, it says to ask the agent for one (#240).
+- When you look at an older version in the desktop app, or compare two, the requirements say that their results are about the latest check. The words about a first pass no longer show over a version that didn't pass (#240).
+- The desktop app shows the whole reason why an AI model isn't ready, says when proposed requirements wait for you, and no longer reports an error inside its page at every start (#240).
 - Moving one slider in the desktop app no longer undoes a size that was changed outside the window. If both changed the same size, it asks which one counts (#235).
 - `patina check` keeps the part it checked, so the desktop app no longer shows an older part beside newer results. A caption says which part is on screen (#235).
 - Showing a place on a part that is cut open no longer marks empty space, because the cut is lifted first (#235).
