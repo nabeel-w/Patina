@@ -83,7 +83,7 @@ test("nothing is read or written through a link, and only a file the drawing mad
     expect(outside.drawn).toHaveLength(1);
 
     await mkdir(join(folder, ".patina"), { recursive: true });
-    await symlink(elsewhere, join(folder, PICTURES));
+    await symlink(elsewhere, join(folder, PICTURES), "junction");
     const linked = drawing();
     const second = picturesFor(folder, (number) => void ready.push(number), linked.start);
     second.ask([1]);

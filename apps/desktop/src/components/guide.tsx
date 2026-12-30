@@ -50,6 +50,8 @@ export function Steps({ guide, go }: { guide: GuideStep[]; go: (step: GuideStep[
 export type NextActions = {
   describe: () => void;
   review: () => void;
+  /** Goes to the agent the person uses, to ask for the part. */
+  agent: () => void;
   check: () => void;
   save: () => void;
   sizes: () => void;
@@ -62,6 +64,7 @@ export function nextFor(view: ProjectView, act: NextActions): { label: string; g
   if (now === "describe") return [{ label: "Start in the chat", go: act.describe }];
   if (now === "approve")
     return [{ label: view.waiting > 1 ? `Read them (${view.waiting})` : "Read it over", go: act.review }];
+  if (now === "check" && view.noModel) return [{ label: "Ask the agent", go: act.agent }];
   if (now === "check") return [{ label: "Check the part", go: act.check }];
   if (now === "save")
     return view.standing?.mark === "pass"
@@ -98,7 +101,7 @@ export function NextStep({
   ready: boolean;
   stop: () => void;
   dismiss: () => void;
-  /** Checks with finer voxels, offered after a check that couldn't finish, if the project's are coarser. */
+  /** Checks with finer voxels, if the project's are coarser. Offered after a check that they could help with. */
   finer?: { voxelMm: number; go: () => void } | undefined;
 }) {
   const now = view.guide.find((it) => it.state === "now");
@@ -116,8 +119,16 @@ export function NextStep({
           </>
         ) : (
           <>
-            <p className="min-w-0 text-sm">
-              {now ? (
+            <p
+              role={view.agent ? "status" : undefined}
+              className={cn("min-w-0 text-sm", view.agent && "flex items-center gap-2")}
+            >
+              {view.agent ? (
+                <>
+                  <LoaderCircle aria-hidden="true" size={16} className="shrink-0 animate-spin text-copper" />
+                  {view.agent}
+                </>
+              ) : now ? (
                 <>
                   <span className="mr-2 text-ash">Next</span>
                   {now.text}
@@ -130,7 +141,8 @@ export function NextStep({
               {buttons.map(({ label, go }, index) => (
                 <Button
                   key={label}
-                  variant={index === 0 && now ? "primary" : "secondary"}
+                  // Nothing is the next thing to do while an agent works on it, but nothing is taken away either.
+                  variant={index === 0 && now && !view.agent ? "primary" : "secondary"}
                   disabled={!ready}
                   onClick={go}
                   className={index ? "" : "order-last"}
@@ -147,13 +159,13 @@ export function NextStep({
           <p
             role={status.problem ? "alert" : "status"}
             className={cn(
-              "max-h-40 min-w-0 flex-1 overflow-y-auto text-sm break-words whitespace-pre-wrap",
+              "max-h-40 min-w-0 flex-1 overflow-y-auto text-sm [@media(max-height:600px)]:max-h-10 [@media(max-height:600px)]:text-xs break-words whitespace-pre-wrap",
               status.problem ? "text-amber" : "text-ash",
             )}
           >
             {status.text}
           </p>
-          {finer && status.problem && status.kind === "check" ? (
+          {finer && status.finerHelps && status.kind === "check" ? (
             <Button className="shrink-0 text-xs" disabled={!ready} onClick={finer.go}>
               Try with {finer.voxelMm} mm voxels
             </Button>

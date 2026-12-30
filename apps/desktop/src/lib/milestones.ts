@@ -11,6 +11,9 @@ export const MILESTONES = {
 } as const;
 export type Milestone = keyof typeof MILESTONES;
 
+/** Whether it may stand over the part on screen: words about a pass never do over one that didn't pass (#240). */
+export const mayTell = (it: Milestone, passed: boolean | undefined) => it !== "pass" || passed === true;
+
 /** Whether a part that is on screen has the patina: only a saved version that the core says passed, and it grows once. */
 export const patinaOf = (passed: number | undefined, seen: number): "none" | "kept" | "spread" =>
   passed === undefined ? "none" : passed > seen ? "spread" : "kept";

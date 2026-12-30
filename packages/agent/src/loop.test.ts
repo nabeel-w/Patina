@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Built, Checked, CheckResult, Core } from "@patina/mcp";
+import { canLinkFiles } from "../../requirements/src/test-links.ts";
 import { Agent, type AgentEvent, type Limits } from "./loop.ts";
 import type { Model, Reply, Request, ToolCall } from "./model.ts";
 import { improves, passesFinely, scoreOf } from "./progress.ts";
@@ -632,9 +633,16 @@ describe("sessions", () => {
   test("are never kept through a link", async () => {
     const outside = await mkdtemp(join(tmpdir(), "patina-outside-"));
     try {
-      await symlink(outside, join(project, ".patina"));
+      await symlink(outside, join(project, ".patina"), "junction");
       expect(() => new SessionStore(project)).toThrow("is a link");
-      await rm(join(project, ".patina"));
+    } finally {
+      await rm(outside, { recursive: true, force: true });
+    }
+  });
+
+  test.skipIf(!canLinkFiles)("are never kept in a file that is a link", async () => {
+    const outside = await mkdtemp(join(tmpdir(), "patina-outside-"));
+    try {
       await mkdir(join(project, ".patina"));
       await symlink(join(outside, "s.db"), join(project, SESSION_FILE));
       expect(() => new SessionStore(project)).toThrow("is a link");

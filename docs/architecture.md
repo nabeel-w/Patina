@@ -245,6 +245,7 @@ bracket/
   .patina/best.json      the best design so far, to go back to (not committed)
   .patina/replaced/      what was there each time an agent went back to it (not committed)
   .patina/last-build.*     the last part built, its record and its stress, only for showing (not committed)
+  .patina/agent-work.json  what an agent is building or checking now, only for the desktop app to show (not committed)
 ```
 
 Requirements are plain text:

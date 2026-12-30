@@ -32,7 +32,7 @@ import { readSliders, workFor } from "./app-work.ts";
 import { runBuild, UsageError } from "./build.ts";
 import { chunksOf, PartMeshError, readPart, readStress, readTemperature, simplify } from "./part-mesh.ts";
 import { picturesFor } from "./pictures.ts";
-import { compareInApp, readProject, versionDetail, watchProject } from "./project-view.ts";
+import { compareInApp, readProject, versionDetail, watcherOf } from "./project-view.ts";
 import { parseReview, reviewInWindow, type WindowReviewStep } from "./review.ts";
 import { readSettings, type SettingsDeps, saveDefaults } from "./settings.ts";
 import { partToShow } from "./shown-part.ts";
@@ -105,8 +105,8 @@ export function handlersFor(
   }),
   chatDeps: ChatDeps = { secrets: keychain },
 ) {
-  let stopWatching: (() => void) | undefined;
-  const work = workFor(project, notify, build);
+  let watcher: ReturnType<typeof watcherOf> | undefined;
+  const work = workFor(project, notify, build, async () => watcher?.look());
   const chat = chatFor(project, (event) => notify(notificationLine("chat.event", event)), chatDeps);
   const pictures = picturesFor(project, (number, png) =>
     notify(notificationLine("version.picture", { number, png: png.toString("base64") })),
@@ -134,8 +134,8 @@ export function handlersFor(
     hello: async () => ({ version: APP_PROTOCOL_VERSION, project, name: basename(project) }),
     "project.view": async () => readProject(project),
     "project.watch": async () => {
-      stopWatching?.();
-      stopWatching = watchProject(project, (view) => {
+      watcher?.stop();
+      watcher = watcherOf(project, (view) => {
         // Checked here as an answer is, so that the window never drops a view without anyone knowing why.
         const checked = NOTIFICATIONS["project.changed"].safeParse(view);
         if (checked.success) notify(notificationLine("project.changed", checked.data));
@@ -144,8 +144,8 @@ export function handlersFor(
       return {};
     },
     "project.unwatch": async () => {
-      stopWatching?.();
-      stopWatching = undefined;
+      watcher?.stop();
+      watcher = undefined;
       return {};
     },
     "requirements.read": async () => {
@@ -277,7 +277,7 @@ export function handlersFor(
   return {
     handlers,
     stop: async () => {
-      stopWatching?.();
+      watcher?.stop();
       work.stop();
       pictures.stop();
       await chat.close();
