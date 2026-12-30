@@ -69,7 +69,7 @@ public sealed record ExchangerResult(
 /// <remarks>
 /// It leaves out heat that runs along the wall, dirt on the walls, and a flow that doesn't share evenly between the channels. It
 /// takes the whole surface of a channel to be as warm as the wall between the two fluids. A real part transfers less heat for
-/// each of these. Heat that is lost to the outside is left out too, and can go either way.
+/// each of these. The last one can matter most: with thin walls, a poor conductor and fast flow, the answer can be twice too high. Heat that is lost to the outside is left out too, and can go either way.
 /// </remarks>
 public static class HeatExchanger
 {
@@ -133,7 +133,8 @@ public static class HeatExchanger
         var nu = Number(nusselt);
         return new StreamResult(
             stream.Name, meanCelsius, double.NaN, velocity, reynolds, fluid.Prandtl, nu,
-            nu * fluid.ConductivityWPerMK / (channels.HydraulicDiameterMm / 1000), Number(drop), drop.InconclusiveReason, nusselt.InconclusiveReason);
+            nu * fluid.ConductivityWPerMK / (channels.HydraulicDiameterMm / 1000), Number(drop),
+            Join(drop.InconclusiveReason, Range(stream, meanCelsius, "is at")), nusselt.InconclusiveReason);
     }
 
     /// <exception cref="ArgumentException"><see cref="Problem(FluidStream, FluidStream, SeparatingWall)"/> says why.</exception>
@@ -147,7 +148,9 @@ public static class HeatExchanger
         {
             var found = Once(first, second, wall, direction, firstMean, secondMean);
             var (nextFirst, nextSecond) = ((first.InletCelsius + found.First.OutletCelsius) / 2, (second.InletCelsius + found.Second.OutletCelsius) / 2);
-            // Written so that a number that isn't one never counts as settled.
+            // Only a flow far beyond anything real gets here. There is no temperature to go on with.
+            if (!double.IsFinite(nextFirst) || !double.IsFinite(nextSecond))
+                return found with { Watts = double.NaN };
             if (Math.Abs(nextFirst - firstMean) <= SettledCelsius && Math.Abs(nextSecond - secondMean) <= SettledCelsius)
                 return found;
             if (round == MostRounds)
@@ -181,14 +184,14 @@ public static class HeatExchanger
             wall.ConductivityWPerMK, wall.AreaMm2 * wall.ThicknessMm / length, length, least));
         return new ExchangerResult(
             Math.Abs(fromFirst), 1 / resistance, units, ratio, effectiveness, along, one, two,
-            Join(Named(one), Named(two), Range(first, one), Range(second, two)));
+            Join(Named(one), Named(two), Range(first, one.OutletCelsius, "would leave at"), Range(second, two.OutletCelsius, "would leave at")));
     }
 
     private static string? Named(StreamResult stream) => stream.HeatDoubt is null ? null : $"For \"{stream.Name}\": {stream.HeatDoubt}";
 
-    private static string? Range(FluidStream stream, StreamResult found) => stream.Fluid.Covers(found.OutletCelsius)
+    private static string? Range(FluidStream stream, double celsius, string what) => stream.Fluid.Covers(celsius)
         ? null
-        : Invariant($"\"{stream.Name}\" would leave at {found.OutletCelsius:G4} degC, and its properties are only known from {stream.Fluid.LowestCelsius} to {stream.Fluid.HighestCelsius} degC.");
+        : Invariant($"\"{stream.Name}\" {what} {celsius:G4} degC, and its properties are only known from {stream.Fluid.LowestCelsius} to {stream.Fluid.HighestCelsius} degC.");
 
     private static string? Join(params string?[] doubts) => doubts.Any(it => it is not null) ? string.Join(" ", doubts.OfType<string>()) : null;
 

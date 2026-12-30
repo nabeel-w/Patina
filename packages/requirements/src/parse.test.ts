@@ -808,6 +808,13 @@ describe("fluids", () => {
     ],
     ["{ check: heat_transfer, min: 5, unit: W }", [flowing("a", 60), hot], 'more about the fluid "hot"', '"flow"'],
     ["{ check: heat_transfer, min: 5, unit: W }", [flowing("a", 60), flowing("b", 60)], "same temperature", "Correct"],
+    // The same temperature, although converting one of them leaves a rounding.
+    [
+      "{ check: heat_transfer, min: 5, unit: W }",
+      [flowing("a", 60), flowing("b", 140).replace("degC", "degF")],
+      "same temperature",
+      "Correct",
+    ],
     ["{ check: heat_transfer, min: 5, unit: W, fluid: a }", [flowing("a", 6), flowing("b", 60)], "one fluid", "Remove"],
     ["{ check: single_body, fluid: hot }", [hot], "isn't about one fluid", "Remove"],
   ])("%s with %# is refused", (requirement, fluids, problem, fix) => {

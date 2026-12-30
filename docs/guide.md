@@ -150,7 +150,7 @@ Ask for a larger safety factor to leave room for these.
 
 ### What flows through it?
 
-For a part that fluids flow through, such as a heat exchanger. They need the two fluids in `requirements.yaml`, with what they are, how much flows and how warm each enters.
+For a part that fluids flow through, such as a heat exchanger. A pressure drop needs its fluid in `requirements.yaml`, and the heat transferred needs both, with what each is, how much flows and how warm it enters.
 
 | Check | The question | In plain words |
 | --- | --- | --- |

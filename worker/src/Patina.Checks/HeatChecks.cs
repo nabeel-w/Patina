@@ -16,8 +16,10 @@ public static class HeatChecks
     private const string RoughGuide =
         " That is only a rough guide, because the formulas are for pipes and rectangular channels, and Patina has none for this shape. It can never pass or fail a requirement.";
 
+    private const string NoNumber = "The formulas gave no usable number. Check the sizes, the flow and the fluid's properties.";
+
     private const string LeavesOut =
-        " It leaves out heat that is lost to the outside, dirt, and a flow that doesn't share evenly between the channels, and takes all of a channel's surface to be as warm as the wall between the fluids.";
+        " It leaves out heat that is lost to the outside, dirt, and a flow that doesn't share evenly between the channels, and takes all of a channel's surface to be as warm as the wall between the fluids. That last one alone can give twice too much heat, with thin walls and fast flow.";
 
     /// <summary>
     /// Whether a result for this kind of channel could ever pass or fail. There are no formulas here for a lattice, only the
@@ -31,6 +33,8 @@ public static class HeatChecks
         const string check = "pressure_drop";
         if (HeatExchanger.Problem(stream) is { } problem)
             return NoAnswer(check, problem);
+        if (!double.IsFinite(meanCelsius))
+            return NoAnswer(check, NoNumber);
         var flow = HeatExchanger.Flow(stream, meanCelsius);
         var channels = stream.Channels;
         return Decided(
@@ -75,8 +79,8 @@ public static class HeatChecks
         string check, string unit, double value, IReadOnlyList<ChannelKind> kinds, string? doubt, string found, string method)
     {
         if (!double.IsFinite(value))
-            return NoAnswer(check, "The formulas gave no usable number. Check the sizes, the flow and the fluid's properties.");
-        var why = !kinds.All(HasFormulas) ? RoughGuide : doubt is not null ? $" {doubt}{NotDecidedYet}" : NotDecidedYet;
+            return NoAnswer(check, NoNumber);
+        var why = (doubt is null ? "" : $" {doubt}") + (kinds.All(HasFormulas) ? NotDecidedYet : RoughGuide);
         return new(check, Outcome.Inconclusive, [value], unit, found + why, method);
     }
 

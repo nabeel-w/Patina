@@ -116,7 +116,7 @@ internal static class RequirementChecks
     /// <summary>Whether the file says what flows, for a check of one fluid, or of the heat between two.</summary>
     private static bool HasFlows(Requirement it, IReadOnlyList<Fluid> fluids) => it.Fluid is { } name
         ? fluids.Any(fluid => fluid.Name == name && FlowingFluids.IsComplete(fluid))
-        : fluids.Count == 2 && fluids.All(FlowingFluids.IsComplete) && fluids[0].InletCelsius != fluids[1].InletCelsius;
+        : fluids.Count == 2 && fluids.All(FlowingFluids.IsComplete) && Math.Abs(fluids[0].InletCelsius!.Value - fluids[1].InletCelsius!.Value) > 1e-9; // 60 degC and 140 degF are the same.
 
     private static bool IsTemperature(double celsius) => double.IsFinite(celsius) && celsius > AbsoluteZeroCelsius;
 

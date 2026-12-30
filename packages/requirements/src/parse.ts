@@ -1586,7 +1586,8 @@ function exchangesHeat(reader: Reader, item: Node, path: string, check: string, 
     return false;
   }
   if (!fluids.map((it) => isComplete(reader, item, path, check, it)).every(Boolean)) return false;
-  if (first.inletTemperature?.working !== second.inletTemperature?.working) return true;
+  // 60 degC and 140 degF differ by a rounding.
+  if (Math.abs((first.inletTemperature?.working ?? 0) - (second.inletTemperature?.working ?? 0)) > 1e-9) return true;
   reader.error(
     item,
     undefined,

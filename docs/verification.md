@@ -417,7 +417,7 @@ The formulas are compared with worked examples that others published, which have
 | Counterflow, [ME 375 lecture](http://www.csun.edu/~lcaretto/me375/09-heat%20exchangers.pdf), Northridge, 2007 | ε 0.895, 143 kW | 0.8952, 143.2 kW |
 | Laminar flow at the start of a heated pipe, Lienhard 7.6 | Nu 4.27, 50.6 °C | 4.263, 50.57 °C |
 | Turbulent flow in a square duct, Lienhard 7.7 | Nu 49.82, 23.3 °C | 49.82, 23.32 °C |
-| Fin, Lienhard 4.8 | η 0.8077 | 0.8077 |
+| Fin, Lienhard 4.8, worked out from its mL 0.8656 and tip 0.7150 | η 0.8077 | 0.8077 |
 
 Lienhard is Lienhard and Lienhard, [*A Heat Transfer Textbook*](https://ahtt.mit.edu/), 6th edition. The tests also compare the effectiveness and the fins with a numerical solution, the friction in rectangular channels with the exact one (at most 0.11% off), and their Nusselt numbers with a numerical one (at most 0.5% off). **None of this says how close they are to a printed part.** That comparison is [#76](https://github.com/nabeel-w/Patina/issues/76).
 
@@ -436,7 +436,7 @@ Lienhard is Lienhard and Lienhard, [*A Heat Transfer Textbook*](https://ahtt.mit
 - **Bends, openings and headers,** which come on top of the pressure drop.
 - **Heat that runs along the wall.** It matters in short exchangers with thick walls that conduct well. The result names it when k A / (L C) is 0.01 or more, with the wall's conductivity and section, the length, and the smaller mass flow × heat capacity. A [paper from NIST](https://trc.nist.gov/cryogenics/Papers/Heat_Transfer/2018-Heat_Transfer_Coefficient_Measurement_in_LN2_and_GN2_in_Microchannels.pdf) gives 0.01 as the usual limit.
 - **Dirt on the walls, heat lost to the outside, and flow that doesn't share evenly** between the channels.
-- **Walls of a channel that don't face the other fluid.** They are taken to be as warm as the wall that does, which gives a little too much heat.
+- **Walls of a channel that don't face the other fluid.** They are taken to be as warm as the wall that does, which gives too much heat. With thick walls of a good conductor and slow flow it's little. With thin walls, a poor conductor or fast flow it can be twice too much: for ten square channels of 4 mm with 0.5 mm of steel between them and fast water, 6.7 kW against 3.2 kW with only the shared side counted.
 - **Viscosity that differs at the wall.** In one example in the textbook, with a wall 40 °C warmer than the water, that changes the friction by 13%.
 
 ## Level 3: simulation

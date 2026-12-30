@@ -206,6 +206,43 @@ public class HeatChecksTests(ITestOutputHelper output)
         }
     }
 
+    /// <summary>Hot water that changes its kind of flow with the temperature, so that there is no answer to settle on.</summary>
+    [Fact]
+    public void Says_when_the_temperatures_dont_settle()
+    {
+        var found = HeatExchanger.Solve(Water("hot", 0.0246, 95), Water("cold", 0.0123, 5), Wall, FlowDirection.Counterflow);
+
+        Assert.Contains("don't settle", found.Doubt);
+    }
+
+    [Theory]
+    [InlineData(1e-320)]
+    [InlineData(1e308)]
+    public void An_impossible_flow_gives_no_number_instead_of_an_error(double flow)
+    {
+        foreach (var direction in Enum.GetValues<FlowDirection>())
+        {
+            var result = HeatChecks.HeatTransfer(Water("hot", flow, 90), Water("cold", 0.1, 10), Wall, direction, 100);
+
+            Assert.Equal(Outcome.Inconclusive, result.Outcome);
+            Assert.Empty(result.Values);
+        }
+        Assert.Contains("no usable number", HeatChecks.PressureDrop(Water("hot", 0.1, 90), double.NaN, 100).Explanation);
+    }
+
+    [Fact]
+    public void Water_that_would_boil_or_freeze_is_never_shown_without_a_warning()
+    {
+        Assert.Contains("only known from 0 to 100 degC", HeatChecks.PressureDrop(Water("hot", 0.1, 90), 150, 100).Explanation);
+        Assert.DoesNotContain("only known", HeatChecks.PressureDrop(Water("hot", 0.1, 90), 80, 100).Explanation);
+
+        var stream = Water("hot", 0.1, 90);
+        var lattice = stream with { Channels = stream.Channels with { Kind = ChannelKind.Lattice } };
+        var explanation = HeatChecks.PressureDrop(lattice, 150, 100).Explanation;
+        Assert.Contains("only known from 0 to 100 degC", explanation);
+        Assert.Contains("can never pass or fail", explanation);
+    }
+
     /// <summary>The number only leaves <see cref="HeatChecks"/> as an inconclusive result, however it is asked for.</summary>
     [Fact]
     public void Only_heat_checks_makes_results()

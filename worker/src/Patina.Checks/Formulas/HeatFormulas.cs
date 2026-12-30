@@ -424,7 +424,8 @@ public static class HeatFormulas
         var formula = EffectivenessCounterflowFormula;
         if (ExchangerProblem(transferUnits, capacityRatio) is { } problem)
             return Estimate.Inconclusive(formula, problem);
-        // The same as the formula, but written so that it stays exact as Cr nears 1, until there is nothing left to divide.
+        // The same as the formula, but written so that it stays right as Cr nears 1, until there is nothing left to divide. Only
+        // where hardly any heat moves at all, with NTU under about a millionth, does rounding show.
         var apart = 1 - capacityRatio;
         var gone = 1 - Math.Exp(-transferUnits * apart);
         return Estimate.Of(formula, apart < 1e-7 ? transferUnits / (1 + transferUnits) : gone / (apart + capacityRatio * gone));
@@ -494,7 +495,7 @@ public static class HeatFormulas
             ?? (reynolds >= MostLaminar
                 ? ShortProblem(lengthMm, diameterMm)
                 : lengthMm < settled
-                    ? Invariant($"The channel is too short for this formula. The flow needs about {settled / LeastSettlingLengths:G3} mm to settle, and the channel must be at least {settled:G3} mm long for that not to matter. It is {lengthMm:G4} mm, so the real pressure drop is higher.")
+                    ? Invariant($"The channel is too short for this formula. The flow needs about {Plain(settled / LeastSettlingLengths)} mm to settle, and the channel must be at least {Plain(settled)} mm long for that not to matter. It is {Plain(lengthMm)} mm, so the real pressure drop is higher.")
                     : null);
         return reason is null ? Estimate.Of(formula, drop) : Estimate.Outside(formula, drop, reason);
     }
@@ -519,7 +520,7 @@ public static class HeatFormulas
             var needed = settlingLength * LeastSettlingLengths * reynolds * prandtl * diameterMm;
             return lengthMm < needed
                 ? Estimate.Outside(formula, value, Invariant(
-                    $"The channel is too short for this formula. It must be at least {needed:G3} mm long for the temperatures to settle, and is {lengthMm:G4} mm. More heat goes through the wall than this says."))
+                    $"The channel is too short for this formula. It must be at least {Plain(needed.Value)} mm long for the temperatures to settle, and is {Plain(lengthMm)} mm. More heat goes through the wall than this says."))
                 : Estimate.Of(formula, value);
         }
 
@@ -587,4 +588,7 @@ public static class HeatFormulas
 
         static double Flatness(double a) => 4 * a / ((1 + a) * (1 + a));
     }
+
+    /// <summary>Three digits, and all of a larger whole number, never as a power of ten.</summary>
+    private static string Plain(double value) => value.ToString(Math.Abs(value) >= 100 ? "0" : "G3", System.Globalization.CultureInfo.InvariantCulture);
 }
