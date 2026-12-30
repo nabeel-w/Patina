@@ -102,7 +102,10 @@ public sealed class PicoGKPart : IPrintablePart, ISolidPart, IFluidPart
         })], shared);
     }
 
-    public FluidPaths FindFluidPaths(string vdbPath, IReadOnlyList<FluidPath> needed, CancellationToken cancel = default)
+    /// <summary>What measuring the channels of each fluid, and the wall between two, may add to the time.</summary>
+    public static TimeSpan MostTimeToMeasure => FluidSearch.MostTimeToMeasure;
+
+    public FluidPaths FindFluidPaths(string vdbPath, IReadOnlyList<FluidPath> needed, CancellationToken cancel = default, bool sizes = false)
     {
         FindPieces(); // Refuses a surface with holes or that is inside out, where empty and solid mean nothing.
         var (fluids, openings) = FluidFile.Read(_library, vdbPath);
@@ -110,7 +113,7 @@ public sealed class PicoGKPart : IPrintablePart, ISolidPart, IFluidPart
             if (fluids.All(fluid => fluid.Name != it.Fluid) || new[] { it.Inlet, it.Outlet }.Any(name => !openings.Any(opening => opening.Name == name && opening.Fluid == it.Fluid)))
                 throw new PartException($"The model doesn't mark the fluid {it.Fluid} with its openings {it.Inlet} and {it.Outlet}.");
         return new FluidSearch(Field, [.. fluids.Select(it => (it.Name, Distances(it.Space, $"The space of the fluid {it.Name}")))])
-            .Find(needed, name => Distances(openings.First(it => it.Name == name).Where, $"The opening {name}"), Surface, cancel);
+            .Find(needed, name => Distances(openings.First(it => it.Name == name).Where, $"The opening {name}"), Surface, sizes, cancel);
     }
 
     private static DistanceField Distances(Voxels shape, string what) => new(shape, what, "check where it is");

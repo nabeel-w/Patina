@@ -93,6 +93,35 @@ public class HeatChecksTests(ITestOutputHelper output)
         Assert.InRange(found.Second.OutletCelsius, 20, 80);
     }
 
+    // What was measured on a part, and why it may not fit, has to be in the words (#72).
+    [Fact]
+    public void Results_say_what_was_measured_and_what_is_doubtful()
+    {
+        var channels = Pipes with { LengthMm = 3000, WettedAreaMm2 = Math.PI * 2 * 3000, Elsewhere = 0.25, Doubt = "They bend." };
+        var (hot, cold) = (Water("hot", 0.02, 80, channels), Water("cold", 0.02, 20, Pipes));
+
+        var drop = HeatChecks.PressureDrop(hot, 50, 1000);
+        Assert.Contains("20 equal round channels of 3000 mm", drop.Explanation);
+        Assert.Contains("have 25% of the surface that the fluid touches. They bend.", drop.Explanation);
+        Assert.Contains("For \"hot\": They bend.", HeatChecks.HeatTransfer(hot, cold, Wall, FlowDirection.Counterflow, 1).Explanation);
+        Assert.DoesNotContain("the surface that the fluid touches", HeatChecks.PressureDrop(cold, 50, 1000).Explanation);
+        Assert.Contains("25% of the surface that \"hot\" touches isn't in these channels", HeatChecks.HeatTransfer(hot, cold, Wall, FlowDirection.Counterflow, 1).Explanation);
+    }
+
+    // A port can lose more pressure than all the channels.
+    [Theory]
+    [InlineData(10, 20, true, false)]
+    [InlineData(100, 400, false, true)]
+    [InlineData(100, 100, false, false)]
+    public void A_narrow_place_outside_the_channels_is_named(double narrowest, double length, bool isNarrow, bool isLong)
+    {
+        // 20 channels of π mm² have 62.8 mm² together.
+        var channels = Pipes with { LengthMm = 3000, WettedAreaMm2 = Math.PI * 2 * 3000, NarrowestMm2 = narrowest, NarrowMm = length };
+        var said = HeatChecks.PressureDrop(Water("hot", 0.02, 80, channels), 50, 1000).Explanation;
+        Assert.Equal(isNarrow, said.Contains("a place with 10 mm² of room or less, against 62.8 mm²"));
+        Assert.Equal(isLong, said.Contains("About 400 mm of the way outside them"));
+    }
+
     public static TheoryData<ChannelKind> Kinds => [.. Enum.GetValues<ChannelKind>()];
 
     [Theory]

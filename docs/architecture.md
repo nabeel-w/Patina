@@ -83,9 +83,11 @@ public sealed class Bracket : IDesign
 
 ### Building blocks
 
-**Built** (#21): `Plate`, `BoltHole`, `Boss`, `Rib`, `Fillet`, `GyroidInfill`, `GyroidBlock` and `BeamLattice`. Sizes are in mm, and each documents its valid range. A size outside it stops the build with an error that says what to change. Walls need at least 3 voxels. Tests compare the volumes and faces of the new blocks with hand calculations, most of them at 0.5, 0.25 and 0.125 mm voxels. Agents get the list from `read_docs "blocks"`, which a test compares with the C# code.
+**Built** (#21): `Plate`, `BoltHole`, `Boss`, `Rib`, `Fillet`, `GyroidInfill`, `GyroidBlock` and `BeamLattice`, and for heat exchangers `Channels`, `Fins` and `Manifold` (#72). Sizes are in mm, and each documents its valid range. A size outside it stops the build with an error that says what to change. Walls need at least 3 voxels. Tests compare the volumes and faces of the new blocks with hand calculations, most of them at 0.5, 0.25 and 0.125 mm voxels. Agents get the list from `read_docs "blocks"`, which a test compares with the C# code.
 
 `BeamLattice` passes the [overhang check](verification.md#overhangs) for 45° in tests with cells of 4, 5 and 10 mm and its beams at about 50°. Nobody has printed one yet.
+
+`Channels` is a row of equal straight channels, `Fins` a row of flat fins, and `Manifold` the space that joins the ends of a row to one port. Exchangers made with them pass the [leak checks](verification.md#leaks-between-fluids), in 60 random ones of two layers and 20 with fins. No check relies on that: each part is followed and [measured](verification.md#measuring-channels) as if nobody had said how it was made.
 
 ### Named regions
 
@@ -122,9 +124,9 @@ A shape function whose numbers are far smaller than the real distance can't hide
 
 Every build shows the volume of each space, as far as the part leaves it empty, and saved versions keep it with the box around each space and opening. A round channel of 8 mm and one of 6 × 10 mm, both 30 mm long, measured at most 1.9% low at 0.5 mm voxels and 0.5% low at 0.25 mm, in five places relative to the voxels. The tests allow 3%. For two gyroid channels in a 60 mm cube at 0.25 mm, 14 million voxels, this took 2.1 s on a Linux machine with 4 processor cores, and 9.7 s for a 100 mm cube.
 
-**Whether the fluids stay apart is a check of its own,** which `requirements.yaml` has to ask for. [`separate_fluids`](verification.md#leaks-between-fluids) finds leaks, blocked channels and openings that don't lead out of the part, and `min_fluid_wall` the thinnest wall between two fluids. Neither trusts the marks. `FluidSearch.cs` in `Patina.Geometry` follows each fluid through the empty points of the part, `FluidSky.cs` says how far into a mouth the outside reaches, `FluidMouths.cs` checks that each is one simple mouth, `FluidRoutes.cs` finds dead ends, and `FluidWalls.cs` measures the walls. `FluidChecks.cs` in `Patina.Checks` decides what passes.
+**Whether the fluids stay apart is a check of its own,** which `requirements.yaml` has to ask for. [`separate_fluids`](verification.md#leaks-between-fluids) finds leaks, blocked channels and openings that don't lead out of the part, and `min_fluid_wall` the thinnest wall between two fluids. Neither trusts the marks. `FluidSearch.cs` in `Patina.Geometry` follows each fluid through the empty points of the part, `FluidSky.cs` says how far into a mouth the outside reaches, `FluidMouths.cs` checks that each is one simple mouth, `FluidRoutes.cs` finds dead ends, and `FluidWalls.cs` measures the walls. `FluidChannels.cs` [measures the channels](verification.md#measuring-channels), only when a requirement needs them. `FluidChecks.cs` in `Patina.Checks` decides what passes.
 
-**What nothing checks yet:** whether channels that no fluid names are left open, if no marked fluid reaches them, and how anything flows. `requirements.yaml` can already say [what flows](../packages/requirements/README.md#fluids), how much and how warm, but [the checks that use it](verification.md#pressure-drop-and-heat-transfer-of-a-part) have no answer until channels are measured (#72). What a space holds outside the part counts in its volume too.
+**What nothing checks yet:** whether channels that no fluid names are left open, if no marked fluid reaches them, and whether the flow shares evenly between channels. `requirements.yaml` can say [what flows](../packages/requirements/README.md#fluids), how much and how warm. [The checks that use it](verification.md#pressure-drop-and-heat-transfer-of-a-part) show a number from formulas, and are always inconclusive for now. What a space holds outside the part counts in its volume too.
 
 ## The geometry worker
 

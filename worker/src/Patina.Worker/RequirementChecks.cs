@@ -21,13 +21,8 @@ internal static class RequirementChecks
         public bool Simulated => Load || Heat;
     }
 
-    // Until #72. The formulas themselves are in Patina.Checks, and agents can run them with estimate.
-    private const string ChannelsNotMeasured =
-        "Patina can't measure the channels of a part yet, so it can't work out how the fluids flow in them or how much heat they exchange. " +
-        "Nothing about the part changes that, so check it another way.";
-
     // Following the fluids of a part with 22 million empty points took 45 s on 4 cores. Longer, and other checks may not get their turn.
-    private static readonly TimeSpan MostTimeForFluids = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan MostTimeForFluids = TimeSpan.FromSeconds(60), MostTimeToMeasure = PicoGKPart.MostTimeToMeasure;
 
     // The coldest a temperature limit could be, in °C.
     private const double AbsoluteZeroCelsius = -273.15;
@@ -161,7 +156,7 @@ internal static class RequirementChecks
         // Simulations go last. They stop when most of the time is used, so the other checks still get theirs. Those of one load
         // follow each other, so that only one has to be kept.
         var marked = new Dictionary<string, MarkedSurface>(); // A wall and a gap often ask for the same one.
-        (Checks.FluidPaths? Found, string? Problem)? paths = null; // Both checks of fluids ask for the same.
+        (Geometry.FluidPaths? Found, string? Problem)? paths = null; // All checks of fluids ask for the same.
         var results = new RequirementResult[requirements.List.Count];
         // The heat goes after the loads, so that only one simulation is kept at a time.
         foreach (var (index, it) in requirements.List.Index().OrderBy(it => IsSimulated(it.Item)).ThenBy(it => it.Item.Load is null).ThenBy(it => it.Item.Load, StringComparer.Ordinal))
@@ -186,13 +181,12 @@ internal static class RequirementChecks
                 return Unanswered(it, Outcome.Inconclusive, damaged);
             if (it.Check == "mass" && requirements.Material is null)
                 return Unanswered(it, Outcome.Inconclusive, "requirements.yaml names no material, so the density isn't known. Add one, such as \"material: alsi10mg-lpbf-as-built\".");
-            if (limits.Flow)
-                return Answer(it, HeatChecks.NoAnswer(it.Check, ChannelsNotMeasured));
-            if (limits.Fluids > 0)
+            if (limits.Flow || limits.Fluids > 0)
             {
-                paths ??= Follow(part, requirements.Fluids ?? [], fluidsPath, simulation?.Deadline ?? default);
+                // Measuring the channels takes longer, so only when something needs them.
+                paths ??= Follow(part, requirements.Fluids ?? [], fluidsPath, requirements.List.Any(other => Built.GetValueOrDefault(other.Check)?.Flow == true), simulation?.Deadline ?? default);
                 return paths.Value.Found is { } found
-                    ? Answer(it, it.Check == "separate_fluids" ? FluidChecks.SeparateFluids(found, part.VoxelSizeMm) : FluidChecks.MinFluidWall(found, part.VoxelSizeMm, it.Min![0]))
+                    ? Answer(it, limits.Flow ? FlowingFluids.Check(it, requirements, found, part.VoxelSizeMm) : it.Check == "separate_fluids" ? FluidChecks.SeparateFluids(Paths(found), part.VoxelSizeMm) : FluidChecks.MinFluidWall(Paths(found), part.VoxelSizeMm, it.Min![0]))
                     : Unanswered(it, Outcome.Inconclusive, paths.Value.Problem!);
             }
             if (limits.Simulated && FinerFirst() is { } other)
@@ -264,16 +258,17 @@ internal static class RequirementChecks
     }
 
     /// <summary>Where the fluids go, or why nobody knows.</summary>
-    private static (Checks.FluidPaths? Found, string? Problem) Follow(IPart part, IReadOnlyList<Fluid> fluids, string? fluidsPath, CancellationToken deadline)
+    private static (Geometry.FluidPaths? Found, string? Problem) Follow(IPart part, IReadOnlyList<Fluid> fluids, string? fluidsPath, bool sizes, CancellationToken deadline)
     {
         // The build stops before this if the model doesn't mark the fluids of the file.
         if (fluidsPath is null || part is not IFluidPart followed)
             return (null, "The model marks no fluids, so there is nothing to follow. Mark them with Fluids.Fill and Fluids.Open.");
         using var time = CancellationTokenSource.CreateLinkedTokenSource(deadline);
-        time.CancelAfter(MostTimeForFluids);
+        // Measuring stops by itself, so the leaks always have the same time.
+        time.CancelAfter(MostTimeForFluids + (sizes ? (fluids.Count + 1) * MostTimeToMeasure : TimeSpan.Zero));
         try
         {
-            return (Paths(followed.FindFluidPaths(fluidsPath, [.. fluids.Select(it => new FluidPath(it.Name, it.Inlet, it.Outlet))], time.Token)), null);
+            return (followed.FindFluidPaths(fluidsPath, [.. fluids.Select(it => new FluidPath(it.Name, it.Inlet, it.Outlet))], time.Token, sizes), null);
         }
         catch (PartException error)
         {

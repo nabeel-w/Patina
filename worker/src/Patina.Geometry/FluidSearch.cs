@@ -27,19 +27,25 @@ internal sealed class FluidSearch(DistanceField solid, IReadOnlyList<(string Nam
 
     private readonly List<FluidFinding> _findings = [];
     private readonly List<FluidMouth> _mouths = [];
+    private readonly List<ChannelSizes> _channels = [];
     private readonly PointList _edges = new(), _nearEdges = new(), _rims = new(); // At the mouths of all fluids.
     private readonly PointList _outside = new(); // Marked, but outside the part.
     private readonly List<(int At, int Number)> _later = []; // Not marked, and each fluid's own as far as walls go.
     private FluidGrid _grid = null!;
     private FluidSky _sky = null!;
+    /// <summary>For the channels of one fluid, or the wall between two.</summary>
+    public static readonly TimeSpan MostTimeToMeasure = TimeSpan.FromSeconds(15);
+
+    private FluidChannels _channelSearch = null!;
     private int[] _followed = []; // The numbers of the fluids that are needed.
     private bool _isLost;
 
     public FluidPaths Find(
-        IReadOnlyList<FluidPath> needed, Func<string, DistanceField> opening, Mesh surface, CancellationToken cancel)
+        IReadOnlyList<FluidPath> needed, Func<string, DistanceField> opening, Mesh surface, bool sizes, CancellationToken cancel)
     {
         _grid = new FluidGrid(solid, [.. spaces.Select(it => it.Space)], cancel);
         _sky = new FluidSky(_grid, solid);
+        _channelSearch = new FluidChannels(_grid, solid);
         var caps = needed.Select(it => (In: _grid.MarkCap(opening(it.Inlet), FluidGrid.CapIn), Out: _grid.MarkCap(opening(it.Outlet), FluidGrid.CapOut))).ToList();
         foreach (var it in caps)
         {
@@ -57,9 +63,31 @@ internal sealed class FluidSearch(DistanceField solid, IReadOnlyList<(string Nam
                 _grid.Notes[at] |= FluidGrid.CapIn;
             foreach (var at in caps[i].Out.Span)
                 _grid.Notes[at] |= FluidGrid.CapOut;
-            Follow(needed[i], _followed[i], marked[_followed[i]], cancel);
+            Follow(needed[i], _followed[i], marked[_followed[i]], sizes ? surface : null, cancel);
         }
-        return needed.Count > 1 && !_isLost ? Thinnest(surface, cancel) : new FluidPaths(_findings, _mouths, null);
+        var found = needed.Count > 1 && !_isLost ? Thinnest(surface, cancel) : new FluidPaths(_findings, _mouths, null);
+        if (!sizes)
+            return found;
+        // A hole can show up only when the other fluid is followed.
+        found = found with { Channels = [.. _channels.Where(it => !HasTrouble(it.Fluid))] };
+        return found.Channels.Count == 2 && needed.Count == 2 && InTime(time => _channelSearch.Between(surface, _followed[0], _followed[1], time), cancel) is { } wall
+            ? found with { Contact = new(needed[0].Fluid, needed[1].Fluid, wall.AreaMm2, wall.ThicknessMm) }
+            : found;
+    }
+
+    /// <summary>Measuring has a time of its own, so that a part that takes too long there keeps the answer about its leaks.</summary>
+    private static T? InTime<T>(Func<CancellationToken, T?> measure, CancellationToken cancel)
+    {
+        using var time = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+        time.CancelAfter(MostTimeToMeasure);
+        try
+        {
+            return measure(time.Token);
+        }
+        catch (OperationCanceledException) when (!cancel.IsCancellationRequested)
+        {
+            return default;
+        }
     }
 
     /// <summary>The points of each fluid that aren't solid, by its number.</summary>
@@ -76,7 +104,11 @@ internal sealed class FluidSearch(DistanceField solid, IReadOnlyList<(string Nam
         return points;
     }
 
-    private void Follow(FluidPath path, int number, PointList own, CancellationToken cancel)
+    // Every bend and corner shows up as a short dead end. What passes says whether one matters.
+    private bool HasTrouble(string fluid) => _findings.Exists(it => (it.Fluid == fluid && it.Trouble is not (FluidTrouble.DeadEnd or FluidTrouble.Blocked)) || (it.Trouble == FluidTrouble.ReachesFluid && it.Other == fluid));
+
+    /// <param name="surface">Of the part, to measure the channels too, or null.</param>
+    private void Follow(FluidPath path, int number, PointList own, Mesh? surface, CancellationToken cancel)
     {
         var (what, notes) = (_grid.What, _grid.Notes);
 
@@ -131,6 +163,11 @@ internal sealed class FluidSearch(DistanceField solid, IReadOnlyList<(string Nam
         var (ins, outs) = (OpenAt(mouths, isInlet: true), OpenAt(mouths, isInlet: false));
         if (!mouths.Exists(it => (it.IsInlet ? ins : outs).Count == 0))
             FindDeadEnds(path, inside, ins, outs, cancel);
+        if (surface is not null && !HasTrouble(path.Fluid))
+        {
+            if (InTime(time => _channelSearch.Find(path.Fluid, inside, ins, outs, _channelSearch.Wetted(surface, FluidGrid.Maybe, time), time), cancel) is { } channels)
+                _channels.Add(channels);
+        }
 
         NoteRims(own, maybe, air);
         // From now on, the points that it gets to in the part are its own. In front of it, or in a port that isn't marked, they

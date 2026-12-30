@@ -1,4 +1,8 @@
+using System.Numerics;
+using Patina.Checks;
 using Patina.Checks.Fluids;
+using Patina.Checks.Materials;
+using Patina.Geometry;
 using Patina.Protocol;
 
 namespace Patina.Worker;
@@ -40,6 +44,70 @@ internal static class FlowingFluids
         return (it.MassFlowKgPerS ?? it.VolumeFlowM3PerS) is not { } flow
             || (double.IsFinite(flow) && flow > 0 && (!IsComplete(it) || double.IsFinite(MassFlowKgPerS(it))));
     }
+
+    // Two fluids flow along each other if their ways are within about 25° of it.
+    private const float Along = 0.9f;
+
+    /// <summary>The pressure drop of one fluid or the heat between two, for channels as they were measured on the part (#72).</summary>
+    public static CheckResult Check(Requirement it, Requirements requirements, Geometry.FluidPaths found, double voxelSizeMm)
+    {
+        if (FluidChecks.SeparateFluids(RequirementChecks.Paths(found), voxelSizeMm) is { Outcome: not Checks.Outcome.Pass } leaks)
+            return HeatChecks.NoAnswer(it.Check, $"Patina measures channels only in a part whose fluids stay apart and get through. {leaks.Explanation}");
+        FluidStream? Stream(Fluid fluid) => found.Channels?.FirstOrDefault(channel => channel.Fluid == fluid.Name) is { } sizes
+            ? new(fluid.Name, Of(fluid)!, MassFlowKgPerS(fluid), fluid.InletCelsius!.Value, Channels(sizes))
+            : null;
+        var fluids = requirements.Fluids!;
+        var asked = it.Fluid is null ? null : fluids.First(fluid => fluid.Name == it.Fluid);
+        if (asked is null && fluids.Select(Stream).Any(stream => stream is null) || asked is not null && Stream(asked) is null)
+            return HeatChecks.NoAnswer(it.Check, "Measuring the channels of this part took too long, so there is no number. Use larger voxels, or a smaller part.");
+        var exchanger = fluids.Count == 2 && fluids.All(IsComplete) ? Exchanger(requirements, found, Stream(fluids[0]), Stream(fluids[1])) : (null, null, null);
+        if (asked is not null)
+        {
+            var stream = Stream(asked)!;
+            // The heat that it takes up or gives off changes its average temperature, if that can be known.
+            var solved = exchanger is ({ } wall, { } way, _) && HeatExchanger.Problem(Stream(fluids[0])!, Stream(fluids[1])!, wall) is null
+                ? HeatExchanger.Solve(Stream(fluids[0])!, Stream(fluids[1])!, wall, way) : null;
+            var mean = solved is null ? stream.InletCelsius : asked == fluids[0] ? solved.First.MeanCelsius : solved.Second.MeanCelsius;
+            return HeatChecks.PressureDrop(stream, double.IsFinite(mean) ? mean : stream.InletCelsius, it.Max![0]);
+        }
+        return exchanger is ({ } between, { } direction, _)
+            ? HeatChecks.HeatTransfer(Stream(fluids[0])!, Stream(fluids[1])!, between, direction, it.Min![0])
+            : HeatChecks.NoAnswer(it.Check, exchanger.Problem!);
+    }
+
+    /// <summary>What is between the two fluids and how they flow past each other, or why that can't be used.</summary>
+    private static (SeparatingWall? Wall, FlowDirection? Way, string? Problem) Exchanger(Requirements requirements, Geometry.FluidPaths found, FluidStream? first, FluidStream? second)
+    {
+        if (first is null || second is null || found.Contact is not { } contact)
+            return (null, null, "No wall between the two fluids could be measured. Either no surface of one faces the other straight through solid, or it took too long.");
+        if (requirements.Material is null || MaterialList.Starter.Find(requirements.Material) is not { } material)
+            return (null, null, "requirements.yaml names no material that Patina knows, so its thermal conductivity isn't known. Add one, such as \"material: alsi10mg-lpbf-as-built\".");
+        if (material.ThermalConductivityWPerMmK is not { } conductivity)
+            return (null, null, $"{material.Name} has no thermal conductivity with a source. Add one to a material file.");
+        var ways = found.Channels!.ToDictionary(it => it.Fluid, it => it.Along);
+        var along = Vector3.Dot(ways[first.Name], ways[second.Name]);
+        return MathF.Abs(along) < Along
+            ? (null, null, "The two fluids flow across each other. Patina has formulas for counterflow and parallel flow only.")
+            : (new SeparatingWall(contact.ThicknessMm, contact.AreaMm2, conductivity * 1000), along < 0 ? FlowDirection.Counterflow : FlowDirection.Parallel, null);
+    }
+
+    private static FlowChannels Channels(ChannelSizes it) => new(
+        it.Outline switch
+        {
+            ChannelOutline.Round => ChannelKind.Round,
+            ChannelOutline.Rectangular => ChannelKind.Rectangular,
+            ChannelOutline.Lattice => ChannelKind.Lattice,
+            _ => ChannelKind.Other,
+        },
+        it.Count, it.FlowAreaMm2, it.WettedAreaMm2, it.HydraulicDiameterMm, it.LengthMm, it.ShortSide, it.Elsewhere,
+        it.Doubt switch
+        {
+            ChannelDoubt.None => null,
+            ChannelDoubt.NotStraight => "Most of its way isn't straight channels of one size, so the sizes are averages over all of its space.",
+            ChannelDoubt.Unequal => "Channels of different sizes lie side by side, so the flow doesn't share evenly, and only the equal ones are counted.",
+            ChannelDoubt.OneAfterAnother => "It goes through some of these channels one after another, which Patina can't work out yet.",
+            _ => "Its channels are less than 8 voxels across, too few to measure them well. Use smaller voxels.",
+        }, it.NarrowMm, it.NarrowestMm2);
 
     private static Checks.Fluids.FluidProperties Properties(Protocol.FluidProperties it) =>
         new(it.DensityKgPerM3, it.HeatCapacityJPerKgK, it.ViscosityPaS, it.ConductivityWPerMK);

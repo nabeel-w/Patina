@@ -1096,9 +1096,12 @@ describe("blocks and regions", () => {
       "BeamLattice",
       "BoltHole",
       "Boss",
+      "Channels",
       "Fillet",
+      "Fins",
       "GyroidBlock",
       "GyroidInfill",
+      "Manifold",
       "Plate",
       "Rib",
     ]);

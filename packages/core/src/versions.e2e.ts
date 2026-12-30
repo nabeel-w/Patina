@@ -283,7 +283,7 @@ public sealed class Exchanger : IDesign
   expect(Math.abs(volume("cold") / 960 - 1)).toBeLessThan(0.03);
   expect((await patina("rebuild", "1", "--project", project)).output).toContain("is identical");
 
-  // What flows is accepted, and its checks say honestly that they have no answer yet (#73).
+  // What flows is accepted. Its checks show what they measured and calculated, and don't decide (#73, #72).
   const flowing = (name: string, celsius: number) =>
     `  - { name: ${name}, inlet: ${name}_in, outlet: ${name}_out, fluid: water, flow: 2, flow_unit: l/min, inlet_temperature: ${celsius}, inlet_temperature_unit: degC }\n`;
   await approve(
@@ -295,7 +295,7 @@ public sealed class Exchanger : IDesign
   expect(flows.code).toBe(1);
   expect(flows.output).toContain("1 of 3 requirements passed: 2 inconclusive.");
   expect(flows.output).toMatch(
-    /\? Inconclusive\s+pressure_drop: at most 2000 Pa, for "hot"\n\s+Patina can't measure the channels/,
+    /\? Inconclusive\s+pressure_drop: at most 2000 Pa, for "hot"\n[^?]*The formulas give a pressure drop of [\d.]+ Pa for "hot", through one round channel/,
   );
   expect(flows.output).toMatch(/\? Inconclusive\s+heat_transfer: at least 500 W\n/);
 
