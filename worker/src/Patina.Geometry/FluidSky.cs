@@ -24,11 +24,14 @@ internal sealed class FluidSky
     /// <summary>With at least this many, a point is in front of the part and not even in a shallow recess. Beside a flat face the least we found is 49.</summary>
     public const int InFront = 48;
 
-    /// <summary>
-    /// With fewer directions than this, a point is well inside the part. In a corner between two walls in front of the part 25 are free.
-    /// In the middle of a hole of 2 voxels through a wall that is as thin, up to 23 are, because both ends let in light.
-    /// </summary>
-    public const int WellInside = 24;
+    /// <summary>With fewer directions than this, a point is well inside the part. In a corner between two walls in front of the part 25 are free.</summary>
+    public const int WellInside = 18;
+
+    // With at least so many directions that are free both ways, a point is in a hole.
+    private const int BothWays = 3;
+
+    // Of the directions closest to the middle of all free ones.
+    private const int InTheMiddle = 4;
 
     /// <summary>With at least so many, a point beside a fluid's mark isn't in a gap between that and its wall. In a corner between three walls in front of the part 12 are free.</summary>
     public const int NotInGap = 10;
@@ -41,7 +44,7 @@ internal sealed class FluidSky
 
     /// <summary>The points that a line from a point goes through, one after another, as differences to that point. It is the same for every point.</summary>
     /// <param name="Crossed">For each axis, how many points it has gone through when it has gone so many points along that axis.</param>
-    private sealed record Ray(int[] Ways, Vector3[] Nearest, (bool Up, int[] Crossed)[] Axes);
+    private sealed record Ray(Vector3 Way, int[] Ways, Vector3[] Nearest, (bool Up, int[] Crossed)[] Axes);
 
     public FluidSky(FluidGrid grid, DistanceField solid)
     {
@@ -88,38 +91,58 @@ internal sealed class FluidSky
         foreach (var it in crossed)
             while (it.Count < most.Max() + 1)
                 it.Add(points.Count);
-        return new Ray([.. points], [.. nearest], [.. crossed.Select((it, i) => (ways[i] > 0, it.ToArray()))]);
+        return new Ray(way, [.. points], [.. nearest], [.. crossed.Select((it, i) => (ways[i] > 0, it.ToArray()))]);
     }
 
     /// <summary>Whether at least so many of the 100 directions are free.</summary>
     public bool Sees(int at, int least) => Count(at, least) >= least;
 
+    /// <summary>
+    /// Whether a point outside is in a hole between two recesses. Light comes in from both ends there, so the middle of a hole of 2
+    /// voxels, through a wall that is as thin, sees up to 23 directions. That is about as many as in the corner between two
+    /// walls in front of the part. But in such a corner the middle of all free directions leads away, and in a hole it meets what is left over the hole.
+    /// </summary>
+    /// <param name="free">What <see cref="Count"/> says there.</param>
+    public bool IsInHole(int at, int free)
+    {
+        if (free is < WellInside or >= Outside)
+            return free < WellInside;
+        var isFree = new bool[_rays.Length];
+        var (sum, both) = (Vector3.Zero, 0);
+        for (var i = 0; i < _rays.Length; i++)
+        {
+            isFree[i] = IsFree(at, i);
+            if (isFree[i])
+                sum += _rays[i].Way;
+            if ((i & 1) == 1 && isFree[i] && isFree[i - 1])
+                both++;
+        }
+        return both >= BothWays || !Enumerable.Range(0, _rays.Length).OrderByDescending(i => Vector3.Dot(_rays[i].Way, sum)).Take(InTheMiddle).All(i => isFree[i]);
+    }
+
     /// <summary>How many of the 100 directions are free.</summary>
     /// <param name="least">Stops counting once it is certain whether there are at least so many. 0 counts all.</param>
     public int Count(int at, int least = 0)
     {
-        var what = _grid.What;
-        var (x, y, z) = _grid.Split(at);
         var free = 0;
         for (var i = 0; i < _rays.Length && (least == 0 || (free < least && free + _rays.Length - i >= least)); i++)
-        {
-            var (ways, nearest, axes) = _rays[i];
-            // The outermost points are always empty.
-            var end = Math.Min(axes[0].Crossed[axes[0].Up ? _grid.CountX - 1 - x : x], Math.Min(
-                axes[1].Crossed[axes[1].Up ? _grid.CountY - 1 - y : y], axes[2].Crossed[axes[2].Up ? _grid.CountZ - 1 - z : z]));
-            var isFree = true;
-            for (var j = 0; j < end; j++)
-            {
-                // A slanted face goes through the cubes around the points behind it, so there the distance decides.
-                if ((what[at + ways[j]] & FluidGrid.Solid) != 0 && _solid.Distance(_grid.PlaceMm(new Vector3(x, y, z) + nearest[j])) < 0)
-                {
-                    isFree = false;
-                    break;
-                }
-            }
-            if (isFree)
+            if (IsFree(at, i))
                 free++;
-        }
         return free;
+    }
+
+    private bool IsFree(int at, int ray)
+    {
+        var (what, (x, y, z), (_, ways, nearest, axes)) = (_grid.What, _grid.Split(at), _rays[ray]);
+        // The outermost points are always empty.
+        var end = Math.Min(axes[0].Crossed[axes[0].Up ? _grid.CountX - 1 - x : x], Math.Min(
+            axes[1].Crossed[axes[1].Up ? _grid.CountY - 1 - y : y], axes[2].Crossed[axes[2].Up ? _grid.CountZ - 1 - z : z]));
+        for (var j = 0; j < end; j++)
+        {
+            // A slanted face goes through the cubes around the points behind it, so there the distance decides.
+            if ((what[at + ways[j]] & FluidGrid.Solid) != 0 && _solid.Distance(_grid.PlaceMm(new Vector3(x, y, z) + nearest[j])) < 0)
+                return false;
+        }
+        return true;
     }
 }
