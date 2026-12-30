@@ -102,13 +102,16 @@ public sealed class ChannelBlockTests : IDisposable
         var port = isSideways ? MathF.Min(high, depth) * 0.8f : MathF.Min((count * wide) + ((count - 1) * wall), depth) * 0.8f;
         Channels Row(int layer) => new(At + new Vector3(0, 0, layer * (high + between)), At + new Vector3(length, 0, layer * (high + between)), Vector3.UnitY, wide, high)
         {
-            Count = count, Wall = wall, Round = isRound,
+            Count = count,
+            Wall = wall,
+            Round = isRound,
         };
         var side = ((count * wide) + ((count - 1) * wall)) / 2;
         Vector3 min = At + new Vector3(-depth - 3, -side - 3, -(high / 2) - 3), max = At + new Vector3(length + depth + 3, side + 3, (1.5f * high) + between + 3);
         Manifold Of(int layer, bool atEnd) => new(Row(layer), isSideways
             ? new((atEnd ? length + (depth / 2) : -depth / 2) + At.X, layer == 0 ? min.Y : max.Y, At.Z + (layer * (high + between)))
-            : new((atEnd ? length + (depth / 2) : -depth / 2) + At.X, At.Y, layer == 0 ? min.Z : max.Z), port) { AtEnd = atEnd, Depth = depth };
+            : new((atEnd ? length + (depth / 2) : -depth / 2) + At.X, At.Y, layer == 0 ? min.Z : max.Z), port)
+        { AtEnd = atEnd, Depth = depth };
 
         var (separate, thinnest, paths, sizes) = Follow(voxel, (lib, fluids) =>
         {

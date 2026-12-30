@@ -172,7 +172,9 @@ For the same kind of part. A pressure drop needs its fluid in `requirements.yaml
 | **Pressure drop** (`pressure_drop`) | How much pressure does a fluid lose on its way through? | The pump has to push at least that hard. Narrow and long channels lose more |
 | **Heat transfer** (`heat_transfer`) | How much heat goes from the warmer fluid to the colder one? | In watts, for the whole part |
 
-**Both are always inconclusive for now, and give no number.** Patina has the formulas and has tested them against textbook examples, but it can't measure the channels of a part yet. When it can, they will show a number and stay inconclusive, until we have compared them with measurements of printed parts.
+**Both show a number, and are always inconclusive for now.** Patina measures the channels on the finished part and puts them into formulas that we tested against textbook examples. We haven't compared the numbers with printed parts yet, so don't rely on them. The heat transferred can come out twice too high.
+
+The result lists what was measured: how many channels, how long, and how large. Compare that with what you wanted. Straight, equal, round or rectangular channels at least 8 voxels across work best. For a gyroid or any other shape the number is only a rough guide. There is no number if the fluids leak, and none for the heat if they flow across each other or the file names no material.
 
 ## Three examples to look at
 

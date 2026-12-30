@@ -90,12 +90,12 @@ export const PLAIN_CHECKS: Record<string, PlainCheck> = {
   pressure_drop: {
     name: "Pressure drop",
     asks: "How much pressure does a fluid lose on its way through?",
-    misses: "The number, for now. Patina can't measure the channels of a part yet.",
+    misses: "Whether it passes. The number comes from formulas that haven't been compared with a printed part.",
   },
   heat_transfer: {
     name: "Heat transfer",
     asks: "How much heat goes from the warmer fluid to the colder one?",
-    misses: "The number, for now. Patina can't measure the channels of a part yet.",
+    misses: "Whether it passes. The number comes from formulas that haven't been compared with a printed part.",
   },
 };
 

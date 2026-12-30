@@ -93,6 +93,20 @@ public class HeatChecksTests(ITestOutputHelper output)
         Assert.InRange(found.Second.OutletCelsius, 20, 80);
     }
 
+    // What was measured on a part, and why it may not fit, has to be in the words (#72).
+    [Fact]
+    public void Results_say_what_was_measured_and_what_is_doubtful()
+    {
+        var channels = Pipes with { LengthMm = 3000, WettedAreaMm2 = Math.PI * 2 * 3000, Elsewhere = 0.25, Doubt = "They bend." };
+        var (hot, cold) = (Water("hot", 0.02, 80, channels), Water("cold", 0.02, 20, Pipes));
+
+        var drop = HeatChecks.PressureDrop(hot, 50, 1000);
+        Assert.Contains("20 equal round channels of 3000 mm", drop.Explanation);
+        Assert.Contains("have 25% of the surface that the fluid touches. They bend.", drop.Explanation);
+        Assert.Contains("For \"hot\": They bend.", HeatChecks.HeatTransfer(hot, cold, Wall, FlowDirection.Counterflow, 1).Explanation);
+        Assert.DoesNotContain("the surface that the fluid touches", HeatChecks.PressureDrop(cold, 50, 1000).Explanation);
+    }
+
     public static TheoryData<ChannelKind> Kinds => [.. Enum.GetValues<ChannelKind>()];
 
     [Theory]

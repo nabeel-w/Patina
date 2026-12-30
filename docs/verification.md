@@ -567,7 +567,7 @@ The code can't check everything. For example, it can't tell whether a column is 
 
 ### Heat transfer and pressure drop
 
-The formulas are **built** ([#73](https://github.com/nabeel-w/Patina/issues/73)), in [HeatFormulas.cs](../worker/src/Patina.Checks/Formulas/HeatFormulas.cs), which gives the source for each. Agents can run them with `estimate`. Nothing measures the channels of a part yet ([#72](https://github.com/nabeel-w/Patina/issues/72)), so the two checks that will use them [have no number](#pressure-drop-and-heat-transfer-of-a-part).
+The formulas are **built** ([#73](https://github.com/nabeel-w/Patina/issues/73)), in [HeatFormulas.cs](../worker/src/Patina.Checks/Formulas/HeatFormulas.cs), which gives the source for each. Agents can run them with `estimate`, and [two checks](#pressure-drop-and-heat-transfer-of-a-part) use them with the channels that Patina measures on a part.
 
 | Check | Formula | Applies when |
 | --- | --- | --- |
@@ -609,19 +609,54 @@ Lienhard is Lienhard and Lienhard, [*A Heat Transfer Textbook*](https://ahtt.mit
 
 `requirements.yaml` can ask for `pressure_drop`, at most, of one fluid, and `heat_transfer`, at least, between two. See [how to give the flow](../packages/requirements/README.md#fluids).
 
-**Both are always inconclusive for now, without a number,** because Patina can't measure channels yet. [HeatExchanger.cs](../worker/src/Patina.Checks/HeatExchanger.cs) already does the rest, for channels whose sizes are given:
+**Both show a number and stay inconclusive,** until the maintainer has seen how far the formulas are from measurements ([decision 48](decisions.md)). `HeatChecks.cs` is the only place that decides it. Patina [measures the channels](#measuring-channels) on the finished part, and [HeatExchanger.cs](../worker/src/Patina.Checks/HeatExchanger.cs) does the rest:
 
 1. It takes each fluid's properties at its average temperature. A volume flow becomes a mass flow with the density at the inlet.
 2. It finds the heat transfer coefficient on both sides, and adds the resistance of the wall between them.
 3. The effectiveness gives the heat and the temperatures at the outlets, and it starts again with those until they no longer change.
 
-**Once channels are measured, the results will show their number and stay inconclusive** until the maintainer has seen how far the formulas are from measurements ([decision 48](decisions.md)). `HeatChecks.cs` is the only place that decides it. What the numbers leave out:
+What the numbers leave out:
 
 - **Bends, openings and headers,** which come on top of the pressure drop.
 - **Heat that runs along the wall.** It matters in short exchangers with thick walls that conduct well. The result names it when k A / (L C) is 0.01 or more, with the wall's conductivity and section, the length, and the smaller mass flow × heat capacity. A [paper from NIST](https://trc.nist.gov/cryogenics/Papers/Heat_Transfer/2018-Heat_Transfer_Coefficient_Measurement_in_LN2_and_GN2_in_Microchannels.pdf) gives 0.01 as the usual limit.
 - **Dirt on the walls, heat lost to the outside, and flow that doesn't share evenly** between the channels.
 - **Walls of a channel that don't face the other fluid.** They are taken to be as warm as the wall that does, which gives too much heat. With thick walls of a good conductor and slow flow it's little. With thin walls, a poor conductor or fast flow it can be twice too much: for ten square channels of 4 mm with 0.5 mm of steel between them and fast water, 6.7 kW against 3.2 kW with only the shared side counted.
 - **Viscosity that differs at the wall.** In one example in the textbook, with a wall 40 °C warmer than the water, that changes the friction by 13%.
+
+### Measuring channels
+
+**Built** ([#72](https://github.com/nabeel-w/Patina/issues/72)), in `FluidChannels.cs`. It works on the finished part and the space that the [leak check](#leaks-between-fluids) followed. What a model or a building block says about its channels isn't used.
+
+1. It looks for straight pieces that keep their section, from the way that every wall of such a piece is square to a cut across it.
+2. It cuts across each piece many times, until the section changes by more than 3% or moves by a voxel. That gives the flow area, the length of the edge, and the length of the channel. The wetted area is the last two multiplied, and the hydraulic diameter is 4 × flow area / edge.
+3. If a circle or a rectangle fits the cuts, the channel is round or rectangular. Any other shape, such as a triangle or a channel with fins that end in the middle, has only a rough guide for a number.
+4. Channels whose sizes are within 3% of each other count as equal. Their number and their average sizes go into the formulas.
+
+Between two fluids it measures the wall straight through the solid from one to the other, and takes the middle one of all those thicknesses and the area over which they face each other. The conductivity comes from the material. The two have to flow along each other, within about 25°.
+
+We measured 320 parts with channels, turned and moved at random, against the sizes that they were drawn with. The limit of 3% was fixed before the first result:
+
+| 40 parts each, voxels of 0.25 mm | Voxels across | Flow area | Wetted area | Hydraulic diameter |
+| --- | --- | --- | --- | --- |
+| Round | 12 to 24 | 0.6% low | 0.5% high | 0.3% low |
+| Round | 8 to 12 | 1.5% low | 1.3% low | 0.8% low |
+| Rectangular | 12 to 24 | 0.1% low | 0.4% high | 0.03% low |
+| Rectangular | 8 to 12 | 0.2% low | 0.4% low | 0.1% low |
+| Gaps between fins from side to side | 8 to 14 | 0.1% low | 1.2% high | 0.1% low |
+| Fins that end in the middle | 8 to 14 | 0.2% high | 1.5% low | 1.6% high |
+| Rectangular | 5 to 8 | 0.3% low | 1.0% low | 0.2% low |
+| Round | 5 to 8 | **3.6% low** | 2.2% low | 1.8% low |
+
+Each number is the furthest off. The number of channels and their shape were right every time. **Below 8 voxels across, the result says that the channels are too narrow to measure well.** We also measured 60 whole exchangers, each with two layers of channels, a manifold at every end, and ports: all passed the leak checks, and all sizes were within 3%.
+
+It adds little time to the leak check: 4 s to 22 s for 56 channels through a block of 70 × 56 × 56 mm at 0.25 mm voxels, 14 million of them, on a Linux machine with 4 processor cores.
+
+When it can't be sure, the result says so:
+
+- **No number at all** if the fluids leak or a channel is blocked, or the part couldn't be followed in time. The heat has no number either without a material, or if the fluids flow across each other.
+- **Channels of different sizes side by side.** The flow doesn't share evenly between them, and only the equal ones that touch the most fluid are counted.
+- **Channels one after another,** as where a fluid turns round and comes back.
+- **No straight channels for most of the way,** as in a bent or tapered one or a gyroid. The sizes are then averages over the whole space, and the pressure drop and the heat are only a rough guide.
 
 ## Level 3: simulation
 
@@ -674,6 +709,7 @@ Every check is tested against a known answer before release:
 | Heat through a flat wall | Straight-line temperature profile |
 | Heat exchangers, channels and fins | [Published examples](#heat-transfer-and-pressure-drop), within 1% |
 | Known thin wall, sealed void, overhang, hole between two fluids, blocked channel | Built deliberately, and must be caught |
+| Round, rectangular and finned channels | [Exact sizes](#measuring-channels), within 3% |
 
 Stress cases must also move closer to the answer as voxels shrink, or stay within their limit. We publish the errors with each release, and compare selected parts against an established solver such as CalculiX.
 

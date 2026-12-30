@@ -102,5 +102,8 @@ other side a layer of its own, above or below, and swap its in and out for count
 - separate_fluids checks that no fluid leaks and that no channel is blocked, on the finished part. Leave walls of at least 3
   voxels between fluids, better 4, and lead every channel somewhere: a pocket over about 3 times as long as it is wide counts
   as blocked. End a header where its last channel is, and fill the pockets where a wall cuts a lattice.
-- At most 8 fluids and 32 openings. Patina doesn't check yet how anything flows, so never say that it did. estimate has formulas
-  for the pressure drop and the heat transfer in round and rectangular channels. They don't cover lattices.`;
+- pressure_drop and heat_transfer measure the channels on the finished part and put them into formulas. Straight, equal, round
+  or rectangular channels at least 8 voxels across, all side by side, give the best number. For a lattice, a bent channel or
+  fins that end in the middle it is only a rough guide. They are always "Inconclusive" for now, so never say that the part
+  meets them. estimate has the same formulas, to choose sizes before you build.
+- At most 8 fluids and 32 openings.`;

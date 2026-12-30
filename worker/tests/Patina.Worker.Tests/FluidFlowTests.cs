@@ -1,8 +1,8 @@
 using Patina.Checks;
 using Patina.Checks.Materials;
 using Patina.Protocol;
-using Outcome = Patina.Protocol.Outcome;
 using Xunit;
+using Outcome = Patina.Protocol.Outcome;
 
 namespace Patina.Worker.Tests;
 
