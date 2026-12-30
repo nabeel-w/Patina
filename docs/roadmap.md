@@ -55,7 +55,7 @@ Epic: [#7](https://github.com/nabeel-w/Patina/issues/7)
 
 Epic: [#8](https://github.com/nabeel-w/Patina/issues/8)
 
-Fluid regions, channel and fin building blocks, thermal formulas, leak checks, and coupled heat and stress. [Fluid regions](architecture.md#fluids) (#71) and the [thermal formulas](verification.md#heat-transfer-and-pressure-drop) (#73) are built. The rest is planned.
+Fluid regions, channel and fin building blocks, thermal formulas, leak checks, and coupled heat and stress. [Fluid regions](architecture.md#fluids) (#71), the [thermal formulas](verification.md#heat-transfer-and-pressure-drop) (#73) and the [leak checks](verification.md#leaks-between-fluids) (#74) are built. The rest is planned.
 
 **Done when** a counterflow design matches a published reference case within a stated error.
 

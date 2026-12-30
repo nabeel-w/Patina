@@ -51,6 +51,17 @@ export const PLAIN_CHECKS: Record<string, PlainCheck> = {
     asks: "Is any space sealed, so that powder stays inside?",
     misses: "Whether an opening is large enough for the powder to come out.",
   },
+  separate_fluids: {
+    name: "Leaks",
+    asks: "Does each fluid stay apart from the others and from the outside, and get from its inlet to its outlet?",
+    misses:
+      "Pores and cracks in the printed metal, and holes thinner than the voxels. Test the printed part for leaks.",
+  },
+  min_fluid_wall: {
+    name: "Thinnest wall between fluids",
+    asks: "Is any wall between two fluids thinner than you want?",
+    misses: "The walls to the outside, which the thinnest wall check covers, and whether the printed wall is tight.",
+  },
   safety_factor: {
     name: "Safety factor",
     asks: "How far is the part from bending for good? 2 means that it takes twice the load first.",

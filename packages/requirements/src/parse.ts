@@ -1322,6 +1322,18 @@ function readRequirement(
     valid = false;
   }
   if (definition.flow === "both" && fluids && !exchangesHeat(reader, item, path, check, fluids)) valid = false;
+  if (definition.fluids && fluids && fluids.length < definition.fluids) {
+    reader.error(
+      item,
+      undefined,
+      path,
+      definition.fluids === 1
+        ? `The "${check}" check needs to know which fluids flow through the part.`
+        : `The "${check}" check is for the walls between two fluids, and the file has ${fluids.length === 0 ? "none" : "only one"}.`,
+      'Add a "fluids" list, such as { name: hot, inlet: hot_in, outlet: hot_out } and { name: cold, inlet: cold_in, outlet: cold_out }.',
+    );
+    valid = false;
+  }
 
   // Region.
   if (fields.has("region")) {

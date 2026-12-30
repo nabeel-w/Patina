@@ -148,9 +148,24 @@ Ask for a larger safety factor to leave room for these.
 
 **Highest temperature** (`max_temperature`) simulates how heat spreads through the part. It shows a number, but is **always inconclusive** for now, because we haven't decided yet when it can be trusted.
 
+### Does it keep its fluids apart?
+
+For a part that fluids flow through, such as a heat exchanger. They need the fluids in `requirements.yaml`, each with the openings where it enters and leaves.
+
+| Check | The question | What it can't tell you |
+| --- | --- | --- |
+| **Leaks** (`separate_fluids`) | Does each fluid stay apart from the others and from the outside, and get from its inlet to its outlet? | **Whether the printed part leaks.** Thin printed metal can have pores and cracks, so test the part itself. A hole narrower than about 2 voxels may not be in the file at all |
+| **Thinnest wall between fluids** (`min_fluid_wall`) | Is any wall between two fluids thinner than you want? | The walls to the outside. Use the thinnest wall check for those |
+
+If the first one fails, it says where the hole or the blocked channel is, and the window can show the place. A pass lists every opening and how large it is. Look at that list: an opening that you don't expect is a hole, and one that is larger than you drew may have a hole beside it.
+
+"Inconclusive" often means that Patina can't tell one hole from another. Two holes into one channel beside each other, or pins that reach the mouth, do this. So do two mouths in one pocket, between the same two flanges or in one inner corner. The message says what to change.
+
+A blocked channel shows up as a long pocket where nothing flows. A short one, less than about 3.5 times as long as it is wide, isn't seen, and neither is a blockage that the fluid can flow round. A wall that is almost exactly as thick as your limit is "Inconclusive", so make walls a little thicker than you ask for. Right at the face of the part, voxels round the edges, so between two countersunk mouths a wall needs a few voxels more.
+
 ### What flows through it?
 
-For a part that fluids flow through, such as a heat exchanger. A pressure drop needs its fluid in `requirements.yaml`, and the heat transferred needs both, with what each is, how much flows and how warm it enters.
+For the same kind of part. A pressure drop needs its fluid in `requirements.yaml`, and the heat transferred needs both, with what each is, how much flows and how warm it enters.
 
 | Check | The question | In plain words |
 | --- | --- | --- |

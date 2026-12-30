@@ -3,7 +3,7 @@ using PicoGK;
 
 namespace Patina.Geometry;
 
-public sealed class PicoGKPart : IPrintablePart, ISolidPart
+public sealed class PicoGKPart : IPrintablePart, ISolidPart, IFluidPart
 {
     private readonly Library _library;
     private readonly Voxels _voxels;
@@ -46,7 +46,7 @@ public sealed class PicoGKPart : IPrintablePart, ISolidPart
     // void as solid, and can include stray voxels outside the part. See "How volume is measured" in docs/verification.md.
     private Mesh Surface => _surface ??= _voxels.mshAsMesh();
 
-    private DistanceField Field => _field ??= new DistanceField(_voxels);
+    internal DistanceField Field => _field ??= new DistanceField(_voxels);
 
     private ThinPlaces Thin => _thin ??= new ThinPlaces(Field);
 
@@ -100,9 +100,20 @@ public sealed class PicoGKPart : IPrintablePart, ISolidPart
             var (volume, min, max) = Empty(it.Name, it.Space);
             return new PartFluid(it.Name, volume, min, max, spaces.InSolid(fields[it.Name]), [.. marked.Where(mark => mark.Fluid == it.Name).Select(mark => mark.Opening)]);
         })], shared);
-
-        static DistanceField Distances(Voxels shape, string what) => new(shape, what, "check where it is");
     }
+
+    public FluidPaths FindFluidPaths(string vdbPath, IReadOnlyList<FluidPath> needed, CancellationToken cancel = default)
+    {
+        FindPieces(); // Refuses a surface with holes or that is inside out, where empty and solid mean nothing.
+        var (fluids, openings) = FluidFile.Read(_library, vdbPath);
+        foreach (var it in needed)
+            if (fluids.All(fluid => fluid.Name != it.Fluid) || new[] { it.Inlet, it.Outlet }.Any(name => !openings.Any(opening => opening.Name == name && opening.Fluid == it.Fluid)))
+                throw new PartException($"The model doesn't mark the fluid {it.Fluid} with its openings {it.Inlet} and {it.Outlet}.");
+        return new FluidSearch(Field, [.. fluids.Select(it => (it.Name, Distances(it.Space, $"The space of the fluid {it.Name}")))])
+            .Find(needed, name => Distances(openings.First(it => it.Name == name).Where, $"The opening {name}"), Surface, cancel);
+    }
+
+    private static DistanceField Distances(Voxels shape, string what) => new(shape, what, "check where it is");
 
     /// <summary>The part of a fluid's space that isn't solid, measured on its surface as the part is.</summary>
     private (double VolumeMm3, Vector3 Min, Vector3 Max) Empty(string fluid, Voxels space)

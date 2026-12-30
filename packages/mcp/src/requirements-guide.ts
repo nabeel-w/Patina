@@ -12,6 +12,8 @@ export const BUILT_CHECKS = [
   "through_holes",
   "overhang_angle",
   "trapped_powder",
+  "separate_fluids",
+  "min_fluid_wall",
   "safety_factor",
   "max_stress",
   "deflection",
@@ -67,6 +69,7 @@ function describeCheck(name: string): string {
   if (check.heat) takes.push("a heat list (see below)");
   if (check.flow === "one") takes.push("fluid, by its name in the fluids list (see below)");
   if (check.flow === "both") takes.push("exactly two in the fluids list (see below)");
+  if (check.fluids) takes.push(`at least ${check.fluids === 1 ? "one" : "two"} in the fluids list (see below)`);
   if (check.region) takes.push("region (optional)");
   // A wall that a region leaves out isn't checked at all, so an agent has to know what it covers.
   const reach =
@@ -112,6 +115,9 @@ export function requirementsGuide(materials: string[]): string {
     "- fluids names what flows through the part, such as the two sides of a heat exchanger, with the opening where each",
     "  enters and leaves: fluids: [{ name: hot, inlet: hot_in, outlet: hot_out, source: from the user }]. The model has to",
     "  mark each one and both openings, or the check stops. Every opening is used once. Leave fluids out of any other part.",
+    "- With fluids, always propose separate_fluids too, and min_fluid_wall with a limit from the user. They pass only if the",
+    "  voxels are small enough: walls between fluids need at least 3 voxels, and a little more than the limit. Tell the",
+    "  user that a pass is about the file: a printed wall can still leak, so the printed part needs a leak test.",
     "- A fluid can also say what flows, as pressure_drop and heat_transfer need: fluid: water, or its own properties as",
     "  fluid: { density_kg_m3: 870, heat_capacity_j_kg_k: 2000, viscosity_pa_s: 0.03, conductivity_w_m_k: 0.13, source: the",
     `  data sheet }. Then flow, in total, with flow_unit (${unitsFor("volumeFlow").join(", ")}, ${unitsFor("massFlow").join(", ")})`,

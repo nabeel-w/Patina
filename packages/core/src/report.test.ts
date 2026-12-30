@@ -255,7 +255,9 @@ test("says which fluids flow through the part, from where to where, and what Pat
   expect(report).toContain("| hot | hot_in | hot_out | Not stated | The \\| pump |");
   expect(report).toContain("| cold | cold_in | cold_out | Water, 2 l/min, entering at 288.15 K | Not stated |");
   expect(report).toContain("870 kg/m³, 2000 J/(kg K), 0.03 Pa s and 0.13 W/(m K), from A data sheet");
-  expect(report).toContain("It doesn't check yet whether they are at the outside of the part, or how the fluids flow.");
+  expect(report).toContain(
+    "Only separate_fluids checks that they lead through the part and that no fluid leaks. Patina doesn't check yet how the fluids flow.",
+  );
   expect(report).toContain("hot: 1508.0 mm³, with the openings hot_in");
   expect(await markdown()).not.toContain("Fluid");
 });

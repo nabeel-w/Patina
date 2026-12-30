@@ -97,7 +97,7 @@ internal static partial class Measurement
             var regionError = fits ? RegionProblems.Find(regions, job.Requirements?.Regions ?? []) : null;
             var fluids = fits && regionError is null && job.FluidsPath is not null ? part.FindFluids(job.FluidsPath) : new PartFluids([], []);
             var fluidError = fits && regionError is null ? FluidProblems.Find(fluids, job.Requirements?.Fluids ?? []) : null;
-            var checks = fits && regionError is null && fluidError is null ? RequirementChecks.Run(part, size, job.Requirements, simulation, job.RegionsPath, regions) : [];
+            var checks = fits && regionError is null && fluidError is null ? RequirementChecks.Run(part, size, job.Requirements, simulation, job.RegionsPath, regions, job.FluidsPath) : [];
             // The solver has already read the whole surface for these, so this takes little more time. They show what the user could
             // hold each region to.
             if (simulation.Runs.Count > 0 || simulation.Heat is not null)

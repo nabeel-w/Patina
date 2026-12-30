@@ -239,7 +239,7 @@ test("keeps the stress and movement of a simulated load with the version", async
 
 test("finds the fluids that the requirements name, measures them, and stops when they would mix", async () => {
   const project = join(temporary, "exchanger");
-  const model = (gapMm: number) => `[MaxSize(30, 30, 20)]
+  const model = (gapMm: number, extra = "") => `[MaxSize(30, 30, 20)]
 public sealed class Exchanger : IDesign
 {
     public Fluids Fluids { get; } = new();
@@ -252,6 +252,7 @@ public sealed class Exchanger : IDesign
         var cold = new Plate(new(0, ${10 + gapMm}, 3), new(20, 21, 9)).Build(lib);
         var part = block.voxBoolSubtract(hot);
         part.BoolSubtract(cold);
+        ${extra}
         foreach (var (name, space) in new[] { ("hot", hot), ("cold", cold) })
         {
             Fluids.Fill(name, space);
@@ -298,13 +299,40 @@ public sealed class Exchanger : IDesign
   );
   expect(flows.output).toMatch(/\? Inconclusive\s+heat_transfer: at least 500 W\n/);
 
+  // The two stay apart, with 3 mm between them (#74).
+  await approve(
+    project,
+    "fluids:\n  - { name: hot, inlet: hot_in, outlet: hot_out }\n  - { name: cold, inlet: cold_in, outlet: cold_out }\n" +
+      "requirements:\n  - { check: separate_fluids }\n  - { check: min_fluid_wall, min: 2.5, unit: mm }\n",
+  );
+  const apart = await patina("check", "--project", project, "--voxel", "0.25");
+  expect(apart.output).toMatch(/✓ Pass\s+separate_fluids\n\s+No fluid reaches another or the outside/);
+  expect(apart.output).toMatch(/✓ Pass\s+min_fluid_wall: at least 2.5 mm\n\s+The thinnest wall is 3 mm/);
+  expect(apart.output).toContain("test the printed part for leaks");
+  expect(apart.code).toBe(0);
+
+  // Then a hole 0.5 mm wide, 2 voxels, goes through the wall. The build doesn't see it, because no marks overlap.
+  await Bun.write(
+    join(project, "model/Exchanger.cs"),
+    model(
+      3,
+      "var pin = new Lattice(lib); pin.AddBeam(new(11, 9, 6), 0.25f, new(11, 14, 6), 0.25f, false); part.BoolSubtract(new Voxels(pin));",
+    ),
+  );
+  const leaking = await patina("check", "--project", project, "--voxel", "0.25");
+  expect(leaking.code).toBe(1);
+  expect(leaking.output).toMatch(
+    /✕ Fail\s+separate_fluids\n\s+"hot" leaks into "cold" through a hole about 0\.\d+ mm wide at \(11, 11\.5, 6\) mm/,
+  );
+  expect(leaking.output).toMatch(/✕ Fail\s+min_fluid_wall/);
+
   // Now the second channel starts 1 mm inside the first.
   await Bun.write(join(project, "model/Exchanger.cs"), model(-1));
   const mixed = await patina("check", "--project", project);
   expect(mixed.code).toBe(1);
   expect(mixed.errors).toContain('The fluids "cold" and "hot" share space around (');
   expect(mixed.output).not.toContain("Pass");
-}, 60_000);
+}, 120_000);
 
 test("patina build uses the project's params.json, and --param wins", async () => {
   await Bun.write(join(folder, "params.json"), '{ "Plate": 6, "Cell": 12 }');
