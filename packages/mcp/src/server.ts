@@ -58,6 +58,8 @@ export type Built = {
   parameters: { name: string; value: number }[];
   /** Each region that the model marks, with its measured area and position. */
   regions: string[];
+  /** Each fluid that the model marks, with the measured volume of its space, and its openings. */
+  fluids?: string[];
   /** What the model printed, if anything. */
   log: string;
 };
@@ -85,6 +87,7 @@ export type FailureKind =
   | "crashed"
   | "invalid_output"
   | "missing_region"
+  | "invalid_fluids"
   | "sandbox_unavailable"
   | "too_large"
   | "timed_out"
@@ -157,6 +160,8 @@ export type Checked = {
   notCovered: string[] | undefined;
   /** Each region that the model marks, with its measured area and position. */
   regions: string[];
+  /** Each fluid that the model marks, with the measured volume of its space, and its openings. */
+  fluids?: string[];
   /** Those that carry a load, a support or heat, and that the requirements let a model shrink or move, with a line that would hold each. */
   openRegions?: { name: string; limits: string | undefined }[];
   /** An earlier design that came closer to the same requirements. Missing when this one is the best so far. */
@@ -260,7 +265,7 @@ export const MODEL_GUIDE = [
   '  as "= 5f", within its Min and Max.',
   "- Make shapes that should be joined overlap, by 1 mm for example. Shapes that only touch stay separate pieces.",
   "- Use Patina's building blocks for plates, holes, bosses, ribs, fillets and lattices, and mark every region that",
-  '  requirements.yaml names. read_docs "blocks" lists them with their valid sizes.',
+  '  requirements.yaml names. read_docs "blocks" lists them with their valid sizes, and shows how to mark fluids.',
   "- A model may use these namespaces and no others, not even ones inside them: PicoGK, PicoGK.Shapes, System (such",
   "  as MathF, Array, Random and Console.WriteLine), System.Numerics, System.Linq, System.Text, System.Globalization,",
   "  the collections and Patina.Sdk. So System.Text.Json and System.Text.RegularExpressions are refused.",
@@ -301,7 +306,7 @@ const MAYBE_ABOUT_MODELS = /\b(designs?|parameters?)\b/i;
 
 /** A query about the building blocks and regions of Patina.Sdk. Their names, apart from words PicoGK uses too. */
 const ABOUT_BLOCKS =
-  /\b(building blocks?|blocks?|regions?|plates?|bolt ?holes?|teardrops?|boss(es)?|ribs?|fillets?|gyroid ?(infills?|blocks?)|beamlattices?)\b/i;
+  /\b(building blocks?|blocks?|regions?|fluids?|plates?|bolt ?holes?|teardrops?|boss(es)?|ribs?|fillets?|gyroid ?(infills?|blocks?)|beamlattices?)\b/i;
 /** Words that also fit PicoGK, so they get only a pointer when PicoGK has answers. */
 const MAYBE_ABOUT_BLOCKS = /\b(lattices?|gyroids?|holes?|box(es)?|cubes?|cylinders?|corners?)\b/i;
 
@@ -1097,6 +1102,8 @@ function describeCheck(result: Checked, askedMm: number, command: string, guided
   const lines = [result.described, "", result.summary, ...result.notes];
   if (result.regions.length)
     lines.push("Regions that the model marks, as Patina measured them:", ...result.regions.map((it) => `- ${it}`));
+  if (result.fluids?.length)
+    lines.push("Fluids that the model marks, as Patina measured their space:", ...result.fluids.map((it) => `- ${it}`));
   if (result.simulations?.length)
     lines.push(
       "What the simulation found on the whole part, to show where to change it. These aren't results:",
@@ -1181,6 +1188,10 @@ function describeCheck(result: Checked, askedMm: number, command: string, guided
 /** The next step in the guided mode, where the model never sees the code. */
 function nextForPieces(result: BuildFailed): string[] {
   if (result.kind === "unapproved" || result.kind === "requirements") return nextAfterFailure(result, {}, {});
+  if (result.kind === "invalid_fluids")
+    return [
+      "Next: tell the user that you can't make a part with fluids in it from these pieces, and that requirements.yaml names some.",
+    ];
   if (result.kind === "missing_region")
     return ['Next: put the piece that has this surface again, with "region" set to that name. Then check again.'];
   return ["Next: put the piece that this is about again, with sizes that fit. Then check again."];
@@ -1201,13 +1212,17 @@ function nextAfterFailure(result: BuildFailed, saved: ParameterValues, overrides
       return ['Next: use only what a model may use, which read_docs "template" lists. Then build again.'];
     if (result.codes.length && result.codes.every((code) => code.startsWith("PATINA")))
       return [
-        'Next: follow the rules for IDesign, [MaxSize], [Param] and Regions in read_docs "template", then build again.',
+        'Next: follow the rules for IDesign, [MaxSize], [Param], Regions and Fluids in read_docs "template", then build again.',
       ];
     return ["Next: fix these lines with write_model, using read_docs to find the real PicoGK names, then build again."];
   }
   if (result.kind === "missing_region")
     return [
       "Next: correct the marks in Build as the message says, using the faces that building blocks give, as read_docs \"blocks\" shows, then build again. If the part can't have a region that requirements.yaml names, propose a change to the requirements. Don't mark some other place to get past this.",
+    ];
+  if (result.kind === "invalid_fluids")
+    return [
+      "Next: correct the channels or the marks in Build as the message says, as read_docs \"blocks\" shows, then build again. If the part can't have a fluid or an opening that requirements.yaml names, propose a change to the requirements. Don't shrink a fluid's space or mark another place to get past this.",
     ];
   if (result.kind === "invalid_parameter") {
     const blamed = blamedSavedValues(result.message, saved, overrides);
@@ -1234,6 +1249,7 @@ function describeBuild(
     `Size        ${size} mm`,
     ...(values.length ? [`Parameters  ${values.join(" ")}`] : []),
     ...result.regions.map((region) => `Region      ${region}`),
+    ...(result.fluids ?? []).map((fluid) => `Fluid       ${fluid}`),
     `Part        ${result.stlPath}`,
   ];
   if (result.log.trim()) lines.push("The model printed:", result.log.trimEnd());

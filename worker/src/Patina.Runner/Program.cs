@@ -53,6 +53,10 @@ try
     if (!ReferenceEquals(regions, design.Regions))
         throw new InvalidOperationException("Regions gives a new object each time, so what was marked is lost. Write it as \"public Regions Regions { get; } = new();\".");
     regions?.Save(library, job.RegionsPath);
+    var fluids = design.Fluids;
+    if (!ReferenceEquals(fluids, design.Fluids))
+        throw new InvalidOperationException("Fluids gives a new object each time, so what was marked is lost. Write it as \"public Fluids Fluids { get; } = new();\".");
+    fluids?.Save(library, job.FluidsPath);
     return 0;
 }
 catch (Exception error)

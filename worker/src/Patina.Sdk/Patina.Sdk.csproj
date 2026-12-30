@@ -8,5 +8,6 @@
     <!-- For saving the regions. -->
     <InternalsVisibleTo Include="patina-runner" />
     <InternalsVisibleTo Include="Patina.CrossCheck" />
+    <InternalsVisibleTo Include="Patina.Worker.Tests" />
   </ItemGroup>
 </Project>

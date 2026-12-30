@@ -6,7 +6,7 @@
 import { z } from "zod";
 
 /** Both sides must use the same version. `initialize` checks it. */
-export const PROTOCOL_VERSION = 13;
+export const PROTOCOL_VERSION = 14;
 
 /** Checks have no method of their own. They run as part of a build, on the same part that it saves. */
 export const METHODS = {
@@ -163,6 +163,13 @@ export const RegionLock = define(
 );
 export type RegionLock = z.infer<typeof RegionLock>;
 
+export const Fluid = define(
+  "Fluid",
+  "A fluid that flows through the part, from one opening to another. The model marks its space and both openings.",
+  z.object({ name: z.string(), inlet: z.string(), outlet: z.string() }),
+);
+export type Fluid = z.infer<typeof Fluid>;
+
 export const Requirements = define(
   "Requirements",
   "What the part has to meet. Read from the approved file, never supplied by a model or an agent.",
@@ -178,6 +185,12 @@ export const Requirements = define(
       .array(HeatEntry)
       .optional()
       .describe("All at once, for the temperature checks. Surfaces that aren't named let no heat through."),
+    fluids: z
+      .array(Fluid)
+      .optional()
+      .describe(
+        "The build fails if the model doesn't mark one of them with its openings. An older worker ignores them.",
+      ),
     regions: z
       .array(z.string())
       .optional()
@@ -298,6 +311,28 @@ export const Region = define(
   }),
 );
 export type Region = z.infer<typeof Region>;
+
+export const FluidOpening = define(
+  "FluidOpening",
+  "Where a fluid enters or leaves the part. The model gives the name and the shape, and the worker measures it.",
+  z.object({
+    name: z.string(),
+    bounds: Bounds.describe("The box around where the shape and the fluid's space meet, to about a voxel."),
+  }),
+);
+export type FluidOpening = z.infer<typeof FluidOpening>;
+
+export const FluidSpace = define(
+  "FluidSpace",
+  "Where one fluid flows. The model gives the name and the shape, and the worker measures what the part leaves empty of it.",
+  z.object({
+    name: z.string(),
+    volumeMm3: z.number().describe("Of the space that isn't solid."),
+    bounds: Bounds,
+    openings: z.array(FluidOpening).describe("Empty if the model marks none."),
+  }),
+);
+export type FluidSpace = z.infer<typeof FluidSpace>;
 
 export const StressFieldFile = define(
   "StressFieldFile",
@@ -430,6 +465,7 @@ export const BuildResult = define(
     stlPath: z.string(),
     timings: Timings,
     regions: z.array(Region).describe("Empty if the model marks none."),
+    fluids: z.array(FluidSpace).optional().describe("Missing if the model marks none."),
     checks: z.array(RequirementResult).describe("One for each requirement, in the same order."),
     material: MaterialUsed.optional().describe("Missing if the requirements name none."),
     stressFields: z
@@ -584,6 +620,7 @@ export const FailureKind = define(
     "crashed",
     "invalid_output",
     "missing_region",
+    "invalid_fluids",
     "sandbox_unavailable",
     "too_large",
     "timed_out",

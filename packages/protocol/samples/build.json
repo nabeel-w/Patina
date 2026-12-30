@@ -64,6 +64,7 @@
             "fixed": ["x", "z"]
           }
         ],
+        "fluids": [{ "name": "hot", "inlet": "hot_in", "outlet": "hot_out" }],
         "regions": ["shelf_face", "bolt_holes"]
       }
     }

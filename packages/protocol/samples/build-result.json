@@ -61,6 +61,19 @@
           }
         }
       ],
+      "fluids": [
+        {
+          "name": "hot",
+          "volumeMm3": 785.4,
+          "bounds": { "min": { "x": 0, "y": 5, "z": 5 }, "max": { "x": 10, "y": 15, "z": 15 } },
+          "openings": [
+            {
+              "name": "hot_in",
+              "bounds": { "min": { "x": 0, "y": 5, "z": 5 }, "max": { "x": 0.5, "y": 15, "z": 15 } }
+            }
+          ]
+        }
+      ],
       "checks": [
         {
           "requirement": {

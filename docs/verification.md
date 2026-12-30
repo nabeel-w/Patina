@@ -20,6 +20,7 @@ Simulated checks run at [two voxel sizes](simulation.md#when-a-number-cant-be-tr
 
 - **A requirement that Patina can't check yet is listed as "Not checked".** It never counts as a pass.
 - **A region that `requirements.yaml` names has to be marked by the model.** Otherwise nothing is checked, and the error names what is missing. See [named regions](architecture.md#named-regions).
+- **[Fluids](architecture.md#fluids) can't share space** with each other or with the solid, and every fluid and opening that `requirements.yaml` names has to be marked. Otherwise nothing is checked either.
 - **`patina check` succeeds only if every requirement passed.** Otherwise its exit code is 1.
 - **If the surface is inside out, nothing passes,** not even mass, because the volume can't be trusted either.
 - **`patina save` keeps each result** in the version's `results.json`, with its values, method and voxel size, and [whether the version passed](#passing-a-version).

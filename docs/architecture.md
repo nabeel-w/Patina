@@ -98,14 +98,40 @@ public sealed class Bracket : IDesign
 
 [Loads and supports](simulation.md#boundary-conditions) act on regions, and a stress or a movement can be read on one. `min_wall` and `min_gap` can be [limited to one](verification.md#in-one-region).
 
+### Fluids
+
+**Built** (#71), as the first step towards [heat exchangers](roadmap.md#m5-heat-exchangers). A model can say where fluids flow through the part. The solid is what `Build` returns. Each fluid has a space, which is the whole inside of its channels, and openings through which it enters and leaves:
+
+```csharp
+public Fluids Fluids { get; } = new();                 // in the class
+
+part.BoolSubtract(hot);                                // in Build: the channel, ended where it leaves the part
+Fluids.Fill("hot", hot);
+Fluids.Open("hot_in", "hot", mouth.Build(lib));        // a shape across the mouth of the channel
+```
+
+`requirements.yaml` can [name the fluids](../packages/requirements/README.md#fluids) that the part is for. As with regions, the model gives only names and shapes, and Patina looks at the saved voxels itself. The build stops, with the names and a place in mm, when:
+
+- **Two fluids share space.** Any point of the voxel grid inside both is enough. They may touch.
+- **A fluid and the solid share space,** by more than rounding to voxels explains: a point inside both where either surface is a voxel or more away. A baffle 1.5 voxels thick across a channel is found, and so is a space drawn 2 voxels larger than its channel. One drawn up to about 0.9 voxels too large isn't, or about 0.7 voxels where it has a sharp corner, because the distance counts diagonally there. Between one and two voxels, it depends on where the voxels fall.
+- **An opening doesn't reach its own fluid,** or also reaches another one.
+- **A space is empty,** or holds less than a voxel.
+- **The model doesn't mark a fluid or an opening that `requirements.yaml` names,** or marks the opening for another fluid.
+
+A shape function whose numbers are far smaller than the real distance can't hide an overlap. Patina doesn't go by those numbers alone: it looks for where the surface crosses the lines between a point and its neighbours, which is the same whatever the scale. Tests cover a baffle 1.5 voxels thick, and two fluids that share 1.1 voxels, with functions that give from 0.001 to 4 times the distance.
+
+Every build shows the volume of each space, as far as the part leaves it empty, and saved versions keep it with the box around each space and opening. A round channel of 8 mm and one of 6 × 10 mm, both 30 mm long, measured at most 1.9% low at 0.5 mm voxels and 0.5% low at 0.25 mm, in five places relative to the voxels. The tests allow 3%. For two gyroid channels in a 60 mm cube at 0.25 mm, 14 million voxels, this took 2.1 s on a Linux machine with 4 processor cores, and 9.7 s for a 100 mm cube.
+
+**What it doesn't check yet:** whether an inlet leads to its outlet, whether an opening is really at the outside of the part, whether channels that no fluid names are left open, whether a wall between two fluids leaks (#74), and how anything flows (#73). What a space holds outside the part counts in its volume too.
+
 ## The geometry worker
 
 **Built.** For each build, the worker:
 
 1. **Compiles** the file. The model can use .NET, PicoGK and `Patina.Sdk`, and nothing else of ours. Reference assemblies are copied into `refs/` next to the worker. Calls that a model has no use for are [refused here](#running-generated-code-safely).
 2. **Reads the parameters** from the compiler's view of the code, and checks names and limits. Nothing has run yet, so a model can't misreport them. This is why a parameter must start with a constant.
-3. **Runs** the model in a new `patina-runner` process, which saves the voxels to a VDB file, and the shapes of its [named regions](#named-regions) to another. That process starts with an almost empty environment, so it can't see keys or tokens.
-4. **Measures** those files in a second, short-lived copy of the worker, which also writes the STL and [checks the part](verification.md#checking-a-part) against any requirements. They come from generated code and are read by native code, so a corrupt one could crash whatever opens it. Links are refused, and so are regions with a bad name, another voxel size or more than 100 of them. Only our code runs in that copy, so a model can't report its own results.
+3. **Runs** the model in a new `patina-runner` process, which saves the voxels to a VDB file, and the shapes of its [named regions](#named-regions) and [fluids](#fluids) to two more. That process starts with an almost empty environment, so it can't see keys or tokens.
+4. **Measures** those files in a second, short-lived copy of the worker, which also writes the STL and [checks the part](verification.md#checking-a-part) against any requirements. They come from generated code and are read by native code, so a corrupt one could crash whatever opens it. Links are refused, and so are regions with a bad name, another voxel size or more than 100 of them. The same goes for fluids, with at most 8 and 32 openings. Only our code runs in that copy, so a model can't report its own results.
 
 ### Limits
 

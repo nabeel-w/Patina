@@ -23,6 +23,7 @@ internal static class ModelReader
     private const string BadParameter = "PATINA004";
     private const string BadSize = "PATINA005";
     private const string LostRegions = "PATINA007";
+    private const string LostFluids = "PATINA008";
 
     public static (string TypeName, MaxSize MaxSize, IReadOnlyList<ModelParameter> Parameters) Read(
         CSharpCompilation compilation, SyntaxTree tree, CancellationToken cancel)
@@ -78,10 +79,15 @@ internal static class ModelReader
             else
                 parameters.Add(parameter!);
         }
-        if (MarksLostRegions(design, contract, tree, semantics, cancel) is { } lost)
+        if (MarksLost(typeof(Regions), nameof(IDesign.Regions), design, contract, tree, semantics, cancel) is { } lost)
         {
             errors.Add(ModelCompiler.At(lost, LostRegions,
                 $"Patina can't see these regions, because they aren't in the property that it reads. Write \"public Regions Regions {{ get; }} = new();\" in {design.Name}, and mark every region with that."));
+        }
+        if (MarksLost(typeof(Fluids), nameof(IDesign.Fluids), design, contract, tree, semantics, cancel) is { } lostFluid)
+        {
+            errors.Add(ModelCompiler.At(lostFluid, LostFluids,
+                $"Patina can't see these fluids, because they aren't in the property that it reads. Write \"public Fluids Fluids {{ get; }} = new();\" in {design.Name}, and mark every fluid and opening with that."));
         }
         if (errors.Count > 0)
             throw ModelCompiler.Failure(errors);
@@ -90,18 +96,18 @@ internal static class ModelReader
     }
 
     /// <summary>
-    /// Where the model makes Regions without implementing IDesign.Regions, or null. A field instead of a property compiles,
-    /// but the interface then says that there are none.
+    /// Where the model makes Regions without implementing IDesign.Regions, or null. The same for Fluids. A field instead of a
+    /// property compiles, but the interface then says that there are none.
     /// </summary>
-    private static Location? MarksLostRegions(
-        INamedTypeSymbol design, INamedTypeSymbol contract, SyntaxTree tree, SemanticModel semantics, CancellationToken cancel)
+    private static Location? MarksLost(
+        Type marks, string member, INamedTypeSymbol design, INamedTypeSymbol contract, SyntaxTree tree, SemanticModel semantics, CancellationToken cancel)
     {
-        var property = contract.GetMembers(nameof(IDesign.Regions)).Single();
+        var property = contract.GetMembers(member).Single();
         var implemented = design.FindImplementationForInterfaceMember(property);
         if (implemented is not null && !SymbolEqualityComparer.Default.Equals(implemented.ContainingType, contract))
             return null;
         return tree.GetRoot(cancel).DescendantNodes().OfType<BaseObjectCreationExpressionSyntax>()
-            .FirstOrDefault(it => semantics.GetTypeInfo(it, cancel).Type?.ToDisplayString() == typeof(Regions).FullName)?.GetLocation();
+            .FirstOrDefault(it => semantics.GetTypeInfo(it, cancel).Type?.ToDisplayString() == marks.FullName)?.GetLocation();
     }
 
     private static IEnumerable<IFieldSymbol> Fields(INamedTypeSymbol design)

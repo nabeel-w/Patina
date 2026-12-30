@@ -6,6 +6,7 @@ import { basename, dirname, extname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import type { BuildParams, BuildResult, InitializeResult, Stage } from "@patina/protocol";
 import { explainCompilerError } from "@patina/reference";
+import { describeFluids } from "./fluids.ts";
 import { readLimits } from "./project.ts";
 import { describeRegions } from "./regions.ts";
 import { ProjectVersions } from "./versions.ts";
@@ -92,6 +93,7 @@ export function describe(result: BuildResult, out: string, seconds: number): str
     `Size    ${size} mm`,
     `Voxels  ${result.voxelSizeMm} mm`,
     ...describeRegions(result.regions).map((region) => `Region  ${region}`),
+    ...describeFluids(result.fluids).map((fluid) => `Fluid   ${fluid}`),
     `Time    ${seconds.toFixed(2)} s (${stages})`,
   ].join("\n");
 }

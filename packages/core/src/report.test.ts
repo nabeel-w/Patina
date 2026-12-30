@@ -239,6 +239,22 @@ requirements:
   expect(report).not.toContain("doesn't yield");
 });
 
+test("says which fluids flow through the part, from where to where, and what Patina measured of them", async () => {
+  const text =
+    'fluids: [{ name: hot, inlet: hot_in, outlet: hot_out, source: "The | pump" }]\nrequirements:\n  - { check: single_body }\n';
+  const bounds = { min: { x: 0, y: 0, z: 0 }, max: { x: 1, y: 1, z: 1 } };
+  const build: ReturnType<typeof buildWith> = async (params) => {
+    const { result, versions } = await buildWith()(params);
+    const fluids = [{ name: "hot", volumeMm3: 1508, bounds, openings: [{ name: "hot_in", bounds }] }];
+    return { result: { ...result, fluids }, versions };
+  };
+  const report = await markdown(build, text);
+  expect(report).toContain("| hot | hot_in | hot_out | The \\| pump |");
+  expect(report).toContain("It doesn't check yet whether they are at the outside of the part, or how the fluids flow.");
+  expect(report).toContain("hot: 1508.0 mm³, with the openings hot_in");
+  expect(await markdown()).not.toContain("Fluid");
+});
+
 test("still knows that an older version wasn't approved, whatever its verdict said to do about it", async () => {
   const version = await saved();
   const reason =

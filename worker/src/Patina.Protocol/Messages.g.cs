@@ -9,7 +9,7 @@ namespace Patina.Protocol;
 
 public static class ProtocolVersion
 {
-    public const int Current = 13;
+    public const int Current = 14;
 }
 
 public static class Methods
@@ -229,6 +229,19 @@ public sealed record RegionLock
     public required Point MaxMm { get; init; }
 }
 
+/// <summary>A fluid that flows through the part, from one opening to another. The model marks its space and both openings.</summary>
+public sealed record Fluid
+{
+    [JsonPropertyName("name")]
+    public required string Name { get; init; }
+
+    [JsonPropertyName("inlet")]
+    public required string Inlet { get; init; }
+
+    [JsonPropertyName("outlet")]
+    public required string Outlet { get; init; }
+}
+
 /// <summary>What the part has to meet. Read from the approved file, never supplied by a model or an agent.</summary>
 public sealed record Requirements
 {
@@ -250,6 +263,10 @@ public sealed record Requirements
     [JsonPropertyName("heat")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<HeatEntry>? Heat { get; init; }
+
+    [JsonPropertyName("fluids")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<Fluid>? Fluids { get; init; }
 
     [JsonPropertyName("regions")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -428,6 +445,32 @@ public sealed record Region
 
     [JsonPropertyName("bounds")]
     public required Bounds Bounds { get; init; }
+}
+
+/// <summary>Where a fluid enters or leaves the part. The model gives the name and the shape, and the worker measures it.</summary>
+public sealed record FluidOpening
+{
+    [JsonPropertyName("name")]
+    public required string Name { get; init; }
+
+    [JsonPropertyName("bounds")]
+    public required Bounds Bounds { get; init; }
+}
+
+/// <summary>Where one fluid flows. The model gives the name and the shape, and the worker measures what the part leaves empty of it.</summary>
+public sealed record FluidSpace
+{
+    [JsonPropertyName("name")]
+    public required string Name { get; init; }
+
+    [JsonPropertyName("volumeMm3")]
+    public required double VolumeMm3 { get; init; }
+
+    [JsonPropertyName("bounds")]
+    public required Bounds Bounds { get; init; }
+
+    [JsonPropertyName("openings")]
+    public required IReadOnlyList<FluidOpening> Openings { get; init; }
 }
 
 /// <summary>The stress on every triangle of part.stl under one load, for an interface to colour. Never a result.</summary>
@@ -629,6 +672,10 @@ public sealed record BuildResult
 
     [JsonPropertyName("regions")]
     public required IReadOnlyList<Region> Regions { get; init; }
+
+    [JsonPropertyName("fluids")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<FluidSpace>? Fluids { get; init; }
 
     [JsonPropertyName("checks")]
     public required IReadOnlyList<RequirementResult> Checks { get; init; }
@@ -881,6 +928,9 @@ public enum FailureKind
 
     [JsonStringEnumMemberName("missing_region")]
     MissingRegion,
+
+    [JsonStringEnumMemberName("invalid_fluids")]
+    InvalidFluids,
 
     [JsonStringEnumMemberName("sandbox_unavailable")]
     SandboxUnavailable,

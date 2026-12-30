@@ -66,6 +66,11 @@ internal static class RequirementChecks
                     $"The limits on the region \"{it.Region}\" can't be used: they need an area over zero, and a box whose first corner is " +
                     "the lowest. Correct them in requirements.yaml and try again.");
         }
+        var fluids = requirements?.Fluids ?? [];
+        var openings = fluids.SelectMany(it => new[] { it.Inlet, it.Outlet }).ToList();
+        if (fluids.DistinctBy(it => it.Name).Count() != fluids.Count || openings.Distinct().Count() != openings.Count)
+            throw new BuildException(FailureKind.InvalidParameter,
+                "The fluids can't be used: each needs a name of its own, and an inlet and an outlet that nothing else uses. Correct them in requirements.yaml and try again.");
         foreach (var it in requirements?.List ?? [])
         {
             if (Built.TryGetValue(it.Check, out var limits) && !Fits(it, limits))

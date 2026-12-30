@@ -21,7 +21,7 @@ export function requirementsFrom(text: string, path: string): Requirements | und
       message: `The requirements have a mistake, so nothing was checked. Correct it and try again.\n${formatErrors(parsed.errors, path)}`,
     });
   }
-  const { material, requirements, loads, supports, heat, regions: limited } = parsed.value;
+  const { material, requirements, loads, supports, heat, fluids, regions: limited } = parsed.value;
   const list = requirements.map(({ check, count, min, max, stripMm, bridgeMm, load, region }): Requirement => {
     const limit = (it: typeof min) => (it ? [it.working].flat() : undefined);
     return { check, count, min: limit(min), max: limit(max), stripMm, bridgeMm, load, region };
@@ -51,6 +51,7 @@ export function requirementsFrom(text: string, path: string): Requirements | und
           ),
         }
       : {}),
+    ...(fluids.length ? { fluids: fluids.map(({ name, inlet, outlet }) => ({ name, inlet, outlet })) } : {}),
     regions: [...new Set(regions)],
     ...(limited.length
       ? {

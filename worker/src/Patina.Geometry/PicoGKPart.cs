@@ -75,6 +75,47 @@ public sealed class PicoGKPart : IPrintablePart, ISolidPart
             : new PartRegion(region.Name, 0, Vector3.Zero, Vector3.Zero))];
     }
 
+    /// <summary>
+    /// The fluids in a file that the model saved, and where they share space with each other or with the solid. Throws
+    /// <see cref="PartException"/> if the file can't be read, or a fluid's space has holes in its surface.
+    /// </summary>
+    public PartFluids FindFluids(string vdbPath)
+    {
+        var (fluids, openings) = FluidFile.Read(_library, vdbPath);
+        var spaces = new FluidSpaces(Field);
+        var fields = fluids.ToDictionary(it => it.Name, it => Distances(it.Space, $"The space of the fluid {it.Name}"));
+        var shared = new List<(string, string, Vector3)>();
+        for (var i = 0; i < fluids.Count; i++)
+            for (var j = i + 1; j < fluids.Count; j++)
+                if (spaces.Shared(fields[fluids[i].Name], fields[fluids[j].Name]) is { } at)
+                    shared.Add((fluids[i].Name, fluids[j].Name, at));
+        var marked = openings.Select(it =>
+        {
+            var where = Distances(it.Where, $"The opening {it.Name}");
+            var others = fields.Where(fluid => fluid.Key != it.Fluid && spaces.Reached(fluid.Value, where) is not null).Select(fluid => fluid.Key);
+            return (it.Fluid, Opening: new PartOpening(it.Name, spaces.Reached(fields[it.Fluid], where), [.. others]));
+        }).ToList();
+        return new PartFluids([.. fluids.Select(it =>
+        {
+            var (volume, min, max) = Empty(it.Name, it.Space);
+            return new PartFluid(it.Name, volume, min, max, spaces.InSolid(fields[it.Name]), [.. marked.Where(mark => mark.Fluid == it.Name).Select(mark => mark.Opening)]);
+        })], shared);
+
+        static DistanceField Distances(Voxels shape, string what) => new(shape, what, "check where it is");
+    }
+
+    /// <summary>The part of a fluid's space that isn't solid, measured on its surface as the part is.</summary>
+    private (double VolumeMm3, Vector3 Min, Vector3 Max) Empty(string fluid, Voxels space)
+    {
+        using var empty = space.voxBoolSubtract(_voxels);
+        using var surface = empty.mshAsMesh();
+        if (surface.nTriangleCount() == 0)
+            return default;
+        var bounds = surface.oBoundingBox();
+        var volume = SixTimesVolume(surface, bounds.vecCenter(), $"The surface around the space of the fluid {fluid}") / 6;
+        return volume >= Math.Pow(VoxelSizeMm, 3) ? (volume, bounds.vecMin, bounds.vecMax) : default;
+    }
+
     public IReadOnlyList<RegionSurface> FindRegionSurfaces(string vdbPath)
     {
         FindPieces(); // Refuses a surface that is inside out, where a pressure would pull.
@@ -194,24 +235,30 @@ public sealed class PicoGKPart : IPrintablePart, ISolidPart
         }
     }
 
+    private double SurfaceVolume(Vector3 point)
+    {
+        var sixTimes = SixTimesVolume(Surface, point, "The part's surface");
+        // Only a damaged or inside-out part gets here.
+        return double.IsFinite(sixTimes) && sixTimes > 0 ? sixTimes / 6 : throw new PartException("The part has no volume.");
+    }
+
     /// <summary>
     /// Adds up the volume between each triangle and one point, which is negative where the triangle faces that point. In a
     /// closed surface everything outside cancels out, so any point gives the same answer.
     /// </summary>
-    private double SurfaceVolume(Vector3 point)
+    private static double SixTimesVolume(Mesh surface, Vector3 point, string what)
     {
         var sixTimes = 0.0;
         var edges = 0L;
-        var count = Surface.nTriangleCount();
+        var count = surface.nTriangleCount();
         for (var i = 0; i < count; i++)
         {
-            Surface.GetTriangle(i, out var a, out var b, out var c);
+            surface.GetTriangle(i, out var a, out var b, out var c);
             sixTimes += SixTimesVolume(point, a, b, c);
             edges = unchecked(edges + Edges(a, b, c));
         }
-        RefuseHoles(edges);
-        // Only a damaged or inside-out part gets here.
-        return double.IsFinite(sixTimes) && sixTimes > 0 ? sixTimes / 6 : throw new PartException("The part has no volume.");
+        RefuseHoles(edges, what);
+        return sixTimes;
     }
 
     public IReadOnlyList<PartPiece> FindPieces() => Surfaces.Pieces;
@@ -249,7 +296,7 @@ public sealed class PicoGKPart : IPrintablePart, ISolidPart
             next[Last(triangle.C)] = Last(triangle.A);
             edges = unchecked(edges + Edges(points[triangle.A], points[triangle.B], points[triangle.C]));
         }
-        RefuseHoles(edges);
+        RefuseHoles(edges, "The part's surface");
 
         var surfaces = new Dictionary<int, (double SixTimes, Vector3 Min, Vector3 Max)>();
         for (var i = 0; i < count; i++)
@@ -365,12 +412,12 @@ public sealed class PicoGKPart : IPrintablePart, ISolidPart
         return ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx);
     }
 
-    private static void RefuseHoles(long edges)
+    private static void RefuseHoles(long edges, string what)
     {
         if (edges != 0)
         {
             throw new PartException(
-                "The part's surface has holes, so its volume can't be measured. Either the bounds given to Voxels cut through " +
+                $"{what} has holes, so its volume can't be measured. Either the bounds given to Voxels cut through " +
                 "solid material, or a shape function changes too quickly. Make the bounds larger than the shape, or intersect " +
                 "it with a solid. A shape function should return roughly the distance to the surface in mm.");
         }

@@ -75,6 +75,23 @@ requirements:
 - Something has to set the temperature: at least one region kept at a `temperature` or cooled by `convection`. Otherwise the part could be at any temperature.
 - Changes to the list are described like other changes. Less heat going in, or a colder place or fluid, is looser, and the opposite stricter. A changed heat transfer coefficient is unclear, because it cools the part with a cold fluid and heats it with a hot one. So is an entry added or removed, or one that changes kind, because it can warm one place and cool another.
 
+### Fluids
+
+A part that fluids flow through, such as a heat exchanger, can name them, with the opening where each enters and leaves:
+
+```yaml
+fluids:
+  - { name: hot,  inlet: hot_in,  outlet: hot_out, source: The pump circuit }   # source is optional
+  - { name: cold, inlet: cold_in, outlet: cold_out }
+requirements:
+  - { check: single_body }
+```
+
+- The names follow the same rules as a region's. The model has to [mark each fluid and both openings](../../docs/architecture.md#fluids), or `patina check` and `patina save` stop.
+- A name can be there once, and so can an opening, whichever fluid or end it is for. A part can have at most 8 fluids.
+- Flow, the kind of fluid and its temperature aren't accepted yet, because nothing uses them ([#73](https://github.com/nabeel-w/Patina/issues/73)).
+- Every change to the list is unclear: another opening or another fluid is another problem, not an easier or a harder one.
+
 ### Regions
 
 A model marks its own regions, so an agent could get a better result by shrinking or moving the place that a load acts on. The `regions` list holds a region where it is:

@@ -32,7 +32,7 @@ Codex also showed two weaknesses. It needed five tries to write the requirements
 | Tool | What it does |
 | --- | --- |
 | `read_project` | Shows the values in `params.json`, `requirements.yaml` with whether you approved it as it is, and the model's code. A long model comes in parts |
-| `read_docs` | Searches the [PicoGK reference](../reference/README.md). Give an example's name to read its code. Ask for "blocks" to see the building blocks and regions. Ask for "template", or about `IDesign` or `Param`, to learn how a Patina model is written, with the example bracket. Ask for "requirements" to learn how `requirements.yaml` is written |
+| `read_docs` | Searches the [PicoGK reference](../reference/README.md). Give an example's name to read its code. Ask for "blocks" to see the building blocks, regions and fluids. Ask for "template", or about `IDesign` or `Param`, to learn how a Patina model is written, with the example bracket. Ask for "requirements" to learn how `requirements.yaml` is written |
 | `propose_requirements` | Saves a proposed `requirements.yaml` for the user to approve. It never changes the approved file, and no tool can approve it. The file must say what the user needs that no check covers, under `not_covered` |
 | `write_model` | Creates or changes the one C# file in `model/`, as a whole file or as exact edits. To replace a whole model, the agent must give the revision that `read_project` ended with, so a model it hasn't read, or that you have changed since, is safe |
 | `build` | Compiles and builds the model, with progress and cancelling. Returns compile errors with real PicoGK names, or the volume and size. The part goes to `.patina/last-build.stl` |

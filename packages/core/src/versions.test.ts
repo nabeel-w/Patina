@@ -520,6 +520,25 @@ test("refuses a model name that a version could not hold", async () => {
   expect(existsSync(at("versions"))).toBe(false);
 });
 
+test("keeps the fluids that the model marks, and a rebuild notices when they differ", async () => {
+  const bounds = { min: { x: 0, y: 0, z: 0 }, max: { x: 1, y: 1, z: 1 } };
+  const flowing =
+    (volumeMm3: number): RunBuild =>
+    async (params) => {
+      const { result, versions } = await build(params);
+      return { result: { ...result, fluids: [{ name: "hot", volumeMm3, bounds, openings: [] }] }, versions };
+    };
+  await project.save({ voxelSizeMm: 0.5 }, flowing(100));
+  await save();
+
+  expect((await project.read(1)).results.fluids).toEqual([{ name: "hot", volumeMm3: 100, bounds, openings: [] }]);
+  expect((await project.read(2)).results).not.toHaveProperty("fluids");
+  expect((await project.rebuild(1, flowing(100))).differences).toEqual([]);
+  expect((await project.rebuild(1, flowing(90))).differences).toEqual([
+    "The fluids that the model marks are different.",
+  ]);
+});
+
 test("compares two versions", async () => {
   const first = await save({ Plate: 5 });
   await write("model/Part.cs", "// second\n");
