@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { approvedFile, historyFile, proposalsFolder, RequirementsStore } from "./store.ts";
+import { canLinkFiles } from "./test-links.ts";
 
 const approved = "requirements:\n  - { check: mass, max: 120, unit: g }\n";
 const proposed = "requirements:\n  - { check: mass, max: 150, unit: g }\n";
@@ -186,12 +187,18 @@ describe("the requirements store", () => {
   test("never reads or writes through a link", async () => {
     const outside = await mkdtemp(join(tmpdir(), "patina-outside-"));
     try {
-      await symlink(outside, join(folder, ".patina"));
+      await symlink(outside, join(folder, ".patina"), "junction");
       const proposed = await store.propose(proposed2, { proposedBy: "agent", reason: "x" });
       expect(proposed).toMatchObject({ ok: false, problem: expect.stringContaining("is a link") });
       expect(await readdir(outside)).toEqual([]);
+    } finally {
+      await rm(outside, { recursive: true, force: true });
+    }
+  });
 
-      await rm(join(folder, ".patina"));
+  test.skipIf(!canLinkFiles)("never reads or writes a file that is a link", async () => {
+    const outside = await mkdtemp(join(tmpdir(), "patina-outside-"));
+    try {
       const proposal = await proposeOne();
       await writeFile(join(outside, "secret.yaml"), approved);
       await rm(join(folder, approvedFile));
