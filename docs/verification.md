@@ -514,7 +514,7 @@ In 280 of the good parts above, the limit was half a voxel under the wall. With 
 
 - **Printed metal.** Nobody has tested a printed part for this check. In a study of laser-printed 316L steel, only 11 of 23 and 18 of 23 walls about 0.2 mm thick [were tight](https://publikationen.bibliothek.kit.edu/1000151121/149375998) (Grinschek and others, 2022). Pores and cracks aren't in the file. List a leak test of the printed part under `not_covered`.
 - **Holes under about 1.75 voxels,** and larger ones that leave less than 2 voxels of solid to the edge of a mouth. Smaller voxels help with both.
-- **Very shallow recesses in the face.** One that is much wider than deep counts as outside. Holes and walls between two of them were still seen when they were 20 times as wide as deep, the most that we tried.
+- **Very shallow recesses in the face.** One that is much wider than deep counts as outside. Holes and walls between two of them were still seen when they were 25 times as wide as deep, the most that we tried.
 - **Short blockages.** A blocked piece up to 3.5 times as long as it is wide isn't seen. Nor is one that the fluid can flow round, as in a lattice or between cross-linked channels. Pockets with an entrance less than half as wide as the narrowest place on the way through are at most inconclusive.
 - **Openings that aren't meant to be there.** A model could mark a hole as an extra channel of its own. The pass lists every mouth with its area, so look at that list.
 - **Channels that no fluid names,** unless a marked fluid reaches them.
