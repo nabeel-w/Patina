@@ -54,7 +54,7 @@ internal static class FlowingFluids
         if (FluidChecks.SeparateFluids(RequirementChecks.Paths(found), voxelSizeMm) is { Outcome: not Checks.Outcome.Pass } leaks)
             return HeatChecks.NoAnswer(it.Check, $"Patina measures channels only in a part whose fluids stay apart and get through. {leaks.Explanation}");
         FluidStream? Stream(Fluid fluid) => found.Channels?.FirstOrDefault(channel => channel.Fluid == fluid.Name) is { } sizes
-            ? new(fluid.Name, Of(fluid)!, MassFlowKgPerS(fluid), fluid.InletCelsius!.Value, Channels(sizes))
+            ? new(fluid.Name, Of(fluid)!, MassFlowKgPerS(fluid), fluid.InletCelsius!.Value, Channels(sizes, voxelSizeMm))
             : null;
         var fluids = requirements.Fluids!;
         var asked = it.Fluid is null ? null : fluids.First(fluid => fluid.Name == it.Fluid);
@@ -91,7 +91,10 @@ internal static class FlowingFluids
             : (new SeparatingWall(contact.ThicknessMm, contact.AreaMm2, conductivity * 1000), along < 0 ? FlowDirection.Counterflow : FlowDirection.Parallel, null);
     }
 
-    private static FlowChannels Channels(ChannelSizes it) => new(
+    // From here on, the surface of a gyroid was measured within 3% in the trials. Voxels round off the edges where its walls end.
+    private const double FewestVoxelsForSurface = 18;
+
+    internal static FlowChannels Channels(ChannelSizes it, double voxelSizeMm) => new(
         it.Outline switch
         {
             ChannelOutline.Round => ChannelKind.Round,
@@ -103,7 +106,8 @@ internal static class FlowingFluids
         it.Doubt switch
         {
             ChannelDoubt.None => null,
-            ChannelDoubt.NotStraight => "Most of its way isn't straight channels of one size, so the sizes are averages over all of its space.",
+            ChannelDoubt.NotStraight => "Most of its way isn't straight channels of one size, so the sizes are averages over all of its space."
+                + (it.HydraulicDiameterMm < FewestVoxelsForSurface * voxelSizeMm ? " Its channels are less than 18 voxels across, so the surface can be about 5% too low." : ""),
             ChannelDoubt.Unequal => "Channels of different sizes lie side by side, so the flow doesn't share evenly, and only the equal ones are counted.",
             ChannelDoubt.OneAfterAnother => "It goes through some of these channels one after another, which Patina can't work out yet.",
             _ => "Its channels are less than 8 voxels across, too few to measure them well. Use smaller voxels.",

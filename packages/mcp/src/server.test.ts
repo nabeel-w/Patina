@@ -1100,6 +1100,7 @@ describe("blocks and regions", () => {
       "Fillet",
       "Fins",
       "GyroidBlock",
+      "GyroidCore",
       "GyroidInfill",
       "Manifold",
       "Plate",

@@ -649,6 +649,8 @@ We measured 320 parts with channels, turned and moved at random, against the siz
 
 Each number is the furthest off. The number of channels and their shape were right every time. **Below 8 voxels across, the result says that the channels are too narrow to measure well.** We also measured 60 whole exchangers, each with two layers of channels, a manifold at every end, and ports: all passed the leak checks, and all sizes were within 3%.
 
+**A gyroid is measured as a whole:** its volume and the surface that the fluid touches, headers included. The hydraulic diameter is 4 × volume / surface. We compared the 72 spaces of 36 random `GyroidCore` blocks with the functions that draw them, integrated on a grid of their own. Their cells were 4.5 to 11 mm, at 0.25 mm voxels. The volume was at most 1.1% low and the hydraulic diameter at most 3% high. The surface was up to 3.3% low, and up to 5.4% in earlier runs, because voxels round off the edges where the walls end. With 18 voxels or more across the channels, it was within 3% every time, so below that the result says that the surface can be about 5% too low.
+
 It added 4 to 7 s to a leak check of 23 s, for 56 channels through a block of 70 × 56 × 56 mm at 0.25 mm voxels, 14 million of them, on a Linux machine with 4 processor cores. It stops after 15 s for each fluid and 15 s for the wall. Then there is no number, and the leak checks keep their answer.
 
 When it can't be sure, the result says so:

@@ -83,11 +83,13 @@ public sealed class Bracket : IDesign
 
 ### Building blocks
 
-**Built** (#21): `Plate`, `BoltHole`, `Boss`, `Rib`, `Fillet`, `GyroidInfill`, `GyroidBlock` and `BeamLattice`, and for heat exchangers `Channels`, `Fins` and `Manifold` (#72). Sizes are in mm, and each documents its valid range. A size outside it stops the build with an error that says what to change. Walls need at least 3 voxels. Tests compare the volumes and faces of the new blocks with hand calculations, most of them at 0.5, 0.25 and 0.125 mm voxels. Agents get the list from `read_docs "blocks"`, which a test compares with the C# code.
+**Built** (#21): `Plate`, `BoltHole`, `Boss`, `Rib`, `Fillet`, `GyroidInfill`, `GyroidBlock` and `BeamLattice`, and for heat exchangers `Channels`, `Fins`, `Manifold` and `GyroidCore` (#72). Sizes are in mm, and each documents its valid range. A size outside it stops the build with an error that says what to change. Walls need at least 3 voxels. Tests compare the volumes and faces of the new blocks with hand calculations, most of them at 0.5, 0.25 and 0.125 mm voxels. Agents get the list from `read_docs "blocks"`, which a test compares with the C# code.
 
 `BeamLattice` passes the [overhang check](verification.md#overhangs) for 45° in tests with cells of 4, 5 and 10 mm and its beams at about 50°. Nobody has printed one yet.
 
-`Channels` is a row of equal straight channels, `Fins` a row of flat fins, and `Manifold` the space that joins the ends of a row to one port. Exchangers made with them pass the [leak checks](verification.md#leaks-between-fluids), in 60 random ones of two layers and 20 with fins. No check relies on that: each part is followed and [measured](verification.md#measuring-channels) as if nobody had said how it was made.
+`Channels` is a row of equal straight channels, `Fins` a row of flat fins, and `Manifold` the space that joins the ends of a row to one port. Exchangers made with them pass the [leak checks](verification.md#leaks-between-fluids), in 60 random ones of two layers and 20 with fins, and in 40 random gyroid cores. No check relies on that: each part is followed and [measured](verification.md#measuring-channels) as if nobody had said how it was made.
+
+`GyroidCore` is a whole block with two fluids in it. A gyroid's walls part space into two that never meet, and each gets one fluid. The first flows along x, through headers at both ends. The second enters and leaves through headers at the top, near the ends, and flows past the first between those two. In front of a header, the space of the other fluid is closed by as much solid as the walls have. Half cells fit exactly between all the places where a space is closed, because a gyroid that is cut anywhere else leaves pockets where nothing flows. Walls can be at most a sixth of a cell: with thicker ones, 3 of 30 random cores still had such a pocket. The thinnest wall between the fluids measured 1% to 5% less than drawn.
 
 ### Named regions
 
