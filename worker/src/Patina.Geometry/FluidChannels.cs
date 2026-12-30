@@ -21,6 +21,12 @@ internal sealed class FluidChannels(FluidGrid grid, DistanceField solid)
     // In voxels. A sharp corner is rounded by up to about 0.7, and anything flat or round is exact to far less.
     private const float MostOff = 0.8f, MostOffOnAverage = 0.15f;
 
+    // Of cross-sections to look for a channel in, after the ones that follow each other.
+    private const int MostTries = 300;
+
+    // Voxels round the edge where a channel ends, so the last cut that fits is this much too early, in voxels. It is the average of the trials.
+    private const float EndTooEarly = 0.4f;
+
     // A cut is this fine in voxels, or coarser for a wide channel, so that there are never more than about 200 by 200 samples.
     private const float FinestCut = 0.5f, MostSamples = 200;
 
@@ -63,7 +69,8 @@ internal sealed class FluidChannels(FluidGrid grid, DistanceField solid)
         if (best.Count == 0 || share < LeastShare)
             return Average(fluid, nodes, inside, inlet, outlet, wetted);
         var first = best[0];
-        var beside = channels.Where(it => !best.Contains(it) && AreBeside(first, it)).ToList();
+        // Next to a good part of the first one, so not a port or a header at its end.
+        var beside = channels.Where(it => !best.Contains(it) && AreBeside(first, it) && it.Length > first.Length / 4).ToList();
         var doubt = best.Exists(it => Vector3.Dot(it.Way, first.Way) < 0 || !AreBeside(first, it)) ? ChannelDoubt.OneAfterAnother
             : beside.Count > 0 || Misses(nodes, best, first) ? ChannelDoubt.Unequal
             : MathF.Min(first.Width, first.Height) < (FewestVoxels - 0.2f) * _voxel ? ChannelDoubt.TooNarrow
@@ -100,10 +107,12 @@ internal sealed class FluidChannels(FluidGrid grid, DistanceField solid)
         return sides >= 3;
     }
 
-    private static bool AreEqual(Channel one, Channel other)
+    private bool AreEqual(Channel one, Channel other)
     {
-        static bool Near(double a, double b, double most) => Math.Abs(a - b) <= most * Math.Max(a, b);
-        return one.Outline == other.Outline && Near(one.Area, other.Area, Same) && Near(one.Edge, other.Edge, Same) && Near(one.Length, other.Length, 2 * Same);
+        static bool Near(double a, double b) => Math.Abs(a - b) <= Same * Math.Max(a, b);
+        // Where an end is, is known to about a voxel.
+        return one.Outline == other.Outline && Near(one.Area, other.Area) && Near(one.Edge, other.Edge)
+            && MathF.Abs(one.Length - other.Length) <= MathF.Max(3 * _voxel, 2 * (float)Same * MathF.Max(one.Length, other.Length));
     }
 
     /// <summary>Whether two go the same way or straight back, next to each other for most of their length.</summary>
@@ -203,7 +212,7 @@ internal sealed class FluidChannels(FluidGrid grid, DistanceField solid)
                     var reach = Math.Clamp((part.To - part.From) / 4, 1, 8);
                     var way = nodes[chain[middle + reach]].Middle - nodes[chain[middle - reach]].Middle;
                     if (Measure(at, way, cancel) is { } channel)
-                        found.Add(channel);
+                        Keep(channel);
                     else if (part.To - part.From < 16)
                         continue;
                 }
@@ -218,7 +227,31 @@ internal sealed class FluidChannels(FluidGrid grid, DistanceField solid)
                 tries.Enqueue((high, part.To));
             }
         }
+
+        // Pieces can come loose at the sides of a slanted cross-section, and then a channel is no chain.
+        var beside = new Dictionary<int, int>();
+        foreach (var (a, b) in edges)
+            if (a >= FluidRoutes.FirstNode && b >= FluidRoutes.FirstNode)
+                (beside[a], beside[b]) = (b, a);
+        foreach (var node in Enumerable.Range(0, nodes.Count).Skip(FluidRoutes.FirstNode).OrderByDescending(it => nodes[it].Points).Where((_, i) => i < MostTries))
+        {
+            cancel.ThrowIfCancellationRequested();
+            var at = grid.PlaceMm(nodes[node].Middle);
+            if (beside.TryGetValue(node, out var other) && !found.Exists(it => Holds(it, at)))
+            {
+                var way = nodes[other].Middle - nodes[node].Middle;
+                if (Measure(at, nodes[other].Section < nodes[node].Section ? -way : way, cancel) is { } channel)
+                    Keep(channel);
+            }
+        }
         return found;
+
+        // From just past its end, the same channel is found again.
+        void Keep(Channel channel)
+        {
+            if (!found.Exists(it => Holds(it, channel.Start + (channel.Way * channel.Length / 2))))
+                found.Add(channel);
+        }
     }
 
     /// <summary>The straight channel around a point, or null if its section changes right there.</summary>
@@ -231,20 +264,25 @@ internal sealed class FluidChannels(FluidGrid grid, DistanceField solid)
         if (Open(at, way) is not { } open)
             return null;
         at = open;
-        // Straighter each time: the middles of two cuts give the way better than points do.
+        // Every wall of a straight channel is square to its cuts. That gives the way from a single cut, however slanted.
         var fine = FinestCut;
-        for (var i = 0; i < 4; i++)
+        for (var i = 0; i < 3; i++)
         {
-            if (Across(at, way, ref fine) is not { } here)
+            if (Across(at, way, ref fine) is not { } here || AlongWalls(here, at, way) is not { } along)
                 return null;
             // Along the middle, unless a fin or a rod is there.
             var centre = at + Place(here.Middle, way);
-            if (solid.Distance(centre) > _voxel)
+            if (IsInFluid(centre))
                 at = centre;
-            var apart = MathF.Max(2 * _voxel, (float)Math.Sqrt(here.Area) / 2);
-            if (Across(at + (way * apart), way, ref fine) is not { } next || Across(at - (way * apart), way, ref fine) is not { } last)
-                return null;
-            way = Vector3.Normalize((way * 2 * apart) + Place(next.Middle, way) - Place(last.Middle, way));
+            way = along;
+        }
+        // The middles of two cuts far apart give it more exactly.
+        if (Across(at, way, ref fine) is { } cut)
+        {
+            var apart = MathF.Max(2 * _voxel, (float)Math.Sqrt(cut.Area) / 2);
+            if (Across(at + (way * apart), way, ref fine) is { } next && Across(at - (way * apart), way, ref fine) is { } last
+                && Math.Abs(next.Area - last.Area) < Same * cut.Area)
+                way = Vector3.Normalize((way * 2 * apart) + Place(next.Middle, way) - Place(last.Middle, way));
         }
         if (Across(at, way, ref fine) is not { } middle)
             return null;
@@ -263,7 +301,11 @@ internal sealed class FluidChannels(FluidGrid grid, DistanceField solid)
         }
         var outline = sizes.CountBy(it => it.Outline).MaxBy(it => it.Value).Key;
         sizes.RemoveAll(it => it.Outline != outline);
-        return new Channel(outline, at - (way * back), way, forward + back, Median(it => it.Area), Median(it => it.Edge), (float)Median(it => it.Width), (float)Median(it => it.Height), middle);
+        var early = EndTooEarly * _voxel;
+        // Anything shorter than it is wide is a piece of a header or of a bend.
+        if (forward + back < 4 * middle.Area / middle.Edge)
+            return null;
+        return new Channel(outline, at - (way * (back + early)), way, forward + back + (2 * early), Median(it => it.Area), Median(it => it.Edge), (float)Median(it => it.Width), (float)Median(it => it.Height), middle);
 
         bool IsSame(float along)
         {
@@ -273,10 +315,19 @@ internal sealed class FluidChannels(FluidGrid grid, DistanceField solid)
             return true;
         }
 
+        // A step can be longer than a wall is thick, and what follows it can have the same section.
+        bool IsOpen(float from, float to)
+        {
+            for (var along = from; along < to; along += _voxel)
+                if (solid.Distance(at + (way * along)) <= 0)
+                    return false;
+            return true;
+        }
+
         float Reach(int side)
         {
             var reach = 0f;
-            while (IsSame(side * (reach + step)))
+            while ((side > 0 ? IsOpen(reach, reach + step) : IsOpen(-reach - step, -reach)) && IsSame(side * (reach + step)))
             {
                 cancel.ThrowIfCancellationRequested();
                 reach += step;
@@ -286,6 +337,30 @@ internal sealed class FluidChannels(FluidGrid grid, DistanceField solid)
                     reach += less;
             return reach;
         }
+    }
+
+    /// <summary>The direction that is most square to the walls that a cut meets, on the side of the way it was made in.</summary>
+    private Vector3? AlongWalls(Cut cut, Vector3 at, Vector3 way)
+    {
+        // The least of a sum of squares: the smallest eigenvector, by inverse iteration.
+        var all = new Matrix4x4 { M44 = 1 };
+        var sum = 0f;
+        foreach (var (a, b) in cut.Lines)
+        {
+            var (n, length) = (solid.Normal(at + Place((a + b) / 2, way)), Vector2.Distance(a, b));
+            sum += length;
+            (all.M11, all.M12, all.M13) = (all.M11 + (length * n.X * n.X), all.M12 + (length * n.X * n.Y), all.M13 + (length * n.X * n.Z));
+            (all.M22, all.M23, all.M33) = (all.M22 + (length * n.Y * n.Y), all.M23 + (length * n.Y * n.Z), all.M33 + (length * n.Z * n.Z));
+        }
+        var least = 1e-4f * sum;
+        (all.M11, all.M22, all.M33) = (all.M11 + least, all.M22 + least, all.M33 + least);
+        (all.M21, all.M31, all.M32) = (all.M12, all.M13, all.M23);
+        if (sum <= 0 || !Matrix4x4.Invert(all, out var inverse))
+            return null;
+        var found = way;
+        for (var i = 0; i < 20; i++)
+            found = Vector3.Normalize(Vector3.TransformNormal(found, inverse));
+        return !float.IsFinite(found.X) ? null : Vector3.Dot(found, way) < 0 ? -found : found;
     }
 
     /// <summary>The open point nearest to one, straight across. The middle of a cross-section can be in a fin.</summary>
@@ -298,11 +373,18 @@ internal sealed class FluidChannels(FluidGrid grid, DistanceField solid)
             {
                 var (sin, cos) = MathF.SinCos(2 * MathF.PI * i / angles);
                 var there = at + Place(new Vector2(cos, sin) * far * _voxel, way);
-                if (solid.Distance(there) > _voxel)
+                if (IsInFluid(there))
                     return there;
             }
         }
         return null;
+    }
+
+    /// <summary>Whether a place is in this fluid, more than a voxel from any wall. A neighbour can lie straight across.</summary>
+    private bool IsInFluid(Vector3 at)
+    {
+        var (x, y, z) = grid.Nearest(at);
+        return solid.Distance(at) > _voxel && grid.Holds(x, y, z) && (grid.Notes[grid.Number(x, y, z)] & FluidGrid.Inside) != 0;
     }
 
     // Two directions across a third, always the same for it.
