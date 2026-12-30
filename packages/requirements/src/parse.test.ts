@@ -817,10 +817,32 @@ describe("fluids", () => {
     ],
     ["{ check: heat_transfer, min: 5, unit: W, fluid: a }", [flowing("a", 6), flowing("b", 60)], "one fluid", "Remove"],
     ["{ check: single_body, fluid: hot }", [hot], "isn't about one fluid", "Remove"],
+    ["{ check: separate_fluids }", [], "which fluids flow through the part", "inlet: hot_in"],
+    ["{ check: separate_fluids, min: 1 }", [hot], "", "Remove"],
+    ["{ check: separate_fluids, fluid: hot }", [hot], "isn't about one fluid", "Remove"],
+    ["{ check: min_fluid_wall, min: 1, unit: mm }", [], "and the file has none", "inlet: cold_in"],
+    ["{ check: min_fluid_wall, min: 1, unit: mm }", [hot], "and the file has only one", "inlet: cold_in"],
+    ["{ check: min_fluid_wall }", [hot, "{ name: cold, inlet: a, outlet: b }"], "", "min"],
+    ["{ check: min_fluid_wall, min: 0, unit: mm }", [hot, "{ name: cold, inlet: a, outlet: b }"], "can't be met", ""],
   ])("%s with %# is refused", (requirement, fluids, problem, fix) => {
     const error = only(asking(requirement, ...fluids));
     expect(error.problem).toContain(problem);
     expect(error.fix).toContain(fix);
+  });
+
+  test("where the fluids go can be checked without saying what they are (#74)", () => {
+    const [separate, wall] = parsed(
+      asking(
+        "{ check: separate_fluids }\n  - { check: min_fluid_wall, min: 0.1, unit: cm }",
+        hot,
+        "{ name: cold, inlet: a, outlet: b }",
+      ),
+    ).requirements;
+    expect(separate).toMatchObject({ check: "separate_fluids" });
+    expect(wall).toMatchObject({ check: "min_fluid_wall", min: { working: 1 } });
+    // One fluid can leak out too.
+    expect(parsed(asking("{ check: separate_fluids }", hot)).requirements).toHaveLength(1);
+    expect(only(asking("{ check: separate_fluids }", flowing("hot", 200))).problem).toContain("Patina knows water");
   });
 
   test("a mistake in a fluid isn't reported again for the requirement that needs it", () => {

@@ -15,7 +15,8 @@ namespace Patina.Worker;
 internal static class RequirementChecks
 {
     /// <summary>How many numbers each limit of a check has. Zero means that the check doesn't use that limit.</summary>
-    private sealed record Limits(int Min, int Max, bool Either = false, bool Counted = false, bool FlatStrips = false, bool Load = false, bool Region = false, bool Heat = false, bool Flow = false, bool Fluid = false)
+    /// <param name="Fluids">The fewest that the file has to list, for a check that follows them through the part.</param>
+    private sealed record Limits(int Min, int Max, bool Either = false, bool Counted = false, bool FlatStrips = false, bool Load = false, bool Region = false, bool Heat = false, bool Flow = false, bool Fluid = false, int Fluids = 0)
     {
         public bool Simulated => Load || Heat;
     }
@@ -24,6 +25,9 @@ internal static class RequirementChecks
     private const string ChannelsNotMeasured =
         "Patina can't measure the channels of a part yet, so it can't work out how the fluids flow in them or how much heat they exchange. " +
         "Nothing about the part changes that, so check it another way.";
+
+    // Following the fluids of a part with 22 million empty points took 45 s on 4 cores. Longer, and other checks may not get their turn.
+    private static readonly TimeSpan MostTimeForFluids = TimeSpan.FromSeconds(60);
 
     // The coldest a temperature limit could be, in °C.
     private const double AbsoluteZeroCelsius = -273.15;
@@ -38,6 +42,8 @@ internal static class RequirementChecks
         ["through_holes"] = new(1, 1, Counted: true),
         ["overhang_angle"] = new(1, 0, FlatStrips: true),
         ["trapped_powder"] = new(0, 0),
+        ["separate_fluids"] = new(0, 0, Fluids: 1),
+        ["min_fluid_wall"] = new(1, 0, Fluids: 2),
         ["safety_factor"] = new(1, 0, Load: true),
         ["max_stress"] = new(0, 1, Load: true, Region: true),
         ["deflection"] = new(0, 1, Load: true, Region: true),
@@ -92,6 +98,11 @@ internal static class RequirementChecks
                     $"The requirement \"{it.Check}\" has limits that its check can't use: one is missing, not needed, zero or out of " +
                     "range. Correct it in requirements.yaml and try again.");
             }
+            if (fluids.Count < limits.Fluids)
+            {
+                throw new BuildException(FailureKind.InvalidParameter,
+                    $"The requirement \"{it.Check}\" needs {(limits.Fluids == 1 ? "a fluid" : "two fluids")} under \"fluids\", with an inlet and an outlet. Correct it in requirements.yaml and try again.");
+            }
             if (limits.Flow && !HasFlows(it, fluids))
             {
                 throw new BuildException(FailureKind.InvalidParameter,
@@ -127,9 +138,11 @@ internal static class RequirementChecks
     /// <summary>One result for each requirement, in the same order.</summary>
     /// <param name="simulation">For the checks that need one. It does nothing until one asks for a load.</param>
     /// <param name="regionsPath">The regions that the model saved, or null if it marked none.</param>
+    /// <param name="fluidsPath">The same for its fluids.</param>
     /// <param name="regions">The same regions, measured. A region with limits that isn't among them doesn't keep to them.</param>
     public static IReadOnlyList<RequirementResult> Run(
-        IPrintablePart part, PartSize size, Requirements? requirements, Simulation? simulation = null, string? regionsPath = null, IReadOnlyList<PartRegion>? regions = null)
+        IPrintablePart part, PartSize size, Requirements? requirements, Simulation? simulation = null, string? regionsPath = null, IReadOnlyList<PartRegion>? regions = null,
+        string? fluidsPath = null)
     {
         if (requirements is not { List.Count: > 0 })
             return [];
@@ -148,6 +161,7 @@ internal static class RequirementChecks
         // Simulations go last. They stop when most of the time is used, so the other checks still get theirs. Those of one load
         // follow each other, so that only one has to be kept.
         var marked = new Dictionary<string, MarkedSurface>(); // A wall and a gap often ask for the same one.
+        (Checks.FluidPaths? Found, string? Problem)? paths = null; // Both checks of fluids ask for the same.
         var results = new RequirementResult[requirements.List.Count];
         // The heat goes after the loads, so that only one simulation is kept at a time.
         foreach (var (index, it) in requirements.List.Index().OrderBy(it => IsSimulated(it.Item)).ThenBy(it => it.Item.Load is null).ThenBy(it => it.Item.Load, StringComparer.Ordinal))
@@ -174,6 +188,13 @@ internal static class RequirementChecks
                 return Unanswered(it, Outcome.Inconclusive, "requirements.yaml names no material, so the density isn't known. Add one, such as \"material: alsi10mg-lpbf-as-built\".");
             if (limits.Flow)
                 return Answer(it, HeatChecks.NoAnswer(it.Check, ChannelsNotMeasured));
+            if (limits.Fluids > 0)
+            {
+                paths ??= Follow(part, requirements.Fluids ?? [], fluidsPath, simulation?.Deadline ?? default);
+                return paths.Value.Found is { } found
+                    ? Answer(it, it.Check == "separate_fluids" ? FluidChecks.SeparateFluids(found, part.VoxelSizeMm) : FluidChecks.MinFluidWall(found, part.VoxelSizeMm, it.Min![0]))
+                    : Unanswered(it, Outcome.Inconclusive, paths.Value.Problem!);
+            }
             if (limits.Simulated && FinerFirst() is { } other)
                 return Unanswered(it, Outcome.Inconclusive, $"Not simulated, because {other} needs smaller voxels first.");
             try
@@ -241,6 +262,34 @@ internal static class RequirementChecks
             VoxelSizeMm = Rounded(part.VoxelSizeMm),
         };
     }
+
+    /// <summary>Where the fluids go, or why nobody knows.</summary>
+    private static (Checks.FluidPaths? Found, string? Problem) Follow(IPart part, IReadOnlyList<Fluid> fluids, string? fluidsPath, CancellationToken deadline)
+    {
+        // The build stops before this if the model doesn't mark the fluids of the file.
+        if (fluidsPath is null || part is not IFluidPart followed)
+            return (null, "The model marks no fluids, so there is nothing to follow. Mark them with Fluids.Fill and Fluids.Open.");
+        using var time = CancellationTokenSource.CreateLinkedTokenSource(deadline);
+        time.CancelAfter(MostTimeForFluids);
+        try
+        {
+            return (Paths(followed.FindFluidPaths(fluidsPath, [.. fluids.Select(it => new FluidPath(it.Name, it.Inlet, it.Outlet))], time.Token)), null);
+        }
+        catch (PartException error)
+        {
+            return (null, error.Message);
+        }
+        catch (OperationCanceledException) when (time.IsCancellationRequested)
+        {
+            return (null, "Following the fluids took too long, so nothing is known about where they go. Use a larger voxel size, or give the build more time.");
+        }
+    }
+
+    internal static Checks.FluidPaths Paths(Geometry.FluidPaths it) => new(
+        [.. it.Findings.Select(found => new Checks.FluidFinding(
+            Enum.Parse<Checks.FluidTrouble>(found.Trouble.ToString()), found.Fluid, found.Other, found.IsCertain, found.AtMm, found.WidthMm, found.LengthMm, found.AreaMm2, found.VolumeMm3, found.ThroughMm))],
+        [.. it.Mouths.Select(mouth => new Checks.FluidMouth(mouth.Opening, mouth.AreaMm2, mouth.AtMm))],
+        it.Thinnest is { } wall ? new Checks.FluidWall(wall.First, wall.Second, wall.ThicknessMm, wall.AtMm, wall.HasSpaceInside) : null);
 
     private static CheckResult Check(Requirement it, IPrintablePart part, PartSize size, IReadOnlyList<Piece> pieces, string? material, MarkedSurface? marked)
     {

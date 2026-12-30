@@ -45,6 +45,8 @@ not_covered:                      # optional
 | `through_holes` | `count`, `min` and `max` | length | No | No |
 | `overhang_angle` | `min`, over 0 and at most 90. Also `strip_mm` and `bridge_mm` | angle | No | No |
 | `trapped_powder` | none | | No | No |
+| `separate_fluids` | none | | No, but needs a fluid in [`fluids`](#fluids) | No |
+| `min_fluid_wall` | `min` | length | No, but needs two fluids in [`fluids`](#fluids) | No |
 | `safety_factor` | `min`, at least 1 | none | Yes | No |
 | `max_stress` | `max` | stress | Yes | Yes |
 | `deflection` | `max` | length | Yes | Yes |
@@ -86,11 +88,13 @@ fluids:
   - { name: hot,  inlet: hot_in,  outlet: hot_out, source: The pump circuit }   # source is optional
   - { name: cold, inlet: cold_in, outlet: cold_out }
 requirements:
-  - { check: single_body }
+  - { check: separate_fluids }
+  - { check: min_fluid_wall, min: 1, unit: mm }
 ```
 
 - The names follow the same rules as a region's. The model has to [mark each fluid and both openings](../../docs/architecture.md#fluids), or `patina check` and `patina save` stop.
 - A name can be there once, and so can an opening, whichever fluid or end it is for. A part can have at most 8 fluids.
+- `separate_fluids` and `min_fluid_wall` need only this. They check that no fluid [leaks](../../docs/verification.md#leaks-between-fluids), that each gets from its inlet to its outlet, and how thick the thinnest wall between two is.
 - Every change to the list is unclear: another opening, another fluid or more flow is another problem, not an easier or a harder one.
 
 A fluid can also say what flows, which `pressure_drop` and `heat_transfer` need:

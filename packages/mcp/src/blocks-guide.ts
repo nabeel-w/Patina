@@ -64,8 +64,12 @@ Fluids are for a part that something flows through, such as a heat exchanger. Le
   solid is in a fluid's space, or if the space is more than a voxel larger than the channel. The message says where.
 - Round or smooth the shape of a channel first, and then cut and mark that same shape. Rounding the part afterwards moves its
   surface away from the space that you marked.
-- An opening is a shape that reaches at least 2 voxels into its own fluid's space, and into no other fluid's. If other channels
-  are close, intersect it with the space of its fluid.
-- At most 8 fluids and 32 openings. Patina measures the volume of each space. It doesn't check yet whether the openings are
-  joined, whether a wall between two fluids leaks, or how anything flows, so never say that it did. estimate has formulas for
-  the pressure drop and the heat transfer in round and rectangular channels. They don't cover lattices.`;
+- An opening is a shape across the whole mouth of its channel, such as a short BoltHole or Plate a little wider than the mouth. It
+  reaches 2 to 4 voxels into its own fluid's space, and into no other fluid's. If other channels are close, intersect it with
+  the space of its fluid. One name can cover a row of separate channels, but only one mouth of each. separate_fluids finds what
+  else an opening covers, and is then "Inconclusive".
+- separate_fluids checks that no fluid leaks and that no channel is blocked, on the finished part. Leave walls of at least 3
+  voxels between fluids, better 4, and lead every channel somewhere: a pocket over about 3 times as long as it is wide counts
+  as blocked. End a header where its last channel is, and fill the pockets where a wall cuts a lattice.
+- At most 8 fluids and 32 openings. Patina doesn't check yet how anything flows, so never say that it did. estimate has formulas
+  for the pressure drop and the heat transfer in round and rectangular channels. They don't cover lattices.`;

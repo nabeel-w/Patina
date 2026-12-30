@@ -37,6 +37,8 @@ export interface CheckDefinition {
    * fluid that the requirement names, and "both" for the heat between the only two.
    */
   flow?: "one" | "both";
+  /** The fewest fluids that the file's `fluids` list needs, for a check of where they go. What flows doesn't matter to it. */
+  fluids?: 1 | 2;
   /** Whether the check can be limited to one named region. */
   region: boolean;
   /**
@@ -143,6 +145,24 @@ export const checks: Record<string, CheckDefinition> = {
     description: "No empty space is sealed inside the part",
     limits: [],
     load: "none",
+    region: false,
+  },
+  separate_fluids: {
+    description:
+      "No fluid leaks into another or out of the part, and each gets from its inlet to its outlet without a blocked channel",
+    limits: [],
+    load: "none",
+    fluids: 1,
+    region: false,
+  },
+  min_fluid_wall: {
+    description: "Thinnest solid wall between two fluids, and where it is",
+    dimension: "length",
+    shape: "number",
+    limits: ["min"],
+    bound: positive,
+    load: "none",
+    fluids: 2,
     region: false,
   },
   safety_factor: {

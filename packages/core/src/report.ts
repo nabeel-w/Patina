@@ -266,7 +266,7 @@ export function reportOf(version: SavedVersion, { image, noImage, approvedNow }:
         asked.fluids.map((it) => [it.name, it.inlet, it.outlet, describeFlow(it), it.source ?? "Not stated"]),
       ),
       paragraph(
-        "Patina found both openings in the space of each fluid. It doesn't check yet whether they are at the outside of the part, or how the fluids flow.",
+        "Patina found both openings in the space of each fluid. Only separate_fluids checks that they lead through the part and that no fluid leaks. Patina doesn't check yet how the fluids flow.",
       ),
     );
 

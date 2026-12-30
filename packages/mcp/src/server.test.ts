@@ -324,6 +324,10 @@ describe("read_docs", () => {
     const [, flows = ""] = text.split("Checks of what flows through the part.");
     expect(flows).toMatch(/^ They are always "Inconclusive" for now/);
     expect(flows).toMatch(/- pressure_drop: .* Takes max, unit \(Pa, .*\), fluid, by its name/);
+    // Those of where the fluids go can (#74).
+    expect(flows).not.toContain("- separate_fluids:");
+    expect(text).toMatch(/- separate_fluids: .* Takes no limit, at least one in the fluids list/);
+    expect(text).toMatch(/- min_fluid_wall: .* Takes min, unit \(.*\), at least two in the fluids list/);
     expect(flows).toMatch(/- heat_transfer: .* Takes min, unit \(mW, W, kW\), exactly two in the fluids list/);
   });
 

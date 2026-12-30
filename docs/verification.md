@@ -1,6 +1,6 @@
 # Verification
 
-> **Status:** partly built. The [mass, size, single body, minimum wall, minimum gap, through hole, overhang and trapped powder](#level-1-geometry-and-printability) checks run with [`patina check`](#checking-a-part), and agents can run them over MCP with the `check` tool. Agents can run the [formulas](#level-2-formulas) for strength, heat transfer and pressure drop over MCP with `estimate`, as estimates that never pass a requirement. See [what works today](../README.md#what-works-today).
+> **Status:** partly built. The [mass, size, single body, minimum wall, minimum gap, through hole, overhang, trapped powder and leak](#level-1-geometry-and-printability) checks run with [`patina check`](#checking-a-part), and agents can run them over MCP with the `check` tool. Agents can run the [formulas](#level-2-formulas) for strength, heat transfer and pressure drop over MCP with `estimate`, as estimates that never pass a requirement. See [what works today](../README.md#what-works-today).
 
 This is the part of Patina that has to be right. Every check runs as ordinary, tested code, and every result says how it was obtained.
 
@@ -66,6 +66,8 @@ Reading a version refuses one whose verdict says it passed when its own results 
 | Through holes (built) | [Circles fitted to the wall](#through-holes) of each hole, followed from end to end |
 | Overhang (built) | [Angle between each underside and the build plate](#overhangs) |
 | Trapped powder (built) | [Surfaces that face inwards](#trapped-powder), which enclose a sealed space |
+| Leaks between fluids (built) | [Search through the empty space](#leaks-between-fluids) from each fluid to the others and to the outside |
+| Thinnest wall between fluids (built) | [Shortest straight line through the solid](#the-thinnest-wall-between-two-fluids) from one fluid to another |
 
 ### Mass, size and single body
 
@@ -342,6 +344,137 @@ The overhang check ignores the ceilings of both.
 
 It doesn't check whether an opening is large enough for powder to come out, or whether a long channel can be emptied. The result says so.
 
+### Leaks between fluids
+
+**Built**, as `separate_fluids` and `min_fluid_wall`, for parts whose `requirements.yaml` [names fluids](../packages/requirements/README.md#fluids). They may pass and fail ([decision 49](decisions.md)).
+
+```yaml
+- { check: separate_fluids }
+- { check: min_fluid_wall, min: 1, unit: mm }
+```
+
+**`separate_fluids` says whether each fluid stays apart from the others and from the outside, and gets from its inlet to its outlet.** Patina searches the empty points of the voxel grid that the STL is made from, starting from what the model marked for each fluid. Two empty points that share a face are connected. The solid between two that only share an edge or a corner is so thin that neither answer is safe, so that is inconclusive. This follows from [Rosenfeld, 1980](https://apps.dtic.mil/sti/pdfs/ADA091045.pdf), who shows that solid and empty need opposite kinds of connection.
+
+| Result | When |
+| --- | --- |
+| Pass | None of what follows was found |
+| Fail | A fluid certainly reaches another or the outside, can't get from its inlet to its outlet, or part of it leads nowhere: a pocket at least 3 times as long as its entrance is wide |
+| Inconclusive | A way through, or a missing one, goes only over edges and corners of voxels. An opening covers anything besides one mouth of each channel. A fluid reaches a space that the model marks for no fluid. A pocket is 1.75 to 3 times as long as its entrance is wide |
+
+**What the model marks never closes a hole.** The marks come from generated code. So an opening only says where to look for a mouth. There, Patina rolls a ball over the outside of the part that is a bit wider than the channel, and what the ball can't reach belongs to the fluid. A second way out under the same opening then shows up, and is inconclusive, because Patina can't tell a leak from a second mouth. A row of separate channels can share an opening. Channels that are joined inside can't have two mouths under one opening, so lead them into a header first.
+
+#### What the trials found
+
+We fixed one limit before the trials: a round hole of 2 voxels or more must never pass. All parts here were built with 0.2 or 0.5 mm voxels, and most were turned and moved at random. The numbers are of the final code, on random parts that were not used to choose its limits.
+
+**Round holes** through walls of 2 to 8 voxels, at random places and angles, 400 of each size and wall:
+
+| Width in voxels | Between two fluids: pass | Fail | Inconclusive | To the outside: pass | Fail | Inconclusive |
+| --- | --- | --- | --- | --- | --- | --- |
+| 0.5 | 376 | 1 | 23 | 385 | 2 | 13 |
+| 0.75 | 328 | 10 | 62 | 344 | 5 | 51 |
+| 1 | 141 | 23 | 236 | 154 | 27 | 219 |
+| 1.25 | 13 | 105 | 282 | 7 | 87 | 306 |
+| 1.5 | 0 | 342 | 58 | 0 | 336 | 64 |
+| 1.75 | 0 | 400 | 0 | 0 | 396 | 4 |
+| 2 | 0 | 400 | 0 | 0 | 394 | 6 |
+| 2.5 | 0 | 400 | 0 | 0 | 399 | 1 |
+| 3 | 0 | 400 | 0 | 0 | 400 | 0 |
+
+A hole that passes here is mostly not in the exported file at all, because it falls between the points of the grid. No place is further than 0.87 voxels from a point, so every round hole of 1.75 voxels or more has points in it. A pass states that width in mm.
+
+**Good parts.** None of 290 failed:
+
+| | Pass | Fail | Inconclusive |
+| --- | --- | --- | --- |
+| 100 with two straight channels, walls of 3 to 6 voxels | 100 | 0 | 0 |
+| 100 with a bent channel around another | 100 | 0 | 0 |
+| 40 with two layers of ten channels between headers | 40 | 0 | 0 |
+| 50 with two fluids in a gyroid, walls of 3.2 voxels | 42 | 0 | 8 |
+
+The 8 have pockets of about 1.8 to 2.2 widths where the outer wall cuts the gyroid. Fill those in.
+
+**Blocked channels and dead ends.** None of the blocked ones passed:
+
+| | Pass | Fail | Inconclusive |
+| --- | --- | --- | --- |
+| 100 with one of ten channels blocked by a wall of 1.5 voxels, in the middle, at an end or anywhere | 0 | 65 | 35 |
+| 25 with the same in the middle, 2 voxels thick | 0 | 25 | 0 |
+| 200 with a skin of 1.5 voxels across the only channel | 0 | 94 | 106 |
+| 100 with a skin of 1.8 voxels | 0 | 87 | 13 |
+| 100 with a skin of 2 voxels | 0 | 87 | 13 |
+| 100 with a skin of 3 voxels | 0 | 99 | 1 |
+| 20 with a gyroid that is blocked for one fluid | 0 | 6 | 14 |
+| 24 rows of six channels without headers, one of them blocked | 0 | 22 | 2 |
+
+A blind channel beside the way through, 20 of each length:
+
+| Length in widths | 1, 1.5 or 2 | 2.5 | 3 | 3.5 | 4 | 4.5 | 5 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Pass | 60 | 11 | 2 | 0 | 0 | 0 | 0 |
+| Fail | 0 | 0 | 0 | 0 | 4 | 11 | 18 |
+| Inconclusive | 0 | 9 | 18 | 20 | 16 | 9 | 2 |
+
+The first width hardly counts, because the flow past the entrance reaches in there. That is why these need to be about a width longer than the limits above.
+
+**Openings that are wrong or hide a hole,** 40 of each kind:
+
+| | Pass | Fail | Inconclusive |
+| --- | --- | --- | --- |
+| 7 kinds that are fine: 2 voxels deep, far too deep, far too large outside, cut to the channel | 280 | 0 | 0 |
+| Too small for the mouth, only inside the channel, or both at one mouth | 0 | 120 | 0 |
+| Over a hole to the other fluid, in 3 ways | 0 | 120 | 0 |
+| Over a hole to the outside, in 5 ways | 0 | 0 | 200 |
+| Over a short channel from end to end, with a hole in it | 0 | 0 | 40 |
+| The same without a hole | 0 | 0 | 40 |
+| A leaking second channel beside a good one | 0 | 40 | 0 |
+
+In 200 more, the hole was in the wide part of a funnel, 2 to 4 voxels wide. None passed. In 24 rows of channels, the opening also covered a second hole into one of them. None passed.
+
+**One kind of hole does pass: one that runs into the mouth.** We put 840 holes of 2 to 6 voxels beside a mouth, 120 at each distance. With only 0.5 voxels of solid left between the two, 100 passed. With 1 voxel, 37 did. From 1.5 to 5 voxels, none of 600 did. Holes about as wide as the channel can do this at up to 3 voxels: of 200 that were 6 to 12 voxels wide, 5 passed. What an opening covers there is one large mouth, and the pass gives its area, so compare that with your drawing.
+
+**Parts built to confuse it,** 40 of each:
+
+| | Pass | Fail | Inconclusive |
+| --- | --- | --- | --- |
+| A slit of 1 or 1.8 voxels through the wall | 0 | 80 | 0 |
+| A slit of 0.5 voxels. In 40 others, 1 passed | 0 | 24 | 16 |
+| A hole of 2 voxels, in shapes whose distances are 4 times too large or 1,000 times too small | 0 | 80 | 0 |
+| A crack with no width, or steps that meet only at edges, on the grid | 0 | 0 | 80 |
+| Holes from both fluids into a gap inside the wall | 0 | 40 | 0 |
+| A hole from one fluid into such a gap | 0 | 1 | 39 |
+| Only half of a channel marked, or one voxel of it | 0 | 0 | 80 |
+| The same shapes without a hole, a sealed gap, or a mark up to a voxel too large or too small | 200 | 0 | 0 |
+| A bubble of nearly 2 voxels in a wall of 3 to 6. The one that failed left 0.6 voxels of solid on each side | 36 | 1 | 3 |
+| A mark that goes on outside the part, which is otherwise good | 9 | 31 | 0 |
+
+A cube with 1.3 million gaps of a voxel each took 8 s. Two tanks that fill a cube of 240 voxels took 16 s and 1 GB more than the part itself.
+
+**Time and memory.** On 4 cores of a Linux machine, a gyroid with about 11 million empty points took 23 s, and the whole process up to 2.9 GB. One with about 22 million took 38 to 45 s and up to 5.5 GB, which is over the default memory limit of 4 GB. After 60 s, both checks stop and are inconclusive.
+
+#### The thinnest wall between two fluids
+
+**`min_fluid_wall` measures straight through the solid,** from each triangle and corner of the exported surface that one fluid touches to the nearest that another touches. A leak between two fluids fails it. A sealed space inside the wall makes it inconclusive.
+
+| 720 walls of 1.5 to 12 voxels | Error in voxels |
+| --- | --- |
+| 240 flat ones, between square channels | -0.01 to 0 |
+| 240 between round channels side by side | 0.01 to 0.12 |
+| 240 between round channels that cross at an angle | 0.01 to 0.1, and up to 2.5 voxels from the right place |
+
+In 720 others, the error was -0.02 to 0.1. So a wall must be 0.15 voxels thicker than the limit to pass, and that much thinner to fail. It also needs 3 voxels to pass. A wall made exactly as thick as the limit is inconclusive at any voxel size. The last 3 voxels before a mouth are left out, because voxels round its edge and would make the wall there look thinner. `min_wall` covers those, and the walls to the outside.
+
+#### What they don't cover
+
+- **Printed metal.** Nobody has tested a printed part for this check. In a study of laser-printed 316L steel, only 11 of 23 and 18 of 23 walls about 0.2 mm thick [were tight](https://publikationen.bibliothek.kit.edu/1000151121/149375998) (Grinschek and others, 2022). Pores and cracks aren't in the file. List a leak test of the printed part under `not_covered`.
+- **Holes under about 1.75 voxels.** Smaller voxels find smaller holes.
+- **Short blockages.** A blocked piece up to 3.5 times as long as it is wide isn't seen. Nor is one that the fluid can flow round, as in a lattice or between cross-linked channels. Small pockets, less than half as wide as the narrowest place on the way through, are at most inconclusive.
+- **Openings that aren't meant to be there.** A model could mark a hole as an extra channel of its own. The pass lists every mouth with its area, so look at that list.
+- **Channels that no fluid names,** unless a marked fluid reaches them.
+- **Pressure, flow and strength.** A wall that is tight can still be too weak.
+
+**Why no simulated flow.** We first planned to find dead ends by solving for a flow and looking for places where nothing moves. In a trial, a good link of 72 voxels between two equal channels had only 0.00001 of the flow in them, as little as a real dead end, so no limit could tell the two apart. It was also slow: on 11 million points it hadn't finished after 100 s. Following the cross-sections of the channel instead took 1 to 2 s for each fluid.
+
 ### A lattice block that passes
 
 `GyroidBlock` in `Patina.Sdk` is a box filled with a gyroid. It stretches the gyroid slightly to line up with the faces, adds a solid rim and two drain holes on each of two opposite faces, and fills any pocket that powder couldn't leave. It refuses sizes whose channels or drain holes are too narrow for the voxels. We tried 48 blocks with 4 to 10 mm cells, 1.2 to 3 mm walls and 0.08 to 0.25 mm voxels, on Windows x64:
@@ -489,7 +622,7 @@ Every check is tested against a known answer before release:
 | Thick pressurised cylinder | Hoop stress at the bore = p (rₒ² + rᵢ²) / (rₒ² − rᵢ²) |
 | Heat through a flat wall | Straight-line temperature profile |
 | Heat exchangers, channels and fins | [Published examples](#heat-transfer-and-pressure-drop), within 1% |
-| Known thin wall, sealed void, overhang | Built deliberately, and must be caught |
+| Known thin wall, sealed void, overhang, hole between two fluids, blocked channel | Built deliberately, and must be caught |
 
 Stress cases must also move closer to the answer as voxels shrink, or stay within their limit. We publish the errors with each release, and compare selected parts against an established solver such as CalculiX.
 
