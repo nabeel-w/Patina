@@ -1,4 +1,4 @@
-// What read_docs tells an agent about Patina's building blocks, regions and fluids (#20, #21, #71). A test compares it with the C# code in
+// What read_docs tells an agent about Patina's building blocks, regions and fluids (#20, #21, #71, #72). A test compares it with the C# code in
 // worker/src/Patina.Sdk, so it can't fall behind.
 
 export const BLOCKS_GUIDE = `Building blocks for models. Use these before writing your own shapes: their sizes are tested, and they know their own faces.
@@ -34,6 +34,18 @@ Walls need at least 3 voxels, so 1.5 mm at 0.5 mm voxels. A size outside the val
   A box of crossed round beams, open everywhere. beam is at most 0.35 of cell. Angle is the least angle to the build plate,
   from 20 to 75. One cell is about cell × 1.41 × tan(Angle) high, and at least one has to fit.
   Face(lib, direction): the ends of the beams in one face.
+- new Channels(Vector3 start, Vector3 end, Vector3 across, float width, float height) { Count = 1, Wall = 1, Round = false }
+  One straight channel, or a row of Count equal ones side by side, to subtract. start and end are in the middle of the row, and
+  across is the direction of the width, in which the row lies. Wall is the solid between two of them. A Round one has the
+  same width and height, its diameter.
+  StartMouth(lib), EndMouth(lib): shapes for Fluids.Open, for a row that begins or ends at the outside of the part.
+- new Fins(Vector3 foot, Vector3 up, Vector3 along, float thickness, float gap, int count) { Root = 1, Tip = 0 }
+  Equal flat fins. foot is in the middle of the row, up goes from the face to the tips, and along is as long as the fins.
+  Add them to a face, or subtract them from a channel's shape before you cut it. Tip = 1 joins them to the opposite side too.
+- new Manifold(Channels row, Vector3 port, float diameter) { AtEnd = false, Depth = 5, Extra = 0 }
+  The space that joins the ends of a row to one round port. port is the middle of the port in the outer face, straight out
+  from a side of the space. Depth is how far the space goes on from the channels, and Extra makes it higher than they are.
+  Mouth(lib): a shape for Fluids.Open.
 
 Root is how far a block reaches into the parts it stands on, so that they join. Keep it below their thickness.
 
@@ -58,6 +70,21 @@ Fluids are for a part that something flows through, such as a heat exchanger. Le
   hot.BoolIntersect(block);                             // ended where the channel leaves the part
   Fluids.Fill("hot", hot);                              // where the fluid flows. The same name again adds to it.
   Fluids.Open("hot_in", "hot", mouth.Build(lib));       // where it enters or leaves, across the mouth of the channel
+
+With the blocks, one side of a heat exchanger is a row, a manifold at each end, and the same shape cut and marked. Give the
+other side a layer of its own, above or below, and swap its in and out for counterflow:
+
+  var row = new Channels(new(0, 0, 0), new(40, 0, 0), Vector3.UnitY, 3, 3) { Count = 5, Wall = 1 };
+  var first = new Manifold(row, new(-3, 0, -5), 5) { Depth = 6 };                  // the block's lower face is at z = -5
+  var last = new Manifold(row, new(43, 0, -5), 5) { Depth = 6, AtEnd = true };
+  var cold = row.Build(lib);
+  cold.BoolAdd(first.Build(lib));
+  cold.BoolAdd(last.Build(lib));
+  part.BoolSubtract(cold);
+  cold.BoolIntersect(block);
+  Fluids.Fill("cold", cold);
+  Fluids.Open("cold_in", "cold", first.Mouth(lib));
+  Fluids.Open("cold_out", "cold", last.Mouth(lib));
 
 - What Build returns is the solid. Mark each fluid that requirements.yaml names, with its inlet and its outlet.
 - Cut the same shape out of the part that you give Fluids.Fill. The build stops if two fluids share any space, if something

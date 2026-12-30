@@ -1,0 +1,204 @@
+using System.Numerics;
+using Patina.Checks;
+using Patina.Geometry;
+using Patina.Sdk;
+using PicoGK;
+using Xunit;
+using Outcome = Patina.Checks.Outcome;
+
+namespace Patina.Worker.Tests;
+
+/// <summary>
+/// Channels, fins and manifolds against volumes worked out by hand, and put together into heat exchangers that have to pass the
+/// checks of the fluids (#72).
+/// </summary>
+[Collection(typeof(UsesPicoGKDirectly))]
+public sealed class ChannelBlockTests : IDisposable
+{
+    private static readonly Vector3 At = new(0.13f, 0.07f, 0.21f);
+
+    private readonly string _folder = Directory.CreateTempSubdirectory("patina-test-").FullName;
+
+    public void Dispose() => TemporaryFolder.Delete(_folder);
+
+    // Two voxels past both ends, along a slanted line, so that no side lies on the grid.
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(false, 5)]
+    [InlineData(true, 1)]
+    [InlineData(true, 5)]
+    public void Channels_have_the_volume_of_their_sizes(bool isRound, int count)
+    {
+        const float voxel = 0.1f, wide = 3, length = 20;
+        var high = isRound ? wide : 2;
+        var along = Vector3.Normalize(new(3, 1, 0.5f));
+        var channels = new Channels(At, At + (along * length), Vector3.Cross(along, Vector3.UnitZ), wide, high) { Count = count, Wall = 1, Round = isRound };
+
+        var volume = VolumeOf(voxel, channels.Build);
+
+        var section = isRound ? Math.PI * wide * wide / 4 : wide * high;
+        Assert.InRange(volume, count * section * (length + (4 * voxel)) * 0.98, count * section * (length + (4 * voxel)) * 1.002);
+    }
+
+    [Fact]
+    public void Fins_have_the_volume_of_their_sizes()
+    {
+        var fins = new Fins(At, new(0, 0, 4), new(20, 0, 0), 1, 1.5f, 4) { Root = 0.5f, Tip = 1 };
+
+        Assert.InRange(VolumeOf(0.1f, fins.Build), 4 * 20 * 5.5 * 0.97, 4 * 20 * 5.5 * 1.002);
+    }
+
+    // A space of 21 by 6 by 4 mm, and a round port from its side to 5 mm further out and two voxels past that.
+    [Fact]
+    public void A_manifold_has_the_volume_of_its_space_and_its_port()
+    {
+        var row = new Channels(At, At + new Vector3(30, 0, 0), Vector3.UnitY, 3, 4) { Count = 6, Wall = 0.6f };
+        var manifold = new Manifold(row, At + new Vector3(-3, -10.5f - 5, 0), 3) { Depth = 6 };
+
+        var expected = (21 * 6 * 4) + (Math.PI * 9 / 4 * 5.2);
+        Assert.InRange(VolumeOf(0.1f, manifold.Build), expected * 0.98, expected * 1.002);
+    }
+
+    public static TheoryData<string, Action<Library>> Wrong => new()
+    {
+        { "square to the way", lib => new Channels(default, new(20, 0, 0), new(1, 1, 0), 3, 3).Build(lib) },
+        { "the same width and height", lib => new Channels(default, new(20, 0, 0), Vector3.UnitY, 3, 2) { Round = true }.Build(lib) },
+        { "The wall between two channels needs to be at least 1.5 mm", lib => new Channels(default, new(20, 0, 0), Vector3.UnitY, 3, 3) { Count = 2, Wall = 1 }.Build(lib) },
+        { "A channel needs to be at least 1.5 mm", lib => new Channels(default, new(20, 0, 0), Vector3.UnitY, 1, 3).Build(lib) },
+        { "from 1 to 1000 channels", lib => new Channels(default, new(20, 0, 0), Vector3.UnitY, 3, 3) { Count = 0 }.Build(lib) },
+        { "square to its length", lib => new Fins(default, new(1, 0, 4), new(20, 0, 0), 2, 2, 3).Build(lib) },
+        { "The gap between two fins needs", lib => new Fins(default, new(0, 0, 4), new(20, 0, 0), 2, 1, 3).Build(lib) },
+        { "must be outside of its space", lib => new Manifold(new Channels(default, new(20, 0, 0), Vector3.UnitY, 4, 4), new(-3, 0, 0), 3).Build(lib) },
+        { "can't be on the side of its channels", lib => new Manifold(new Channels(default, new(20, 0, 0), Vector3.UnitY, 4, 4), new(10, 0, 0), 3).Build(lib) },
+        { "has to fit in the side that it leaves from, which is 4 by 5 mm", lib => new Manifold(new Channels(default, new(20, 0, 0), Vector3.UnitY, 4, 4), new(-3, -9, 0), 4.5f).Build(lib) },
+    };
+
+    [Theory]
+    [MemberData(nameof(Wrong))]
+    public void A_size_that_cant_work_says_what_to_change(string advice, Action<Library> build)
+    {
+        using var library = new Library(0.5f);
+        Assert.Contains(advice, Assert.Throws<ArgumentException>(() => build(library)).Message);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    public void An_exchanger_of_two_layers_with_manifolds_passes(int seed)
+    {
+        var random = new Random(seed);
+        float Pick(float from, float to) => from + ((to - from) * random.NextSingle());
+        const float voxel = 0.25f;
+        var (isRound, count) = (seed % 2 == 0, random.Next(1, 7));
+        var (wide, wall, between, length) = (Pick(2.5f, 5), Pick(0.8f, 1.5f), Pick(0.8f, 1.5f), Pick(15, 30));
+        var high = isRound ? wide : Pick(2.5f, 5);
+        var depth = Pick(4, 7);
+        // Hot leaves through the top, and cold through the bottom, or both sideways.
+        var isSideways = seed % 3 == 0;
+        var port = isSideways ? MathF.Min(high, depth) * 0.8f : MathF.Min((count * wide) + ((count - 1) * wall), depth) * 0.8f;
+        Channels Row(int layer) => new(At + new Vector3(0, 0, layer * (high + between)), At + new Vector3(length, 0, layer * (high + between)), Vector3.UnitY, wide, high)
+        {
+            Count = count, Wall = wall, Round = isRound,
+        };
+        var side = ((count * wide) + ((count - 1) * wall)) / 2;
+        Vector3 min = At + new Vector3(-depth - 3, -side - 3, -(high / 2) - 3), max = At + new Vector3(length + depth + 3, side + 3, (1.5f * high) + between + 3);
+        Manifold Of(int layer, bool atEnd) => new(Row(layer), isSideways
+            ? new((atEnd ? length + (depth / 2) : -depth / 2) + At.X, layer == 0 ? min.Y : max.Y, At.Z + (layer * (high + between)))
+            : new((atEnd ? length + (depth / 2) : -depth / 2) + At.X, At.Y, layer == 0 ? min.Z : max.Z), port) { AtEnd = atEnd, Depth = depth };
+
+        var (separate, thinnest, paths) = Follow(voxel, (lib, fluids) =>
+        {
+            using var block = new Plate(min, max).Build(lib);
+            var part = block.voxDuplicate();
+            for (var layer = 0; layer < 2; layer++)
+            {
+                var name = layer == 0 ? "cold" : "hot";
+                var space = Row(layer).Build(lib);
+                space.BoolAdd(Of(layer, false).Build(lib));
+                space.BoolAdd(Of(layer, true).Build(lib));
+                part.BoolSubtract(space);
+                space.BoolIntersect(block);
+                fluids.Fill(name, space);
+                // Counterflow.
+                fluids.Open($"{name}_in", name, Of(layer, layer == 1).Mouth(lib));
+                fluids.Open($"{name}_out", name, Of(layer, layer == 0).Mouth(lib));
+            }
+            return part;
+        });
+
+        Assert.True(separate.Outcome == Outcome.Pass, separate.Explanation);
+        Assert.True(thinnest.Outcome == Outcome.Pass, thinnest.Explanation);
+        Assert.Equal(4, paths.Mouths.Count);
+        Assert.InRange(paths.Thinnest!.ThicknessMm, between - (0.15 * voxel), between + (0.15 * voxel));
+        Assert.All(paths.Mouths, it => Assert.InRange(it.AreaMm2, Math.PI * port * port / 4 * 0.85, Math.PI * port * port / 4 * 1.15));
+    }
+
+    // Rows that end in the faces, hot between two layers of cold, with fins in the hot one.
+    [Theory]
+    [InlineData(5)]
+    [InlineData(6)]
+    public void Rows_that_go_right_through_pass_and_so_do_fins_in_them(int seed)
+    {
+        var random = new Random(seed);
+        float Pick(float from, float to) => from + ((to - from) * random.NextSingle());
+        const float voxel = 0.25f, high = 5;
+        var (wide, between, length) = (Pick(14, 20), Pick(0.9f, 1.5f), Pick(20, 30));
+        var hot = new Channels(At, At + new Vector3(length, 0, 0), Vector3.UnitY, wide, high);
+        var fins = new Fins(At + new Vector3(length / 2, 0, -high / 2), new(0, 0, high), new(length - (8 * voxel), 0, 0), 1, 2, 4) { Tip = 1 };
+        var up = (high / 2) + between + 1.5f;
+        var cold = new[] { -1, 1 }.Select(it => new Channels(At + new Vector3(0, 0, it * up), At + new Vector3(length, 0, it * up), Vector3.UnitY, 3, 3) { Count = 4, Round = true }).ToList();
+        Vector3 min = At + new Vector3(0, (-wide / 2) - 2, -up - 3.5f), max = At + new Vector3(length, (wide / 2) + 2, up + 3.5f);
+
+        var (separate, thinnest, _) = Follow(voxel, (lib, fluids) =>
+        {
+            using var block = new Plate(min, max).Build(lib);
+            var part = block.voxDuplicate();
+            var space = hot.Build(lib);
+            space.BoolSubtract(fins.Build(lib));
+            part.BoolSubtract(space);
+            space.BoolIntersect(block);
+            fluids.Fill("hot", space);
+            fluids.Open("hot_in", "hot", hot.StartMouth(lib));
+            fluids.Open("hot_out", "hot", hot.EndMouth(lib));
+            foreach (var row in cold)
+            {
+                var many = row.Build(lib);
+                part.BoolSubtract(many);
+                many.BoolIntersect(block);
+                fluids.Fill("cold", many);
+                fluids.Open("cold_in", "cold", row.EndMouth(lib));
+                fluids.Open("cold_out", "cold", row.StartMouth(lib));
+            }
+            return part;
+        });
+
+        Assert.True(separate.Outcome == Outcome.Pass, separate.Explanation);
+        Assert.True(thinnest.Outcome == Outcome.Pass, thinnest.Explanation);
+    }
+
+    private static double VolumeOf(float voxel, Func<Library, Voxels> build)
+    {
+        using var library = new Library(voxel);
+        using var shape = build(library);
+        shape.CalculateProperties(out var volume, out _);
+        return volume;
+    }
+
+    private (CheckResult Separate, CheckResult Wall, Patina.Checks.FluidPaths Paths) Follow(float voxel, Func<Library, Fluids, Voxels> build)
+    {
+        var (vdb, marks) = (Path.Combine(_folder, $"{Guid.NewGuid():N}.vdb"), Path.Combine(_folder, $"{Guid.NewGuid():N}.vdb"));
+        using (var library = new Library(voxel))
+        {
+            var fluids = new Fluids();
+            using var solid = build(library, fluids);
+            solid.SaveToVdbFile(vdb);
+            fluids.Save(library, marks);
+        }
+        using var part = PicoGKPart.Open(vdb, voxel);
+        Assert.Null(FluidProblems.Find(part.FindFluids(marks), []));
+        var found = RequirementChecks.Paths(part.FindFluidPaths(marks, [new("hot", "hot_in", "hot_out"), new("cold", "cold_in", "cold_out")], TestContext.Current.CancellationToken));
+        return (FluidChecks.SeparateFluids(found, voxel), FluidChecks.MinFluidWall(found, voxel, 0.75), found);
+    }
+}
