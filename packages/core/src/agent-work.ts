@@ -54,10 +54,14 @@ export function showingWork(core: Core, project: string, beatMs = BEAT_MS): Core
   ): Promise<T> => {
     const id = randomUUID();
     let voxelSizeMm = asked;
+    let written: number | undefined;
     let writing = Promise.resolve();
-    const say = () => {
+    const say = (again = false) => {
       writing = writing
         .then(async () => {
+          // The write before this one may have said it already, and one too many could hide another agent's.
+          if (!again && written === voxelSizeMm) return;
+          written = voxelSizeMm;
           await refuseLink(join(project, ".patina"));
           await mkdir(join(project, ".patina"), { recursive: true });
           const record: AgentWork = { format: 1, id, kind, voxelSizeMm, at: new Date().toISOString() };
@@ -66,7 +70,7 @@ export function showingWork(core: Core, project: string, beatMs = BEAT_MS): Core
         .catch(() => undefined);
     };
     say();
-    const beat = setInterval(say, beatMs);
+    const beat = setInterval(() => say(true), beatMs);
     try {
       return await work((it) => {
         if (it === voxelSizeMm) return;

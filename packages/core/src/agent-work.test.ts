@@ -76,7 +76,8 @@ test("a long check goes on showing, and an agent that was closed in the middle d
 
 test("another agent's word is left alone, and a file that isn't Patina's says nothing", async () => {
   const { core, go } = slow();
-  const checked = showingWork(core, folder).check({ voxelSizeMm: 0.5, parameters: {} }, () => {}, signal);
+  // So slow a beat that nothing is written again meanwhile.
+  const checked = showingWork(core, folder, 60_000).check({ voxelSizeMm: 0.5, parameters: {} }, () => {}, signal);
   await until(async () => (await agentWork(folder)) === CHECKING);
   const other = { format: 1, id: "other", kind: "build", voxelSizeMm: 0.5, at: new Date().toISOString() };
   await writeFile(join(folder, AGENT_WORK), JSON.stringify(other));
