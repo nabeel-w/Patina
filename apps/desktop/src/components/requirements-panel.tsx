@@ -129,7 +129,7 @@ export function RequirementsPanel({
       <div className="flex flex-col gap-3">
         <Notes notes={notes} />
         <p className="text-sm text-ash">
-          Requirements are the promises your part has to keep, such as how heavy it may be or how much load it holds.
+          Requirements are the promises your part has to keep, such as how heavy it may be or how much load it holds.{" "}
           {view.waiting
             ? "Read what waits, and approve it if it is what you need."
             : "Describe the part in the chat, and the agent suggests them."}{" "}
