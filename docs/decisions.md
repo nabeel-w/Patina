@@ -65,6 +65,7 @@ These are not final. Each is confirmed or changed when its work begins.
 - **Electron.** Easier in places, but larger, and Tauri was the preference from the start.
 - **WebAssembly PicoGK instead of .NET.** Attractive for ARM and isolation. Too new to depend on today, and it lacks ShapeKernel.
 - **CalculiX as the main solver.** Well proven, but needs a mesh, which is hard for lattices. We will use it to cross-check.
+| 47 | `requirements.yaml` can name the fluids that flow through a part, each with one inlet and one outlet, and the model marks their spaces and openings. A build stops if two fluids share any point of the voxel grid, or if a fluid and the solid share one where either surface is a voxel or more away | Approved by the maintainer on 2026-12-30 (#71). Which fluids there are is the user's to say, so an agent can only propose it. Rounding to voxels never puts one point into two fluids that only touch, but two surfaces that should be the same can end up about a voxel apart, so the solid needs that room and the fluids don't. It stops the build, like a missing region, because a flow or a leak worked out from spaces that overlap would mean nothing. Flow, the kind of fluid and its temperature aren't accepted until something uses them (#73) |
 
 ## Open
 

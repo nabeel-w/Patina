@@ -9,6 +9,7 @@ import {
   Bounds,
   type BuildParams,
   type BuildResult,
+  FluidSpace,
   HeatSimulation,
   type InitializeResult,
   MaterialUsed,
@@ -75,6 +76,8 @@ const Results = z.object({
   bounds: Bounds,
   /** What the model marked, as Patina measured it. Missing in versions saved before it did. */
   regions: z.array(Region).optional(),
+  /** The same for fluids. Missing if the model marked none. */
+  fluids: z.array(FluidSpace).optional(),
   /** Of the STL. The same inputs give exactly the same surface, so this shows whether a rebuild matches. */
   surfaceSha256: Sha256,
   /** Of part.vdb, without the random identifier inside it. */
@@ -444,6 +447,7 @@ export class ProjectVersions {
           volumeMm3: result.volumeMm3,
           bounds: result.bounds,
           regions: result.regions,
+          ...(result.fluids ? { fluids: result.fluids } : {}),
           surfaceSha256: await sha256OfFile(result.stlPath),
           voxelsSha256: await hashOfVoxels(result.vdbPath),
           checks: result.checks,
@@ -793,6 +797,8 @@ export class ProjectVersions {
       }
       if (saved.regions && regionsText(result.regions) !== regionsText(saved.regions))
         differences.push("The regions that the model marks are different.");
+      if (saved.fluids && JSON.stringify(result.fluids) !== JSON.stringify(saved.fluids))
+        differences.push("The fluids that the model marks are different.");
       if (differences.length) {
         for (const [name, now, before] of [
           ["PicoGK", versions.picogkVersion, saved.picogkVersion],

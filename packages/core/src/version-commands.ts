@@ -2,10 +2,11 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import type { Region } from "@patina/protocol";
+import type { FluidSpace, Region } from "@patina/protocol";
 import { hashText } from "@patina/requirements";
 import { explain, interruptible, parseNumber, parseParameters, printable, runBuild, UsageError } from "./build.ts";
 import { describeVerdict, exportPath, exportVersion, FORMATS, nameOf, verdictOfVersion } from "./export.ts";
+import { describeFluids } from "./fluids.ts";
 import { keepLastBuild } from "./last-build.ts";
 import { readStartVoxel } from "./project.ts";
 import { describeRegionChange, describeRegions } from "./regions.ts";
@@ -99,8 +100,9 @@ export function describeComparison(it: Comparison): string {
   return lines.join("\n");
 }
 
-function showRegions(regions: Region[]) {
-  for (const region of describeRegions(regions)) console.log(printable(`Region  ${region}`));
+function showMarked({ regions, fluids }: { regions?: Region[] | undefined; fluids?: FluidSpace[] | undefined }) {
+  for (const region of describeRegions(regions ?? [])) console.log(printable(`Region  ${region}`));
+  for (const fluid of describeFluids(fluids)) console.log(printable(`Fluid   ${fluid}`));
 }
 
 function parse(args: string[]) {
@@ -209,11 +211,12 @@ export async function runVersionCommand(command: Command, args: string[]): Promi
     switch (command) {
       case "check": {
         modelPath = (await project.currentModel()).path;
-        const { checks, regions, openRegions, voxelSizeMm, notCovered, requirementsSha256 } = await interruptible(
-          (signal) => checkAndKeep(project, { ...options, signal, refine }, (params) => runBuild(params, signal)),
-        );
+        const { checks, regions, fluids, openRegions, voxelSizeMm, notCovered, requirementsSha256 } =
+          await interruptible((signal) =>
+            checkAndKeep(project, { ...options, signal, refine }, (params) => runBuild(params, signal)),
+          );
         console.log(printable(describeResults(checks)));
-        showRegions(regions);
+        showMarked({ regions, fluids });
         console.log(`\n${summarise(checks)} This is about the part built with ${voxelSizeMm} mm voxels, and no other.`);
         for (const reminder of [describeOpenRegions(openRegions), describeNotCovered(notCovered)])
           if (reminder) console.log(`\n${printable(reminder)}`);
@@ -236,7 +239,7 @@ export async function runVersionCommand(command: Command, args: string[]): Promi
         console.log(`Saved   version ${saved.number} in ${saved.folder}`);
         console.log(describeVersion(saved).trim());
         console.log(`Checks  ${summarise(saved.results.checks)}`);
-        showRegions(saved.results.regions ?? []);
+        showMarked(saved.results);
         if (saved.results.checks.length) {
           console.log(printable(describeResults(saved.results.checks)));
           const text = saved.requirements?.toString("utf8") ?? "";

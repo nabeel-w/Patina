@@ -932,7 +932,7 @@ describe("build", () => {
       codes: ["PATINA005"],
     });
     const { text } = await call("build");
-    expect(text).toContain("Next: follow the rules for IDesign, [MaxSize], [Param] and Regions");
+    expect(text).toContain("Next: follow the rules for IDesign, [MaxSize], [Param], Regions and Fluids");
   });
 
   test("gives the usual advice for a bad value when params.json is empty", async () => {
@@ -1106,7 +1106,7 @@ describe("blocks and regions", () => {
   });
 
   test("read_docs finds the blocks, and keeps what PicoGK has too", async () => {
-    for (const query of ["blocks", "building blocks", "bolt hole", "fillet", "regions", "teardrop"])
+    for (const query of ["blocks", "building blocks", "bolt hole", "fillet", "regions", "fluids", "teardrop"])
       expect((await call("read_docs", { query })).text).toStartWith("Building blocks for models.");
     expect((await call("read_docs", { query: "blocks" })).text).not.toContain("In the PicoGK reference:");
     for (const query of ["offset voxels", "beam", "lattice"])
@@ -1119,6 +1119,32 @@ describe("blocks and regions", () => {
     core.next = async () => built;
     expect((await call("build")).text).toContain("Region      load_face: 2400.0 mm² around (30.0, 20.0, 5.0)");
     expect((await call("check")).text).toContain("- load_face: 2400.0 mm² around (30.0, 20.0, 5.0)");
+  });
+
+  test("shows the fluids after a build and a check, if there are any", async () => {
+    core.next = async () => built;
+    expect((await call("build")).text).not.toContain("Fluid");
+    core.next = async () => ({ ...built, fluids: ["hot: 1508.0 mm³, with the openings hot_in, hot_out"] });
+    core.checkResult = async () => ({ ...CHECKED, fluids: ["hot: 1508.0 mm³, without openings"] });
+    expect((await call("build")).text).toContain("Fluid       hot: 1508.0 mm³, with the openings hot_in, hot_out");
+    expect((await call("check")).text).toContain("their space:\n- hot: 1508.0 mm³, without openings");
+  });
+
+  test("says what to do when fluids share space", async () => {
+    core.next = async () => ({ ok: false, message: "They share space.", kind: "invalid_fluids", codes: [] });
+    const { text, isError } = await call("build");
+    expect(isError).toBe(true);
+    expect(text).toContain('read_docs "blocks"');
+    expect(text).toContain("Don't shrink a fluid's space");
+  });
+
+  test("the guide has the limits and calls that the C# code has for fluids", () => {
+    const code = source("Fluids");
+    expect(code).toContain("public const int Most = 8;");
+    expect(code).toContain("public const int MostOpenings = 32;");
+    expect(BLOCKS_GUIDE).toContain("At most 8 fluids and 32 openings.");
+    expect(code).toContain("public void Fill(string fluid, Voxels space)");
+    expect(code).toContain("public void Open(string opening, string fluid, Voxels where)");
   });
 
   test("says what to do when a region isn't marked", async () => {

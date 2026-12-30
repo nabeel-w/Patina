@@ -14,6 +14,8 @@ test("reads options and fills in defaults", () => {
   expect(options).toMatchObject({ voxelSizeMm: 0.25, parameters: { Plate: 6, Offset: -1.5 } });
 });
 
+const OPENING = { name: "hot_in", bounds: { min: { x: 0, y: 0, z: 0 }, max: { x: 1, y: 10, z: 10 } } };
+
 test("prints volume, size and time", () => {
   const result: BuildResult = {
     volumeMm3: 43888.7148,
@@ -30,6 +32,10 @@ test("prints volume, size and time", () => {
         bounds: { min: { x: 7.75, y: -2.25, z: 0.5 }, max: { x: 52.25, y: 2.22, z: 5.5 } },
       },
     ],
+    fluids: [
+      { name: "cold", volumeMm3: 785.44, bounds: OPENING.bounds, openings: [] },
+      { name: "hot", volumeMm3: 1200, bounds: OPENING.bounds, openings: [OPENING, { ...OPENING, name: "hot_out" }] },
+    ],
     checks: [],
     log: "",
   };
@@ -39,6 +45,8 @@ test("prints volume, size and time", () => {
     "Size    60.0 × 40.0 × 60.0 mm",
     "Voxels  0.5 mm",
     "Region  bolt_holes: 135.8 mm² around (30.0, 0.0, 3.0)",
+    "Fluid   cold: 785.4 mm³, without openings",
+    "Fluid   hot: 1200.0 mm³, with the openings hot_in, hot_out",
     "Time    1.23 s (compile 0.48, build 0.20, measure 0.26)",
   ]);
 });

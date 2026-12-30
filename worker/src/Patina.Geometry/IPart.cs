@@ -123,6 +123,19 @@ public sealed record PartRegion(string Name, double AreaMm2, Vector3 MinMm, Vect
     public double? WholeAreaMm2 { get; init; }
 }
 
+/// <param name="Shared">Each two fluids that share space, and a point where they do.</param>
+public sealed record PartFluids(IReadOnlyList<PartFluid> Fluids, IReadOnlyList<(string First, string Second, Vector3 AtMm)> Shared);
+
+/// <summary>The space where a fluid flows. It is measured here, and only the name and the shape come from the model.</summary>
+/// <param name="VolumeMm3">Of what the part leaves empty of it. 0 if that is less than a voxel.</param>
+/// <param name="InSolidMm">A point where the space and the solid overlap by more than rounding to voxels explains, or null.</param>
+public sealed record PartFluid(
+    string Name, double VolumeMm3, Vector3 MinMm, Vector3 MaxMm, Vector3? InSolidMm, IReadOnlyList<PartOpening> Openings);
+
+/// <param name="ReachesMm">The box around where it reaches into its own fluid, to about a voxel. Null if it doesn't.</param>
+/// <param name="Others">Other fluids that it reaches into.</param>
+public sealed record PartOpening(string Name, (Vector3 MinMm, Vector3 MaxMm)? ReachesMm, IReadOnlyList<string> Others);
+
 public sealed record PartSize(double VolumeMm3, Vector3 MinMm, Vector3 MaxMm);
 
 /// <summary>One connected piece. Its volume is everything inside its outer surface, including sealed voids.</summary>

@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { FLAT_STRIP_DEFAULTS, SIMULATION_SPARE } from "./checks.ts";
-import { formatErrors, parseRequirements, type Requirements, type RequirementsError } from "./parse.ts";
+import { formatErrors, MOST_FLUIDS, parseRequirements, type Requirements, type RequirementsError } from "./parse.ts";
 
 const valid = `# The example from docs/architecture.md, with units written out.
 material: alsi10mg-lpbf-as-built
@@ -658,5 +660,64 @@ describe("heat", () => {
     expect(only(`heat: hot\n${withLoad("{ check: mass, max: 1, unit: kg }")}`).problem).toBe(
       '"heat" must be a list of heat entries.',
     );
+  });
+});
+
+describe("fluids", () => {
+  const withFluids = (...entries: string[]) =>
+    `fluids:\n${entries.map((it) => `  - ${it}\n`).join("")}requirements:\n  - { check: single_body }\n`;
+  const hot = "{ name: hot, inlet: hot_in, outlet: hot_out, source: The pump }";
+
+  test("reads each fluid with its openings", () => {
+    const value = parsed(withFluids(hot, "{ name: cold, inlet: cold_in, outlet: cold_out }"));
+    expect(value.fluids).toEqual([
+      { name: "hot", inlet: "hot_in", outlet: "hot_out", source: "The pump", line: 2 },
+      { name: "cold", inlet: "cold_in", outlet: "cold_out", line: 3 },
+    ]);
+  });
+
+  test("files without fluids read as before", () => {
+    expect(parsed(valid).fluids).toEqual([]);
+    expect(parsed("fluids: []\nrequirements:\n  - { check: single_body }\n").fluids).toEqual([]);
+  });
+
+  test.each([
+    ["{ name: cold, inlet: cold_in }", "The opening name is missing.", 'Add "outlet: …".'],
+    ["{ inlet: cold_in, outlet: cold_out }", "The fluid name is missing.", 'Add "name: …".'],
+    ["{ name: cold water, inlet: a, outlet: b }", `"cold water" isn't a valid fluid name.`, 'Use "cold_water".'],
+    ["{ name: cold, inlet: 2nd, outlet: b }", `"2nd" isn't a valid opening name.`, "such as hot_in"],
+    ["{ name: cold, inlet: [a, b], outlet: c }", "The opening must be a name, not a list of values.", "such as hot_in"],
+    ["{ name: hot, inlet: a, outlet: b }", 'Two fluids are called "hot".', "its own name"],
+    ["{ name: cold, inlet: a, outlet: a }", 'The opening "a" is both the inlet and the outlet.', "of its own"],
+    [
+      "{ name: cold, inlet: hot_out, outlet: b }",
+      'The opening "hot_out" is already the outlet of "hot".',
+      "of its own",
+    ],
+    ["{ name: cold, inlet: a, outlte: b }", `"outlte" isn't something a fluid can have.`, 'Did you mean "outlet"?'],
+    // They come with the flow (#73). Until then nothing would use them, so they can't look as if something did.
+    ["{ name: cold, inlet: a, outlet: b, flow: 5 }", `"flow" isn't something a fluid can have.`, "Use one of: name"],
+    ["cold", 'Each fluid must be a set of "key: value" pairs.', "{ name: hot, inlet: hot_in, outlet: hot_out }"],
+  ])("%s is refused", (entry, problem, fix) => {
+    const error = only(withFluids(hot, entry));
+    expect(error).toMatchObject({ line: 3, problem });
+    expect(error.path).toStartWith("fluids[1]");
+    expect(error.fix).toContain(fix);
+  });
+
+  test("a misspelled key at the top is noticed, and so is something that isn't a list", () => {
+    expect(only("fluid: []\nrequirements:\n  - { check: single_body }\n").fix).toBe('Did you mean "fluids"?');
+    expect(only("fluids: hot\nrequirements:\n  - { check: single_body }\n").problem).toBe(
+      '"fluids" must be a list of fluids.',
+    );
+  });
+
+  test("there can't be more than a model can mark", () => {
+    const sdk = readFileSync(join(import.meta.dir, "../../../worker/src/Patina.Sdk/Fluids.cs"), "utf8");
+    expect(sdk).toContain(`public const int Most = ${MOST_FLUIDS};`);
+    const many = (count: number) =>
+      withFluids(...Array.from({ length: count }, (_, i) => `{ name: f${i}, inlet: in${i}, outlet: out${i} }`));
+    expect(parsed(many(MOST_FLUIDS)).fluids).toHaveLength(MOST_FLUIDS);
+    expect(only(many(MOST_FLUIDS + 1)).problem).toBe("There are 9 fluids, and a part can have at most 8.");
   });
 });

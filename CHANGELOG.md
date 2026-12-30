@@ -30,6 +30,7 @@ Use only the headings you need, in this order:
 
 ### Added
 
+- A model can mark where fluids flow through a part, such as the hot and the cold side of a heat exchanger, and where each enters and leaves. Patina measures each space, and stops the build if two fluids overlap, or a fluid and the solid do. `requirements.yaml` can name the fluids and openings that the part must have, with a `fluids` list. It doesn't check yet how they flow or whether a wall leaks (#71).
 - Patina can build, check and save parts on Linux. Models run in a sandbox there, made with Bubblewrap, with no network, no access to your files and no other programs. On Ubuntu 24.04, a source checkout needs [one command](docs/installing.md#linux) from an administrator first, which Patina shows. The package does it for you (#61).
 - The desktop app has a conversation of its own with Patina's agent, instead of a small terminal. Replies are formatted, each step is one line that opens, and you can stop it, go back to earlier conversations or ask for a second look. It says where your messages go before the first one. Your own Claude Code has a tab beside it (#235).
 - One line in the desktop app always says what comes next, with a button for it: describe, approve, check, save. Ctrl+K, or Cmd+K on a Mac, finds everything the window can do (#235).

@@ -102,6 +102,16 @@ requirements:
   );
 });
 
+test("the fluids go to the worker by name, without what only the user reads", () => {
+  const text = "fluids: [{ name: hot, inlet: a, outlet: b, source: Ann }]\nrequirements:\n  - { check: single_body }\n";
+  const asked = requirementsFrom(text, "requirements.yaml");
+  expect(asked?.fluids).toEqual([{ name: "hot", inlet: "a", outlet: "b" }]);
+  expect(asked?.regions).toEqual([]);
+  expect(requirementsFrom("requirements:\n  - { check: single_body }\n", "requirements.yaml")).not.toHaveProperty(
+    "fluids",
+  );
+});
+
 test("a file with nothing in it asks for nothing", () => {
   for (const text of ["", "\n \n", "# nothing yet\r\n\n  # later\n"])
     expect(requirementsFrom(text, "requirements.yaml")).toBeUndefined();

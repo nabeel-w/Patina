@@ -8,6 +8,7 @@ import { parseArgs } from "node:util";
 import { type Core, createServer, type DrawnPart, type Stopped, serveStdio } from "@patina/mcp";
 import { isNeverDecided, RequirementsStore } from "@patina/requirements";
 import { explain, runBuild, UsageError } from "./build.ts";
+import { describeFluids } from "./fluids.ts";
 import { keepLastBuild, LAST_BUILD, type LastBuild, readLastBuild, refuseLink, sha256 } from "./last-build.ts";
 import { readLimits } from "./project.ts";
 import { recordChecks } from "./record-checks.ts";
@@ -208,6 +209,7 @@ export function projectCore(
           requirementsSha256: result.requirementsSha256,
           notCovered: result.notCovered,
           regions: describeRegions(result.regions),
+          fluids: describeFluids(result.fluids),
           openRegions: result.openRegions.map((name) => {
             const region = result.regions.find((it) => it.name === name);
             return { name, limits: region && limitsFor(region, result.bounds, result.voxelSizeMm) };
@@ -305,6 +307,7 @@ export function projectCore(
           seconds: (performance.now() - started) / 1000,
           stlPath: out,
           regions: describeRegions(result.regions),
+          fluids: describeFluids(result.fluids),
           parameters: result.parameters.map(({ name, value }) => ({ name, value })),
           log: result.log,
         };

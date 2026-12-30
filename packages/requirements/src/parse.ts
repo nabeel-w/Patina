@@ -90,6 +90,15 @@ export interface Convection extends Sourced {
 /** What happens to the heat at one region. Surfaces that aren't named let no heat through. */
 export type Heat = FixedTemperature | HeatFlow | Convection;
 
+/** A fluid that flows through the part. The model marks its space and both openings, under these names. */
+export interface Fluid extends Sourced {
+  name: string;
+  /** The opening where it enters. */
+  inlet: string;
+  /** The opening where it leaves. */
+  outlet: string;
+}
+
 export interface Requirement extends Sourced {
   check: string;
   /** The fewest there may be. Only for a check that counts. */
@@ -123,6 +132,8 @@ export interface Requirements {
   supports: Support[];
   /** Where heat goes in and out, all at once, for the temperature checks. Empty when the file doesn't say. */
   heat: Heat[];
+  /** The fluids that flow through the part. Empty when the file names none. */
+  fluids: Fluid[];
   /** The regions that can't shrink or move without the user's approval. */
   regions: RegionLock[];
   requirements: Requirement[];
@@ -142,25 +153,32 @@ export interface ParseOptions {
 
 export type ParseResult = { ok: true; value: Requirements } | { ok: false; errors: RequirementsError[] };
 
-const topLevelKeys = ["material", "loads", "supports", "heat", "regions", "requirements", "not_covered"];
+const topLevelKeys = ["material", "loads", "supports", "heat", "fluids", "regions", "requirements", "not_covered"];
 const loadKeys = ["name", "region", "force", "pressure", "unit", "source"];
 const supportKeys = ["region", "fixed", "source"];
 const heatKeys = ["region", "temperature", "heat_flow", "convection", "unit", "fluid", "fluid_unit", "source"];
+const fluidKeys = ["name", "inlet", "outlet", "source"];
 const regionKeys = ["region", "min_area_mm2", "within_mm", "source"];
 const requirementKeys = ["check", "count", "min", "max", "unit", "strip_mm", "bridge_mm", "load", "region", "source"];
 const axes: Axis[] = ["x", "y", "z"];
-// The same as in Patina.Sdk and Patina.Geometry, so that a model can mark every region a file names.
+// The same as in Patina.Sdk and Patina.Geometry, so that a model can mark every region, fluid and opening a file names.
 const regionPattern = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 
 // More than a part could sensibly need, so that a slip of the keyboard is noticed.
 const MOST_COUNTED = 1000;
 const WIDEST_STRIP_MM = 100;
+/** The most that a model can mark, as in Patina.Sdk. A test compares them. */
+export const MOST_FLUIDS = 8;
 
 const example = [
   "requirements:",
   "  - { check: mass, max: 120, unit: g }",
   "  - { check: min_wall, min: 1.5, unit: mm }",
 ].join("\n");
+
+const EXAMPLES = { region: "bolt_holes", fluid: "hot", opening: "hot_in" };
+
+const capitalised = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
 
 class Reader {
   readonly errors: RequirementsError[] = [];
@@ -258,29 +276,29 @@ class Reader {
     node: Node | null | undefined,
     parent: Node,
     path: string,
-    what: "region" | "material",
+    what: "region" | "material" | "fluid" | "opening",
     known: Set<string> | undefined,
   ): string | undefined {
     if (isMap(node) || isSeq(node)) {
       const fix =
         what === "material"
           ? "Refer to the material by its id in the material list, such as alsi10mg-lpbf-as-built. Its properties belong there, with their sources."
-          : "Refer to the region by the name the model gives it, such as bolt_holes.";
+          : `Refer to the ${what} by the name the model gives it, such as ${EXAMPLES[what]}.`;
       this.error(node, parent, path, `The ${what} must be a name, not a list of values.`, fix);
       return undefined;
     }
     const value = this.text(node, parent, path, `${what} name`);
     if (value === undefined) return undefined;
-    if (what === "region" && !regionPattern.test(value)) {
+    if (what !== "material" && !regionPattern.test(value)) {
       const underscored = value.replace(/\s+/g, "_");
       this.error(
         node,
         parent,
         path,
-        `"${value}" isn't a valid region name.`,
+        `"${value}" isn't a valid ${what} name.`,
         regionPattern.test(underscored)
-          ? `Use "${underscored}". Region names have no spaces.`
-          : "Region names start with a letter and use only letters, digits, _ and -, such as bolt_holes. At most 64 characters.",
+          ? `Use "${underscored}". ${capitalised(what)} names have no spaces.`
+          : `${capitalised(what)} names start with a letter and use only letters, digits, _ and -, such as ${EXAMPLES[what]}. At most 64 characters.`,
       );
       return undefined;
     }
@@ -344,6 +362,8 @@ function hint(what: string): string {
       return "{ region: bolt_holes, fixed: all }";
     case "heat entry":
       return "{ region: heater, heat_flow: 15, unit: W }";
+    case "fluid":
+      return "{ name: hot, inlet: hot_in, outlet: hot_out }";
     case "region entry":
       return "{ region: shelf_face, min_area_mm2: 2100, within_mm: [[0, 0, 50], [60, 40, 50]] }";
     case "requirement":
@@ -398,7 +418,7 @@ export function parseRequirements(text: string, options: ParseOptions = {}): Par
   if (!top) return { ok: false, errors: sorted(reader.errors) };
 
   const regions = setOf(options.regions);
-  const result: Requirements = { loads: [], supports: [], heat: [], regions: [], requirements: [] };
+  const result: Requirements = { loads: [], supports: [], heat: [], fluids: [], regions: [], requirements: [] };
 
   if (top.has("material")) {
     const material = reader.name(top.get("material"), root, "material", "material", setOf(options.materials));
@@ -424,6 +444,8 @@ export function parseRequirements(text: string, options: ParseOptions = {}): Par
   const heatNode = top.get("heat");
   result.heat = readHeat(reader, heatNode, root, regions);
   const heatWritten = isSeq(heatNode) && heatNode.items.length > 0;
+
+  result.fluids = readFluids(reader, top.get("fluids"), root);
 
   if (!top.has("requirements")) {
     reader.error(
@@ -744,6 +766,59 @@ function readHeat(reader: Reader, node: Node | null | undefined, root: Node, reg
     );
   }
   return heat;
+}
+
+function readFluids(reader: Reader, node: Node | null | undefined, root: Node): Fluid[] {
+  const items = reader.list(node, root, "fluids", "fluid");
+  if (!items) return [];
+  if (items.length > MOST_FLUIDS) {
+    const problem = `There are ${items.length} fluids, and a part can have at most ${MOST_FLUIDS}.`;
+    reader.error(node, root, "fluids", problem, "Give channels that carry the same fluid one entry.");
+    return [];
+  }
+  const fluids: Fluid[] = [];
+  const names = new Set<string>();
+  /** Which fluid uses each opening, and how. */
+  const used = new Map<string, { index: number; key: "inlet" | "outlet"; fluid: string | undefined }>();
+  items.forEach((item, index) => {
+    const path = `fluids[${index}]`;
+    const before = reader.errors.length;
+    const fields = reader.entries(item, path, fluidKeys, "fluid");
+    // After an unknown key, the rest of this entry would only give confusing follow-on errors.
+    if (!fields || reader.errors.length > before) return;
+    const name = reader.name(fields.get("name"), item, `${path}.name`, "fluid", undefined);
+    const source = optionalText(reader, fields, item, path);
+    if (name !== undefined && names.has(name)) {
+      const fix =
+        "Give each fluid its own name. One that enters or leaves in several places needs only one opening for them.";
+      reader.error(fields.get("name"), item, `${path}.name`, `Two fluids are called "${name}".`, fix);
+      return;
+    }
+    if (name !== undefined) names.add(name);
+    const [inlet, outlet] = (["inlet", "outlet"] as const).map((key) => {
+      const opening = reader.name(fields.get(key), item, `${path}.${key}`, "opening", undefined);
+      if (opening === undefined) return undefined;
+      const other = used.get(opening);
+      if (!other) {
+        used.set(opening, { index, key, fluid: name });
+        return opening;
+      }
+      reader.error(
+        fields.get(key),
+        item,
+        `${path}.${key}`,
+        other.index === index
+          ? `The opening "${opening}" is both the inlet and the outlet.`
+          : `The opening "${opening}" is already the ${other.key} of ${other.fluid === undefined ? "another fluid" : `"${other.fluid}"`}.`,
+        "Give every inlet and every outlet an opening of its own.",
+      );
+      return undefined;
+    });
+    if (name === undefined || inlet === undefined || outlet === undefined) return;
+    const line = reader.lines.linePos(item.range?.[0] ?? 0).line;
+    fluids.push({ name, inlet, outlet, ...withSource(source), line });
+  });
+  return fluids;
 }
 
 /** @param broken Whether something else in the file has a mistake, so that a region may only seem to be unused. */

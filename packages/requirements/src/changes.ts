@@ -3,6 +3,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
   couldCountTheSame,
+  type Fluid,
   type Heat,
   type Load,
   type ParseOptions,
@@ -20,7 +21,7 @@ import {
 
 export interface Change {
   kind: "added" | "removed" | "changed";
-  section: "material" | "loads" | "supports" | "heat" | "regions" | "requirements" | "not_covered";
+  section: "material" | "loads" | "supports" | "heat" | "fluids" | "regions" | "requirements" | "not_covered";
   /** The load, support or requirement affected, in words. */
   item: string;
   /** One line a person can read before approving. */
@@ -67,7 +68,7 @@ export type ProposeResult =
 export type ApproveResult =
   { ok: true; text: string; record: ApprovalRecord } | { ok: false; problem: string; fix: string };
 
-const empty: Requirements = { loads: [], supports: [], heat: [], regions: [], requirements: [] };
+const empty: Requirements = { loads: [], supports: [], heat: [], fluids: [], regions: [], requirements: [] };
 
 export function hashText(text: string): string {
   return createHash("sha256").update(text, "utf8").digest("hex");
@@ -312,6 +313,19 @@ export function diffRequirements(before: Requirements, after: Requirements): Cha
     "heat",
     describeHeat,
     heatDifferences,
+    { added: "unclear", removed: "unclear" },
+    changes,
+  );
+
+  // Another opening is another flow, so nobody can tell which way it goes.
+  compareLists(
+    before.fluids,
+    after.fluids,
+    (fluid) => fluid.name,
+    "fluid",
+    "fluids",
+    describeFluid,
+    fluidDifferences,
     { added: "unclear", removed: "unclear" },
     changes,
   );
@@ -626,6 +640,16 @@ function heatDifferences(a: Heat, b: Heat): Difference[] {
     change("fluid temperature", a.fluid, b.fluid, colder(a.fluid, b.fluid));
     change("heat transfer coefficient", a.coefficient, b.coefficient, "unclear");
   } else result.push({ text: `changed from ${describeHeat(a)} to ${describeHeat(b)}`, direction: "unclear" });
+  if (a.source !== b.source) result.push({ text: `source changed from ${quoted(a.source)} to ${quoted(b.source)}` });
+  return result;
+}
+
+const describeFluid = ({ inlet, outlet }: Fluid) => `flows from ${inlet} to ${outlet}`;
+
+function fluidDifferences(a: Fluid, b: Fluid): Difference[] {
+  const result: Difference[] = [];
+  for (const key of ["inlet", "outlet"] as const)
+    if (a[key] !== b[key]) result.push({ text: `${key} changed from ${a[key]} to ${b[key]}`, direction: "unclear" });
   if (a.source !== b.source) result.push({ text: `source changed from ${quoted(a.source)} to ${quoted(b.source)}` });
   return result;
 }

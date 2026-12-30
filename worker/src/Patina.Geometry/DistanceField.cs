@@ -4,7 +4,10 @@ using PicoGK;
 
 namespace Patina.Geometry;
 
-/// <summary>The distance to the surface at any point, copied out of PicoGK. The searches share one copy.</summary>
+/// <summary>
+/// The distance to the surface at any point, copied out of PicoGK. The searches share one copy. PicoGK knows it up to 3 voxels to
+/// each side, and gives 3 voxels everywhere beyond that.
+/// </summary>
 internal sealed class DistanceField
 {
     // Distances are kept in square tiles. Those with one value, deep inside or far outside, share a tile.
@@ -13,6 +16,7 @@ internal sealed class DistanceField
     private readonly float _voxel;
     private readonly float[]?[] _tiles;
     private readonly int _countX, _countY, _countZ, _tilesX, _tilesY;
+    private readonly int _lowX, _lowY, _lowZ;
     private readonly Vector3 _origin;
 
     public float VoxelSizeMm => _voxel;
@@ -20,17 +24,21 @@ internal sealed class DistanceField
     /// <summary>The diagonal of the box around the voxels. Nothing in the part is longer.</summary>
     public float LongestMm => _voxel * new Vector3(_countX, _countY, _countZ).Length();
 
+    /// <summary>The box that holds every point of the voxel grid with a distance of its own. The highest is one past the last.</summary>
+    public GridBox Box => new(_lowX, _lowY, _lowZ, _lowX + _countX, _lowY + _countY, _lowZ + _countZ);
+
     /// <summary>Copies the distances out of PicoGK, because reading them one by one is slow.</summary>
-    public DistanceField(Voxels voxels)
+    /// <param name="what">What the voxels are, and what they are needed for, in the messages.</param>
+    public DistanceField(Voxels voxels, string what = "The part", string purpose = "check for thin places and overhangs")
     {
         _voxel = voxels.fVoxelSize;
-        voxels.GetVoxelDimensions(out var x, out var y, out var z, out _countX, out _countY, out _countZ);
-        _origin = new Vector3(x, y, z);
+        voxels.GetVoxelDimensions(out _lowX, out _lowY, out _lowZ, out _countX, out _countY, out _countZ);
+        _origin = new Vector3(_lowX, _lowY, _lowZ);
         _tilesX = (_countX + InTile) >> TileBits;
         _tilesY = (_countY + InTile) >> TileBits;
         var count = (long)_tilesX * _tilesY * _countZ;
         if (count > Array.MaxLength)
-            throw new PartException("The part is too large to check for thin places and overhangs. Use a larger voxel size.");
+            throw new PartException($"{what} is too large to {purpose}. Use a larger voxel size.");
         _tiles = new float[]?[count];
         var shared = new ConcurrentDictionary<float, float[]>();
         // PicoGK only reads here, so slices can be copied side by side. One at a time, a 100 mm lattice took 9 s.
@@ -46,7 +54,7 @@ internal sealed class DistanceField
             return slice;
         }, _ => { });
         if (damaged)
-            throw new PartException("The voxels are damaged, so thin places and overhangs can't be found.");
+            throw new PartException($"{what} has damaged voxels, so Patina can't {purpose}.");
     }
 
     private void CopySlice(float[] values, int k, ConcurrentDictionary<float, float[]> shared)
@@ -92,10 +100,22 @@ internal sealed class DistanceField
             Mix(Mix(Value(x, y, z + 1), Value(x + 1, y, z + 1), u), Mix(Value(x, y + 1, z + 1), Value(x + 1, y + 1, z + 1), u), v), w);
     }
 
+    /// <summary>At a point of the voxel grid, counted in voxels from the origin of the part. Quicker, and exact.</summary>
+    public float At(int x, int y, int z) => Value(x - _lowX, y - _lowY, z - _lowZ);
+
     private static float Mix(float a, float b, float share) => a + (b - a) * share;
 
     private float Value(int x, int y, int z) =>
         x < 0 || y < 0 || z < 0 || x >= _countX || y >= _countY || z >= _countZ
             ? 3 * _voxel
             : _tiles[((long)z * _tilesY + (y >> TileBits)) * _tilesX + (x >> TileBits)]![((y & InTile) << TileBits) | (x & InTile)];
+}
+
+/// <summary>A box of points on the voxel grid. The highest corner is one past the last point.</summary>
+internal readonly record struct GridBox(int LowX, int LowY, int LowZ, int HighX, int HighY, int HighZ)
+{
+    /// <summary>What both boxes hold, which can be nothing.</summary>
+    public GridBox And(GridBox other) => new(
+        Math.Max(LowX, other.LowX), Math.Max(LowY, other.LowY), Math.Max(LowZ, other.LowZ),
+        Math.Min(HighX, other.HighX), Math.Min(HighY, other.HighY), Math.Min(HighZ, other.HighZ));
 }

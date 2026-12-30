@@ -1,4 +1,4 @@
-// What read_docs tells an agent about Patina's building blocks and regions (#20, #21). A test compares it with the C# code in
+// What read_docs tells an agent about Patina's building blocks, regions and fluids (#20, #21, #71). A test compares it with the C# code in
 // worker/src/Patina.Sdk, so it can't fall behind.
 
 export const BLOCKS_GUIDE = `Building blocks for models. Use these before writing your own shapes: their sizes are tested, and they know their own faces.
@@ -47,4 +47,22 @@ Regions are named places on the part, which loads, supports and limits in requir
 - Mark every region that requirements.yaml names, where the user means it to be. A check fails to start without them.
 - A region is the part's final surface inside the shape you give. Your own shape has to reach a little to both sides of the
   surface. Patina measures the area and position itself and shows the user both, and any change between versions.
-- Keep a region the same place when you change the design. If it has to get smaller or move, tell the user.`;
+- Keep a region the same place when you change the design. If it has to get smaller or move, tell the user.
+
+Fluids are for a part that something flows through, such as a heat exchanger. Leave them out of any other part:
+
+  public Fluids Fluids { get; } = new();                // in the class, exactly like this, or the marks are lost
+  ...
+  var hot = channel.Build(lib);                         // in Build. The whole inside of the channel
+  hot.BoolIntersect(block);                             // ended where the channel leaves the part
+  part.BoolSubtract(hot);
+  Fluids.Fill("hot", hot);                              // where the fluid flows. The same name again adds to it.
+  Fluids.Open("hot_in", "hot", mouth.Build(lib));       // where it enters or leaves, across the mouth of the channel
+
+- What Build returns is the solid. Mark each fluid that requirements.yaml names, with its inlet and its outlet.
+- Cut the same shape out of the part that you give Fluids.Fill. The build stops if two fluids share any space, if something
+  solid is in a fluid's space, or if the space is more than a voxel larger than the channel. The message says where.
+- An opening is a shape at least 2 voxels thick that reaches into its own fluid's space and into no other fluid's. If other
+  channels are close, intersect it with the space of its fluid.
+- At most 8 fluids and 32 openings. Patina measures the volume of each space. It doesn't check yet whether the openings are
+  joined, whether a wall between two fluids leaks, or how anything flows, so never say that it did.`;

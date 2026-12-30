@@ -6,6 +6,7 @@ export { type EditableLimit, type LimitEdit, type LimitField, limitsOf, withLimi
 export { PLAIN_CHECKS, type PlainCheck, plainName, withPlainName } from "./names.ts";
 export type {
   Axis,
+  Fluid,
   ForceLoad,
   Load,
   ParseOptions,

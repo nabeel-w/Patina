@@ -51,7 +51,7 @@ Other agents, such as your own Claude Code, have no `/concerns`, because Patina 
 | Tool | What it does |
 | --- | --- |
 | `read_project` | Returns the model, its saved parameters and the requirements, with whether you approved them |
-| `read_docs` | Searches the bundled PicoGK reference, and explains models, building blocks, regions and requirements |
+| `read_docs` | Searches the bundled PicoGK reference, and explains models, building blocks, regions, fluids and requirements |
 | `estimate` | Runs a formula from the verification library |
 | `propose_requirements` | Suggests changes to the requirements, which need your approval |
 | `write_model` | Creates or edits model code. To replace a whole model, the agent must give the revision it read |

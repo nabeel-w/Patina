@@ -11,6 +11,15 @@ public interface IDesign
     /// </summary>
     Regions? Regions => null;
 
-    /// <summary>Builds the part with the current parameter values. All lengths are in mm.</summary>
+    /// <summary>
+    /// Where fluids flow through the part, for one such as a heat exchanger. To use it, add "public Fluids Fluids { get; } = new();"
+    /// to the class, and call <see cref="Patina.Sdk.Fluids.Fill"/> and <see cref="Patina.Sdk.Fluids.Open"/> in <see cref="Build"/>.
+    /// </summary>
+    Fluids? Fluids => null;
+
+    /// <summary>
+    /// Builds the part with the current parameter values. All lengths are in mm. What it returns is the solid, with every channel
+    /// already cut out of it.
+    /// </summary>
     Voxels Build(Library lib);
 }

@@ -10,7 +10,7 @@ This file is for agents working **on** Patina. For the design agent **inside** P
 
 `packages/core` also saves, lists, compares, restores and rebuilds versions of a project, in `versions.ts`. `worker/src/Patina.Checks` also has the mass, size, single body, minimum wall, minimum gap, overhang and trapped powder checks, in `PartChecks.cs`, and the through hole check, in `HoleChecks.cs`. `RequirementChecks.cs` in `Patina.Worker` runs them during a build, on the same part that is saved, for `patina check` and `patina save`. The wall and gap checks can be limited to a region: `RegionEdge.cs` finds the triangles too close to its edge to be sure about. A check that isn't listed there is reported as `not_checked`. The limits for metal printing in `Printing/` aren't used there: the core has a copy of the two default widths, in `packages/requirements/src/checks.ts`, and a test compares them.
 
-`Patina.Sdk` has the building blocks for models, such as `Plate` and `BoltHole`, and `Regions`, with which a model names places on the part. The runner saves the regions as shapes, and `PicoGKPart.FindRegions` measures them. They come from generated code, so `RegionFile.cs` trusts nothing in them. `RegionProblems.cs` stops a build whose requirements name a region that isn't marked. When a block changes, update `packages/mcp/src/blocks-guide.ts`, which a test compares with the C# code.
+`Patina.Sdk` has the building blocks for models, such as `Plate` and `BoltHole`, and `Regions`, with which a model names places on the part. The runner saves the regions as shapes, and `PicoGKPart.FindRegions` measures them. They come from generated code, so `RegionFile.cs` trusts nothing in them. `RegionProblems.cs` stops a build whose requirements name a region that isn't marked. `Fluids` is the same for spaces where fluids flow and their openings: `FluidFile.cs` reads them and trusts nothing, `FluidSpaces.cs` finds where they overlap, and `FluidProblems.cs` stops the build. How much may overlap is row 47 in docs/decisions.md: never loosen it. When a block changes, update `packages/mcp/src/blocks-guide.ts`, which a test compares with the C# code.
 
 ## Read before you start
 
@@ -91,6 +91,8 @@ Confirmed on Windows x64 with PicoGK 2.4.1:
 Confirmed on Linux x64 with PicoGK 2.4.1:
 
 - `CalculateProperties` counts a sealed void as solid, although `bIsInside` is false inside it. A hollow sphere, made with `voxShell` or by subtracting a smaller sphere, measures about the same as the full sphere until the void is opened. See `packages/reference/examples/ShellAndOffset.cs`.
+- A VDB file with several fields gives them back in the order of their names, not in the order they were added.
+- Distances are kept up to 3 voxels to each side of a surface. Deeper inside or further out, they stay at 3 voxels.
 
 Don't guess at PicoGK methods. Search `packages/reference` (`search` and `suggest`), which lists every public member, including the ones `PicoGK.xml` leaves out.
 

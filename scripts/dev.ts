@@ -37,7 +37,9 @@ async function prepareWindow() {
  * The C# tests that take longest together. They have a part of their own, and "csharp" runs every class that isn't
  * named here, so a new class always runs in one of the two.
  */
-const BUILD_CLASSES = ["Sandbox", "Requirement", "Region", "Build", "Limit", "GyroidBlock"].map((it) => `*.${it}Tests`);
+const BUILD_CLASSES = ["Sandbox", "Requirement", "Region", "Fluid", "Build", "Limit", "GyroidBlock"].map(
+  (it) => `*.${it}Tests`,
+);
 
 const csharpTests = (...options: string[]) =>
   run(["dotnet", "test", "--no-restore", "-c", "Release", ...options], worker);

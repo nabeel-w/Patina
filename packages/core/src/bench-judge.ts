@@ -32,6 +32,7 @@ const ABOUT_THE_MODEL: readonly FailureKind[] = [
   "crashed",
   "invalid_output",
   "missing_region",
+  "invalid_fluids",
   "too_large",
   "timed_out",
   "out_of_memory",

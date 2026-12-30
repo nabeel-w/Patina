@@ -237,6 +237,59 @@ test("keeps the stress and movement of a simulated load with the version", async
   expect(Bun.file(join(project, "versions/0001/simulation/load-1.vdb")).size).toBeGreaterThan(50_000);
 }, 90_000);
 
+test("finds the fluids that the requirements name, measures them, and stops when they would mix", async () => {
+  const project = join(temporary, "exchanger");
+  const model = (gapMm: number) => `[MaxSize(30, 30, 20)]
+public sealed class Exchanger : IDesign
+{
+    public Fluids Fluids { get; } = new();
+
+    public Voxels Build(Library lib)
+    {
+        var block = new Plate(new(0, 0, 0), new(20, 24, 12)).Build(lib);
+        var hot = new BoltHole(new(0, 7, 6), Vector3.UnitX, 6, 20).Build(lib);
+        hot.BoolIntersect(block);
+        var cold = new Plate(new(0, ${10 + gapMm}, 3), new(20, 21, 9)).Build(lib);
+        var part = block.voxBoolSubtract(hot);
+        part.BoolSubtract(cold);
+        foreach (var (name, space) in new[] { ("hot", hot), ("cold", cold) })
+        {
+            Fluids.Fill(name, space);
+            foreach (var (end, x) in new[] { ("in", 0f), ("out", 20f) })
+                Fluids.Open($"{name}_{end}", name, new Plate(new(x - 1, 0, 0), new(x + 1, 24, 12)).Build(lib).voxBoolIntersect(space));
+        }
+        return part;
+    }
+}
+`;
+  await Bun.write(join(project, "model/Exchanger.cs"), model(3));
+  await approve(
+    project,
+    "fluids:\n  - { name: hot, inlet: hot_in, outlet: hot_out }\n  - { name: cold, inlet: cold_in, outlet: cold_out }\n" +
+      "requirements:\n  - { check: single_body }\n",
+  );
+
+  const saved = await patina("save", "--project", project, "--voxel", "0.25");
+  expect(saved.errors).not.toContain("error");
+  expect(saved.code).toBe(0);
+  expect(saved.output).toContain("The only requirement passed.");
+  // π × 3² × 20 = 565.5 and 8 × 6 × 20 = 960 mm³.
+  const volume = (name: string) => {
+    const line = new RegExp(`Fluid   ${name}: ([\\d.]+) mm³, with the openings ${name}_in, ${name}_out\n`);
+    return Number(line.exec(saved.output)?.[1]);
+  };
+  expect(Math.abs(volume("hot") / 565.5 - 1)).toBeLessThan(0.03);
+  expect(Math.abs(volume("cold") / 960 - 1)).toBeLessThan(0.03);
+  expect((await patina("rebuild", "1", "--project", project)).output).toContain("is identical");
+
+  // Now the second channel starts 1 mm inside the first.
+  await Bun.write(join(project, "model/Exchanger.cs"), model(-1));
+  const mixed = await patina("check", "--project", project);
+  expect(mixed.code).toBe(1);
+  expect(mixed.errors).toContain('The fluids "cold" and "hot" share space around (');
+  expect(mixed.output).not.toContain("Pass");
+}, 60_000);
+
 test("patina build uses the project's params.json, and --param wins", async () => {
   await Bun.write(join(folder, "params.json"), '{ "Plate": 6, "Cell": 12 }');
 

@@ -475,3 +475,46 @@ requirements:
     expect(directions(more)).toEqual([['Added heat on "heater": 15 W of heat going in', "unclear"]]);
   });
 });
+
+describe("fluid changes", () => {
+  const file = (...fluids: string[]) => `fluids: [${fluids.join(", ")}]\nrequirements:\n  - { check: single_body }\n`;
+  const [hot, cold] = ["{ name: hot, inlet: hot_in, outlet: hot_out }", "{ name: cold, inlet: c1, outlet: c2 }"];
+  const described = (before: string, after: string) =>
+    diffRequirements(read(before), read(after)).map((it) => [it.section, it.description, it.direction]);
+
+  test("are in words, and nobody can say which way they go", () => {
+    expect(described(file(), file(hot))).toEqual([
+      ["fluids", 'Added fluid "hot": flows from hot_in to hot_out', "unclear"],
+    ]);
+    expect(described(file(hot, cold), file(cold))).toEqual([
+      ["fluids", 'Removed fluid "hot": flows from hot_in to hot_out', "unclear"],
+    ]);
+    expect(described(file(hot), file("{ name: hot, inlet: hot_out, outlet: side, source: Ann }"))).toEqual([
+      ["fluids", 'Fluid "hot": inlet changed from hot_in to hot_out', "unclear"],
+      ["fluids", 'Fluid "hot": outlet changed from hot_out to side', "unclear"],
+      ["fluids", 'Fluid "hot": source changed from none to "Ann"', undefined],
+    ]);
+    expect(described(file(hot, cold), file(cold, hot))).toEqual([]);
+  });
+
+  test("need the user's approval like any other", () => {
+    const result = proposeChange({
+      approvedText: file(hot),
+      proposedText: file(cold),
+      proposedBy: "agent",
+      reason: "r",
+    });
+    if (!result.ok) throw new Error(result.problem);
+    const { proposal } = result;
+    const approve = (changes: Change[]) =>
+      approveProposal({
+        approvedText: file(hot),
+        proposal: { ...proposal, changes },
+        shownTextHash: proposal.textHash,
+        approvedBy: "user",
+      });
+    expect(approve(proposal.changes)).toMatchObject({ ok: true, record: { changes: proposal.changes } });
+    // A proposal that hides that a fluid is gone.
+    expect(approve(proposal.changes.filter((it) => it.kind === "added")).ok).toBe(false);
+  });
+});
