@@ -1,0 +1,536 @@
+using System.Numerics;
+using PicoGK;
+
+namespace Patina.Geometry;
+
+/// <summary>
+/// Measures the channels of a fluid on the finished part (#72). It looks for straight pieces that keep their section, cuts across
+/// each many times, and takes the sizes from the outlines of those cuts. What a model or a building block says isn't used.
+/// </summary>
+internal sealed class FluidChannels(FluidGrid grid, DistanceField solid)
+{
+    /// <summary>Channels whose sizes differ by less than this count as equal, and a section that changes by less as the same.</summary>
+    private const double Same = 0.03;
+
+    // Across, in voxels. In the trials, everything from here on was within the limits.
+    private const float FewestVoxels = 8;
+
+    // Of all the surface that the fluid touches, how much has to be in the channels for their sizes to say something about its way.
+    private const double LeastShare = 0.4;
+
+    // In voxels. A sharp corner is rounded by up to about 0.7, and anything flat or round is exact to far less.
+    private const float MostOff = 0.8f, MostOffOnAverage = 0.15f;
+
+    // A cut is this fine in voxels, or coarser for a wide channel, so that there are never more than about 200 by 200 samples.
+    private const float FinestCut = 0.5f, MostSamples = 200;
+
+    private readonly float _voxel = grid.VoxelSizeMm;
+
+    /// <summary>One straight channel. Sizes are in mm.</summary>
+    /// <param name="Start">The middle where it begins, on the side of the inlet.</param>
+    /// <param name="Way">From there to its end, with a length of 1.</param>
+    private sealed record Channel(ChannelOutline Outline, Vector3 Start, Vector3 Way, float Length, double Area, double Edge, float Width, float Height)
+    {
+        public double Wetted => Edge * Length;
+    }
+
+    /// <summary>What a flat cut shows, seen from the point it was made at, in mm.</summary>
+    private sealed record Cut(double Area, double Edge, Vector2 Middle, List<(Vector2 A, Vector2 B)> Lines);
+
+    /// <param name="inside">Every point of the fluid, noted as <see cref="FluidGrid.Inside"/>.</param>
+    /// <param name="wetted">All the surface that it touches, in mm².</param>
+    public ChannelSizes Find(string fluid, PointList inside, IReadOnlyCollection<int> inlet, IReadOnlyCollection<int> outlet, double wetted, CancellationToken cancel)
+    {
+        var numbers = grid.Numbers;
+        List<FluidRoutes.Node> nodes;
+        List<(int, int)> edges;
+        try
+        {
+            (nodes, edges) = new FluidRoutes(grid).CrossSections(numbers, inlet, outlet, cancel);
+        }
+        finally
+        {
+            foreach (var at in inside.Span)
+                numbers[at] = 0;
+        }
+        var channels = Straight(nodes, edges, cancel);
+        // The equal ones that most of the surface belongs to.
+        var best = channels.Select(it => channels.Where(other => AreEqual(it, other)).ToList()).MaxBy(it => it.Sum(channel => channel.Wetted)) ?? [];
+        var share = best.Sum(it => it.Wetted) / wetted;
+        if (best.Count == 0 || share < LeastShare)
+            return Average(fluid, nodes, inside, inlet, outlet, wetted);
+        var first = best[0];
+        var beside = channels.Where(it => !best.Contains(it) && AreBeside(first, it)).ToList();
+        var doubt = best.Exists(it => Vector3.Dot(it.Way, first.Way) < 0 || !AreBeside(first, it)) ? ChannelDoubt.OneAfterAnother
+            : beside.Count > 0 || Misses(nodes, best, first) ? ChannelDoubt.Unequal
+            : MathF.Min(first.Width, first.Height) < (FewestVoxels - 0.2f) * _voxel ? ChannelDoubt.TooNarrow
+            : ChannelDoubt.None;
+        double Mean(Func<Channel, double> size) => best.Average(size);
+        var (area, edge) = (Mean(it => it.Area), Mean(it => it.Edge));
+        return new(fluid, first.Outline, best.Count, area, Mean(it => it.Wetted), 4 * area / edge, Mean(it => it.Length),
+            first.Outline == ChannelOutline.Rectangular ? Mean(it => MathF.Min(it.Width, it.Height) / MathF.Max(it.Width, it.Height)) : null,
+            first.Way, Math.Clamp(1 - share, 0, 1), doubt);
+    }
+
+    /// <summary>Whether a place is in a channel: beside its middle line, with nothing solid between them.</summary>
+    private bool Holds(Channel channel, Vector3 at)
+    {
+        var along = Vector3.Dot(at - channel.Start, channel.Way);
+        var middle = channel.Start + (channel.Way * along);
+        var away = Vector3.Distance(at, middle);
+        if (along < 0 || along > channel.Length || away > MathF.Max(channel.Width, channel.Height))
+            return false;
+        var steps = 1 + (int)(2 * away / _voxel);
+        for (var i = 0; i < steps; i++)
+            if (solid.Distance(Vector3.Lerp(middle, at, i / (float)steps)) < 0)
+                return false;
+        return true;
+    }
+
+    private static bool AreEqual(Channel one, Channel other)
+    {
+        static bool Near(double a, double b, double most) => Math.Abs(a - b) <= most * Math.Max(a, b);
+        return one.Outline == other.Outline && Near(one.Area, other.Area, Same) && Near(one.Edge, other.Edge, Same) && Near(one.Length, other.Length, 2 * Same);
+    }
+
+    /// <summary>Whether two go the same way or straight back, next to each other for most of their length.</summary>
+    private static bool AreBeside(Channel one, Channel other)
+    {
+        if (MathF.Abs(Vector3.Dot(one.Way, other.Way)) < 0.98f)
+            return false;
+        var (a, b) = (Vector3.Dot(other.Start - one.Start, one.Way), Vector3.Dot(other.Start + (other.Way * other.Length) - one.Start, one.Way));
+        var both = MathF.Min(one.Length, MathF.Max(a, b)) - MathF.Max(0, MathF.Min(a, b));
+        return both > 0.5f * MathF.Min(one.Length, other.Length);
+    }
+
+    /// <summary>Whether the fluid also goes past the middle of the channels somewhere else.</summary>
+    private bool Misses(List<FluidRoutes.Node> nodes, List<Channel> channels, Channel first)
+    {
+        var middle = Vector3.Dot(first.Start, first.Way) + (first.Length / 2);
+        var least = nodes.Skip(FluidRoutes.FirstNode).Where(it => channels.Exists(channel => Holds(channel, grid.PlaceMm(it.Middle)))).Select(it => it.Points).DefaultIfEmpty(0).Max() / 10;
+        return nodes.Skip(FluidRoutes.FirstNode).Any(it =>
+        {
+            var at = grid.PlaceMm(it.Middle);
+            return it.Points > least && MathF.Abs(Vector3.Dot(at, first.Way) - middle) < first.Length / 4 && !channels.Exists(channel => Holds(channel, at));
+        });
+    }
+
+    /// <summary>For a space without channels that can be measured one by one: its volume and surface, spread over the way through.</summary>
+    private ChannelSizes Average(string fluid, List<FluidRoutes.Node> nodes, PointList inside, IReadOnlyCollection<int> inlet, IReadOnlyCollection<int> outlet, double wetted)
+    {
+        Vector3 Middle(IEnumerable<int> points)
+        {
+            var (sum, count) = (Vector3.Zero, 0);
+            foreach (var at in points)
+                (sum, count) = (sum + grid.PlaceMm(at), count + 1);
+            return sum / Math.Max(1, count);
+        }
+        var volume = inside.Count * Math.Pow(_voxel, 3);
+        var (from, to) = (Middle(inlet), Middle(outlet));
+        // One piece in most cross-sections is a bent channel, and its length is that of the line through their middles.
+        var sections = nodes.Skip(FluidRoutes.FirstNode).GroupBy(it => it.Section).OrderBy(it => it.Key).ToList();
+        var isOne = sections.Count(it => it.Count() == 1) > sections.Count * 0.8;
+        double length = Vector3.Distance(from, to);
+        if (isOne)
+        {
+            var (before, along) = (from, 0f);
+            foreach (var section in sections.Where((_, i) => i % 4 == 2))
+            {
+                var at = grid.PlaceMm(section.MaxBy(it => it.Points).Middle);
+                (before, along) = (at, along + Vector3.Distance(before, at));
+            }
+            length = Math.Max(length, along + Vector3.Distance(before, to));
+        }
+        length = Math.Max(length, _voxel);
+        var way = to - from;
+        return new(fluid, isOne ? ChannelOutline.Other : ChannelOutline.Lattice, 1, volume / length, wetted, 4 * volume / wetted, length, null,
+            way == Vector3.Zero ? Vector3.UnitX : Vector3.Normalize(way), 0, ChannelDoubt.NotStraight);
+    }
+
+    /// <summary>All straight pieces that keep their section, however short.</summary>
+    private List<Channel> Straight(List<FluidRoutes.Node> nodes, List<(int, int)> edges, CancellationToken cancel)
+    {
+        // The only cross-section before and after each one, or -1 where there are several.
+        var (before, after) = (new int[nodes.Count], new int[nodes.Count]);
+        foreach (var (a, b) in edges)
+        {
+            if (a < FluidRoutes.FirstNode || b < FluidRoutes.FirstNode)
+                continue;
+            var (first, second) = nodes[a].Section < nodes[b].Section ? (a, b) : (b, a);
+            after[first] = after[first] == 0 ? second : -1;
+            before[second] = before[second] == 0 ? first : -1;
+        }
+        var chains = new List<List<int>>();
+        for (var node = FluidRoutes.FirstNode; node < nodes.Count; node++)
+        {
+            if (before[node] > 0 && after[before[node]] == node)
+                continue; // Not the first one.
+            var chain = new List<int> { node };
+            while (after[chain[^1]] is > 0 and var next && before[next] == chain[^1])
+                chain.Add(next);
+            if (chain.Count >= 4)
+                chains.Add(chain);
+        }
+
+        var found = new List<Channel>();
+        foreach (var chain in chains.OrderByDescending(it => it.Count))
+        {
+            // A long way with a bend in it can have a straight piece at each side of that.
+            var tries = new Queue<(int From, int To)>([(0, chain.Count - 1)]);
+            while (tries.TryDequeue(out var part))
+            {
+                cancel.ThrowIfCancellationRequested();
+                if (part.To - part.From < 3)
+                    continue;
+                var middle = (part.From + part.To) / 2;
+                var at = grid.PlaceMm(nodes[chain[middle]].Middle);
+                if (!found.Exists(it => Holds(it, at)))
+                {
+                    var reach = Math.Clamp((part.To - part.From) / 4, 1, 8);
+                    var way = nodes[chain[middle + reach]].Middle - nodes[chain[middle - reach]].Middle;
+                    if (Measure(at, way, cancel) is { } channel)
+                        found.Add(channel);
+                    else if (part.To - part.From < 16)
+                        continue;
+                }
+                // What is left of the chain on both sides.
+                bool IsFree(int i) => !found.Exists(it => Holds(it, grid.PlaceMm(nodes[chain[i]].Middle)));
+                var (low, high) = (middle - 1, middle + 1);
+                while (low > part.From && !IsFree(low))
+                    low--;
+                while (high < part.To && !IsFree(high))
+                    high++;
+                tries.Enqueue((part.From, low));
+                tries.Enqueue((high, part.To));
+            }
+        }
+        return found;
+    }
+
+    /// <summary>The straight channel around a point, or null if its section changes right there.</summary>
+    /// <param name="way">Roughly along it, towards the outlet.</param>
+    private Channel? Measure(Vector3 at, Vector3 way, CancellationToken cancel)
+    {
+        if (way == Vector3.Zero)
+            return null;
+        way = Vector3.Normalize(way);
+        // Straighter each time: the middles of two cuts give the way better than points do.
+        var fine = FinestCut;
+        Cut? middle = null;
+        for (var i = 0; i < 4; i++)
+        {
+            if (Across(at, way, ref fine) is not { } here)
+                return null;
+            at += Place(here.Middle, way);
+            var apart = MathF.Max(2 * _voxel, (float)Math.Sqrt(here.Area) / 2);
+            if (Across(at + (way * apart), way, ref fine) is not { } next || Across(at - (way * apart), way, ref fine) is not { } last)
+                return null;
+            way = Vector3.Normalize((way * 2 * apart) + Place(next.Middle, way) - Place(last.Middle, way));
+            middle = here;
+        }
+        middle = Across(at, way, ref fine);
+        if (middle is null)
+            return null;
+
+        // Rounding moves an outline by a small part of a voxel.
+        var most = (Same * middle.Area) + (0.1 * _voxel * middle.Edge);
+        var step = MathF.Max(_voxel, (float)Math.Sqrt(middle.Area) / 8);
+        var cuts = new List<Cut> { middle };
+        var (forward, back) = (Reach(1), Reach(-1));
+        var sizes = cuts.Select(it => Fit(it)).ToList();
+        // The middle one of each number, so that a cut at the very end doesn't count.
+        double Median(Func<(ChannelOutline Outline, double Area, double Edge, float Width, float Height), double> size)
+        {
+            var all = sizes.Select(size).Order().ToList();
+            return all[all.Count / 2];
+        }
+        var outline = sizes.CountBy(it => it.Outline).MaxBy(it => it.Value).Key;
+        sizes.RemoveAll(it => it.Outline != outline);
+        return new Channel(outline, at - (way * back), way, forward + back, Median(it => it.Area), Median(it => it.Edge), (float)Median(it => it.Width), (float)Median(it => it.Height));
+
+        bool IsSame(float along)
+        {
+            if (Across(at + (way * along), way, ref fine) is not { } cut || Math.Abs(cut.Area - middle.Area) > most || (cut.Middle - middle.Middle).Length() > _voxel)
+                return false;
+            cuts.Add(cut);
+            return true;
+        }
+
+        float Reach(int side)
+        {
+            var reach = 0f;
+            while (IsSame(side * (reach + step)))
+            {
+                cancel.ThrowIfCancellationRequested();
+                reach += step;
+            }
+            for (var less = step / 2; less > _voxel / 8; less /= 2)
+                if (IsSame(side * (reach + less)))
+                    reach += less;
+            return reach;
+        }
+    }
+
+    // Two directions across a third, always the same for it.
+    private static (Vector3 X, Vector3 Y) Sides(Vector3 way)
+    {
+        var x = Vector3.Normalize(Vector3.Cross(way, MathF.Abs(way.X) < 0.6f ? Vector3.UnitX : Vector3.UnitY));
+        return (x, Vector3.Cross(way, x));
+    }
+
+    private static Vector3 Place(Vector2 at, Vector3 way)
+    {
+        var (x, y) = Sides(way);
+        return (x * at.X) + (y * at.Y);
+    }
+
+    /// <summary>Cuts across the channel at a point in it. Null if that is solid, or if the cut gets out of the part.</summary>
+    /// <param name="fine">Between two samples, in voxels. It gets coarser for a wide channel.</param>
+    private Cut? Across(Vector3 at, Vector3 way, ref float fine)
+    {
+        while (true)
+        {
+            var cut = Across(at, way, fine * _voxel, out var isTooWide);
+            if (!isTooWide || fine > 32)
+                return cut;
+            fine *= 2;
+        }
+    }
+
+    private Cut? Across(Vector3 at, Vector3 way, float fine, out bool isTooWide)
+    {
+        const int half = (int)MostSamples / 2 + 1, side = (2 * half) + 1;
+        isTooWide = false;
+        var (x, y) = Sides(way);
+        float Distance(int i, int j) => solid.Distance(at + (((x * i) + (y * j)) * fine));
+        if (Distance(0, 0) <= 0)
+            return null;
+        // 0 for a sample that wasn't looked at. Everything open that is connected to the middle keeps its distance, and all else is below 0.
+        var values = new float[side * side];
+        var waiting = new List<(int, int)> { (0, 0) };
+        values[(half * side) + half] = Distance(0, 0);
+        var (box, low, high) = (_voxel * 1.5f, grid.PlaceMm(0), grid.PlaceMm(grid.What.Length - 1));
+        for (var n = 0; n < waiting.Count; n++)
+        {
+            var (i, j) = waiting[n];
+            foreach (var (di, dj) in ((int, int)[])[(1, 0), (-1, 0), (0, 1), (0, -1)])
+            {
+                var (a, b) = (i + di, j + dj);
+                if (Math.Abs(a) >= half || Math.Abs(b) >= half)
+                {
+                    isTooWide = true;
+                    return null;
+                }
+                ref var value = ref values[((b + half) * side) + a + half];
+                if (value != 0)
+                    continue;
+                var there = at + (((x * a) + (y * b)) * fine);
+                if (there.X < low.X + box || there.Y < low.Y + box || there.Z < low.Z + box || there.X > high.X - box || there.Y > high.Y - box || there.Z > high.Z - box)
+                    return null; // Outside.
+                var distance = solid.Distance(there);
+                value = distance > 0 ? distance : MathF.Min(distance, -1e-6f);
+                if (value > 0)
+                    waiting.Add((a, b));
+            }
+        }
+
+        // Squares between four samples, each with the line where the distance is zero.
+        var (area, edge, sum, lines) = (0.0, 0.0, Vector2.Zero, new List<(Vector2, Vector2)>());
+        Span<Vector2> outline = stackalloc Vector2[8];
+        Span<bool> isEdge = stackalloc bool[8];
+        ReadOnlySpan<(int I, int J)> corners = [(0, 0), (1, 0), (1, 1), (0, 1)];
+        var seen = new HashSet<int>();
+        foreach (var (i, j) in waiting)
+        {
+            for (var square = 0; square < 4; square++)
+            {
+                var (left, down) = (i - (square & 1), j - (square >> 1));
+                if (!seen.Add(((down + half) * side) + left + half))
+                    continue;
+                var count = 0;
+                for (var corner = 0; corner < 4; corner++)
+                {
+                    var (one, two) = (corners[corner], corners[(corner + 1) % 4]);
+                    var (a, b) = (Value(left + one.I, down + one.J), Value(left + two.I, down + two.J));
+                    var (from, to) = (new Vector2(left + one.I, down + one.J) * fine, new Vector2(left + two.I, down + two.J) * fine);
+                    if (a > 0)
+                        (outline[count], isEdge[count++]) = (from, false);
+                    if (a > 0 != b > 0)
+                        (outline[count], isEdge[count++]) = (Vector2.Lerp(from, to, a / (a - b)), a > 0); // The line starts where it leaves the open side.
+                }
+                for (var k = 0; k < count; k++)
+                {
+                    var (p, q) = (outline[k], outline[(k + 1) % count]);
+                    var twice = (p.X * q.Y) - (p.Y * q.X);
+                    area += twice / 2;
+                    sum += (p + q) * twice / 6;
+                    if (isEdge[k])
+                    {
+                        edge += Vector2.Distance(p, q);
+                        lines.Add((p, q));
+                    }
+                }
+            }
+        }
+        return area <= 0 ? null : new Cut(area, edge, sum / (float)area, lines);
+
+        // One that wasn't reached is solid, or the open space of something else.
+        float Value(int i, int j)
+        {
+            var value = values[((j + half) * side) + i + half];
+            if (value != 0)
+                return value;
+            var distance = Distance(i, j);
+            return distance > 0 ? -distance : MathF.Min(distance, -1e-6f);
+        }
+    }
+
+    /// <summary>Its sizes as a circle or a rectangle, if the outline of a cut is one to within the rounding of voxels.</summary>
+    private (ChannelOutline Outline, double Area, double Edge, float Width, float Height) Fit(Cut cut)
+    {
+        var radius = MathF.Sqrt((float)cut.Area / MathF.PI);
+        var round = Off(cut, p => MathF.Abs((p - cut.Middle).Length() - radius));
+
+        // The direction that most of the outline has, where a quarter turn doesn't matter.
+        var (sin, cos) = (0f, 0f);
+        foreach (var (a, b) in cut.Lines)
+        {
+            var angle = 4 * MathF.Atan2(b.Y - a.Y, b.X - a.X);
+            var length = Vector2.Distance(a, b);
+            (sin, cos) = (sin + (length * MathF.Sin(angle)), cos + (length * MathF.Cos(angle)));
+        }
+        var turn = MathF.Atan2(sin, cos) / 4;
+        var (x, y) = (new Vector2(MathF.Cos(turn), MathF.Sin(turn)), new Vector2(-MathF.Sin(turn), MathF.Cos(turn)));
+        var (right, left, top, bottom) = (Side(x, y), Side(-x, y), Side(y, x), Side(-y, x));
+        var (width, height) = (right + left, top + bottom);
+        var flat = !(width > 0 && height > 0) ? (Most: float.PositiveInfinity, Average: float.PositiveInfinity) : Off(cut, p =>
+        {
+            var (a, b) = (Vector2.Dot(p, x), Vector2.Dot(p, y));
+            var beyond = new Vector2(MathF.Max(a - right, -left - a), MathF.Max(b - top, -bottom - b));
+            return beyond.X > 0 || beyond.Y > 0 ? Vector2.Max(beyond, Vector2.Zero).Length() : MathF.Min(-beyond.X, -beyond.Y);
+        });
+
+        bool Fits((float Most, float Average) off) => off.Most <= MostOff * _voxel && off.Average <= MostOffOnAverage * _voxel;
+        if (Fits(round) && round.Average <= flat.Average)
+            return (ChannelOutline.Round, cut.Area, 2 * Math.PI * radius, 2 * radius, 2 * radius);
+        if (Fits(flat))
+            return (ChannelOutline.Rectangular, (double)width * height, 2.0 * (width + height), width, height);
+        var (wide, high) = (Extent(x), Extent(y));
+        return (ChannelOutline.Other, cut.Area, cut.Edge, wide, high);
+
+        // How far out the side is that looks this way: where half of its length is further out.
+        float Side(Vector2 outwards, Vector2 along)
+        {
+            var on = new List<(float At, float Length)>();
+            foreach (var (a, b) in cut.Lines)
+            {
+                var (way, middle) = (b - a, ((a + b) / 2) - cut.Middle);
+                if (MathF.Abs(Vector2.Dot(way, along)) > 0.94f * way.Length() && Vector2.Dot(middle, outwards) > 0)
+                    on.Add((Vector2.Dot((a + b) / 2, outwards), way.Length()));
+            }
+            var (half, sum) = (on.Sum(it => it.Length) / 2, 0f);
+            foreach (var (at, length) in on.OrderBy(it => it.At))
+                if ((sum += length) >= half)
+                    return at;
+            return float.NegativeInfinity;
+        }
+
+        float Extent(Vector2 along) => cut.Lines.Max(it => Vector2.Dot(it.A, along)) - cut.Lines.Min(it => Vector2.Dot(it.A, along));
+    }
+
+    private static (float Most, float Average) Off(Cut cut, Func<Vector2, float> distance)
+    {
+        var (most, sum, all) = (0f, 0f, 0f);
+        foreach (var (a, b) in cut.Lines)
+        {
+            var (off, length) = (distance((a + b) / 2), Vector2.Distance(a, b));
+            (most, sum, all) = (MathF.Max(most, off), sum + (off * length), all + length);
+        }
+        return (most, sum / MathF.Max(all, 1e-9f));
+    }
+
+    /// <summary>The surface that points with a note touch, in mm².</summary>
+    public double Wetted(Mesh surface, byte note, CancellationToken cancel)
+    {
+        var area = 0.0;
+        Facing(surface, at => (grid.Notes[at] & note) != 0, (_, _, _, size) => area += size, cancel);
+        return area;
+    }
+
+    /// <summary>The solid between two fluids, by <see cref="FluidGrid.OwnerOf"/>, or null if neither faces the other.</summary>
+    public (double AreaMm2, double ThicknessMm)? Between(Mesh surface, int first, int second, CancellationToken cancel)
+    {
+        const int most = 400_000; // More samples would hardly change an average.
+        var count = surface.nTriangleCount();
+        var every = Math.Max(1, count / most);
+        var (areas, walls) = (new double[2], new List<(double Thick, double Area)>());
+        Facing(surface, at => grid.OwnerOf(at) == first || grid.OwnerOf(at) == second, (middle, normal, from, size) =>
+        {
+            var other = grid.OwnerOf(from) == first ? second : first;
+            if (Through(middle, -normal, other) is not { } thick)
+                return;
+            areas[other == second ? 0 : 1] += size * every;
+            walls.Add((thick, size));
+        }, cancel, every);
+        if (walls.Count == 0)
+            return null;
+        var (half, sum) = (walls.Sum(it => it.Area) / 2, 0.0);
+        return ((areas[0] + areas[1]) / 2, walls.OrderBy(it => it.Thick).First(it => (sum += it.Area) >= half).Thick);
+    }
+
+    /// <summary>From the surface straight through solid until it is open again. Null if that isn't space of the other fluid.</summary>
+    private double? Through(Vector3 from, Vector3 way, int other)
+    {
+        var step = _voxel / 2;
+        var before = 0f;
+        for (var i = 1; ; i++)
+        {
+            var at = from + (way * (i * step));
+            var (x, y, z) = grid.Nearest(at);
+            if (x < 1 || y < 1 || z < 1 || x > grid.CountX - 2 || y > grid.CountY - 2 || z > grid.CountZ - 2)
+                return null;
+            var here = solid.Distance(at);
+            if (here > 0 && i > 1)
+            {
+                var point = grid.Number(x, y, z);
+                var isOther = grid.OwnerOf(point) == other;
+                foreach (var beside in grid.All)
+                    isOther |= grid.OwnerOf(point + beside) == other;
+                return isOther ? (i - 1 + (before / (before - here))) * step : null;
+            }
+            before = MathF.Min(here, -1e-6f);
+        }
+    }
+
+    /// <summary>Every triangle that a point faces which counts, with its middle, the direction away from the solid, that point, and its area.</summary>
+    private void Facing(Mesh surface, Func<int, bool> counts, Action<Vector3, Vector3, int, double> take, CancellationToken cancel, int every = 1)
+    {
+        var count = surface.nTriangleCount();
+        for (var i = 0; i < count; i += every)
+        {
+            if ((i & 0xFFFF) < every)
+                cancel.ThrowIfCancellationRequested();
+            surface.GetTriangle(i, out var a, out var b, out var c);
+            var (middle, across) = ((a + b + c) / 3, Vector3.Cross(b - a, c - a));
+            var (x, y, z) = grid.Nearest(middle);
+            if (across == Vector3.Zero || x < 1 || y < 1 || z < 1 || x > grid.CountX - 2 || y > grid.CountY - 2 || z > grid.CountZ - 2)
+                continue;
+            var centre = grid.Number(x, y, z);
+            var (found, distance) = (-1, float.PositiveInfinity);
+            Consider(centre);
+            foreach (var way in grid.All)
+                Consider(centre + way);
+            if (found >= 0 && counts(found))
+                take(middle, Vector3.Normalize(across), found, across.Length() / 2);
+
+            void Consider(int at)
+            {
+                if ((grid.What[at] & FluidGrid.NotSolid) == 0)
+                    return;
+                var away = grid.PlaceMm(at) - middle;
+                if (Vector3.Dot(away, across) >= 0 && away.LengthSquared() < distance)
+                    (found, distance) = (at, away.LengthSquared());
+            }
+        }
+    }
+}

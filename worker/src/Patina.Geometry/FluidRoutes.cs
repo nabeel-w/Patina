@@ -19,7 +19,9 @@ internal sealed class FluidRoutes(FluidGrid grid)
     // This close to an entrance, its ragged edge touches the points beside it at corners.
     private const int SectionsBeside = 2;
 
-    private const int Source = 0, Sink = 1, FirstNode = 2;
+    public const int FirstNode = 2;
+
+    private const int Source = 0, Sink = 1;
 
     private static readonly float Diagonal = MathF.Sqrt(3);
 
@@ -60,82 +62,8 @@ internal sealed class FluidRoutes(FluidGrid grid)
     {
         var notes = grid.Notes;
         var dead = new List<DeadEnd>();
-
-        // Steps from the inlet, as minus the number of the cross-section, counted from 1.
-        var reached = new PointList();
-        foreach (var at in inlet)
-        {
-            if (numbers[at] != 0)
-                continue;
-            numbers[at] = -1;
-            reached.Add(at);
-        }
-        for (int step = 1, start = 0; start < reached.Count; step++)
-        {
-            cancel.ThrowIfCancellationRequested();
-            var end = reached.Count;
-            var section = (step / StepsAcross) + 1;
-            for (; start < end; start++)
-            {
-                foreach (var way in grid.Faces)
-                {
-                    var at = reached[start] + way;
-                    if ((notes[at] & FluidGrid.Inside) == 0 || numbers[at] != 0)
-                        continue;
-                    numbers[at] = -section;
-                    reached.Add(at);
-                }
-            }
-        }
-
-        // One node for each connected piece of a cross-section, and edges to those before it.
-        var nodes = new List<(int Section, int Points, Vector3 Middle, int Any)> { default, default };
-        var edges = new List<(int, int)> { (Source, Sink) };
-        var lastSeen = new List<int> { 0, 0 };
-        var outlets = outlet.ToHashSet();
+        var (nodes, edges) = CrossSections(numbers, inlet, outlet, cancel);
         var waiting = new PointList();
-        for (var i = 0; i < reached.Count; i++)
-        {
-            if (numbers[reached[i]] > 0)
-                continue;
-            if ((nodes.Count & 1023) == 0)
-                cancel.ThrowIfCancellationRequested();
-            var (section, node) = (numbers[reached[i]], nodes.Count);
-            var (sum, isOutlet) = (Vector3.Zero, false);
-            nodes.Add(default);
-            lastSeen.Add(0);
-            waiting.Clear();
-            waiting.Add(reached[i]);
-            numbers[reached[i]] = node;
-            for (var j = 0; j < waiting.Count; j++)
-            {
-                var (x, y, z) = grid.Split(waiting[j]);
-                sum += new Vector3(x, y, z) / 1024; // Sums of large whole numbers would lose digits.
-                isOutlet |= outlets.Contains(waiting[j]);
-                foreach (var way in grid.Faces)
-                {
-                    var at = waiting[j] + way;
-                    var number = numbers[at];
-                    if ((notes[at] & FluidGrid.Inside) == 0)
-                        continue;
-                    if (number == section)
-                    {
-                        numbers[at] = node;
-                        waiting.Add(at);
-                    }
-                    else if (number > 0 && number != node && lastSeen[number] != node)
-                    {
-                        lastSeen[number] = node;
-                        edges.Add((number, node));
-                    }
-                }
-            }
-            nodes[node] = (-section, waiting.Count, sum / waiting.Count * 1024, waiting[0]);
-            if (section == -1)
-                edges.Add((Source, node));
-            if (isOutlet)
-                edges.Add((Sink, node));
-        }
 
         var (width, branches) = FindBranches(nodes, edges, cancel);
         // What the inlet doesn't lead to at all. Each piece gets a number below 0.
@@ -246,12 +174,103 @@ internal sealed class FluidRoutes(FluidGrid grid)
         }
     }
 
+    /// <summary>All points reached in the same few steps from the inlet that are connected to each other. The first two stand for the inlet and the outlet.</summary>
+    /// <param name="Middle">In points of the grid.</param>
+    /// <param name="Any">One of its points.</param>
+    public readonly record struct Node(int Section, int Points, Vector3 Middle, int Any);
+
+    /// <summary>
+    /// The cross-sections of a fluid's space, and which of them border on each other. It leaves the number of its cross-section on each point.
+    /// </summary>
+    /// <param name="numbers">0 on every point of the fluid.</param>
+    public (List<Node> Nodes, List<(int, int)> Edges) CrossSections(int[] numbers, IReadOnlyCollection<int> inlet, IReadOnlyCollection<int> outlet, CancellationToken cancel)
+    {
+        var notes = grid.Notes;
+
+        // Steps from the inlet, as minus the number of the cross-section, counted from 1.
+        var reached = new PointList();
+        foreach (var at in inlet)
+        {
+            if (numbers[at] != 0)
+                continue;
+            numbers[at] = -1;
+            reached.Add(at);
+        }
+        for (int step = 1, start = 0; start < reached.Count; step++)
+        {
+            cancel.ThrowIfCancellationRequested();
+            var end = reached.Count;
+            var section = (step / StepsAcross) + 1;
+            for (; start < end; start++)
+            {
+                foreach (var way in grid.Faces)
+                {
+                    var at = reached[start] + way;
+                    if ((notes[at] & FluidGrid.Inside) == 0 || numbers[at] != 0)
+                        continue;
+                    numbers[at] = -section;
+                    reached.Add(at);
+                }
+            }
+        }
+
+        // One node for each connected piece of a cross-section, and edges to those before it.
+        var nodes = new List<Node> { default, default };
+        var edges = new List<(int, int)> { (Source, Sink) };
+        var lastSeen = new List<int> { 0, 0 };
+        var outlets = outlet.ToHashSet();
+        var waiting = new PointList();
+        for (var i = 0; i < reached.Count; i++)
+        {
+            if (numbers[reached[i]] > 0)
+                continue;
+            if ((nodes.Count & 1023) == 0)
+                cancel.ThrowIfCancellationRequested();
+            var (section, node) = (numbers[reached[i]], nodes.Count);
+            var (sum, isOutlet) = (Vector3.Zero, false);
+            nodes.Add(default);
+            lastSeen.Add(0);
+            waiting.Clear();
+            waiting.Add(reached[i]);
+            numbers[reached[i]] = node;
+            for (var j = 0; j < waiting.Count; j++)
+            {
+                var (x, y, z) = grid.Split(waiting[j]);
+                sum += new Vector3(x, y, z) / 1024; // Sums of large whole numbers would lose digits.
+                isOutlet |= outlets.Contains(waiting[j]);
+                foreach (var way in grid.Faces)
+                {
+                    var at = waiting[j] + way;
+                    var number = numbers[at];
+                    if ((notes[at] & FluidGrid.Inside) == 0)
+                        continue;
+                    if (number == section)
+                    {
+                        numbers[at] = node;
+                        waiting.Add(at);
+                    }
+                    else if (number > 0 && number != node && lastSeen[number] != node)
+                    {
+                        lastSeen[number] = node;
+                        edges.Add((number, node));
+                    }
+                }
+            }
+            nodes[node] = new(-section, waiting.Count, sum / waiting.Count * 1024, waiting[0]);
+            if (section == -1)
+                edges.Add((Source, node));
+            if (isOutlet)
+                edges.Add((Sink, node));
+        }
+        return (nodes, edges);
+    }
+
     /// <summary>
     /// The width of the way from the source to the sink, and everything that hangs on that way by one node, the gate. Each comes with
     /// a test for the nodes that belong to it.
     /// </summary>
     private static (float Width, List<(DeadEnd End, int Gate, Func<int, bool> Holds)> Branches) FindBranches(
-        List<(int Section, int Points, Vector3 Middle, int Any)> nodes, List<(int, int)> edges, CancellationToken cancel)
+        List<Node> nodes, List<(int, int)> edges, CancellationToken cancel)
     {
         var count = nodes.Count;
         var firsts = new int[count + 1];
@@ -346,7 +365,7 @@ internal sealed class FluidRoutes(FluidGrid grid)
     // How a cross-section's points were counted: steps go along the axes, so it is between 1 and 1.73 times as thick as it looks.
     private static float Across(int points, float stretch) => 2 * MathF.Sqrt(points * stretch / StepsAcross / MathF.PI);
 
-    private static float Widest(List<(int Section, int Points, Vector3 Middle, int Any)> nodes, int[] firsts, int[] ends)
+    private static float Widest(List<Node> nodes, int[] firsts, int[] ends)
     {
         var width = new float[nodes.Count];
         var waiting = new PriorityQueue<int, float>();
