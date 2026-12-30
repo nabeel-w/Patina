@@ -38,9 +38,9 @@ public static class HeatChecks
         var flow = HeatExchanger.Flow(stream, meanCelsius);
         var channels = stream.Channels;
         return Decided(
-            check, "Pa", flow.PressureDropPa, [channels.Kind], flow.FlowDoubt,
-            $"The formulas give a pressure drop of {Number(flow.PressureDropPa)} Pa for \"{stream.Name}\", through {Channels(channels)} of {Number(channels.LengthMm)} mm. " +
-            $"At most {Number(maxPa)} Pa is asked for. Bends, openings and headers come on top of it.",
+            check, "Pa", flow.PressureDropPa, [channels.Kind], Join(channels.Doubt, flow.FlowDoubt),
+            $"The formulas give a pressure drop of {Number(flow.PressureDropPa)} Pa for \"{stream.Name}\", through {Channels(channels)}. " +
+            $"At most {Number(maxPa)} Pa is asked for. Bends, openings and headers come on top of it{Elsewhere(channels)}.",
             $"Friction in straight, smooth channels. Reynolds number {Number(flow.Reynolds)}, at {Number(meanCelsius)} degC, for {stream.Fluid.Description}.");
     }
 
@@ -58,9 +58,10 @@ public static class HeatChecks
             ? ""
             : $" Heat that runs along the wall isn't counted, and may matter here: k A / (L C) is {Number(found.AxialConduction)}, and is usually left out only below {Number(HeatFormulas.SmallAxialConduction)}.";
         return Decided(
-            check, "W", found.Watts, [first.Channels.Kind, second.Channels.Kind], found.Doubt,
+            check, "W", found.Watts, [first.Channels.Kind, second.Channels.Kind], Join(Doubt(first), Doubt(second), found.Doubt),
             $"The formulas give {Number(found.Watts)} W from \"{warm.Name}\" to \"{cold.Name}\", which leave at {Number(warm.OutletCelsius)} and {Number(cold.OutletCelsius)} degC. " +
             $"At least {Number(minWatts)} W is asked for.{LeavesOut}{along}",
+            $"\"{first.Name}\" flows through {Channels(first.Channels)}, and \"{second.Name}\" through {Channels(second.Channels)}, with a wall of {Number(wall.ThicknessMm)} mm between them. " +
             $"Effectiveness {Number(found.Effectiveness)} from {Number(found.TransferUnits)} transfer units, in {(direction == FlowDirection.Counterflow ? "counterflow" : "parallel flow")}. " +
             $"{Film(found.First)} {Film(found.Second)} Properties at the average temperatures, for {first.Fluid.Description} and {second.Fluid.Description}.");
 
@@ -84,6 +85,14 @@ public static class HeatChecks
         return new(check, Outcome.Inconclusive, [value], unit, found + why, method);
     }
 
+    private static string? Join(params string?[] doubts) => doubts.Any(it => it is not null) ? string.Join(' ', doubts.Where(it => it is not null).Distinct()) : null;
+
+    private static string? Doubt(FluidStream it) => it.Channels.Doubt is { } doubt ? $"For \"{it.Name}\": {doubt}" : null;
+
+    private static string Elsewhere(FlowChannels channels) => channels.Elsewhere < 0.01
+        ? "" : $", which here have {Number(100 * channels.Elsewhere)}% of the surface that the fluid touches";
+
+    /// <summary>What was measured, so that it can be compared with the drawing.</summary>
     private static string Channels(FlowChannels channels)
     {
         var kind = channels.Kind switch
@@ -93,7 +102,8 @@ public static class HeatChecks
             ChannelKind.Lattice => "lattice channel",
             _ => "channel",
         };
-        return channels.Count == 1 ? $"one {kind}" : $"{channels.Count} equal {kind}s";
+        var many = channels.Count == 1 ? $"one {kind}" : $"{channels.Count} equal {kind}s";
+        return $"{many} of {Number(channels.LengthMm)} mm, {(channels.Count == 1 ? "" : "each ")}with a section of {Number(channels.FlowAreaMm2)} mm² and a hydraulic diameter of {Number(channels.HydraulicDiameterMm)} mm";
     }
 
     // Three digits, and never fewer than the whole number has.

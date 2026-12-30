@@ -127,8 +127,8 @@ public sealed record FluidContact(string First, string Second, double AreaMm2, d
 /// <param name="ThinnestAtEdge">The same right at the outside, where voxels round the edge, so it is too thin by up to 3 voxels.</param>
 /// <param name="ThinnestHollow">The two fluids with the least solid between them and sealed space, how much that is in all, and the thinner of the two. Null without such space beside two fluids.</param>
 /// <param name="GetsThinner">Whether the walls behind the mouths get thinner towards the outside, as between countersunk ones.</param>
-/// <param name="Channels">Of each fluid that nothing is wrong with, if they were asked for.</param>
-/// <param name="Contact">Between the two fluids, if there are two, nothing is wrong with either, and it was asked for.</param>
+/// <param name="Channels">Of each fluid without findings other than dead ends, if they were asked for.</param>
+/// <param name="Contact">Between the two fluids, if there are two, both have sizes, and it was asked for.</param>
 public sealed record FluidPaths(
     IReadOnlyList<FluidFinding> Findings, IReadOnlyList<FluidMouth> Mouths, FluidWall? Thinnest, FluidWall? ThinnestAtMouth = null,
     FluidWall? ThinnestAtEdge = null, FluidWall? ThinnestHollow = null, bool GetsThinner = false,

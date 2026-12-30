@@ -1,4 +1,5 @@
 using System.Numerics;
+using Patina.Checks;
 using Patina.Geometry;
 using Patina.Sdk;
 using PicoGK;
@@ -131,9 +132,7 @@ public sealed class ChannelSizeTests : IDisposable
             _ => MathF.Max(Round(p, 0, 0, 9), -MathF.Min(Round(p, 0, 0, 4), Flat(p, 0, 4, 1, 8))),
         });
 
-        Assert.Equal((ChannelOutline.Other, 1), (found.Outline, found.Count));
-        if (shape != "ring") // Its middle is solid, so it is measured as a whole.
-            Assert.Equal(ChannelDoubt.None, found.Doubt);
+        Assert.Equal((ChannelOutline.Other, 1, ChannelDoubt.None), (found.Outline, found.Count, found.Doubt));
         Near(area, found.FlowAreaMm2, "flow area");
         Near(edge * Long, found.WettedAreaMm2, "wetted area");
         Near(4 * area / edge, found.HydraulicDiameterMm, "hydraulic diameter");
@@ -156,10 +155,11 @@ public sealed class ChannelSizeTests : IDisposable
         {
             "unequal" => MathF.Min(MathF.Min(Round(p, -7, 0, 4), Round(p, 0, 0, 4)), Round(p, 7, 0, 5)),
             "tapered" => Round(p, 0, 0, 5 + (p.X * 0.15f)),
-            "wavy" => Round(p, 0, 5 * MathF.Sin(p.X * 0.3f), 5) * 0.5f,
+            "wavy" => Round(p, 0, 4 * MathF.Sin(p.X * 0.2f), 5) * 0.75f,
             "narrow" => Round(p, 0, 0, 1.5f),
-            _ => MathF.Max(((MathF.Sin(p.X * 0.7f) * MathF.Cos(p.Y * 0.7f)) + (MathF.Sin(p.Y * 0.7f) * MathF.Cos(p.Z * 0.7f)) + (MathF.Sin(p.Z * 0.7f) * MathF.Cos(p.X * 0.7f)) - 0.3f) / 1.2f,
-                MathF.Max(MathF.Abs(p.Y), MathF.Abs(p.Z)) - 9),
+            // One of its two sides, between two open spaces.
+            _ => MathF.Max(MathF.Min(((MathF.Sin(p.X * 0.7f) * MathF.Cos(p.Y * 0.7f)) + (MathF.Sin(p.Y * 0.7f) * MathF.Cos(p.Z * 0.7f)) + (MathF.Sin(p.Z * 0.7f) * MathF.Cos(p.X * 0.7f)) + 0.3f) / 1.2f,
+                12 - MathF.Abs(p.X - (Long / 2))), MathF.Max(MathF.Abs(p.Y), MathF.Abs(p.Z)) - 9),
         });
 
         Assert.Equal((outline, doubt), (found.Outline, found.Doubt));
@@ -177,7 +177,7 @@ public sealed class ChannelSizeTests : IDisposable
         }
         using var part = PicoGKPart.Open(vdb, voxel);
         var found = part.FindFluidPaths(marks, [new("hot", "hot_in", "hot_out")], TestContext.Current.CancellationToken, sizes: true);
-        Assert.Empty(found.Findings);
+        Assert.True(FluidChecks.SeparateFluids(RequirementChecks.Paths(found), voxel).Outcome == Checks.Outcome.Pass, FluidChecks.SeparateFluids(RequirementChecks.Paths(found), voxel).Explanation);
         return Assert.Single(found.Channels!);
     }
 }

@@ -27,15 +27,18 @@ internal sealed class FluidChannels(FluidGrid grid, DistanceField solid)
     private readonly float _voxel = grid.VoxelSizeMm;
 
     /// <summary>One straight channel. Sizes are in mm.</summary>
-    /// <param name="Start">The middle where it begins, on the side of the inlet.</param>
+    /// <param name="Start">Where it begins, on the side of the inlet. In the middle, if that is open.</param>
     /// <param name="Way">From there to its end, with a length of 1.</param>
-    private sealed record Channel(ChannelOutline Outline, Vector3 Start, Vector3 Way, float Length, double Area, double Edge, float Width, float Height)
+    private sealed record Channel(ChannelOutline Outline, Vector3 Start, Vector3 Way, float Length, double Area, double Edge, float Width, float Height, Cut Cut)
     {
         public double Wetted => Edge * Length;
     }
 
     /// <summary>What a flat cut shows, seen from the point it was made at, in mm.</summary>
-    private sealed record Cut(double Area, double Edge, Vector2 Middle, List<(Vector2 A, Vector2 B)> Lines);
+    /// <param name="Fine">Between two samples.</param>
+    /// <param name="Open">The samples in the channel, and the box around them.</param>
+    private sealed record Cut(
+        double Area, double Edge, Vector2 Middle, List<(Vector2 A, Vector2 B)> Lines, float Fine, HashSet<(int, int)> Open, (int X, int Y) Low, (int X, int Y) High);
 
     /// <param name="inside">Every point of the fluid, noted as <see cref="FluidGrid.Inside"/>.</param>
     /// <param name="wetted">All the surface that it touches, in mm².</param>
@@ -72,19 +75,29 @@ internal sealed class FluidChannels(FluidGrid grid, DistanceField solid)
             first.Way, Math.Clamp(1 - share, 0, 1), doubt);
     }
 
-    /// <summary>Whether a place is in a channel: beside its middle line, with nothing solid between them.</summary>
-    private bool Holds(Channel channel, Vector3 at)
+    /// <summary>Whether a place is in a channel, by the cut across its middle.</summary>
+    private static bool Holds(Channel channel, Vector3 at)
     {
         var along = Vector3.Dot(at - channel.Start, channel.Way);
-        var middle = channel.Start + (channel.Way * along);
-        var away = Vector3.Distance(at, middle);
-        if (along < 0 || along > channel.Length || away > MathF.Max(channel.Width, channel.Height))
+        if (along < 0 || along > channel.Length)
             return false;
-        var steps = 1 + (int)(2 * away / _voxel);
-        for (var i = 0; i < steps; i++)
-            if (solid.Distance(Vector3.Lerp(middle, at, i / (float)steps)) < 0)
-                return false;
-        return true;
+        var (x, y) = Sides(channel.Way);
+        var away = (at - channel.Start) / channel.Cut.Fine;
+        var (i, j) = ((int)MathF.Round(Vector3.Dot(away, x)), (int)MathF.Round(Vector3.Dot(away, y)));
+        // The middle of its points can be in a fin or a rod that it goes round.
+        return channel.Cut.Low.X <= i && i <= channel.Cut.High.X && channel.Cut.Low.Y <= j && j <= channel.Cut.High.Y
+            && (channel.Cut.Open.Contains((i, j)) || IsAround(channel.Cut.Open, i, j));
+    }
+
+    /// <summary>Whether what is open lies on at least three of the four sides of a sample.</summary>
+    private static bool IsAround(HashSet<(int, int)> open, int i, int j)
+    {
+        const int far = (int)MostSamples;
+        var sides = 0;
+        foreach (var (di, dj) in ((int, int)[])[(1, 0), (-1, 0), (0, 1), (0, -1)])
+            if (Enumerable.Range(1, far).Any(n => open.Contains((i + (di * n), j + (dj * n)))))
+                sides++;
+        return sides >= 3;
     }
 
     private static bool AreEqual(Channel one, Channel other)
@@ -129,7 +142,8 @@ internal sealed class FluidChannels(FluidGrid grid, DistanceField solid)
         var (from, to) = (Middle(inlet), Middle(outlet));
         // One piece in most cross-sections is a bent channel, and its length is that of the line through their middles.
         var sections = nodes.Skip(FluidRoutes.FirstNode).GroupBy(it => it.Section).OrderBy(it => it.Key).ToList();
-        var isOne = sections.Count(it => it.Count() == 1) > sections.Count * 0.8;
+        // Where a cross-section meets a bend, a few points can come loose from it.
+        var isOne = sections.Count(it => it.Count(node => node.Points * 5 > it.Max(other => other.Points)) == 1) > sections.Count * 0.8;
         double length = Vector3.Distance(from, to);
         if (isOne)
         {
@@ -214,22 +228,25 @@ internal sealed class FluidChannels(FluidGrid grid, DistanceField solid)
         if (way == Vector3.Zero)
             return null;
         way = Vector3.Normalize(way);
+        if (Open(at, way) is not { } open)
+            return null;
+        at = open;
         // Straighter each time: the middles of two cuts give the way better than points do.
         var fine = FinestCut;
-        Cut? middle = null;
         for (var i = 0; i < 4; i++)
         {
             if (Across(at, way, ref fine) is not { } here)
                 return null;
-            at += Place(here.Middle, way);
+            // Along the middle, unless a fin or a rod is there.
+            var centre = at + Place(here.Middle, way);
+            if (solid.Distance(centre) > _voxel)
+                at = centre;
             var apart = MathF.Max(2 * _voxel, (float)Math.Sqrt(here.Area) / 2);
             if (Across(at + (way * apart), way, ref fine) is not { } next || Across(at - (way * apart), way, ref fine) is not { } last)
                 return null;
             way = Vector3.Normalize((way * 2 * apart) + Place(next.Middle, way) - Place(last.Middle, way));
-            middle = here;
         }
-        middle = Across(at, way, ref fine);
-        if (middle is null)
+        if (Across(at, way, ref fine) is not { } middle)
             return null;
 
         // Rounding moves an outline by a small part of a voxel.
@@ -246,7 +263,7 @@ internal sealed class FluidChannels(FluidGrid grid, DistanceField solid)
         }
         var outline = sizes.CountBy(it => it.Outline).MaxBy(it => it.Value).Key;
         sizes.RemoveAll(it => it.Outline != outline);
-        return new Channel(outline, at - (way * back), way, forward + back, Median(it => it.Area), Median(it => it.Edge), (float)Median(it => it.Width), (float)Median(it => it.Height));
+        return new Channel(outline, at - (way * back), way, forward + back, Median(it => it.Area), Median(it => it.Edge), (float)Median(it => it.Width), (float)Median(it => it.Height), middle);
 
         bool IsSame(float along)
         {
@@ -269,6 +286,23 @@ internal sealed class FluidChannels(FluidGrid grid, DistanceField solid)
                     reach += less;
             return reach;
         }
+    }
+
+    /// <summary>The open point nearest to one, straight across. The middle of a cross-section can be in a fin.</summary>
+    private Vector3? Open(Vector3 at, Vector3 way)
+    {
+        const int most = 60, angles = 24; // In voxels.
+        for (var far = 0; far < most; far++)
+        {
+            for (var i = 0; i < angles; i++)
+            {
+                var (sin, cos) = MathF.SinCos(2 * MathF.PI * i / angles);
+                var there = at + Place(new Vector2(cos, sin) * far * _voxel, way);
+                if (solid.Distance(there) > _voxel)
+                    return there;
+            }
+        }
+        return null;
     }
 
     // Two directions across a third, always the same for it.
@@ -372,7 +406,8 @@ internal sealed class FluidChannels(FluidGrid grid, DistanceField solid)
                 }
             }
         }
-        return area <= 0 ? null : new Cut(area, edge, sum / (float)area, lines);
+        return area <= 0 ? null : new Cut(area, edge, sum / (float)area, lines, fine, [.. waiting],
+            (waiting.Min(it => it.Item1), waiting.Min(it => it.Item2)), (waiting.Max(it => it.Item1), waiting.Max(it => it.Item2)));
 
         // One that wasn't reached is solid, or the open space of something else.
         float Value(int i, int j)
@@ -416,7 +451,8 @@ internal sealed class FluidChannels(FluidGrid grid, DistanceField solid)
         if (Fits(flat))
             return (ChannelOutline.Rectangular, (double)width * height, 2.0 * (width + height), width, height);
         var (wide, high) = (Extent(x), Extent(y));
-        return (ChannelOutline.Other, cut.Area, cut.Edge, wide, high);
+        var (moreArea, moreEdge) = Corners(cut);
+        return (ChannelOutline.Other, cut.Area + moreArea, cut.Edge + moreEdge, wide, high);
 
         // How far out the side is that looks this way: where half of its length is further out.
         float Side(Vector2 outwards, Vector2 along)
@@ -436,6 +472,88 @@ internal sealed class FluidChannels(FluidGrid grid, DistanceField solid)
         }
 
         float Extent(Vector2 along) => cut.Lines.Max(it => Vector2.Dot(it.A, along)) - cut.Lines.Min(it => Vector2.Dot(it.A, along));
+    }
+
+    /// <summary>
+    /// What voxels cut off the corners of an outline. Where two straight sides nearly meet, they would go on to one point. Each corner
+    /// is short by up to a voxel, and a channel with fins has many.
+    /// </summary>
+    private (double Area, double Edge) Corners(Cut cut)
+    {
+        const float gap = 2.5f, straight = 2, least = 0.5f; // In voxels, in voxels, and in radians.
+        var next = new Dictionary<(int, int), (Vector2 A, Vector2 B)>();
+        (int, int) Key(Vector2 at) => ((int)MathF.Round(at.X / _voxel * 1000), (int)MathF.Round(at.Y / _voxel * 1000));
+        foreach (var line in cut.Lines)
+            next[Key(line.A)] = line;
+        var (area, edge) = (0.0, 0.0);
+        while (next.Count > 0)
+        {
+            var loop = new List<Vector2>();
+            var key = next.Keys.First();
+            while (next.Remove(key, out var line))
+            {
+                if (line.A != line.B)
+                    loop.Add(line.A);
+                key = Key(line.B);
+            }
+            var count = loop.Count;
+            if (count < 8)
+                continue;
+            Vector2 At(int i) => loop[((i % count) + count) % count];
+            // For each point, whether the outline goes on straight from it for a while, and back.
+            Vector2? Way(int i, int step)
+            {
+                var (from, far, to) = (At(i), 0f, i);
+                while (far < straight * _voxel && Math.Abs(to - i) < count)
+                {
+                    to += step;
+                    far = Vector2.Distance(from, At(to));
+                }
+                var way = Vector2.Normalize(At(to) - from);
+                for (var k = i + step; k != to; k += step)
+                {
+                    var off = At(k) - from;
+                    if (MathF.Abs((off.X * way.Y) - (off.Y * way.X)) > 0.04f * _voxel)
+                        return null;
+                }
+                return way;
+            }
+            var (before, after) = (Enumerable.Range(0, count).Select(i => Way(i, -1)).ToArray(), Enumerable.Range(0, count).Select(i => Way(i, 1)).ToArray());
+            for (var i = 0; i < count; i++)
+            {
+                // The last point of a straight side.
+                if (before[i] is not { } back || before[(i + 1) % count] is { } same && Vector2.Dot(same, back) > 0.999f)
+                    continue;
+                var arc = 0f;
+                for (var j = i + 1; j < i + count; j++)
+                {
+                    arc += Vector2.Distance(At(j - 1), At(j));
+                    if (arc > gap * _voxel)
+                        break;
+                    if (after[j % count] is not { } on)
+                        continue;
+                    // Both lead away from the corner.
+                    var turn = (-back.X * on.Y) + (back.Y * on.X);
+                    if (MathF.Abs(turn) < MathF.Sin(least))
+                        break;
+                    var (from, to) = (At(i), At(j));
+                    var along = (((to.X - from.X) * on.Y) - ((to.Y - from.Y) * on.X)) / turn;
+                    var corner = from - (back * along);
+                    if (along < 0 || Vector2.Dot(corner - to, on) > 0 || Vector2.Distance(corner, from) > gap * _voxel)
+                        break;
+                    edge += Vector2.Distance(from, corner) + Vector2.Distance(corner, to) - arc;
+                    // Out over the corner, and back along what was measured.
+                    var twice = Twice(from, corner) + Twice(corner, to);
+                    for (var k = j; k > i; k--)
+                        twice += Twice(At(k), At(k - 1));
+                    area += twice / 2;
+                    break;
+                }
+            }
+        }
+        return (area, edge);
+
+        static double Twice(Vector2 a, Vector2 b) => (a.X * b.Y) - (a.Y * b.X);
     }
 
     private static (float Most, float Average) Off(Cut cut, Func<Vector2, float> distance)

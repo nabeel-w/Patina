@@ -108,7 +108,7 @@ public sealed class ChannelBlockTests : IDisposable
             ? new((atEnd ? length + (depth / 2) : -depth / 2) + At.X, layer == 0 ? min.Y : max.Y, At.Z + (layer * (high + between)))
             : new((atEnd ? length + (depth / 2) : -depth / 2) + At.X, At.Y, layer == 0 ? min.Z : max.Z), port) { AtEnd = atEnd, Depth = depth };
 
-        var (separate, thinnest, paths) = Follow(voxel, (lib, fluids) =>
+        var (separate, thinnest, paths, sizes) = Follow(voxel, (lib, fluids) =>
         {
             using var block = new Plate(min, max).Build(lib);
             var part = block.voxDuplicate();
@@ -133,6 +133,26 @@ public sealed class ChannelBlockTests : IDisposable
         Assert.Equal(4, paths.Mouths.Count);
         Assert.InRange(paths.Thinnest!.ThicknessMm, between - (0.15 * voxel), between + (0.15 * voxel));
         Assert.All(paths.Mouths, it => Assert.InRange(it.AreaMm2, Math.PI * port * port / 4 * 0.85, Math.PI * port * port / 4 * 1.15));
+
+        // What the formulas need, measured on the part, against what was drawn. The limit of 3% was set before the first result.
+        var (section, edge) = isRound ? (Math.PI * wide * wide / 4, Math.PI * wide) : (wide * high, 2.0 * (wide + high));
+        Assert.Equal(["hot", "cold"], sizes.Channels!.Select(it => it.Fluid));
+        foreach (var it in sizes.Channels!)
+        {
+            Assert.Equal((isRound ? ChannelOutline.Round : ChannelOutline.Rectangular, count, ChannelDoubt.None), (it.Outline, it.Count, it.Doubt));
+            Near(section, it.FlowAreaMm2, "flow area");
+            Near(edge * length, it.WettedAreaMm2, "wetted area");
+            Near(4 * section / edge, it.HydraulicDiameterMm, "hydraulic diameter");
+        }
+        Assert.True(Vector3.Dot(sizes.Channels![0].Along, sizes.Channels[1].Along) < -0.999f);
+        if (!isRound)
+        {
+            // The headers lie over each other too.
+            var facing = count * wide * length;
+            var headers = 2 * depth * ((count * wide) + ((count - 1) * wall));
+            Near(between, sizes.Contact!.ThicknessMm, "wall");
+            Assert.InRange(sizes.Contact.AreaMm2, facing * 0.97, (facing + headers) * 1.03);
+        }
     }
 
     // Rows that end in the faces, hot between two layers of cold, with fins in the hot one.
@@ -144,14 +164,15 @@ public sealed class ChannelBlockTests : IDisposable
         var random = new Random(seed);
         float Pick(float from, float to) => from + ((to - from) * random.NextSingle());
         const float voxel = 0.25f, high = 5;
-        var (wide, between, length) = (Pick(14, 20), Pick(0.9f, 1.5f), Pick(20, 30));
+        const float wide = 14; // The fins and five gaps of 2.
+        var (between, length) = (Pick(0.9f, 1.5f), Pick(20, 30));
         var hot = new Channels(At, At + new Vector3(length, 0, 0), Vector3.UnitY, wide, high);
         var fins = new Fins(At + new Vector3(length / 2, 0, -high / 2), new(0, 0, high), new(length - (8 * voxel), 0, 0), 1, 2, 4) { Tip = 1 };
         var up = (high / 2) + between + 1.5f;
         var cold = new[] { -1, 1 }.Select(it => new Channels(At + new Vector3(0, 0, it * up), At + new Vector3(length, 0, it * up), Vector3.UnitY, 3, 3) { Count = 4, Round = true }).ToList();
         Vector3 min = At + new Vector3(0, (-wide / 2) - 2, -up - 3.5f), max = At + new Vector3(length, (wide / 2) + 2, up + 3.5f);
 
-        var (separate, thinnest, _) = Follow(voxel, (lib, fluids) =>
+        var (separate, thinnest, _, sizes) = Follow(voxel, (lib, fluids) =>
         {
             using var block = new Plate(min, max).Build(lib);
             var part = block.voxDuplicate();
@@ -176,7 +197,16 @@ public sealed class ChannelBlockTests : IDisposable
 
         Assert.True(separate.Outcome == Outcome.Pass, separate.Explanation);
         Assert.True(thinnest.Outcome == Outcome.Pass, thinnest.Explanation);
+        // Four fins make five channels of the hot one, which join again for the last 4 voxels at each end.
+        Assert.Equal([ChannelDoubt.None, ChannelDoubt.None], sizes.Channels!.Select(it => it.Doubt));
+        Assert.Equal((ChannelOutline.Rectangular, 5), (sizes.Channels![0].Outline, sizes.Channels[0].Count));
+        Near(2 * high, sizes.Channels[0].FlowAreaMm2, "flow area between fins");
+        Assert.Equal((ChannelOutline.Round, 8), (sizes.Channels![1].Outline, sizes.Channels[1].Count));
+        Near(Math.PI * 9 / 4, sizes.Channels[1].FlowAreaMm2, "flow area");
     }
+
+    private static void Near(double expected, double found, string what) =>
+        Assert.True(Math.Abs(found / expected - 1) <= 0.03, $"{what}: {found:0.####} instead of {expected:0.####}, {100 * (found / expected - 1):0.0}% off");
 
     private static double VolumeOf(float voxel, Func<Library, Voxels> build)
     {
@@ -186,7 +216,7 @@ public sealed class ChannelBlockTests : IDisposable
         return volume;
     }
 
-    private (CheckResult Separate, CheckResult Wall, Patina.Checks.FluidPaths Paths) Follow(float voxel, Func<Library, Fluids, Voxels> build)
+    private (CheckResult Separate, CheckResult Wall, Patina.Checks.FluidPaths Paths, Patina.Geometry.FluidPaths Sizes) Follow(float voxel, Func<Library, Fluids, Voxels> build)
     {
         var (vdb, marks) = (Path.Combine(_folder, $"{Guid.NewGuid():N}.vdb"), Path.Combine(_folder, $"{Guid.NewGuid():N}.vdb"));
         using (var library = new Library(voxel))
@@ -198,7 +228,8 @@ public sealed class ChannelBlockTests : IDisposable
         }
         using var part = PicoGKPart.Open(vdb, voxel);
         Assert.Null(FluidProblems.Find(part.FindFluids(marks), []));
-        var found = RequirementChecks.Paths(part.FindFluidPaths(marks, [new("hot", "hot_in", "hot_out"), new("cold", "cold_in", "cold_out")], TestContext.Current.CancellationToken));
-        return (FluidChecks.SeparateFluids(found, voxel), FluidChecks.MinFluidWall(found, voxel, 0.75), found);
+        var sizes = part.FindFluidPaths(marks, [new("hot", "hot_in", "hot_out"), new("cold", "cold_in", "cold_out")], TestContext.Current.CancellationToken, sizes: true);
+        var found = RequirementChecks.Paths(sizes);
+        return (FluidChecks.SeparateFluids(found, voxel), FluidChecks.MinFluidWall(found, voxel, 0.75), found, sizes);
     }
 }

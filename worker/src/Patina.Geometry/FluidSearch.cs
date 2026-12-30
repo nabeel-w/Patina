@@ -86,7 +86,8 @@ internal sealed class FluidSearch(DistanceField solid, IReadOnlyList<(string Nam
         return points;
     }
 
-    private bool HasTrouble(string fluid) => _findings.Exists(it => it.Fluid == fluid || (it.Trouble == FluidTrouble.ReachesFluid && it.Other == fluid));
+    // Every bend and corner shows up as a short dead end. What passes says whether one matters.
+    private bool HasTrouble(string fluid) => _findings.Exists(it => (it.Fluid == fluid && it.Trouble is not (FluidTrouble.DeadEnd or FluidTrouble.Blocked)) || (it.Trouble == FluidTrouble.ReachesFluid && it.Other == fluid));
 
     /// <param name="surface">Of the part, to measure the channels too, or null.</param>
     private void Follow(FluidPath path, int number, PointList own, Mesh? surface, CancellationToken cancel)

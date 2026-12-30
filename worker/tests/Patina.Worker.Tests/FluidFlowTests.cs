@@ -1,4 +1,7 @@
+using Patina.Checks;
+using Patina.Checks.Materials;
 using Patina.Protocol;
+using Outcome = Patina.Protocol.Outcome;
 using Xunit;
 
 namespace Patina.Worker.Tests;
@@ -66,22 +69,47 @@ public sealed class FluidFlowTests
         }
         """;
 
+    // The round channel is 6 wide and the square one 7 by 6, both 20 long, with 6 between their middles' nearest sides.
+    private static readonly FlowChannels Round = new(ChannelKind.Round, 1, Math.PI * 9, Math.PI * 6 * 20, 6, 20);
+    private static readonly FlowChannels Square = new(ChannelKind.Rectangular, 1, 42, 26 * 20, 4 * 42 / 26.0, 20, 6 / 7.0);
+
+    // The formulas get the sizes that were measured on the part. They have to give what they give for the sizes that were drawn.
     [Fact]
-    public async Task Both_checks_are_inconclusive_until_channels_are_measured()
+    public async Task Both_checks_give_the_number_for_the_drawn_sizes_and_stay_inconclusive()
     {
         await using var worker = await WorkerProcess.Start();
-        worker.Requirements = new() { List = [Drop, new() { Check = "single_body" }, Heat], Fluids = [Hot, Cold] };
+        worker.Requirements = new() { Material = "alsi10mg-lpbf-as-built", List = [Drop, new() { Check = "single_body" }, Heat], Fluids = [Hot, Cold] };
 
-        var result = await worker.Build(Exchanger, 0.5);
+        var result = await worker.Build(Exchanger, 0.25);
 
         Assert.Equal([Outcome.Inconclusive, Outcome.Pass, Outcome.Inconclusive], result.Checks.Select(it => it.Outcome));
-        foreach (var check in new[] { result.Checks[0], result.Checks[2] })
-        {
-            Assert.Empty(check.Values);
-            Assert.Null(check.FinerVoxelSizeMm);
-            Assert.Contains("Patina can't measure the channels of a part yet", check.Explanation);
-        }
-        Assert.Equal("hot", result.Checks[0].Requirement.Fluid);
+        var (drop, heat) = (result.Checks[0], result.Checks[2]);
+        Assert.Equal(("hot", "Pa", "W"), (drop.Requirement.Fluid, drop.Unit, heat.Unit));
+        Assert.Contains("one round channel of ", drop.Explanation);
+        Assert.Contains("counterflow", heat.Method);
+
+        FluidStream Stream(Fluid it, FlowChannels channels) => new(it.Name, FlowingFluids.Of(it)!, FlowingFluids.MassFlowKgPerS(it), it.InletCelsius!.Value, channels);
+        var conductivity = MaterialList.Starter.Find("alsi10mg-lpbf-as-built")!.ThermalConductivityWPerMmK!.Value * 1000;
+        // Half of the round channel faces the flat side, with 6 to 9 mm of metal between them, which hardly holds any heat back.
+        var expected = HeatExchanger.Solve(Stream(Hot, Round), Stream(Cold, Square), new(7, 120, conductivity), FlowDirection.Counterflow);
+        Assert.InRange(Assert.Single(drop.Values), expected.First.PressureDropPa * 0.97, expected.First.PressureDropPa * 1.03);
+        Assert.InRange(Assert.Single(heat.Values), expected.Watts * 0.97, expected.Watts * 1.03);
+    }
+
+    [Fact]
+    public async Task Without_a_material_or_with_a_leak_there_is_no_number()
+    {
+        await using var worker = await WorkerProcess.Start();
+        worker.Requirements = new() { List = [Drop, Heat], Fluids = [Hot, Cold] };
+        var bare = await worker.Build(Exchanger, 0.5);
+        Assert.Single(bare.Checks[0].Values);
+        Assert.Empty(bare.Checks[1].Values);
+        Assert.Contains("names no material", bare.Checks[1].Explanation);
+
+        var leaking = await worker.Build(Exchanger.Replace("Fluids.Fill(\"hot\", hot);",
+            "part.BoolSubtract(new BoltHole(new(10, 8, 6), Vector3.UnitY, 2, 12).Build(lib)); Fluids.Fill(\"hot\", hot);"), 0.5);
+        Assert.All(leaking.Checks, it => Assert.Equal((Outcome.Inconclusive, 0), (it.Outcome, it.Values.Count)));
+        Assert.Contains("whose fluids stay apart and get through", leaking.Checks[0].Explanation);
     }
 
     [Fact]
