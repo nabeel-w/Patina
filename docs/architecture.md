@@ -122,7 +122,7 @@ A shape function whose numbers are far smaller than the real distance can't hide
 
 Every build shows the volume of each space, as far as the part leaves it empty, and saved versions keep it with the box around each space and opening. A round channel of 8 mm and one of 6 × 10 mm, both 30 mm long, measured at most 1.9% low at 0.5 mm voxels and 0.5% low at 0.25 mm, in five places relative to the voxels. The tests allow 3%. For two gyroid channels in a 60 mm cube at 0.25 mm, 14 million voxels, this took 2.1 s on a Linux machine with 4 processor cores, and 9.7 s for a 100 mm cube.
 
-**What it doesn't check yet:** whether an inlet leads to its outlet, whether an opening is really at the outside of the part, whether channels that no fluid names are left open, whether a wall between two fluids leaks (#74), and how anything flows (#73). What a space holds outside the part counts in its volume too.
+**What it doesn't check yet:** whether an inlet leads to its outlet, whether an opening is really at the outside of the part, whether channels that no fluid names are left open, whether a wall between two fluids leaks (#74), and how anything flows. `requirements.yaml` can already say [what flows](../packages/requirements/README.md#fluids), how much and how warm, but [the checks that use it](verification.md#pressure-drop-and-heat-transfer-of-a-part) have no answer until channels are measured (#72). What a space holds outside the part counts in its volume too.
 
 ## The geometry worker
 

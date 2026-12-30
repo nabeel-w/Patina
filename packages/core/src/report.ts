@@ -10,7 +10,7 @@ import { type RenderParams, type RenderResult, type RequirementResult, VERSION }
 import { hashText, isSimulated, parseRequirements } from "@patina/requirements";
 import { printable } from "./build.ts";
 import { describeVerdict, verdictOfVersion } from "./export.ts";
-import { describeFluids } from "./fluids.ts";
+import { describeFlow, describeFluids } from "./fluids.ts";
 import { describeRegions } from "./regions.ts";
 import { linkTo, markdownOf } from "./report-md.ts";
 import {
@@ -261,9 +261,9 @@ export function reportOf(version: SavedVersion, { image, noImage, approvedNow }:
     blocks.push(
       heading(2, "Fluids"),
       table(
-        ["Fluid", "Enters at", "Leaves at", "Comes from"],
-        [0.2, 0.25, 0.25, 0.3],
-        asked.fluids.map((it) => [it.name, it.inlet, it.outlet, it.source ?? "Not stated"]),
+        ["Fluid", "Enters at", "Leaves at", "What flows", "Comes from"],
+        [0.14, 0.16, 0.16, 0.32, 0.22],
+        asked.fluids.map((it) => [it.name, it.inlet, it.outlet, describeFlow(it), it.source ?? "Not stated"]),
       ),
       paragraph(
         "Patina found both openings in the space of each fluid. It doesn't check yet whether they are at the outside of the part, or how the fluids flow.",

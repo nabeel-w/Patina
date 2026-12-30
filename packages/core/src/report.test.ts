@@ -241,7 +241,10 @@ requirements:
 
 test("says which fluids flow through the part, from where to where, and what Patina measured of them", async () => {
   const text =
-    'fluids: [{ name: hot, inlet: hot_in, outlet: hot_out, source: "The | pump" }]\nrequirements:\n  - { check: single_body }\n';
+    'fluids:\n  - { name: hot, inlet: hot_in, outlet: hot_out, source: "The | pump" }\n' +
+    "  - { name: cold, inlet: cold_in, outlet: cold_out, fluid: water, flow: 2, flow_unit: l/min, inlet_temperature: 288.15, inlet_temperature_unit: K }\n" +
+    "  - { name: oil, inlet: a, outlet: b, fluid: { density_kg_m3: 870, heat_capacity_j_kg_k: 2000, viscosity_pa_s: 0.03, conductivity_w_m_k: 0.13, source: A data sheet } }\n" +
+    "requirements:\n  - { check: single_body }\n";
   const bounds = { min: { x: 0, y: 0, z: 0 }, max: { x: 1, y: 1, z: 1 } };
   const build: ReturnType<typeof buildWith> = async (params) => {
     const { result, versions } = await buildWith()(params);
@@ -249,7 +252,9 @@ test("says which fluids flow through the part, from where to where, and what Pat
     return { result: { ...result, fluids }, versions };
   };
   const report = await markdown(build, text);
-  expect(report).toContain("| hot | hot_in | hot_out | The \\| pump |");
+  expect(report).toContain("| hot | hot_in | hot_out | Not stated | The \\| pump |");
+  expect(report).toContain("| cold | cold_in | cold_out | Water, 2 l/min, entering at 288.15 K | Not stated |");
+  expect(report).toContain("870 kg/m³, 2000 J/(kg K), 0.03 Pa s and 0.13 W/(m K), from A data sheet");
   expect(report).toContain("It doesn't check yet whether they are at the outside of the part, or how the fluids flow.");
   expect(report).toContain("hot: 1508.0 mm³, with the openings hot_in");
   expect(await markdown()).not.toContain("Fluid");

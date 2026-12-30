@@ -1,10 +1,11 @@
 import { expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Outcome, RequirementResult } from "@patina/protocol";
+import type { Outcome, Requirement, RequirementResult } from "@patina/protocol";
 import {
   allPassed,
   answersAll,
+  describeLimit,
   describeMeasured,
   describeNotCovered,
   describeOpenRegions,
@@ -110,6 +111,53 @@ test("the fluids go to the worker by name, without what only the user reads", ()
   expect(requirementsFrom("requirements:\n  - { check: single_body }\n", "requirements.yaml")).not.toHaveProperty(
     "fluids",
   );
+});
+
+test("what flows goes to the worker in its own units, and the checks name their fluid", () => {
+  const text = `fluids:
+  - { name: hot, inlet: a, outlet: b, fluid: water, flow: 6, flow_unit: l/min, inlet_temperature: 333.15, inlet_temperature_unit: K }
+  - name: cold
+    inlet: c
+    outlet: d
+    fluid: { density_kg_m3: 870, heat_capacity_j_kg_k: 2000, viscosity_pa_s: 0.03, conductivity_w_m_k: 0.13, source: A data sheet }
+    flow: 50
+    flow_unit: g/s
+    inlet_temperature: 15
+    inlet_temperature_unit: degC
+requirements:
+  - { check: pressure_drop, max: 20, unit: mbar, fluid: hot }
+  - { check: heat_transfer, min: 1.5, unit: kW }
+`;
+  const asked = requirementsFrom(text, "requirements.yaml");
+  expect(asked?.list).toEqual([
+    { check: "pressure_drop", max: [2000], fluid: "hot" },
+    { check: "heat_transfer", min: [1500] },
+  ]);
+  const [hot, cold] = asked?.fluids ?? [];
+  expect(hot).toEqual({
+    name: "hot",
+    inlet: "a",
+    outlet: "b",
+    known: "water",
+    volumeFlowM3PerS: 1e-4,
+    inletCelsius: 60,
+  });
+  expect(cold).toEqual({
+    name: "cold",
+    inlet: "c",
+    outlet: "d",
+    properties: {
+      densityKgPerM3: 870,
+      heatCapacityJPerKgK: 2000,
+      viscosityPaS: 0.03,
+      conductivityWPerMK: 0.13,
+      source: "A data sheet",
+    },
+    massFlowKgPerS: 0.05,
+    inletCelsius: 15,
+  });
+  expect(describeLimit(asked?.list[0] as Requirement)).toBe('at most 2000 Pa, for "hot"');
+  expect(describeLimit(asked?.list[1] as Requirement)).toBe("at least 1500 W");
 });
 
 test("a file with nothing in it asks for nothing", () => {

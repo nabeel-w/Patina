@@ -5,7 +5,7 @@
     "id": 1,
     "error": {
       "code": -32000,
-      "message": "The core uses protocol version 99 but the geometry worker uses version 14. Run \"bun run setup\" and \"bun run build\" so both come from the same version of Patina.",
+      "message": "The core uses protocol version 99 but the geometry worker uses version 15. Run \"bun run setup\" and \"bun run build\" so both come from the same version of Patina.",
       "data": {
         "kind": "version_mismatch"
       }

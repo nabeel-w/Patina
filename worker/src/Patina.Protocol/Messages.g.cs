@@ -9,7 +9,7 @@ namespace Patina.Protocol;
 
 public static class ProtocolVersion
 {
-    public const int Current = 14;
+    public const int Current = 15;
 }
 
 public static class Methods
@@ -94,7 +94,7 @@ public sealed record Limits
     public required double MemoryMb { get; init; }
 }
 
-/// <summary>One line of requirements.yaml, in mm, kg, N, MPa, degrees and °C.</summary>
+/// <summary>One line of requirements.yaml, in mm, kg, N, MPa, degrees, °C and W. A pressure drop is in Pa.</summary>
 public sealed record Requirement
 {
     [JsonPropertyName("check")]
@@ -127,6 +127,10 @@ public sealed record Requirement
     [JsonPropertyName("region")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Region { get; init; }
+
+    [JsonPropertyName("fluid")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Fluid { get; init; }
 }
 
 /// <summary>One load on a region. It has either a force or a pressure.</summary>
@@ -229,6 +233,33 @@ public sealed record RegionLock
     public required Point MaxMm { get; init; }
 }
 
+/// <summary>A fluid's own properties, the same at every temperature.</summary>
+public sealed record FluidProperties
+{
+    [JsonPropertyName("densityKgPerM3")]
+    public required double DensityKgPerM3 { get; init; }
+
+    [JsonPropertyName("heatCapacityJPerKgK")]
+    public required double HeatCapacityJPerKgK { get; init; }
+
+    [JsonPropertyName("viscosityPaS")]
+    public required double ViscosityPaS { get; init; }
+
+    [JsonPropertyName("conductivityWPerMK")]
+    public required double ConductivityWPerMK { get; init; }
+
+    [JsonPropertyName("source")]
+    public required string Source { get; init; }
+}
+
+/// <summary>A fluid whose properties Patina knows.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<KnownFluid>))]
+public enum KnownFluid
+{
+    [JsonStringEnumMemberName("water")]
+    Water,
+}
+
 /// <summary>A fluid that flows through the part, from one opening to another. The model marks its space and both openings.</summary>
 public sealed record Fluid
 {
@@ -240,6 +271,26 @@ public sealed record Fluid
 
     [JsonPropertyName("outlet")]
     public required string Outlet { get; init; }
+
+    [JsonPropertyName("known")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public KnownFluid? Known { get; init; }
+
+    [JsonPropertyName("properties")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public FluidProperties? Properties { get; init; }
+
+    [JsonPropertyName("massFlowKgPerS")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? MassFlowKgPerS { get; init; }
+
+    [JsonPropertyName("volumeFlowM3PerS")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? VolumeFlowM3PerS { get; init; }
+
+    [JsonPropertyName("inletCelsius")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? InletCelsius { get; init; }
 }
 
 /// <summary>What the part has to meet. Read from the approved file, never supplied by a model or an agent.</summary>
@@ -760,6 +811,10 @@ public sealed record EstimateResult
     [JsonPropertyName("inconclusiveReason")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? InconclusiveReason { get; init; }
+
+    [JsonPropertyName("outsideRange")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? OutsideRange { get; init; }
 }
 
 /// <summary>Where to look from. Azimuth 0 looks from the front (-y), 90 from the right (+x). Elevation 90 looks down.</summary>

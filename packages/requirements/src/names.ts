@@ -76,6 +76,16 @@ export const PLAIN_CHECKS: Record<string, PlainCheck> = {
     asks: "How hot does it get, once the heat in the file no longer changes it?",
     misses: "Whether it passes. Patina calculates the temperature, but doesn't decide on it yet.",
   },
+  pressure_drop: {
+    name: "Pressure drop",
+    asks: "How much pressure does a fluid lose on its way through?",
+    misses: "The number, for now. Patina can't measure the channels of a part yet.",
+  },
+  heat_transfer: {
+    name: "Heat transfer",
+    asks: "How much heat goes from the warmer fluid to the colder one?",
+    misses: "The number, for now. Patina can't measure the channels of a part yet.",
+  },
 };
 
 /** A check's name in plain words, or its own name if it has none. */

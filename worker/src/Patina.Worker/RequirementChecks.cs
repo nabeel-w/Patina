@@ -15,10 +15,15 @@ namespace Patina.Worker;
 internal static class RequirementChecks
 {
     /// <summary>How many numbers each limit of a check has. Zero means that the check doesn't use that limit.</summary>
-    private sealed record Limits(int Min, int Max, bool Either = false, bool Counted = false, bool FlatStrips = false, bool Load = false, bool Region = false, bool Heat = false)
+    private sealed record Limits(int Min, int Max, bool Either = false, bool Counted = false, bool FlatStrips = false, bool Load = false, bool Region = false, bool Heat = false, bool Flow = false, bool Fluid = false)
     {
         public bool Simulated => Load || Heat;
     }
+
+    // Until #72. The formulas themselves are in Patina.Checks, and agents can run them with estimate.
+    private const string ChannelsNotMeasured =
+        "Patina can't measure the channels of a part yet, so it can't work out how the fluids flow in them or how much heat they exchange. " +
+        "Nothing about the part changes that, so check it another way.";
 
     // The coldest a temperature limit could be, in °C.
     private const double AbsoluteZeroCelsius = -273.15;
@@ -38,6 +43,8 @@ internal static class RequirementChecks
         ["deflection"] = new(0, 1, Load: true, Region: true),
         ["stiffness"] = new(1, 0, Load: true),
         ["max_temperature"] = new(0, 1, Region: true, Heat: true),
+        ["pressure_drop"] = new(0, 1, Flow: true, Fluid: true),
+        ["heat_transfer"] = new(1, 0, Flow: true),
     };
 
     private static bool IsSimulated(Requirement it) => Built.TryGetValue(it.Check, out var limits) && limits.Simulated;
@@ -71,13 +78,25 @@ internal static class RequirementChecks
         if (fluids.DistinctBy(it => it.Name).Count() != fluids.Count || openings.Distinct().Count() != openings.Count)
             throw new BuildException(FailureKind.InvalidParameter,
                 "The fluids can't be used: each needs a name of its own, and an inlet and an outlet that nothing else uses. Correct them in requirements.yaml and try again.");
+        foreach (var it in fluids.Where(it => !FlowingFluids.IsUsable(it)))
+            throw new BuildException(FailureKind.InvalidParameter,
+                $"What flows through \"{it.Name}\" can't be used: it needs water or its own properties, one flow over zero, and a temperature at the " +
+                "inlet that the properties are known for. Correct it in requirements.yaml and try again.");
         foreach (var it in requirements?.List ?? [])
         {
-            if (Built.TryGetValue(it.Check, out var limits) && !Fits(it, limits))
+            if (!Built.TryGetValue(it.Check, out var limits))
+                continue;
+            if (!Fits(it, limits))
             {
                 throw new BuildException(FailureKind.InvalidParameter,
                     $"The requirement \"{it.Check}\" has limits that its check can't use: one is missing, not needed, zero or out of " +
                     "range. Correct it in requirements.yaml and try again.");
+            }
+            if (limits.Flow && !HasFlows(it, fluids))
+            {
+                throw new BuildException(FailureKind.InvalidParameter,
+                    $"The requirement \"{it.Check}\" needs {(limits.Fluid ? "a fluid that the file lists" : "exactly two fluids, at different temperatures")}, with " +
+                    "what it is, its flow and its temperature at the inlet. Correct it in requirements.yaml and try again.");
             }
         }
     }
@@ -88,11 +107,16 @@ internal static class RequirementChecks
         bool Usable(double value) => float.IsFinite((float)value) && (limits.Heat ? value > AbsoluteZeroCelsius : (float)value > 0); // Sizes are compared in single precision.
         bool Matches(IReadOnlyList<double>? given, int count) =>
             given is null ? count == 0 || limits.Either : given.Count == count && given.All(Usable);
-        return it.Load is not null == limits.Load && Matches(it.Min, limits.Min) && Matches(it.Max, limits.Max)
+        return it.Load is not null == limits.Load && it.Fluid is not null == limits.Fluid && Matches(it.Min, limits.Min) && Matches(it.Max, limits.Max)
             && !(limits.Either && it.Min is null && it.Max is null)
             && (limits.Counted ? it.Count >= 1 && (float)it.Min![0] < (float)it.Max![0] : it.Count is null)
             && (limits.FlatStrips ? it.Min![0] <= 90 && IsWidth(it.StripMm) && IsWidth(it.BridgeMm) && it.BridgeMm >= it.StripMm : it.StripMm is null && it.BridgeMm is null);
     }
+
+    /// <summary>Whether the file says what flows, for a check of one fluid, or of the heat between two.</summary>
+    private static bool HasFlows(Requirement it, IReadOnlyList<Fluid> fluids) => it.Fluid is { } name
+        ? fluids.Any(fluid => fluid.Name == name && FlowingFluids.IsComplete(fluid))
+        : fluids.Count == 2 && fluids.All(FlowingFluids.IsComplete) && fluids[0].InletCelsius != fluids[1].InletCelsius;
 
     private static bool IsTemperature(double celsius) => double.IsFinite(celsius) && celsius > AbsoluteZeroCelsius;
 
@@ -148,6 +172,8 @@ internal static class RequirementChecks
                 return Unanswered(it, Outcome.Inconclusive, damaged);
             if (it.Check == "mass" && requirements.Material is null)
                 return Unanswered(it, Outcome.Inconclusive, "requirements.yaml names no material, so the density isn't known. Add one, such as \"material: alsi10mg-lpbf-as-built\".");
+            if (limits.Flow)
+                return Answer(it, HeatChecks.NoAnswer(it.Check, ChannelsNotMeasured));
             if (limits.Simulated && FinerFirst() is { } other)
                 return Unanswered(it, Outcome.Inconclusive, $"Not simulated, because {other} needs smaller voxels first.");
             try

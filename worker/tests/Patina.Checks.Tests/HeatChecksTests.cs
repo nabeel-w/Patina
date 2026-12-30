@@ -1,0 +1,221 @@
+using System.Reflection;
+using Patina.Checks.Fluids;
+using Patina.Checks.Formulas;
+using Xunit;
+
+namespace Patina.Checks.Tests;
+
+public class HeatChecksTests(ITestOutputHelper output)
+{
+    // Twenty round channels of 2 mm and 500 mm long.
+    private static readonly FlowChannels Pipes = new(ChannelKind.Round, 20, Math.PI, Math.PI * 2 * 500, 2, 500);
+    private static readonly SeparatingWall Wall = new(1, 60_000, 130);
+
+    private static FluidStream Water(string name, double kgPerS, double celsius, FlowChannels? channels = null) =>
+        new(name, WorkingFluid.Water, kgPerS, celsius, channels ?? Pipes);
+
+    /// <summary>
+    /// The same exchanger, with every step written out here: a fluid a little like water whose properties never change, so that
+    /// nothing has to be repeated, laminar on both sides. The numbers are ours.
+    /// </summary>
+    [Theory]
+    [InlineData(FlowDirection.Counterflow)]
+    [InlineData(FlowDirection.Parallel)]
+    public void Puts_the_films_and_the_wall_together(FlowDirection direction)
+    {
+        var fluid = WorkingFluid.Own(new(1000, 4000, 1e-3, 0.6), "this test");
+        var hot = new FluidStream("hot", fluid, 0.02, 80, Pipes);
+        var cold = new FluidStream("cold", fluid, 0.04, 20, Pipes);
+        var found = HeatExchanger.Solve(cold, hot, Wall, direction);
+
+        // 0.02 kg/s through 20 channels of π mm²: 0.3183 m/s, and Re = 1000 × 0.3183 × 0.002 / 0.001.
+        var speed = 0.02 / 1000 / (20 * Math.PI * 1e-6);
+        Assert.Equal(speed, found.Second.VelocityMPerS, 12);
+        Assert.Equal(speed * 2000, found.Second.Reynolds, 9);
+        Assert.Equal(4000 * 1e-3 / 0.6, found.Second.Prandtl, 12);
+        double Film(double reynolds)
+        {
+            var gz = reynolds * (4000 * 1e-3 / 0.6) * 2 / 500;
+            var nu = 3.657 / Math.Tanh(2.264 * Math.Pow(gz, -1 / 3.0) + 1.7 * Math.Pow(gz, -2 / 3.0)) + 0.0499 * gz * Math.Tanh(1 / gz);
+            return nu * 0.6 / 0.002;
+        }
+        var wetted = 20 * Math.PI * 0.002 * 0.5;
+        var resistance = 1 / (Film(speed * 2000) * wetted) + 0.001 / (130 * 0.06) + 1 / (Film(speed * 4000) * wetted);
+        Assert.Equal(1 / resistance, found.ConductanceWPerK, 9);
+        var units = 1 / resistance / 80;
+        Assert.Equal(units, found.TransferUnits, 12);
+        Assert.Equal(0.5, found.CapacityRatio, 12);
+        var effectiveness = direction == FlowDirection.Counterflow
+            ? (1 - Math.Exp(-units / 2)) / (1 - Math.Exp(-units / 2) / 2)
+            : (1 - Math.Exp(-units * 1.5)) / 1.5;
+        Assert.Equal(effectiveness, found.Effectiveness, 12);
+        Assert.Equal(effectiveness * 80 * 60, found.Watts, 8);
+        // What one loses the other gains.
+        Assert.Equal(80 - found.Watts / 80, found.Second.OutletCelsius, 9);
+        Assert.Equal(20 + found.Watts / 160, found.First.OutletCelsius, 9);
+        Assert.Equal((80 + found.Second.OutletCelsius) / 2, found.Second.MeanCelsius, 1e-5);
+        // 130 W/(m K) × 0.06 m² × 1 mm ÷ (0.5 m)² ÷ 80 W/K.
+        Assert.Equal(130 * 0.06 * 0.001 / 0.25 / 80, found.AxialConduction, 12);
+        // Re = 637 and 1273 have settled after 0.05 Re D, but the longer one needs ten times that: 1273 mm.
+        Assert.Contains("too short", found.First.FlowDoubt);
+        Assert.Null(found.First.HeatDoubt);
+        Assert.Null(found.Doubt);
+    }
+
+    /// <summary>
+    /// Water changes a lot between 20 and 80 °C. The same exchanger, followed along its length in 2,000 slices with the
+    /// properties of each, but with the coefficients of the average temperature, has to give nearly the same heat.
+    /// </summary>
+    [Fact]
+    public void Properties_at_the_average_temperature_are_close_to_following_the_water()
+    {
+        var (hot, cold) = (Water("hot", 0.03, 80), Water("cold", 0.03, 20));
+        var found = HeatExchanger.Solve(hot, cold, Wall, FlowDirection.Counterflow);
+        const int slices = 2000;
+        var (low, high) = (20.0, 80.0); // The cold outlet, found by halving.
+        var (lost, coldStart) = (0.0, 0.0);
+        for (var i = 0; i < 60; i++)
+        {
+            coldStart = (low + high) / 2;
+            var (h, c) = (80.0, coldStart);
+            lost = 0;
+            for (var s = 0; s < slices; s++)
+            {
+                var watts = found.ConductanceWPerK / slices * (h - c);
+                h -= watts / (0.03 * LiquidWater.At(Math.Clamp(h, 0, 100)).HeatCapacityJPerKgK);
+                c -= watts / (0.03 * LiquidWater.At(Math.Clamp(c, 0, 100)).HeatCapacityJPerKgK);
+                lost += watts;
+            }
+            (low, high) = c > 20 ? (low, coldStart) : (coldStart, high);
+        }
+        output.WriteLine(FormattableString.Invariant($"Followed {lost:F1} W, Patina {found.Watts:F1} W"));
+        Assert.Equal(1, found.Watts / lost, 0.005);
+        Assert.InRange(found.Second.OutletCelsius, 20, 80);
+    }
+
+    public static TheoryData<ChannelKind> Kinds => [.. Enum.GetValues<ChannelKind>()];
+
+    [Theory]
+    [MemberData(nameof(Kinds))]
+    public void Nothing_passes_or_fails_for_now(ChannelKind kind)
+    {
+        var channels = Pipes with { Kind = kind, AspectRatio = kind == ChannelKind.Rectangular ? 0.5 : null, LengthMm = 3000, WettedAreaMm2 = Math.PI * 2 * 3000 };
+        var (hot, cold) = (Water("hot", 0.02, 80, channels), Water("cold", 0.02, 20, channels));
+        foreach (var limit in new[] { 1e-6, 1e3, 1e9 })
+        {
+            var drop = HeatChecks.PressureDrop(hot, 50, limit);
+            var heat = HeatChecks.HeatTransfer(hot, cold, Wall, FlowDirection.Counterflow, limit);
+            foreach (var result in new[] { drop, heat })
+            {
+                Assert.Equal(Outcome.Inconclusive, result.Outcome);
+                Assert.True(Assert.Single(result.Values) > 0);
+                Assert.Contains("is asked for", result.Explanation);
+                Assert.NotEmpty(result.Method);
+                Assert.Null(result.FinerVoxelSizeMm);
+            }
+            Assert.Equal(("pressure_drop", "Pa"), (drop.Check, drop.Unit));
+            Assert.Equal(("heat_transfer", "W"), (heat.Check, heat.Unit));
+        }
+    }
+
+    [Theory]
+    [InlineData(ChannelKind.Lattice)]
+    [InlineData(ChannelKind.Other)]
+    public void A_lattice_can_never_pass_or_fail(ChannelKind kind)
+    {
+        Assert.False(HeatChecks.HasFormulas(kind));
+        Assert.True(HeatChecks.HasFormulas(ChannelKind.Round) && HeatChecks.HasFormulas(ChannelKind.Rectangular));
+        var lattice = Water("cold", 0.02, 20, Pipes with { Kind = kind });
+        const string rough = "It can never pass or fail a requirement";
+        Assert.Contains(rough, HeatChecks.PressureDrop(lattice, 20, 1e9).Explanation);
+        // One side is enough, whichever it is.
+        Assert.Contains(rough, HeatChecks.HeatTransfer(Water("hot", 0.02, 80), lattice, Wall, FlowDirection.Counterflow, 1).Explanation);
+        Assert.Contains(rough, HeatChecks.HeatTransfer(lattice, Water("hot", 0.02, 80), Wall, FlowDirection.Counterflow, 1).Explanation);
+        Assert.DoesNotContain(rough, HeatChecks.HeatTransfer(Water("a", 0.02, 80), Water("b", 0.02, 20), Wall, FlowDirection.Counterflow, 1).Explanation);
+        // It gets the pipe's number, with its hydraulic diameter.
+        Assert.Equal(HeatChecks.PressureDrop(lattice with { Channels = Pipes }, 20, 1).Values, HeatChecks.PressureDrop(lattice, 20, 1).Values);
+    }
+
+    [Fact]
+    public void Says_what_speaks_against_the_number()
+    {
+        // 0.2 kg/s in 20 pipes of 2 mm at 20 °C: Re is about 6,400.
+        var fast = Water("cold", 0.2, 20);
+        Assert.Contains("Between 2300 and 10000", HeatChecks.PressureDrop(fast, 20, 1e5).Explanation);
+        var heat = HeatChecks.HeatTransfer(Water("hot", 0.02, 80), fast, Wall, FlowDirection.Counterflow, 500);
+        Assert.Contains("For \"cold\": The Reynolds number is", heat.Explanation);
+        Assert.Contains("from \"hot\" to \"cold\"", heat.Explanation);
+        // A thick wall of copper, and hardly any water: heat along the wall matters.
+        var copper = HeatChecks.HeatTransfer(Water("hot", 0.002, 80), Water("cold", 0.002, 20), new(5, 60_000, 400), FlowDirection.Counterflow, 100);
+        Assert.Contains("k A / (L C) is 0.057", copper.Explanation);
+        Assert.DoesNotContain("k A / (L C)", heat.Explanation);
+        Assert.DoesNotContain("NaN", copper.Explanation + heat.Explanation + copper.Method + heat.Method);
+    }
+
+    [Fact]
+    public void Water_that_would_boil_is_named()
+    {
+        var oil = WorkingFluid.Own(new(850, 2200, 0.002, 0.13), "this test");
+        var hot = new FluidStream("oil", oil, 0.5, 250, Pipes);
+        var found = HeatExchanger.Solve(hot, Water("water", 0.001, 90), Wall, FlowDirection.Counterflow);
+        Assert.True(found.Second.OutletCelsius > 100);
+        Assert.Contains("\"water\" would leave at", found.Doubt);
+        Assert.Contains("only known from 0 to 100", found.Doubt);
+    }
+
+    [Fact]
+    public void Refuses_what_it_cannot_calculate()
+    {
+        var good = Water("hot", 0.02, 80);
+        No("has no channels", good with { Channels = Pipes with { Count = 0 } });
+        No("mass flow", good with { MassFlowKgPerS = 0 });
+        No("mass flow", good with { MassFlowKgPerS = double.NaN });
+        No("hydraulic diameter", good with { Channels = Pipes with { HydraulicDiameterMm = -1 } });
+        No("wetted area", good with { Channels = Pipes with { WettedAreaMm2 = double.PositiveInfinity } });
+        No("short side divided by the long side", good with { Channels = Pipes with { Kind = ChannelKind.Rectangular } });
+        No("short side divided by the long side", good with { Channels = Pipes with { Kind = ChannelKind.Rectangular, AspectRatio = 2 } });
+        No("enters at 120 degC", good with { InletCelsius = 120 });
+        var wall = HeatChecks.HeatTransfer(good, Water("cold", 0.02, 20), Wall with { AreaMm2 = 0 }, FlowDirection.Counterflow, 1);
+        Assert.Contains("The wall between the fluids needs", wall.Explanation);
+        Assert.Equal((Outcome.Inconclusive, 0), (wall.Outcome, wall.Values.Count));
+
+        static void No(string why, FluidStream stream)
+        {
+            foreach (var result in new[]
+            {
+                HeatChecks.PressureDrop(stream, 50, 1), HeatChecks.HeatTransfer(Water("cold", 0.02, 20), stream, Wall, FlowDirection.Counterflow, 1),
+            })
+            {
+                Assert.Contains(why, result.Explanation);
+                Assert.Equal((Outcome.Inconclusive, 0), (result.Outcome, result.Values.Count));
+            }
+            Assert.Throws<ArgumentException>(() => HeatExchanger.Flow(stream, 50));
+        }
+    }
+
+    /// <summary>Near the edge between laminar and turbulent the kind of flow can change with the temperature it causes. It always ends.</summary>
+    [Fact]
+    public void Always_comes_to_an_end()
+    {
+        for (var flow = 0.02; flow < 0.2; flow *= 1.01)
+        {
+            var found = HeatExchanger.Solve(Water("hot", flow, 90), Water("cold", flow * 1.3, 10), Wall, FlowDirection.Counterflow);
+            Assert.InRange(found.Watts, 1, 0.2 * 4300 * 80);
+            Assert.InRange(found.First.OutletCelsius, 10, 90);
+            Assert.InRange(found.Second.OutletCelsius, 10, 90);
+        }
+    }
+
+    /// <summary>The number only leaves <see cref="HeatChecks"/> as an inconclusive result, however it is asked for.</summary>
+    [Fact]
+    public void Only_heat_checks_makes_results()
+    {
+        var makers = typeof(HeatExchanger).Assembly.GetTypes()
+            .Where(it => it.Name.StartsWith("Heat", StringComparison.Ordinal))
+            .SelectMany(it => it.GetMethods(BindingFlags.Public | BindingFlags.Static))
+            .Where(it => it.ReturnType == typeof(CheckResult))
+            .Select(it => it.DeclaringType!.Name + "." + it.Name);
+        Assert.Equal(["HeatChecks.HeatTransfer", "HeatChecks.NoAnswer", "HeatChecks.PressureDrop"], makers.Order());
+        Assert.Equal(0.01, HeatFormulas.SmallAxialConduction);
+    }
+}

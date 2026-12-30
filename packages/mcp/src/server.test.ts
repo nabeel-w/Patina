@@ -320,6 +320,21 @@ describe("read_docs", () => {
     expect(decided).toContain("- safety_factor:");
     expect(never).toContain("- max_temperature:");
     expect(never).not.toContain("- safety_factor:");
+    // Neither can pass yet, and the reason isn't the simulation.
+    const [, flows = ""] = text.split("Checks of what flows through the part.");
+    expect(flows).toMatch(/^ They are always "Inconclusive" for now/);
+    expect(flows).toMatch(/- pressure_drop: .* Takes max, unit \(Pa, .*\), fluid, by its name/);
+    expect(flows).toMatch(/- heat_transfer: .* Takes min, unit \(mW, W, kW\), exactly two in the fluids list/);
+  });
+
+  test("the guide's example of a fluid that flows is accepted (#73)", async () => {
+    const { text } = await call("read_docs", { query: "requirements" });
+    const entry = /\{ name: hot, inlet: hot_in, outlet: hot_out, fluid: water,[^}]*\}/.exec(text)?.[0] ?? "";
+    const own = /fluid: (\{ density[^}]*\})/.exec(text)?.[1] ?? "";
+    const cold = entry.replaceAll("hot", "cold").replace("water", own).replace("60", "15");
+    const file = `fluids:\n  - ${entry.replace(/\n\s*/g, " ")}\n  - ${cold.replace(/\n\s*/g, " ")}\nrequirements:\n  - { check: heat_transfer, min: 5, unit: W }\n  - { check: pressure_drop, max: 5, unit: kPa, fluid: hot }\n`;
+    const proposed = await call("propose_requirements", { text: `${file}not_covered: []\n`, reason: "Example" });
+    expect(proposed.isError).toBe(false);
   });
 
   test("the example requirements are accepted as they are", async () => {
@@ -1199,6 +1214,24 @@ describe("estimate", () => {
     expect(isError).toBe(false);
     expect(text).toStartWith("Axial stress: no value. Too near the load.");
     expect(text).not.toMatch(/= \d/);
+    expect(text).not.toContain("Outside its range");
+  });
+
+  test("shows a number from outside the range as one not to rely on (#73)", async () => {
+    const formula = { ...AXIAL, name: "Friction factor", unit: "" };
+    core.estimateResult = {
+      ok: true,
+      formulas: [],
+      formula,
+      inconclusiveReason: "In between.",
+      outsideRange: 0.038123,
+    };
+    const { text } = await call("estimate", { formula: "FrictionFactorRound", inputs: { reynoldsNumber: 5000 } });
+    expect(text).toStartWith("Friction factor: no value. In between.");
+    expect(text).toContain("Outside its range the formula would give 0.03812. Don't rely on that");
+    expect(text).toContain("never a pass");
+    core.estimateResult = { ok: true, formulas: [formula] };
+    expect((await call("estimate")).text).toContain("Friction factor, σ = F / A. Inputs: ");
   });
 
   test("passes on the worker's refusal with a way forward", async () => {

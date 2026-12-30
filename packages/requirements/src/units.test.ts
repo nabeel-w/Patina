@@ -88,6 +88,22 @@ describe("temperatures and heat", () => {
     expect(toWorkingUnit(25, "W/(m²·K)", "heatTransfer")).toBe(25);
   });
 
+  test("pressure drops are in Pa, and flows in kg/s or m³/s", () => {
+    expect(toWorkingUnit(20, "mbar", "pressure")).toBe(2000);
+    expect(toWorkingUnit(0.02, "bar", "pressure")).toBeCloseTo(2000, 10);
+    expect(toWorkingUnit(1.5, "kPa", "pressure")).toBe(1500);
+    expect(toWorkingUnit(1, "psi", "pressure")).toBeCloseTo(6894.757, 3);
+    expect(toWorkingUnit(1, "psi", "pressure")).toBeCloseTo(toWorkingUnit(1, "psi", "stress") * 1e6, 6);
+    expect(toWorkingUnit(3.6, "kg/h", "massFlow")).toBeCloseTo(1e-3, 15);
+    expect(toWorkingUnit(60, "g/min", "massFlow")).toBeCloseTo(1e-3, 15);
+    expect(toWorkingUnit(60, "l/min", "volumeFlow")).toBeCloseTo(1e-3, 15);
+    expect(toWorkingUnit(3.6, "m^3/h", "volumeFlow")).toBeCloseTo(1e-3, 15);
+    expect(toWorkingUnit(3600, "L/h", "volumeFlow")).toBeCloseTo(1e-3, 15);
+    expect(toWorkingUnit(60, "ml/min", "volumeFlow")).toBeCloseTo(1e-6, 18);
+    // Only the density turns one into the other.
+    expect(() => toWorkingUnit(1, "l/min", "massFlow")).toThrow("is a unit of volume flow");
+  });
+
   test("a heat flow isn't a temperature", () => {
     const result = lookupUnit("W", "temperature");
     expect(result.ok).toBe(false);

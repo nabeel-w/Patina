@@ -1,6 +1,6 @@
 # Verification
 
-> **Status:** partly built. The [mass, size, single body, minimum wall, minimum gap, through hole, overhang and trapped powder](#level-1-geometry-and-printability) checks run with [`patina check`](#checking-a-part), and agents can run them over MCP with the `check` tool. Agents can run the structural [formulas](#level-2-formulas) over MCP with `estimate`, as estimates that never pass a requirement. See [what works today](../README.md#what-works-today).
+> **Status:** partly built. The [mass, size, single body, minimum wall, minimum gap, through hole, overhang and trapped powder](#level-1-geometry-and-printability) checks run with [`patina check`](#checking-a-part), and agents can run them over MCP with the `check` tool. Agents can run the [formulas](#level-2-formulas) for strength, heat transfer and pressure drop over MCP with `estimate`, as estimates that never pass a requirement. See [what works today](../README.md#what-works-today).
 
 This is the part of Patina that has to be right. Every check runs as ordinary, tested code, and every result says how it was obtained.
 
@@ -12,7 +12,7 @@ This is the part of Patina that has to be right. Every check runs as ordinary, t
 | **Fail** | The limit is not met |
 | **Inconclusive** | The check ran but its answer can't be trusted, for example because it changed too much between voxel sizes |
 
-Simulated checks run at [two voxel sizes](simulation.md#when-a-number-cant-be-trusted). If the results differ by more than 10%, the check is inconclusive and Patina suggests a finer size. An inconclusive result never counts as a pass. Safety factor, stress, movement and stiffness [pass or fail only where they can be trusted](#when-a-simulation-passes-or-fails). `max_temperature` is always inconclusive for now.
+Simulated checks run at [two voxel sizes](simulation.md#when-a-number-cant-be-trusted). If the results differ by more than 10%, the check is inconclusive and Patina suggests a finer size. An inconclusive result never counts as a pass. Safety factor, stress, movement and stiffness [pass or fail only where they can be trusted](#when-a-simulation-passes-or-fails). `max_temperature` is always inconclusive for now, and so are [`pressure_drop` and `heat_transfer`](#pressure-drop-and-heat-transfer-of-a-part), which come from formulas.
 
 ### Checking a part
 
@@ -381,19 +381,63 @@ The structural formulas are **built**, in [StructuralFormulas.cs](../worker/src/
 
 The code can't check everything. For example, it can't tell whether a column is straight or a load is central. Each formula lists what it assumes, so that a report can show it.
 
-For heat exchangers:
+### Heat transfer and pressure drop
+
+The formulas are **built** ([#73](https://github.com/nabeel-w/Patina/issues/73)), in [HeatFormulas.cs](../worker/src/Patina.Checks/Formulas/HeatFormulas.cs), which gives the source for each. Agents can run them with `estimate`. Nothing measures the channels of a part yet ([#72](https://github.com/nabeel-w/Patina/issues/72)), so the two checks that will use them [have no number](#pressure-drop-and-heat-transfer-of-a-part).
 
 | Check | Formula | Applies when |
 | --- | --- | --- |
+| Hydraulic diameter | D = 4 A / P | Always |
 | Reynolds number | Re = ρ v D / μ | Always |
-| Pressure drop | Δp = f (L / D) ρ v² / 2 | Fully developed flow |
-| Laminar friction factor | f = 64 / Re | Round pipe, Re below about 2,300 |
-| Laminar heat transfer | Nu = 3.66 | Round pipe, fully developed, constant wall temperature |
-| Turbulent heat transfer | Nu = 0.023 Re⁰·⁸ Prⁿ | Re > 10,000, Pr 0.6 to 160, L/D > 10. n = 0.4 heating, 0.3 cooling |
-| Fin efficiency | η = tanh(mL) / (mL), m = √(2h / (k t)) | Thin straight fin, insulated tip |
-| Effectiveness, counterflow | ε = (1 − e^(−NTU(1−Cr))) / (1 − Cr e^(−NTU(1−Cr))) | Cr < 1. For Cr = 1, ε = NTU / (1 + NTU) |
+| Friction factor, laminar | f = 64 / Re for a round pipe, and from 56.9 / Re for a square channel to 96 / Re for parallel plates | Re below 2,300 |
+| Friction factor, turbulent | f = 1 / (1.82 log₁₀ Re − 1.64)² | Re above 10,000 and up to 5,000,000, smooth walls |
+| Pressure drop | Δp = f (L / D) ρ v² / 2 | As the friction factor, in a straight channel. Laminar: at least 0.5 Re × D long. Turbulent: more than 10 D long |
+| Laminar heat transfer, round pipe | Nu = 3.657 far along the pipe with a wall at one temperature, or 4.364 with an even heat flux, and more near its start | Re below 2,300. The speed no longer changes along the pipe |
+| Laminar heat transfer, rectangular channel | Nu from 2.976 for a square to 7.541 for parallel plates at one temperature, or 3.608 to 8.235 with an even heat flux | Re below 2,300, and at least 0.34 Re Pr × D long, or 0.43 with an even heat flux |
+| Turbulent heat transfer | Nu = (f / 8)(Re − 1000) Pr / (1 + 12.7 √(f / 8) (Pr^⅔ − 1)) | Re above 10,000 and up to 5,000,000, Pr 0.6 to 2,000, more than 10 D long, smooth walls |
+| Fin efficiency | η = tanh(mL) / (mL), m = √(2h / (k t)), or √(h P / (k A)) for any section | Thin straight fin, insulated tip, h t / (2 k) at most 0.1 |
+| Effectiveness, counterflow | ε = (1 − e^(−NTU(1−Cr))) / (1 − Cr e^(−NTU(1−Cr))) | Cr < 1. For Cr = 1, ε = NTU / (1 + NTU). No heat along the wall |
+| Effectiveness, parallel flow | ε = (1 − e^(−NTU(1+Cr))) / (1 + Cr) | No heat along the wall |
 
-Pipe formulas are only rough guides for gyroid and other lattice channels. Results there are labelled as estimates and cannot pass a requirement on their own.
+- **Between a Reynolds number of 2,300 and 10,000 every answer is inconclusive,** because the flow can be laminar, turbulent or change between them. Patina still shows the number for turbulent flow, marked as outside the range.
+- **Turbulent heat transfer uses Gnielinski's formula.** This page used to list the older Nu = 0.023 Re⁰·⁸ Prⁿ. Our textbook calls formulas of that kind largely superseded, with errors of +25% to −40%. Gnielinski's gives more than 90% of the measurements for liquids to within 20%, and carries on down to where turbulence starts. The textbook allows it for Pr from 0.6 to 100,000, and Patina stops at 2,000.
+- **The laminar numbers for a rectangular channel are read from published tables,** by the short side over the long side. Between two entries Patina draws a straight line, not over that ratio but over 4a / (1 + a)², which doesn't change when a channel is turned on its side.
+- **Why the lengths.** A laminar flow needs 0.05 Re × D to settle, to within 1.4%. Patina asks for ten times that. A square channel exactly that long still loses about 5% more pressure than the formula says. The same factor of ten is used for the temperatures, which need 0.034 Re Pr × D. We found that length for a round pipe only.
+- **Walls are taken to be smooth.** Printed ones aren't, and roughness raises both the pressure drop and the heat transfer of a turbulent flow, by about two times in one example in the textbook.
+- **Water's properties** come from the [IAPWS equations](https://iapws.org/documents/release/LiquidWater) for liquid water at 0.1 MPa, from 0 to 100 °C.
+
+**Pipe formulas are only rough guides for gyroid and other lattice channels.** They use the hydraulic diameter there, the result says so, and it can never pass or fail a requirement.
+
+The formulas are compared with worked examples that others published, which have to be met within 1%:
+
+| Example | Published | Patina |
+| --- | --- | --- |
+| Parallel flow, Lienhard 3.5 | ε 0.596, 655.6 kW | 0.5964, 656.0 kW |
+| Area from the log mean difference, Lienhard 3.6 | 22.73 m² | 22.73 m² |
+| Counterflow, [ME 375 lecture](http://www.csun.edu/~lcaretto/me375/09-heat%20exchangers.pdf), Northridge, 2007 | ε 0.895, 143 kW | 0.8952, 143.2 kW |
+| Laminar flow at the start of a heated pipe, Lienhard 7.6 | Nu 4.27, 50.6 °C | 4.263, 50.57 °C |
+| Turbulent flow in a square duct, Lienhard 7.7 | Nu 49.82, 23.3 °C | 49.82, 23.32 °C |
+| Fin, Lienhard 4.8 | η 0.8077 | 0.8077 |
+
+Lienhard is Lienhard and Lienhard, [*A Heat Transfer Textbook*](https://ahtt.mit.edu/), 6th edition. The tests also compare the effectiveness and the fins with a numerical solution, the friction in rectangular channels with the exact one (at most 0.11% off), and their Nusselt numbers with a numerical one (at most 0.5% off). **None of this says how close they are to a printed part.** That comparison is [#76](https://github.com/nabeel-w/Patina/issues/76).
+
+### Pressure drop and heat transfer of a part
+
+`requirements.yaml` can ask for `pressure_drop`, at most, of one fluid, and `heat_transfer`, at least, between two. See [how to give the flow](../packages/requirements/README.md#fluids).
+
+**Both are always inconclusive for now, without a number,** because Patina can't measure channels yet. [HeatExchanger.cs](../worker/src/Patina.Checks/HeatExchanger.cs) already does the rest, for channels whose sizes are given:
+
+1. It takes each fluid's properties at its average temperature. A volume flow becomes a mass flow with the density at the inlet.
+2. It finds the heat transfer coefficient on both sides, and adds the resistance of the wall between them.
+3. The effectiveness gives the heat and the temperatures at the outlets, and it starts again with those until they no longer change.
+
+**Once channels are measured, the results will show their number and stay inconclusive** until the maintainer has seen how far the formulas are from measurements ([decision 48](decisions.md)). `HeatChecks.cs` is the only place that decides it. What the numbers leave out:
+
+- **Bends, openings and headers,** which come on top of the pressure drop.
+- **Heat that runs along the wall.** It matters in short exchangers with thick walls that conduct well. The result names it when k A / (L C) is 0.01 or more, with the wall's conductivity and section, the length, and the smaller mass flow × heat capacity. A [paper from NIST](https://trc.nist.gov/cryogenics/Papers/Heat_Transfer/2018-Heat_Transfer_Coefficient_Measurement_in_LN2_and_GN2_in_Microchannels.pdf) gives 0.01 as the usual limit.
+- **Dirt on the walls, heat lost to the outside, and flow that doesn't share evenly** between the channels.
+- **Walls of a channel that don't face the other fluid.** They are taken to be as warm as the wall that does, which gives a little too much heat.
+- **Viscosity that differs at the wall.** In one example in the textbook, with a wall 40 °C warmer than the water, that changes the friction by 13%.
 
 ## Level 3: simulation
 
@@ -444,6 +488,7 @@ Every check is tested against a known answer before release:
 | Large plate with a small round hole | Stress at the hole's edge is 3 × the applied stress |
 | Thick pressurised cylinder | Hoop stress at the bore = p (rₒ² + rᵢ²) / (rₒ² − rᵢ²) |
 | Heat through a flat wall | Straight-line temperature profile |
+| Heat exchangers, channels and fins | [Published examples](#heat-transfer-and-pressure-drop), within 1% |
 | Known thin wall, sealed void, overhang | Built deliberately, and must be caught |
 
 Stress cases must also move closer to the answer as voxels shrink, or stay within their limit. We publish the errors with each release, and compare selected parts against an established solver such as CalculiX.

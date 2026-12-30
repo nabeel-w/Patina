@@ -1,5 +1,5 @@
 // Counts what happened in a run. Everything comes from what Patina measured, never from what an agent said.
-import { isSimulated } from "@patina/requirements";
+import { isNeverDecided, isSimulated } from "@patina/requirements";
 import { countedTries, isCutShort, type Run, type Try } from "./record.ts";
 
 export type Scored = {
@@ -84,14 +84,18 @@ export function countTries(run: Run, tries: Try[], problems: string[]): Counts {
 /**
  * Whether Patina couldn't decide this requirement. A simulated one that is inconclusive counts too: that is often about what the
  * simulation can't be trusted with, such as the edge of a held screw hole, and not a mistake in the design. One that says what is
- * wrong with the design, such as a number too close to its limit, is decided well enough: it didn't pass.
+ * wrong with the design, such as a number too close to its limit, is decided well enough: it didn't pass. Nor is a check that Patina
+ * can't pass or fail yet a mistake, such as pressure_drop.
  */
 export const isUnchecked = (it: {
   outcome: string;
   because?: string | undefined;
   requirement: { check: string };
 }): boolean =>
-  it.outcome === "not_checked" || (it.outcome === "inconclusive" && isSimulated(it.requirement.check) && !it.because);
+  it.outcome === "not_checked" ||
+  (it.outcome === "inconclusive" &&
+    (isSimulated(it.requirement.check) || isNeverDecided(it.requirement.check)) &&
+    !it.because);
 
 /** The requirements that Patina couldn't decide in at least one try, such as safety_factor. */
 export function uncheckedIn(tries: Try[]): string[] {

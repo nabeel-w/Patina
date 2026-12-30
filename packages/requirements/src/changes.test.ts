@@ -497,6 +497,56 @@ describe("fluid changes", () => {
     expect(described(file(hot, cold), file(cold, hot))).toEqual([]);
   });
 
+  test("a change of what flows, how much or how warm is unclear too (#73)", () => {
+    const flowing = (rest: string) => file(`{ name: hot, inlet: hot_in, outlet: hot_out, ${rest} }`);
+    const water = "fluid: water, flow: 2, flow_unit: l/min, inlet_temperature: 60, inlet_temperature_unit: degC";
+    const own =
+      "{ density_kg_m3: 870, heat_capacity_j_kg_k: 2000, viscosity_pa_s: 0.03, conductivity_w_m_k: 0.13, source: A data sheet }";
+    expect(described(file(), flowing(water))).toEqual([
+      ["fluids", 'Added fluid "hot": flows from hot_in to hot_out: water, 2 l/min, entering at 60 degC', "unclear"],
+    ]);
+    expect(described(flowing(water), flowing(water.replace("2,", "1.5,").replace("60", "80")))).toEqual([
+      ["fluids", 'Fluid "hot": flow changed from 2 l/min to 1.5 l/min', "unclear"],
+      ["fluids", 'Fluid "hot": inlet temperature changed from 60 degC to 80 degC', "unclear"],
+    ]);
+    // The same in another unit is shown, without a direction. A mass isn't the same as a volume.
+    expect(described(flowing(water), flowing(water.replace("2, flow_unit: l", "2000, flow_unit: ml")))).toEqual([
+      ["fluids", 'Fluid "hot": flow changed from 2 l/min to 2000 ml/min', undefined],
+    ]);
+    expect(described(flowing(water), flowing(water.replace("l/min", "kg/min")))).toEqual([
+      ["fluids", 'Fluid "hot": flow changed from 2 l/min to 2 kg/min', "unclear"],
+    ]);
+    expect(described(flowing(water), flowing(water.replace("water", own)))).toEqual([
+      [
+        "fluids",
+        'Fluid "hot": what flows changed from water to its own properties: 870 kg/m³, 2000 J/(kg K), 0.03 Pa s and 0.13 W/(m K), from "A data sheet"',
+        "unclear",
+      ],
+    ]);
+    // One property can't slip through.
+    expect(described(flowing(`fluid: ${own}`), flowing(`fluid: ${own.replace("0.03", "0.02")}`))).toHaveLength(1);
+    expect(described(flowing(water), file(hot))).toEqual([
+      ["fluids", 'Fluid "hot": what flows changed from water to not stated', "unclear"],
+      ["fluids", 'Fluid "hot": flow changed from 2 l/min to not stated', "unclear"],
+      ["fluids", 'Fluid "hot": inlet temperature changed from 60 degC to not stated', "unclear"],
+    ]);
+  });
+
+  test("a lower pressure drop and more heat are stricter, and each fluid has its own (#73)", () => {
+    const flowing = (name: string, celsius: number) =>
+      `{ name: ${name}, inlet: ${name}1, outlet: ${name}2, fluid: water, flow: 2, flow_unit: l/min, inlet_temperature: ${celsius}, inlet_temperature_unit: degC }`;
+    const asking = (hotKpa: number, watts: number) =>
+      `fluids:\n  - ${flowing("hot", 60)}\n  - ${flowing("cold", 15)}\nrequirements:\n` +
+      `  - { check: pressure_drop, max: ${hotKpa}, unit: kPa, fluid: hot }\n` +
+      "  - { check: pressure_drop, max: 3, unit: kPa, fluid: cold }\n" +
+      `  - { check: heat_transfer, min: ${watts}, unit: W }\n`;
+    expect(described(asking(2, 500), asking(1, 600))).toEqual([
+      ["requirements", "pressure_drop of hot: maximum changed from 2 kPa to 1 kPa", "stricter"],
+      ["requirements", "heat_transfer: minimum changed from 500 W to 600 W", "stricter"],
+    ]);
+    expect(described(asking(2, 500), asking(4, 400)).map((it) => it[2])).toEqual(["looser", "looser"]);
+  });
+
   test("need the user's approval like any other", () => {
     const result = proposeChange({
       approvedText: file(hot),

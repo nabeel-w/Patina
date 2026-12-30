@@ -6,7 +6,7 @@
 import { z } from "zod";
 
 /** Both sides must use the same version. `initialize` checks it. */
-export const PROTOCOL_VERSION = 14;
+export const PROTOCOL_VERSION = 15;
 
 /** Checks have no method of their own. They run as part of a build, on the same part that it saves. */
 export const METHODS = {
@@ -82,7 +82,7 @@ const limit = "One number, or one for each of x, y and z.";
 
 export const Requirement = define(
   "Requirement",
-  "One line of requirements.yaml, in mm, kg, N, MPa, degrees and °C.",
+  "One line of requirements.yaml, in mm, kg, N, MPa, degrees, °C and W. A pressure drop is in Pa.",
   z.object({
     check: z.string(),
     count: z.int32().optional().describe("The fewest there may be, for a check that counts."),
@@ -100,6 +100,7 @@ export const Requirement = define(
       .describe("Strips held up on two opposite sides pass up to this wide. Only for overhang_angle, which needs it."),
     load: z.string().optional(),
     region: z.string().optional(),
+    fluid: z.string().optional().describe("The fluid that it is about. Only for pressure_drop, which needs it."),
   }),
 );
 export type Requirement = z.infer<typeof Requirement>;
@@ -163,10 +164,38 @@ export const RegionLock = define(
 );
 export type RegionLock = z.infer<typeof RegionLock>;
 
+export const FluidProperties = define(
+  "FluidProperties",
+  "A fluid's own properties, the same at every temperature.",
+  z.object({
+    densityKgPerM3: z.number(),
+    heatCapacityJPerKgK: z.number(),
+    viscosityPaS: z.number().describe("Dynamic viscosity."),
+    conductivityWPerMK: z.number().describe("Thermal conductivity."),
+    source: z.string().describe("Where they come from."),
+  }),
+);
+export type FluidProperties = z.infer<typeof FluidProperties>;
+
+export const KnownFluid = define("KnownFluid", "A fluid whose properties Patina knows.", z.enum(["water"]));
+export type KnownFluid = z.infer<typeof KnownFluid>;
+
 export const Fluid = define(
   "Fluid",
   "A fluid that flows through the part, from one opening to another. The model marks its space and both openings.",
-  z.object({ name: z.string(), inlet: z.string(), outlet: z.string() }),
+  z.object({
+    name: z.string(),
+    inlet: z.string(),
+    outlet: z.string(),
+    known: KnownFluid.optional().describe("What it is. Never together with properties."),
+    properties: FluidProperties.optional(),
+    massFlowKgPerS: z.number().optional().describe("Never together with a volume flow."),
+    volumeFlowM3PerS: z
+      .number()
+      .optional()
+      .describe("The worker turns it into a mass flow, with the fluid's density at the inlet."),
+    inletCelsius: z.number().optional(),
+  }),
 );
 export type Fluid = z.infer<typeof Fluid>;
 
@@ -521,6 +550,12 @@ export const EstimateResult = define(
     formula: FormulaInfo.optional().describe("The formula that ran."),
     value: z.number().optional().describe("The result in the formula's unit. Missing when inconclusive."),
     inconclusiveReason: z.string().optional().describe("What was wrong and what to do about it."),
+    outsideRange: z
+      .number()
+      .optional()
+      .describe(
+        "What the formula gives although it doesn't apply. Only to show beside the reason, never to hold against a limit.",
+      ),
   }),
 );
 export type EstimateResult = z.infer<typeof EstimateResult>;

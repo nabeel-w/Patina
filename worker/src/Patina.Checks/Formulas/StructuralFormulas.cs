@@ -1,4 +1,5 @@
 using static System.FormattableString;
+using static Patina.Checks.Formulas.Inputs;
 
 namespace Patina.Checks.Formulas;
 
@@ -283,21 +284,6 @@ public static class StructuralFormulas
         {
             return Invariant(
                 $"The formula gives {stressMPa:G4} MPa, above the yield strength of {yieldStrengthMPa:G4} MPa. The material would yield, so the formula no longer applies.");
-        }
-        return null;
-    }
-
-    private static (string Name, double Value, bool ZeroAllowed) Load(string name, double value) => (name, value, true);
-
-    private static (string Name, double Value, bool ZeroAllowed) Size(string name, double value) => (name, value, false);
-
-    // A negative load is refused because a negative stress would slip under any upper limit.
-    private static string? Problem(params ReadOnlySpan<(string Name, double Value, bool ZeroAllowed)> inputs)
-    {
-        foreach (var (name, value, zeroAllowed) in inputs)
-        {
-            if (!double.IsFinite(value) || value < 0 || (value == 0 && !zeroAllowed))
-                return Invariant($"The {name} is {value}. Enter a number {(zeroAllowed ? "of 0 or more" : "above 0")}.");
         }
         return null;
     }

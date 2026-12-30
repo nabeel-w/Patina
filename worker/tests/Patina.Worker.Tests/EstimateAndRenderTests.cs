@@ -27,7 +27,10 @@ public class EstimateAndRenderTests
         var ids = result.Formulas.Select(it => it.Id).ToList();
         Assert.Equal(
             ["AxialStress", "BendingStress", "BoltBearingStress", "CantileverDeflection", "ColumnBuckling", "PressureHoopStress"],
-            ids.Order());
+            ids.Take(6).Order());
+        // Every heat formula takes only numbers.
+        Assert.Equal(HeatFormulas.All.Select(it => it.Name).Order(), result.Formulas.Skip(6).Select(it => it.Name).Order());
+        Assert.Contains("NusseltRound", ids);
         var axial = result.Formulas.Single(it => it.Id == "AxialStress");
         Assert.Equal(["forceN", "areaMm2", "widthMm", "distanceMm"], axial.Inputs);
         Assert.Equal(StructuralFormulas.AxialStressFormula.Source, axial.Source);
@@ -59,6 +62,25 @@ public class EstimateAndRenderTests
 
         Assert.Null(result.Value);
         Assert.False(string.IsNullOrWhiteSpace(result.InconclusiveReason));
+        Assert.Null(result.OutsideRange);
+
+        // Between laminar and turbulent there is a number to show, but still no value.
+        var flow = Result<EstimateResult>(await worker.Ask(Methods.Estimate, Formula("FrictionFactorRound", ("reynoldsNumber", 5000))));
+        Assert.Null(flow.Value);
+        Assert.Contains("Between 2300 and 10000", flow.InconclusiveReason);
+        Assert.Equal(Math.Pow(1.82 * Math.Log10(5000) - 1.64, -2), flow.OutsideRange!.Value, 12);
+    }
+
+    // Lienhard and Lienhard, A Heat Transfer Textbook, example 7.7. The same known answer as the formula's own test.
+    [Fact]
+    public async Task Runs_a_heat_formula_and_gets_the_known_answer()
+    {
+        await using var worker = await WorkerProcess.Start();
+
+        var result = Result<EstimateResult>(await worker.Ask(Methods.Estimate, Formula(
+            "NusseltRectangular", ("reynoldsNumber", 19_011), ("prandtlNumber", 0.713), ("lengthMm", 15_000), ("hydraulicDiameterMm", 300), ("aspectRatio", 1))));
+
+        Assert.Equal(49.82, result.Value!.Value, 0.01);
     }
 
     [Theory]

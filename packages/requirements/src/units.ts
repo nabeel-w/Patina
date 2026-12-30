@@ -9,10 +9,25 @@
 // Temperatures are kept in °C, because the heat solver takes them in °C, and a temperature unit has an
 // offset as well as a factor. Heat flows are in W, and heat transfer coefficients in W/(m² K), which is
 // what the heat solver takes. NIST SP 811 gives the °F and K conversions in sections 4.2.1.1 and B.9.
+//
+// A pressure drop is in Pa, because it is usually far below 1 MPa. A flow is either a mass or a volume per second, which are
+// two dimensions: only the fluid's density turns one into the other, and that is the worker's job.
 import { didYouMean } from "./suggest.ts";
 
 export type Dimension =
-  "length" | "mass" | "force" | "stress" | "angle" | "stiffness" | "temperature" | "power" | "heatTransfer" | "ratio";
+  | "length"
+  | "mass"
+  | "force"
+  | "stress"
+  | "angle"
+  | "stiffness"
+  | "temperature"
+  | "power"
+  | "heatTransfer"
+  | "pressure"
+  | "massFlow"
+  | "volumeFlow"
+  | "ratio";
 
 /** The unit every value of a dimension is converted to. Ratios have no unit. */
 export const workingUnits: Record<Dimension, string> = {
@@ -25,6 +40,9 @@ export const workingUnits: Record<Dimension, string> = {
   temperature: "degC",
   power: "W",
   heatTransfer: "W/(m^2*K)",
+  pressure: "Pa",
+  massFlow: "kg/s",
+  volumeFlow: "m^3/s",
   ratio: "",
 };
 
@@ -39,12 +57,16 @@ export const dimensionNames: Record<Dimension, string> = {
   temperature: "a temperature",
   power: "a heat flow",
   heatTransfer: "a heat transfer coefficient",
+  pressure: "a pressure",
+  massFlow: "a mass flow",
+  volumeFlow: "a volume flow",
   ratio: "a plain number",
 };
 
 const inch = 25.4; // mm, exact
 const poundForce = 4.4482216152605; // N, exact
 const pound = 0.45359237; // kg, exact
+const litre = 1e-3; // m³, exact
 
 /** Multiply a value in the unit by this factor to get the working unit. */
 const factors: Record<Exclude<Dimension, "ratio">, Record<string, number>> = {
@@ -67,6 +89,22 @@ const factors: Record<Exclude<Dimension, "ratio">, Record<string, number>> = {
   temperature: { degC: 1, "°C": 1, K: 1, degF: 5 / 9, "°F": 5 / 9 },
   power: { mW: 1e-3, W: 1, kW: 1000 },
   heatTransfer: { "W/(m^2*K)": 1, "W/(m²·K)": 1, "W/m^2K": 1, "W/m²K": 1 },
+  pressure: { Pa: 1, kPa: 1000, MPa: 1e6, mbar: 100, bar: 1e5, psi: (1e6 * poundForce) / inch ** 2 },
+  massFlow: { "kg/s": 1, "g/s": 1e-3, "kg/min": 1 / 60, "g/min": 1e-3 / 60, "kg/h": 1 / 3600 },
+  volumeFlow: {
+    "l/min": litre / 60,
+    "L/min": litre / 60,
+    "l/s": litre,
+    "L/s": litre,
+    "l/h": litre / 3600,
+    "L/h": litre / 3600,
+    "ml/min": (1e-3 * litre) / 60,
+    "mL/min": (1e-3 * litre) / 60,
+    "m^3/s": 1,
+    "m³/s": 1,
+    "m^3/h": 1 / 3600,
+    "m³/h": 1 / 3600,
+  },
 };
 
 /** Added after the factor, for the units that don't start at the same zero as °C. */
