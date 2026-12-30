@@ -159,7 +159,7 @@ For a part that fluids flow through, such as a heat exchanger. They need the flu
 
 If the first one fails, it says where the hole or the blocked channel is, and the window can show the place. A pass lists every opening and how large it is. Look at that list: an opening that you don't expect is a hole, and one that is larger than you drew may have a hole beside it.
 
-"Inconclusive" often means that Patina can't tell one hole from another. Two holes into one channel beside each other, pins that reach the mouth, or a wall that stands on the face right beside two mouths all do this. The message says what to change.
+"Inconclusive" often means that Patina can't tell one hole from another. Two holes into one channel beside each other, or pins that reach the mouth, do this. So do two mouths in one pocket, between the same two flanges or in one inner corner. The message says what to change.
 
 A blocked channel shows up as a long pocket where nothing flows. A short one, less than about 3.5 times as long as it is wide, isn't seen, and neither is a blockage that the fluid can flow round. A wall that is almost exactly as thick as your limit is "Inconclusive", so make walls a little thicker than you ask for. Right at the face of the part, voxels round the edges, so between two countersunk mouths a wall needs a few voxels more.
 

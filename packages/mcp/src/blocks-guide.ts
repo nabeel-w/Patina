@@ -70,7 +70,8 @@ Fluids are for a part that something flows through, such as a heat exchanger. Le
   else an opening covers, and is then "Inconclusive".
 - A port, counterbore or chamfer at the end of a channel is part of its space, so mark it with Fluids.Fill too, up to the face of
   the part. End pins in a channel at least 2 voxels before its mouth, or it looks like several mouths. Put mouths on a flat face,
-  not beside a wall that stands in front of it: two fluids that open into one recess are "Inconclusive".
+  not in a pocket, between flanges, in an inner corner or beside a wall that stands in front of it: two fluids that open into
+  one such place are "Inconclusive".
 - separate_fluids checks that no fluid leaks and that no channel is blocked, on the finished part. Leave walls of at least 3
   voxels between fluids, better 4, and lead every channel somewhere: a pocket over about 3 times as long as it is wide counts
   as blocked. End a header where its last channel is, and fill the pockets where a wall cuts a lattice.

@@ -678,6 +678,101 @@ public sealed class FluidPathTests : IDisposable
         }
     }
 
+    // Exactly on the grid, the middle of the hole sees more of the sky than anywhere else that we found (second review of #74).
+    [Theory]
+    [InlineData(60, 3.5f, 1.5f)]
+    [InlineData(80, 4.5f, 2.5f)]
+    public void A_hole_through_a_thin_wall_between_shallow_recesses_never_passes_on_the_grid(float wide, float deep, float bridge)
+    {
+        const float wall = 2;
+        var (part, y) = (Ports("bore", wide, deep, wall, isMarked: false), (wide + wall) / 2);
+        part = part with { HotIn = Slab(new(-30 + deep, -y, 0), Vector3.UnitX, 10, 2), ColdOut = Slab(new(-30 + deep, y, 0), Vector3.UnitX, 10, 2) };
+        Assert.Equal(Outcome.Pass, Follow(part).Separate.Outcome);
+
+        var (_, separate, thin) = Follow(part with { Solid = Without(part.Solid, p => Bar(p, new(-29 + bridge, -6, 0), new(-29 + bridge, 6, 0), 2)) }, minMm: 4 * Voxel);
+
+        Assert.True(separate.Outcome == Outcome.Inconclusive, separate.Explanation);
+        Assert.Equal(Outcome.Inconclusive, thin.Outcome);
+    }
+
+    [Theory]
+    [InlineData(8, 2.5f)]
+    [InlineData(12, 3)]
+    public void Marks_in_the_open_air_cant_hide_a_hole(float hole, float bridge)
+    {
+        var part = Ports("bore", 22, 18, 5, 3, isMarked: false, openingDeep: 6);
+        // In front of the port of the other fluid, and over the place where the hole comes out.
+        Shape above = p => Box(p, new(-40, -20, 14.05f), new(-10, -7, 22)), before = p => Box(p, new(-40, -20, 10), new(-30.05f, -7, 22));
+        part = part with { Cold = With(With(part.Cold, above), before), Min = part.Min - new Vector3(8), Max = part.Max + new Vector3(8) };
+        Assert.Equal(Outcome.Pass, Follow(part).Separate.Outcome);
+        var x = -30 + bridge + (hole / 2);
+
+        var (_, separate, _) = Follow(part with { Solid = Without(part.Solid, p => Bar(p, new(x, -13.5f, 0), new(x, -13.5f, 40), hole)) });
+
+        Assert.True(separate.Outcome == Outcome.Inconclusive, separate.Explanation);
+    }
+
+    // None of these has a hole. A straight line from one mouth to the other can lead through the open air, and between two flanges little of the sky is free.
+    [Theory]
+    [InlineData("between flanges")]
+    [InlineData("in a pocket")]
+    [InlineData("in a corner of two walls")]
+    [InlineData("in a corner of three walls")]
+    public void Two_mouths_in_a_place_that_the_part_half_encloses_never_fail(string where)
+    {
+        var part = where switch { "between flanges" => Spool(), "in a pocket" => Pocket(), _ => Corner(where.Contains("three")) };
+        var random = new Random(94);
+        for (var i = 0; i < (where.Contains("corner") ? 8 : 2); i++)
+        {
+            var (paths, separate, thin) = Follow(part, i == 0 ? null : Turn(random), i == 0 ? default : Move(random));
+
+            Assert.True(separate.Outcome == Outcome.Inconclusive, separate.Explanation);
+            Assert.All(paths.Findings, it => Assert.Equal(FluidTrouble.MeetInFront, it.Trouble));
+            Assert.Equal(Outcome.Inconclusive, thin.Outcome);
+        }
+
+        // A real hole is still one, also there.
+        if (where == "in a pocket")
+            Assert.Equal(Outcome.Fail, Follow(part with { Solid = Without(part.Solid, p => Bar(p, new(-26, -7, 0), new(-26, 7, 0), 2)) }).Separate.Outcome);
+    }
+
+    /// <summary>A part whose mouths are 6 to 8 wide, at the places given.</summary>
+    private static Part Of(Shape body, Shape hot, Shape cold, (Vector3 In, Vector3 Out) hots, (Vector3 In, Vector3 Out) colds, float open, Vector3 min, Vector3 max)
+    {
+        Shape Ball(Vector3 middle) => p => (p - middle).Length() - open;
+        return new(p => And(body(p), -hot(p), -cold(p)), p => And(hot(p), body(p)), p => And(cold(p), body(p)), Ball(hots.In), Ball(hots.Out), Ball(colds.In), Ball(colds.Out), min, max);
+    }
+
+    /// <summary>A drum between two flanges. The channels come in on opposite sides of the drum, and leave through its ends.</summary>
+    private static Part Spool()
+    {
+        const float gap = 12, flange = 40, top = (gap / 2) + 6;
+        Shape body = p =>
+        {
+            var round = new Vector2(p.X, p.Y).Length();
+            return Min(Max(round - 15, Abs(p.Z) - (gap / 2) - 1), Max(round - flange, Abs(Abs(p.Z) - (gap / 2) - 3) - 3));
+        };
+        Shape Channel(float way) => p => Min(Bar(p, new(way * 6, 0, 0), new(way * 22, 0, 0), 6), Bar(p, new(way * 6, 0, -3 * way), new(way * 6, 0, 60 * way), 6));
+        return Of(body, Channel(1), Channel(-1), (new(15, 0, 0), new(6, 0, top)), (new(-15, 0, 0), new(-6, 0, -top)), 4.6f, new(-flange, -flange, -top), new(flange, flange, top));
+    }
+
+    /// <summary>Two straight channels, whose mouths at x = -30 are at the bottom of one pocket.</summary>
+    private static Part Pocket()
+    {
+        Vector3 min = new(-42, -19, -12), max = new(30, 19, 12);
+        Shape body = p => Max(Box(p, min, max), -Box(p, new(-99, -15, -8), new(-30, 15, 8)));
+        Shape Channel(float at) => p => Max(Bar(p, new(-99, at, 0), new(99, at, 0), 8), -30 - p.X);
+        return Of(body, Channel(-7), Channel(7), (new(-30, -7, 0), new(30, -7, 0)), (new(30, 7, 0), new(-30, 7, 0)), 5.5f, min, max);
+    }
+
+    /// <summary>A mouth on each of two walls that meet in an inner corner, 2 from it.</summary>
+    private static Part Corner(bool hasThird)
+    {
+        Shape body = p => Max(Box(p, new(-30, -30, -20), new(30, 30, 24)), -Box(p, new(0, 0, hasThird ? -4 : -99), new(99, 99, 99)));
+        return Of(body, p => Bar(p, new(-60, 5, 0), new(0.5f, 5, 0), 6), p => Bar(p, new(5, -60, 0), new(5, 0.5f, 0), 6),
+            (new(0, 5, 0), new(-30, 5, 0)), (new(5, 0, 0), new(5, -30, 0)), 4.2f, new(-30, -30, -20), new(30, 30, 24));
+    }
+
     [Fact]
     public void Fluids_that_meet_only_in_front_of_the_part_are_inconclusive()
     {

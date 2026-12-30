@@ -263,34 +263,53 @@ internal sealed class FluidSearch(DistanceField solid, IReadOnlyList<(string Nam
             AddLeak(path, number, Way(number, own, FluidGrid.NotSolid, corners: true, at => (notes[at] & FluidGrid.Maybe) != 0, onlyFluids: true, cancel), isCertain: false);
             return false;
         }
-        // Two channels can end side by side in a recess in front of the part, and meet there. A hole between them has a way that stays
-        // well inside the part wherever it isn't marked, or one that goes straight from mark to mark: past a mouth, the face is
-        // between them. Either way, nothing passes.
-        bool IsInside(int at) => (notes[at] & FluidGrid.Inside) != 0
-            && ((notes[at] & (FluidGrid.Cap | FluidGrid.Outside)) == 0 || _grid.OwnerOf(at) != 0 || !_sky.Sees(at, FluidSky.WellInside));
-        var way = Way(number, own, FluidGrid.Empty, corners: false, IsInside, onlyFluids: true, cancel);
-        var isHole = way.Count > 0;
-        if (!isHole)
+        // Two channels can end side by side in a recess in front of the part, or between two flanges, and meet there. A hole between
+        // them has a way that keeps away from everything that the outside leads to. Either way, nothing passes.
+        NoteFront(cancel);
+        var way = Way(number, own, FluidGrid.Empty, corners: false, at => (notes[at] & (FluidGrid.Inside | FluidGrid.Front)) == FluidGrid.Inside, onlyFluids: true, cancel);
+        if (way.Count > 0)
         {
-            way = Way(number, own, FluidGrid.Empty, corners: false, at => (notes[at] & FluidGrid.Inside) != 0, onlyFluids: true, cancel);
-            isHole = IsStraight(way[0], way.First(at => _grid.OwnerOf(at) == number));
-        }
-        if (isHole)
             AddLeak(path, number, way, isCertain: true);
-        else
-            _findings.Add(new(FluidTrouble.MeetInFront, path.Fluid, spaces[_grid.OwnerOf(way[0]) - 1].Name, false, _grid.PlaceMm(way[0])));
+            return true;
+        }
+        way = Way(number, own, FluidGrid.Empty, corners: false, at => (notes[at] & FluidGrid.Inside) != 0, onlyFluids: true, cancel);
+        _findings.Add(new(FluidTrouble.MeetInFront, path.Fluid, spaces[_grid.OwnerOf(way[0]) - 1].Name, false, _grid.PlaceMm(way[0])));
         return true;
     }
 
-    /// <summary>Whether nothing solid is on the straight line between two points.</summary>
-    private bool IsStraight(int one, int other)
+    /// <summary>
+    /// Notes every point that the outside leads to without going through a mark, as <see cref="FluidGrid.Front"/>. Rounding leaves gaps
+    /// between a mark and its wall that lead into a channel, so those don't count.
+    /// </summary>
+    private void NoteFront(CancellationToken cancel)
     {
-        var (from, to) = (_grid.PlaceMm(one), _grid.PlaceMm(other));
-        var steps = 1 + (int)(2 * Vector3.Distance(from, to) / _grid.VoxelSizeMm);
-        for (var i = 1; i < steps; i++)
-            if (solid.Distance(Vector3.Lerp(from, to, i / (float)steps)) < 0)
-                return false;
-        return true;
+        var (what, notes) = (_grid.What, _grid.Notes);
+        var (blocked, beside) = (new PointList(), new PointList());
+        for (var at = 0; at < what.Length; at++)
+        {
+            if ((at & 0xFFFFFF) == 0)
+                cancel.ThrowIfCancellationRequested();
+            if (_grid.OwnerOf(at) == 0)
+                continue;
+            if ((notes[at] & FluidGrid.Seen) == 0)
+                blocked.Add(at);
+            notes[at] |= FluidGrid.Seen;
+            foreach (var way in _grid.All)
+            {
+                if ((what[at + way] & FluidGrid.Empty) == 0 || _grid.OwnerOf(at + way) != 0 || (notes[at + way] & FluidGrid.Seen) != 0)
+                    continue;
+                notes[at + way] |= FluidGrid.Seen;
+                blocked.Add(at + way);
+                beside.Add(at + way);
+            }
+        }
+        var isFront = new bool[beside.Count];
+        Parallel.For(0, beside.Count, new ParallelOptions { CancellationToken = cancel }, i => isFront[i] = _sky.Sees(beside[i], FluidSky.NotInGap));
+        for (var i = 0; i < beside.Count; i++)
+            if (isFront[i])
+                notes[beside[i]] &= unchecked((byte)~FluidGrid.Seen);
+        _grid.Spread([0], FluidGrid.Empty, FluidGrid.Seen, FluidGrid.Front, corners: false, cancel);
+        Forget(blocked, FluidGrid.Seen);
     }
 
     /// <summary>

@@ -18,7 +18,7 @@ internal sealed class FluidGrid
     private const int OwnerShift = 4;
 
     // Notes for the fluid that is being looked at.
-    public const byte CapIn = 1, CapOut = 2, Cap = CapIn | CapOut, Outside = 4, Air = 8, Inside = 16, Maybe = 32, Seen = 64;
+    public const byte CapIn = 1, CapOut = 2, Cap = CapIn | CapOut, Outside = 4, Air = 8, Inside = 16, Maybe = 32, Seen = 64, Front = 128;
 
     // Notes for the walls, once all fluids have been followed: right beside the outside at a mouth, one step in, and two steps in.
     public const byte Edge = 1, NearEdge = 2, Rim = 4;

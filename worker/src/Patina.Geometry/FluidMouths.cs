@@ -17,6 +17,7 @@ internal sealed class FluidMouths(FluidGrid grid, FluidSky sky, int[] others)
     private const int Tries = 3, StepsMore = 3;
 
     private readonly int[] _around = grid.All.ToArray();
+    private readonly Dictionary<int, bool> _isMarked = [];
 
     /// <param name="IsInlet">By the opening that is nearest within the fluid.</param>
     /// <param name="IsShared">Whether both openings are there.</param>
@@ -255,7 +256,7 @@ internal sealed class FluidMouths(FluidGrid grid, FluidSky sky, int[] others)
         }
         return null;
 
-        bool IsOther(int at) => grid.OwnerOf(at) is not 0 and var owner && owner != number;
+        bool IsOther(int at) => grid.OwnerOf(at) != number && IsMarked(at);
     }
 
     // The mouth of another fluid can be in the same recess. A hole from here into its space shows up as a second mouth of that fluid.
@@ -264,12 +265,25 @@ internal sealed class FluidMouths(FluidGrid grid, FluidSky sky, int[] others)
     {
         if (grid.IsRim(at))
             return false; // Nothing is marked beside the outermost points either.
-        if (others.Contains(grid.OwnerOf(at)))
+        if (IsMarked(at) && others.Contains(grid.OwnerOf(at)))
             return true;
         foreach (var way in grid.All)
-            if (others.Contains(grid.OwnerOf(at + way)))
+            if (others.Contains(grid.OwnerOf(at + way)) && IsMarked(at + way))
                 return true;
         return false;
+    }
+
+    /// <summary>
+    /// Whether a point is marked for a fluid, and not only in the open air. A mark there says nothing about the part. If it counted, a
+    /// model could mark the air in front of a hole, and hide it.
+    /// </summary>
+    private bool IsMarked(int at)
+    {
+        if (grid.OwnerOf(at) == 0)
+            return false;
+        if (!_isMarked.TryGetValue(at, out var isMarked))
+            _isMarked[at] = isMarked = !sky.Sees(at, FluidSky.OutsideMarked);
+        return isMarked;
     }
 
     /// <summary>

@@ -365,13 +365,13 @@ It doesn't check whether an opening is large enough for powder to come out, or w
 
 **The part decides that, not the model.** The marks come from generated code, so an opening only says where a mouth may be. From a point in it, Patina looks in 100 even directions. If at least 35 of them lead away without meeting the part, the point is outside. Beside a flat face it is 50, and in a channel next to none. On the axis of a round port that a channel ends in, the outside begins 0.3 radii behind the face, and beside its wall right at the face. A test compares this share with the exact one for a round hole.
 
-Everything else that connects to a marked channel is the fluid's own space, whether it is marked or not. So a port, a counterbore or a bowl is searched like the channel behind it. Marked points count up to 47 directions, because the sides of a countersink see up to 42.
+Everything else that connects to a marked channel is the fluid's own space, whether it is marked or not. So a port, a counterbore or a bowl is searched like the channel behind it. Marked points count up to 47 directions, because the sides of a countersink see up to 42. A mark that goes on into the open air says nothing there, for its own fluid or for another.
 
 **Then every place where that space ends has to be one simple mouth.** None is left out for being small or large.
 
 - **A second one into the same channel, under the same opening,** is inconclusive, because Patina can't tell a leak from a second mouth. A row of separate channels can share an opening. Lead channels that are joined inside into a header first.
 - **A hole that opens into the mouth itself** can look like one large mouth. But then a bridge of solid is left between the two. Patina counts the ways round something solid in the space in front of each mouth, with Euler's number for voxels ([Kong and Rosenfeld, 1989](https://doi.org/10.1016/0734-189X(89)90147-3)), and is inconclusive if there is one.
-- **Two fluids that meet** fail, whatever the openings say. Only if every way between them leads through a half-open place, as where a wall stands on the face beside both mouths, it is inconclusive.
+- **Two fluids that meet** fail if there is a way between them that keeps away from every place that the outside leads to, whatever the openings say. Otherwise they may only meet in front of the part, as between two flanges, in a pocket or in an inner corner. That is inconclusive.
 
 #### What the trials found
 
@@ -519,6 +519,8 @@ In 280 of the good parts above, the limit was half a voxel under the wall. With 
 - **Openings that aren't meant to be there.** A model could mark a hole as an extra channel of its own. The pass lists every mouth with its area, so look at that list.
 - **Channels that no fluid names,** unless a marked fluid reaches them.
 - **Pressure, flow and strength.** A wall that is tight can still be too weak.
+
+**What a second review found.** Its reviewer built other parts, and got past the check in two ways. Marks for one fluid in the open air hid a hole from the other to the outside. A hole of 2 voxels between two shallow recesses that nobody marked passed when it lay exactly on the grid. Good parts also failed where two mouths share a half-closed space. All three are fixed, and are tests now.
 
 **Why not the marks, or a ball.** The first version rolled a ball over the outside of the part and took what it reached in an opening for outside. In a port wider than its channel, that was the inside of the port. An independent review found that it passed walls of 0.6 mm between two ports with a limit of 2 mm, and holes of up to 14 voxels there, and failed good parts with counterbores. Its parts are in the trials and tests now.
 

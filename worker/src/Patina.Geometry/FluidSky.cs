@@ -24,8 +24,14 @@ internal sealed class FluidSky
     /// <summary>With at least this many, a point is in front of the part and not even in a shallow recess. Beside a flat face the least we found is 49.</summary>
     public const int InFront = 48;
 
-    /// <summary>With fewer directions than this, a point is well inside the part. In a corner between two walls in front of the part, half as many are free as beside a flat face.</summary>
-    public const int WellInside = 18;
+    /// <summary>
+    /// With fewer directions than this, a point is well inside the part. In a corner between two walls in front of the part 25 are free.
+    /// In the middle of a hole of 2 voxels through a wall that is as thin, up to 23 are, because both ends let in light.
+    /// </summary>
+    public const int WellInside = 24;
+
+    /// <summary>With at least so many, a point beside a fluid's mark isn't in a gap between that and its wall. In a corner between three walls in front of the part 12 are free.</summary>
+    public const int NotInGap = 10;
 
     private const int Half = 50;
 
