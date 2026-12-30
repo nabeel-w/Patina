@@ -4,6 +4,7 @@ import { createHash, randomUUID } from "node:crypto";
 import {
   couldCountTheSame,
   type Fluid,
+  type FluidProperties,
   type Heat,
   type Load,
   type ParseOptions,
@@ -343,7 +344,7 @@ export function diffRequirements(before: Requirements, after: Requirements): Cha
   );
 
   const label = (requirement: Requirement) =>
-    `${requirement.check}${describeSizes(requirement)}${requirement.load ? ` for "${requirement.load}"` : ""}${requirement.region ? ` on ${requirement.region}` : ""}`;
+    `${requirement.check}${describeSizes(requirement)}${requirement.load ? ` for "${requirement.load}"` : ""}${requirement.region ? ` on ${requirement.region}` : ""}${requirement.fluid ? ` of ${requirement.fluid}` : ""}`;
   // A check that counts can be listed for several sizes, so one that overlaps an old one is that one, changed.
   const sizeKey = (r: Requirement) =>
     r.count === undefined ? requirementKey(r) : `${requirementKey(r)}\u0000${r.min?.working} ${r.max?.working}`;
@@ -644,12 +645,49 @@ function heatDifferences(a: Heat, b: Heat): Difference[] {
   return result;
 }
 
-const describeFluid = ({ inlet, outlet }: Fluid) => `flows from ${inlet} to ${outlet}`;
+const describeProperties = (it: FluidProperties) =>
+  `its own properties: ${it.densityKgPerM3} kg/m³, ${it.heatCapacityJPerKgK} J/(kg K), ${it.viscosityPaS} Pa s and ${it.conductivityWPerMK} W/(m K), from "${it.source}"`;
 
+const describeWhat = (it: Fluid["fluid"]) =>
+  it === undefined ? "not stated" : it === "water" ? it : describeProperties(it);
+
+/** What the file says about the flow, in words. Empty if it says nothing. */
+const describeFlow = ({ fluid, flow, inletTemperature }: Fluid): string =>
+  [
+    fluid === undefined ? "" : fluid === "water" ? "water" : `a fluid with ${describeProperties(fluid)}`,
+    flow ? formatQuantity(flow) : "",
+    inletTemperature ? `entering at ${formatQuantity(inletTemperature)}` : "",
+  ]
+    .filter(Boolean)
+    .join(", ");
+
+const describeFluid = (fluid: Fluid) =>
+  [`flows from ${fluid.inlet} to ${fluid.outlet}`, describeFlow(fluid)].filter(Boolean).join(": ");
+
+/**
+ * More flow transfers more heat but loses more pressure, and a warmer fluid is thinner and leaves more or less room for heat to
+ * go, so no change here is looser or stricter: it is another question.
+ */
 function fluidDifferences(a: Fluid, b: Fluid): Difference[] {
   const result: Difference[] = [];
   for (const key of ["inlet", "outlet"] as const)
     if (a[key] !== b[key]) result.push({ text: `${key} changed from ${a[key]} to ${b[key]}`, direction: "unclear" });
+  if (JSON.stringify(a.fluid) !== JSON.stringify(b.fluid))
+    result.push({
+      text: `what flows changed from ${describeWhat(a.fluid)} to ${describeWhat(b.fluid)}`,
+      direction: "unclear",
+    });
+  for (const [name, x, y, sameKind] of [
+    ["flow", a.flow, b.flow, a.flow?.kind === b.flow?.kind],
+    ["inlet temperature", a.inletTemperature, b.inletTemperature, true],
+  ] as const) {
+    if ((!x && !y) || (x && y && sameQuantity(x, y))) continue;
+    const same = x && y && sameKind && nearlyEqual(x.working, y.working);
+    result.push({
+      text: `${name} changed from ${x ? formatQuantity(x) : "not stated"} to ${y ? formatQuantity(y) : "not stated"}`,
+      ...(same ? {} : { direction: "unclear" as const }),
+    });
+  }
   if (a.source !== b.source) result.push({ text: `source changed from ${quoted(a.source)} to ${quoted(b.source)}` });
   return result;
 }

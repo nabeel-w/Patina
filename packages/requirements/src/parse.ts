@@ -90,6 +90,18 @@ export interface Convection extends Sourced {
 /** What happens to the heat at one region. Surfaces that aren't named let no heat through. */
 export type Heat = FixedTemperature | HeatFlow | Convection;
 
+/** A fluid's own properties, the same at every temperature. */
+export interface FluidProperties {
+  densityKgPerM3: number;
+  heatCapacityJPerKgK: number;
+  /** Dynamic viscosity. */
+  viscosityPaS: number;
+  /** Thermal conductivity. */
+  conductivityWPerMK: number;
+  /** Always there, because nothing else says where they came from. */
+  source: string;
+}
+
 /** A fluid that flows through the part. The model marks its space and both openings, under these names. */
 export interface Fluid extends Sourced {
   name: string;
@@ -97,6 +109,12 @@ export interface Fluid extends Sourced {
   inlet: string;
   /** The opening where it leaves. */
   outlet: string;
+  /** What flows. Water's properties are in the worker (LiquidWater.cs). */
+  fluid?: "water" | FluidProperties;
+  /** How much of it, through all of its channels together: in kg/s, or in m³/s at the temperature of the inlet. */
+  flow?: Quantity & { kind: "mass" | "volume" };
+  /** How warm it enters, in °C once converted. */
+  inletTemperature?: Quantity;
 }
 
 export interface Requirement extends Sourced {
@@ -111,6 +129,8 @@ export interface Requirement extends Sourced {
   bridgeMm?: number;
   load?: string;
   region?: string;
+  /** The fluid that it is about, by its name in the file. */
+  fluid?: string;
 }
 
 /**
@@ -157,9 +177,38 @@ const topLevelKeys = ["material", "loads", "supports", "heat", "fluids", "region
 const loadKeys = ["name", "region", "force", "pressure", "unit", "source"];
 const supportKeys = ["region", "fixed", "source"];
 const heatKeys = ["region", "temperature", "heat_flow", "convection", "unit", "fluid", "fluid_unit", "source"];
-const fluidKeys = ["name", "inlet", "outlet", "source"];
+const fluidKeys = [
+  "name",
+  "inlet",
+  "outlet",
+  "fluid",
+  "flow",
+  "flow_unit",
+  "inlet_temperature",
+  "inlet_temperature_unit",
+  "source",
+];
+const propertyKeys = [
+  "density_kg_m3",
+  "heat_capacity_j_kg_k",
+  "viscosity_pa_s",
+  "conductivity_w_m_k",
+  "source",
+] as const;
 const regionKeys = ["region", "min_area_mm2", "within_mm", "source"];
-const requirementKeys = ["check", "count", "min", "max", "unit", "strip_mm", "bridge_mm", "load", "region", "source"];
+const requirementKeys = [
+  "check",
+  "count",
+  "min",
+  "max",
+  "unit",
+  "strip_mm",
+  "bridge_mm",
+  "load",
+  "region",
+  "fluid",
+  "source",
+];
 const axes: Axis[] = ["x", "y", "z"];
 // The same as in Patina.Sdk and Patina.Geometry, so that a model can mark every region, fluid and opening a file names.
 const regionPattern = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
@@ -167,6 +216,8 @@ const regionPattern = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 // More than a part could sensibly need, so that a slip of the keyboard is noticed.
 const MOST_COUNTED = 1000;
 const WIDEST_STRIP_MM = 100;
+/** Where water is normally liquid, in °C. As in LiquidWater.cs, which a test compares. */
+export const WATER_CELSIUS = { lowest: 0, highest: 100 };
 /** The most that a model can mark, as in Patina.Sdk. A test compares them. */
 export const MOST_FLUIDS = 8;
 
@@ -364,6 +415,8 @@ function hint(what: string): string {
       return "{ region: heater, heat_flow: 15, unit: W }";
     case "fluid":
       return "{ name: hot, inlet: hot_in, outlet: hot_out }";
+    case "set of fluid properties":
+      return "{ density_kg_m3: 870, heat_capacity_j_kg_k: 2000, viscosity_pa_s: 0.03, conductivity_w_m_k: 0.13, source: the data sheet }";
     case "region entry":
       return "{ region: shelf_face, min_area_mm2: 2100, within_mm: [[0, 0, 50], [60, 40, 50]] }";
     case "requirement":
@@ -445,7 +498,10 @@ export function parseRequirements(text: string, options: ParseOptions = {}): Par
   result.heat = readHeat(reader, heatNode, root, regions);
   const heatWritten = isSeq(heatNode) && heatNode.items.length > 0;
 
+  const errorsBeforeFluids = reader.errors.length;
   result.fluids = readFluids(reader, top.get("fluids"), root);
+  // Then a requirement that needs one may only seem to be wrong.
+  const fluids = reader.errors.length > errorsBeforeFluids ? undefined : result.fluids;
 
   if (!top.has("requirements")) {
     reader.error(
@@ -463,6 +519,7 @@ export function parseRequirements(text: string, options: ParseOptions = {}): Par
       result.loads,
       declaredLoads,
       heatWritten,
+      fluids,
       regions,
     );
   }
@@ -816,9 +873,140 @@ function readFluids(reader: Reader, node: Node | null | undefined, root: Node): 
     });
     if (name === undefined || inlet === undefined || outlet === undefined) return;
     const line = reader.lines.linePos(item.range?.[0] ?? 0).line;
-    fluids.push({ name, inlet, outlet, ...withSource(source), line });
+    const what = readWhatFlows(reader, fields, item, path);
+    if (reader.errors.length > before) return;
+    fluids.push({ name, inlet, outlet, ...what, ...withSource(source), line });
   });
   return fluids;
+}
+
+/** What the fluid is, how much of it flows and how warm it enters. Each is optional, until a requirement needs it. */
+function readWhatFlows(
+  reader: Reader,
+  fields: Map<string, Node | null>,
+  item: Node,
+  path: string,
+): Pick<Fluid, "fluid" | "flow" | "inletTemperature"> {
+  const result: Pick<Fluid, "fluid" | "flow" | "inletTemperature"> = {};
+  for (const key of ["flow", "inlet_temperature"]) {
+    if (!fields.has(`${key}_unit`) || fields.has(key)) continue;
+    const fix = `Add "${key}", or remove "${key}_unit".`;
+    reader.error(fields.get(`${key}_unit`), item, `${path}.${key}_unit`, `There is a unit but no "${key}".`, fix);
+  }
+
+  if (fields.has("fluid")) {
+    const node = fields.get("fluid");
+    if (isScalar(node) && node.value === "water") result.fluid = "water";
+    else if (isMap(node)) {
+      const own = readProperties(reader, node, `${path}.fluid`);
+      if (own) result.fluid = own;
+    } else {
+      const given = isScalar(node) && typeof node.value === "string" ? `Patina doesn't know "${node.value}".` : "";
+      reader.error(
+        node,
+        item,
+        `${path}.fluid`,
+        given || "This doesn't say what flows.",
+        `Use "fluid: water", or give its own properties with their source: fluid: ${hint("set of fluid properties")}`,
+      );
+    }
+  }
+
+  if (fields.has("flow")) {
+    const value = reader.number(fields.get("flow"), item, `${path}.flow`);
+    const unitNode = fields.get("flow_unit");
+    const unit = isScalar(unitNode) ? unitNode.value : undefined;
+    const kind = (["mass", "volume"] as const).find(
+      (it) => typeof unit === "string" && lookupUnit(unit, `${it}Flow`).ok,
+    );
+    if (!kind)
+      reader.error(
+        unitNode,
+        item,
+        `${path}.flow_unit`,
+        typeof unit === "string"
+          ? `"${unit}" isn't a unit of flow that Patina knows.`
+          : "The flow's unit is missing. It is a volume or a mass over time.",
+        `Add "flow_unit", as one of: ${[...unitsFor("volumeFlow"), ...unitsFor("massFlow")].join(", ")}.`,
+      );
+    if (value !== undefined && kind) {
+      const quantity = { value, unit: unit as string, working: value * factorOf(unit as string, `${kind}Flow`) };
+      if (quantity.working > 0 && Number.isFinite(quantity.working)) result.flow = { ...quantity, kind };
+      else
+        reader.error(
+          fields.get("flow"),
+          item,
+          `${path}.flow`,
+          `A flow can't be ${value}.`,
+          'Give how much flows through in total, over zero, such as 2 with "flow_unit: l/min".',
+        );
+    }
+  }
+
+  if (fields.has("inlet_temperature")) {
+    const node = fields.get("inlet_temperature");
+    const at = `${path}.inlet_temperature`;
+    const value = reader.number(node, item, at);
+    const unit = readUnit(reader, fields, item, path, "temperature", "The value", "inlet_temperature_unit");
+    if (value !== undefined && unit !== undefined) {
+      const quantity: Quantity = { value, unit: unit.unit, working: value * unit.factor + unit.offset };
+      if (!aboveAbsoluteZero(reader, quantity, node, item, at)) return result;
+      const { lowest, highest } = WATER_CELSIUS;
+      if (result.fluid === "water" && !(quantity.working >= lowest && quantity.working <= highest))
+        reader.error(
+          node,
+          item,
+          at,
+          `Patina knows water from ${lowest} to ${highest} degC, where it is normally liquid, and this is ${value} ${unit.unit}.`,
+          "Correct the value, check that the unit is right, or give the fluid's own properties.",
+        );
+      else result.inletTemperature = quantity;
+    }
+  }
+  return result;
+}
+
+const factorOf = (unit: string, dimension: Dimension): number => {
+  const found = lookupUnit(unit, dimension);
+  return found.ok ? found.factor : Number.NaN;
+};
+
+function readProperties(reader: Reader, node: Node, path: string): FluidProperties | undefined {
+  const before = reader.errors.length;
+  const fields = reader.entries(node, path, [...propertyKeys], "set of fluid properties");
+  if (!fields || reader.errors.length > before) return undefined;
+  const size = (key: (typeof propertyKeys)[number]): number => {
+    const value = fields.has(key) ? reader.number(fields.get(key), node, `${path}.${key}`) : undefined;
+    if (!fields.has(key))
+      reader.error(
+        node,
+        undefined,
+        `${path}.${key}`,
+        `The fluid's own properties need "${key}".`,
+        `Give all four, with their source: ${hint("set of fluid properties")}`,
+      );
+    else if (value !== undefined && !(value > 0)) {
+      const fix = "Give a number over zero, in the unit that the name says.";
+      reader.error(fields.get(key), node, `${path}.${key}`, `"${key}" can't be ${value}.`, fix);
+    }
+    return value ?? Number.NaN;
+  };
+  const properties = {
+    densityKgPerM3: size("density_kg_m3"),
+    heatCapacityJPerKgK: size("heat_capacity_j_kg_k"),
+    viscosityPaS: size("viscosity_pa_s"),
+    conductivityWPerMK: size("conductivity_w_m_k"),
+  };
+  const source = optionalText(reader, fields, node, path);
+  if (!fields.has("source"))
+    reader.error(
+      node,
+      undefined,
+      `${path}.source`,
+      "The fluid's own properties need a source.",
+      'Add "source", such as a data sheet and the temperature that its values are for.',
+    );
+  return source === undefined || reader.errors.length > before ? undefined : { ...properties, source };
 }
 
 /** @param broken Whether something else in the file has a mistake, so that a region may only seem to be unused. */
@@ -960,6 +1148,7 @@ function readRequirements(
   loads: Load[],
   declaredLoads: Set<string>,
   heatWritten: boolean,
+  fluids: Fluid[] | undefined,
   regions: Set<string> | undefined,
 ): Requirement[] {
   const items = reader.list(node, root, "requirements", "requirement");
@@ -1009,6 +1198,7 @@ function readRequirements(
       loadNames,
       declaredLoads,
       heatWritten,
+      fluids,
       regions,
     );
     if (!requirement) return;
@@ -1033,8 +1223,10 @@ function readRequirements(
         item,
         undefined,
         path,
-        `The "${check}" check is listed twice${requirement.load ? ` for "${requirement.load}"` : ""}${requirement.region ? ` on "${requirement.region}"` : ""}.`,
-        "Keep one, or give each a different load or region.",
+        `The "${check}" check is listed twice${requirement.load ? ` for "${requirement.load}"` : ""}${requirement.region ? ` on "${requirement.region}"` : ""}${requirement.fluid ? ` for "${requirement.fluid}"` : ""}.`,
+        definition.flow === "one"
+          ? "Keep one, or give each a different fluid."
+          : "Keep one, or give each a different load or region.",
       );
       return;
     }
@@ -1054,6 +1246,7 @@ function readRequirement(
   loadNames: string[],
   declaredLoads: Set<string>,
   heatWritten: boolean,
+  fluids: Fluid[] | undefined,
   regions: Set<string> | undefined,
 ): Requirement | undefined {
   let valid = true;
@@ -1117,6 +1310,18 @@ function readRequirement(
     );
     valid = false;
   }
+
+  // Fluids.
+  if (definition.flow === "one") {
+    const fluid = readFluidName(reader, fields, item, path, check, fluids);
+    if (fluid === undefined) valid = false;
+    else requirement.fluid = fluid;
+  } else if (fields.has("fluid")) {
+    const problem = `The "${check}" check isn't about one fluid.`;
+    reader.error(fields.get("fluid"), item, `${path}.fluid`, problem, 'Remove "fluid".');
+    valid = false;
+  }
+  if (definition.flow === "both" && fluids && !exchangesHeat(reader, item, path, check, fluids)) valid = false;
 
   // Region.
   if (fields.has("region")) {
@@ -1321,6 +1526,78 @@ function readRequirement(
   return valid ? requirement : undefined;
 }
 
+/** What a fluid in the file doesn't say yet, although a check needs it. */
+const missingOf = (it: Fluid): string[] =>
+  [
+    it.fluid === undefined ? '"fluid", such as "fluid: water"' : "",
+    it.flow ? "" : '"flow" with "flow_unit"',
+    it.inletTemperature ? "" : '"inlet_temperature" with "inlet_temperature_unit"',
+  ].filter(Boolean);
+
+/** Whether the file says enough about what flows, for a check that needs it. */
+function isComplete(reader: Reader, item: Node, path: string, check: string, fluid: Fluid): boolean {
+  const missing = missingOf(fluid);
+  if (missing.length === 0) return true;
+  const problem = `The "${check}" check needs to know more about the fluid "${fluid.name}".`;
+  reader.error(item, undefined, path, problem, `Add to it on line ${fluid.line}: ${missing.join(", ")}.`);
+  return false;
+}
+
+/** The fluid that a requirement names. `fluids` is undefined when the list itself has errors, which are already reported. */
+function readFluidName(
+  reader: Reader,
+  fields: Map<string, Node | null>,
+  item: Node,
+  path: string,
+  check: string,
+  fluids: Fluid[] | undefined,
+): string | undefined {
+  const names = (fluids ?? []).map((it) => it.name);
+  const listed = names.length ? `Use one of: ${names.join(", ")}.` : 'Add it to a "fluids" list in the file.';
+  if (!fields.has("fluid")) {
+    const fix = names.length
+      ? `Add "fluid: ${names[0]}". ${listed}`
+      : 'Add a "fluids" list, then name one here with "fluid: …".';
+    reader.error(item, undefined, path, `The "${check}" check needs to know which fluid it is about.`, fix);
+    return undefined;
+  }
+  const name = reader.name(fields.get("fluid"), item, `${path}.fluid`, "fluid", undefined);
+  if (name === undefined || !fluids) return undefined;
+  const fluid = fluids.find((it) => it.name === name);
+  if (!fluid) {
+    const problem = `There is no fluid called "${name}".`;
+    reader.error(fields.get("fluid"), item, `${path}.fluid`, problem, didYouMean(name, names) || listed);
+    return undefined;
+  }
+  return isComplete(reader, item, path, check, fluid) ? name : undefined;
+}
+
+/** Whether the file has the two fluids that heat goes between. */
+function exchangesHeat(reader: Reader, item: Node, path: string, check: string, fluids: Fluid[]): boolean {
+  const [first, second] = fluids;
+  if (!first || !second || fluids.length > 2) {
+    reader.error(
+      item,
+      undefined,
+      path,
+      `The "${check}" check is for the heat between two fluids, and the file has ${fluids.length === 0 ? "none" : fluids.length}.`,
+      'Name exactly two in the "fluids" list, each with "fluid", "flow" and "inlet_temperature".',
+    );
+    return false;
+  }
+  if (!fluids.map((it) => isComplete(reader, item, path, check, it)).every(Boolean)) return false;
+  // 60 degC and 140 degF differ by a rounding.
+  if (Math.abs((first.inletTemperature?.working ?? 0) - (second.inletTemperature?.working ?? 0)) > 1e-9) return true;
+  reader.error(
+    item,
+    undefined,
+    path,
+    `"${first.name}" and "${second.name}" enter at the same temperature, so no heat goes between them.`,
+    "Correct one of the inlet temperatures, or remove this requirement.",
+  );
+  return false;
+}
+
 /** A width in mm that the file may leave out. `null` if it does, and undefined if it is wrong. */
 function readWidth(
   reader: Reader,
@@ -1362,7 +1639,7 @@ function readUnit(
   path: string,
   dimension: Dimension,
   subject: "The load" | "The limit" | "The value",
-  key: "unit" | "fluid_unit" = "unit",
+  key: "unit" | "fluid_unit" | "inlet_temperature_unit" = "unit",
 ): { unit: string; factor: number; offset: number } | undefined {
   const node = fields.get(key);
   if (dimension === "ratio") {
@@ -1378,7 +1655,7 @@ function readUnit(
       item,
       undefined,
       path,
-      `The ${key === "unit" ? "unit" : "fluid's unit"} is missing. ${subject} is ${dimensionNames[dimension]}.`,
+      `The ${key === "unit" ? "unit" : key === "fluid_unit" ? "fluid's unit" : "inlet temperature's unit"} is missing. ${subject} is ${dimensionNames[dimension]}.`,
       `Add "${key}: ${workingUnits[dimension]}", or another of: ${units.join(", ")}.`,
     );
     return undefined;
@@ -1461,9 +1738,9 @@ export function couldCountTheSame(a: Requirement, b: Requirement): boolean {
   return typeof bMin === "number" && typeof bMax === "number" && aMin < bMax && bMin < aMax;
 }
 
-/** Identifies a requirement: one check per load case and region. Not enough for a check that counts. */
-export function requirementKey(requirement: Pick<Requirement, "check" | "load" | "region">): string {
-  return [requirement.check, requirement.load ?? "", requirement.region ?? ""].join("\u0000");
+/** Identifies a requirement: one check per load case, region and fluid. Not enough for a check that counts. */
+export function requirementKey(requirement: Pick<Requirement, "check" | "load" | "region" | "fluid">): string {
+  return [requirement.check, requirement.load ?? "", requirement.region ?? "", requirement.fluid ?? ""].join("\u0000");
 }
 
 function firstLine(message: string): string {

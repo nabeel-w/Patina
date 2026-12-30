@@ -1,0 +1,105 @@
+using System.Globalization;
+using Patina.Checks.Formulas;
+
+namespace Patina.Checks;
+
+/// <summary>
+/// Holds the numbers of <see cref="HeatExchanger"/> against the limits in requirements.yaml (#73). For now every result is
+/// inconclusive: it shows the number and the limit, and the maintainer decides what may pass or fail once the formulas have been
+/// compared with measurements (#76). That is row 48 in docs/decisions.md.
+/// </summary>
+public static class HeatChecks
+{
+    private const string NotDecidedYet =
+        " Patina can't say yet whether that is enough, because these formulas haven't been compared with measurements of printed parts. Don't rely on this number.";
+
+    private const string RoughGuide =
+        " That is only a rough guide, because the formulas are for pipes and rectangular channels, and Patina has none for this shape. It can never pass or fail a requirement.";
+
+    private const string NoNumber = "The formulas gave no usable number. Check the sizes, the flow and the fluid's properties.";
+
+    private const string LeavesOut =
+        " It leaves out heat that is lost to the outside, dirt, and a flow that doesn't share evenly between the channels, and takes all of a channel's surface to be as warm as the wall between the fluids. That last one alone can give twice too much heat, with thin walls and fast flow.";
+
+    /// <summary>
+    /// Whether a result for this kind of channel could ever pass or fail. There are no formulas here for a lattice, only the
+    /// pipe's with its hydraulic diameter, so it never can, whatever is decided about the others.
+    /// </summary>
+    public static bool HasFormulas(ChannelKind kind) => kind is ChannelKind.Round or ChannelKind.Rectangular;
+
+    /// <param name="meanCelsius">The fluid's average temperature, from <see cref="HeatExchanger.Solve"/>, or its temperature at the inlet if nothing else is known.</param>
+    public static CheckResult PressureDrop(FluidStream stream, double meanCelsius, double maxPa)
+    {
+        const string check = "pressure_drop";
+        if (HeatExchanger.Problem(stream) is { } problem)
+            return NoAnswer(check, problem);
+        if (!double.IsFinite(meanCelsius))
+            return NoAnswer(check, NoNumber);
+        var flow = HeatExchanger.Flow(stream, meanCelsius);
+        var channels = stream.Channels;
+        return Decided(
+            check, "Pa", flow.PressureDropPa, [channels.Kind], flow.FlowDoubt,
+            $"The formulas give a pressure drop of {Number(flow.PressureDropPa)} Pa for \"{stream.Name}\", through {Channels(channels)} of {Number(channels.LengthMm)} mm. " +
+            $"At most {Number(maxPa)} Pa is asked for. Bends, openings and headers come on top of it.",
+            $"Friction in straight, smooth channels. Reynolds number {Number(flow.Reynolds)}, at {Number(meanCelsius)} degC, for {stream.Fluid.Description}.");
+    }
+
+    /// <summary>The heat that goes from one fluid to the other, for the whole part.</summary>
+    public static CheckResult HeatTransfer(
+        FluidStream first, FluidStream second, SeparatingWall wall, FlowDirection direction, double minWatts)
+    {
+        const string check = "heat_transfer";
+        if (HeatExchanger.Problem(first, second, wall) is { } problem)
+            return NoAnswer(check, problem);
+        var found = HeatExchanger.Solve(first, second, wall, direction);
+        var (warm, cold) = first.InletCelsius >= second.InletCelsius ? (found.First, found.Second) : (found.Second, found.First);
+        // Written so that a number that isn't one is named too.
+        var along = found.AxialConduction < HeatFormulas.SmallAxialConduction
+            ? ""
+            : $" Heat that runs along the wall isn't counted, and may matter here: k A / (L C) is {Number(found.AxialConduction)}, and is usually left out only below {Number(HeatFormulas.SmallAxialConduction)}.";
+        return Decided(
+            check, "W", found.Watts, [first.Channels.Kind, second.Channels.Kind], found.Doubt,
+            $"The formulas give {Number(found.Watts)} W from \"{warm.Name}\" to \"{cold.Name}\", which leave at {Number(warm.OutletCelsius)} and {Number(cold.OutletCelsius)} degC. " +
+            $"At least {Number(minWatts)} W is asked for.{LeavesOut}{along}",
+            $"Effectiveness {Number(found.Effectiveness)} from {Number(found.TransferUnits)} transfer units, in {(direction == FlowDirection.Counterflow ? "counterflow" : "parallel flow")}. " +
+            $"{Film(found.First)} {Film(found.Second)} Properties at the average temperatures, for {first.Fluid.Description} and {second.Fluid.Description}.");
+
+        static string Film(StreamResult it) =>
+            $"\"{it.Name}\" has a Reynolds number of {Number(it.Reynolds)}, a Nusselt number of {Number(it.Nusselt)} and {Number(it.CoefficientWPerM2K)} W/(m² K).";
+    }
+
+    /// <summary>For a requirement without a number, such as one whose channels aren't measured.</summary>
+    public static CheckResult NoAnswer(string check, string why) => new(check, Outcome.Inconclusive, [], "", why, "");
+
+    /// <summary>
+    /// The only place where one of these numbers could become a pass or a fail, and for now none does. A kind of channel without
+    /// formulas has to stay the first question here.
+    /// </summary>
+    private static CheckResult Decided(
+        string check, string unit, double value, IReadOnlyList<ChannelKind> kinds, string? doubt, string found, string method)
+    {
+        if (!double.IsFinite(value))
+            return NoAnswer(check, NoNumber);
+        var why = (doubt is null ? "" : $" {doubt}") + (kinds.All(HasFormulas) ? NotDecidedYet : RoughGuide);
+        return new(check, Outcome.Inconclusive, [value], unit, found + why, method);
+    }
+
+    private static string Channels(FlowChannels channels)
+    {
+        var kind = channels.Kind switch
+        {
+            ChannelKind.Round => "round channel",
+            ChannelKind.Rectangular => "rectangular channel",
+            ChannelKind.Lattice => "lattice channel",
+            _ => "channel",
+        };
+        return channels.Count == 1 ? $"one {kind}" : $"{channels.Count} equal {kind}s";
+    }
+
+    // Three digits, and never fewer than the whole number has.
+    private static string Number(double value)
+    {
+        var digits = value == 0 || !double.IsFinite(value) ? 0 : Math.Clamp(2 - (int)Math.Floor(Math.Log10(Math.Abs(value))), 0, 9);
+        return Math.Round(value, digits).ToString("0.#########", CultureInfo.InvariantCulture);
+    }
+}

@@ -148,6 +148,17 @@ Ask for a larger safety factor to leave room for these.
 
 **Highest temperature** (`max_temperature`) simulates how heat spreads through the part. It shows a number, but is **always inconclusive** for now, because we haven't decided yet when it can be trusted.
 
+### What flows through it?
+
+For a part that fluids flow through, such as a heat exchanger. A pressure drop needs its fluid in `requirements.yaml`, and the heat transferred needs both, with what each is, how much flows and how warm it enters.
+
+| Check | The question | In plain words |
+| --- | --- | --- |
+| **Pressure drop** (`pressure_drop`) | How much pressure does a fluid lose on its way through? | The pump has to push at least that hard. Narrow and long channels lose more |
+| **Heat transfer** (`heat_transfer`) | How much heat goes from the warmer fluid to the colder one? | In watts, for the whole part |
+
+**Both are always inconclusive for now, and give no number.** Patina has the formulas and has tested them against textbook examples, but it can't measure the channels of a part yet. When it can, they will show a number and stay inconclusive, until we have compared them with measurements of printed parts.
+
 ## Three examples to look at
 
 Each is a project of its own. Patina's tests build them and check that they still give the same results.

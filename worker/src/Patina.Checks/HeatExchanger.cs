@@ -1,0 +1,207 @@
+using Patina.Checks.Fluids;
+using Patina.Checks.Formulas;
+using static System.FormattableString;
+
+namespace Patina.Checks;
+
+public enum ChannelKind
+{
+    Round,
+    Rectangular,
+
+    /// <summary>The space in a lattice, such as one side of a gyroid.</summary>
+    Lattice,
+
+    /// <summary>Anything else, or a shape that isn't known.</summary>
+    Other,
+}
+
+public enum FlowDirection
+{
+    Counterflow,
+    Parallel,
+}
+
+/// <summary>The equal channels that one fluid flows through, side by side. Sizes are of one channel.</summary>
+/// <param name="Count">How many share the flow.</param>
+/// <param name="FlowAreaMm2">Section of one channel, across the flow.</param>
+/// <param name="WettedAreaMm2">Surface of one channel that the fluid touches, along all of its length.</param>
+/// <param name="HydraulicDiameterMm">4 × section ÷ edge.</param>
+/// <param name="AspectRatio">Short side ÷ long side. Only for a rectangular channel, which needs it.</param>
+public sealed record FlowChannels(
+    ChannelKind Kind, int Count, double FlowAreaMm2, double WettedAreaMm2, double HydraulicDiameterMm, double LengthMm, double? AspectRatio = null);
+
+/// <summary>One fluid on its way through the part.</summary>
+/// <param name="Name">Its name in requirements.yaml.</param>
+/// <param name="MassFlowKgPerS">Through all of its channels together.</param>
+public sealed record FluidStream(string Name, WorkingFluid Fluid, double MassFlowKgPerS, double InletCelsius, FlowChannels Channels);
+
+/// <summary>What keeps the two fluids apart.</summary>
+/// <param name="AreaMm2">Area that heat goes through, from one fluid to the other.</param>
+/// <param name="ConductivityWPerMK">Thermal conductivity of its material.</param>
+public sealed record SeparatingWall(double ThicknessMm, double AreaMm2, double ConductivityWPerMK);
+
+/// <summary>What the formulas say about one fluid, with its properties at its average temperature.</summary>
+/// <param name="CoefficientWPerM2K">The heat transfer coefficient between the fluid and the wall.</param>
+/// <param name="FlowDoubt">Why the pressure drop can't be trusted, or null.</param>
+/// <param name="HeatDoubt">Why the heat transfer coefficient can't, or null.</param>
+public sealed record StreamResult(
+    string Name, double MeanCelsius, double OutletCelsius, double VelocityMPerS, double Reynolds, double Prandtl, double Nusselt,
+    double CoefficientWPerM2K, double PressureDropPa, string? FlowDoubt, string? HeatDoubt);
+
+/// <summary>What the formulas say about two fluids that exchange heat.</summary>
+/// <param name="Watts">The heat that goes from the warmer fluid to the colder one.</param>
+/// <param name="ConductanceWPerK">U A, of both fluids and the wall together.</param>
+/// <param name="TransferUnits">NTU.</param>
+/// <param name="CapacityRatio">Cr.</param>
+/// <param name="AxialConduction">How much heat runs along the wall. See <see cref="HeatFormulas.AxialConductionFormula"/>.</param>
+/// <param name="First">The fluid that was given first.</param>
+/// <param name="Doubt">Why the heat can't be trusted, or null if nothing speaks against it.</param>
+public sealed record ExchangerResult(
+    double Watts, double ConductanceWPerK, double TransferUnits, double CapacityRatio, double Effectiveness, double AxialConduction,
+    StreamResult First, StreamResult Second, string? Doubt);
+
+/// <summary>
+/// Two fluids that exchange heat through a wall, from the formulas in <see cref="HeatFormulas"/> (#73). It finds the properties
+/// of each fluid at its average temperature, then the heat that goes from one to the other, and does both again until the
+/// temperatures no longer change. It only gives numbers: <see cref="HeatChecks"/> decides what they are worth.
+/// </summary>
+/// <remarks>
+/// It leaves out heat that runs along the wall, dirt on the walls, and a flow that doesn't share evenly between the channels. It
+/// takes the whole surface of a channel to be as warm as the wall between the two fluids. A real part transfers less heat for
+/// each of these. The last one can matter most: with thin walls, a poor conductor and fast flow, the answer can be twice too high. Heat that is lost to the outside is left out too, and can go either way.
+/// </remarks>
+public static class HeatExchanger
+{
+    private const int MostRounds = 100;
+    private const double SettledCelsius = 1e-6;
+
+    /// <summary>What makes this impossible to calculate, or null.</summary>
+    public static string? Problem(FluidStream stream)
+    {
+        var channels = stream.Channels;
+        if (channels.Count < 1)
+            return $"The fluid \"{stream.Name}\" has no channels.";
+        foreach (var (what, value) in new[]
+        {
+            ("mass flow", stream.MassFlowKgPerS), ("section of a channel", channels.FlowAreaMm2), ("wetted area", channels.WettedAreaMm2),
+            ("hydraulic diameter", channels.HydraulicDiameterMm), ("length", channels.LengthMm),
+        })
+        {
+            if (!double.IsFinite(value) || value <= 0)
+                return $"The {what} of the fluid \"{stream.Name}\" has to be over zero.";
+        }
+        if (channels.Kind == ChannelKind.Rectangular && channels.AspectRatio is not (>= 0 and <= 1))
+            return $"The fluid \"{stream.Name}\" flows in rectangular channels, which need the short side divided by the long side, from 0 to 1.";
+        return stream.Fluid.Covers(stream.InletCelsius)
+            ? null
+            : Invariant($"The fluid \"{stream.Name}\" enters at {stream.InletCelsius} degC, and its properties are only known from {stream.Fluid.LowestCelsius} to {stream.Fluid.HighestCelsius} degC.");
+    }
+
+    /// <inheritdoc cref="Problem(FluidStream)"/>
+    public static string? Problem(FluidStream first, FluidStream second, SeparatingWall wall)
+    {
+        if ((Problem(first) ?? Problem(second)) is { } problem)
+            return problem;
+        return new[] { wall.ThicknessMm, wall.AreaMm2, wall.ConductivityWPerMK }.All(it => double.IsFinite(it) && it > 0)
+            ? null
+            : "The wall between the fluids needs a thickness, an area and a thermal conductivity over zero.";
+    }
+
+    /// <summary>One fluid at a given average temperature, without any other.</summary>
+    /// <exception cref="ArgumentException"><see cref="Problem(FluidStream)"/> says why.</exception>
+    public static StreamResult Flow(FluidStream stream, double meanCelsius)
+    {
+        if (Problem(stream) is { } problem)
+            throw new ArgumentException(problem, nameof(stream));
+        var fluid = At(stream, meanCelsius);
+        var channels = stream.Channels;
+        var velocity = stream.MassFlowKgPerS / (fluid.DensityKgPerM3 * channels.Count * channels.FlowAreaMm2 * 1e-6);
+        var reynolds = fluid.DensityKgPerM3 * velocity * channels.HydraulicDiameterMm / 1000 / fluid.ViscosityPaS;
+        // A lattice has no formula of its own here, so it gets the pipe's. HeatChecks never lets that decide anything.
+        var isRectangular = channels.Kind == ChannelKind.Rectangular;
+        var drop = isRectangular
+            ? HeatFormulas.PressureDropRectangular(
+                fluid.DensityKgPerM3, fluid.ViscosityPaS, velocity, channels.LengthMm, channels.HydraulicDiameterMm, channels.AspectRatio!.Value)
+            : HeatFormulas.PressureDropRound(
+                fluid.DensityKgPerM3, fluid.ViscosityPaS, velocity, channels.LengthMm, channels.HydraulicDiameterMm);
+        // The walls of an exchanger have neither one temperature nor an even heat flux. One temperature gives the lower number.
+        var nusselt = isRectangular
+            ? HeatFormulas.NusseltRectangular(
+                reynolds, fluid.Prandtl, channels.LengthMm, channels.HydraulicDiameterMm, channels.AspectRatio!.Value)
+            : HeatFormulas.NusseltRound(reynolds, fluid.Prandtl, channels.LengthMm, channels.HydraulicDiameterMm);
+        var nu = Number(nusselt);
+        return new StreamResult(
+            stream.Name, meanCelsius, double.NaN, velocity, reynolds, fluid.Prandtl, nu,
+            nu * fluid.ConductivityWPerMK / (channels.HydraulicDiameterMm / 1000), Number(drop),
+            Join(drop.InconclusiveReason, Range(stream, meanCelsius, "is at")), nusselt.InconclusiveReason);
+    }
+
+    /// <exception cref="ArgumentException"><see cref="Problem(FluidStream, FluidStream, SeparatingWall)"/> says why.</exception>
+    public static ExchangerResult Solve(FluidStream first, FluidStream second, SeparatingWall wall, FlowDirection direction)
+    {
+        if (Problem(first, second, wall) is { } problem)
+            throw new ArgumentException(problem);
+
+        var (firstMean, secondMean) = (first.InletCelsius, second.InletCelsius);
+        for (var round = 1; ; round++)
+        {
+            var found = Once(first, second, wall, direction, firstMean, secondMean);
+            var (nextFirst, nextSecond) = ((first.InletCelsius + found.First.OutletCelsius) / 2, (second.InletCelsius + found.Second.OutletCelsius) / 2);
+            // Only a flow far beyond anything real gets here. There is no temperature to go on with.
+            if (!double.IsFinite(nextFirst) || !double.IsFinite(nextSecond))
+                return found with { Watts = double.NaN };
+            if (Math.Abs(nextFirst - firstMean) <= SettledCelsius && Math.Abs(nextSecond - secondMean) <= SettledCelsius)
+                return found;
+            if (round == MostRounds)
+                return found with { Doubt = Join(found.Doubt, "The temperatures don't settle, because a small change in them changes the kind of flow.") };
+            (firstMean, secondMean) = (nextFirst, nextSecond);
+        }
+    }
+
+    private static ExchangerResult Once(
+        FluidStream first, FluidStream second, SeparatingWall wall, FlowDirection direction, double firstMean, double secondMean)
+    {
+        var (one, two) = (Flow(first, firstMean), Flow(second, secondMean));
+        var (firstRate, secondRate) = (CapacityRate(first, firstMean), CapacityRate(second, secondMean));
+        var (least, most) = (Math.Min(firstRate, secondRate), Math.Max(firstRate, secondRate));
+        var resistance = 1 / (one.CoefficientWPerM2K * Wetted(first))
+            + wall.ThicknessMm / 1000 / (wall.ConductivityWPerMK * wall.AreaMm2 * 1e-6)
+            + 1 / (two.CoefficientWPerM2K * Wetted(second));
+        var units = 1 / (resistance * least);
+        var ratio = least / most;
+        var effectiveness = Number(direction == FlowDirection.Counterflow
+            ? HeatFormulas.EffectivenessCounterflow(units, ratio)
+            : HeatFormulas.EffectivenessParallelFlow(units, ratio));
+        // Over zero when the first fluid is the warmer one.
+        var fromFirst = effectiveness * least * (first.InletCelsius - second.InletCelsius);
+        one = one with { OutletCelsius = first.InletCelsius - fromFirst / firstRate };
+        two = two with { OutletCelsius = second.InletCelsius + fromFirst / secondRate };
+
+        // The section of a flat wall is its area × its thickness ÷ its length. The shorter channel leaves the most room for doubt.
+        var length = Math.Min(first.Channels.LengthMm, second.Channels.LengthMm);
+        var along = Number(HeatFormulas.AxialConduction(
+            wall.ConductivityWPerMK, wall.AreaMm2 * wall.ThicknessMm / length, length, least));
+        return new ExchangerResult(
+            Math.Abs(fromFirst), 1 / resistance, units, ratio, effectiveness, along, one, two,
+            Join(Named(one), Named(two), Range(first, one.OutletCelsius, "would leave at"), Range(second, two.OutletCelsius, "would leave at")));
+    }
+
+    private static string? Named(StreamResult stream) => stream.HeatDoubt is null ? null : $"For \"{stream.Name}\": {stream.HeatDoubt}";
+
+    private static string? Range(FluidStream stream, double celsius, string what) => stream.Fluid.Covers(celsius)
+        ? null
+        : Invariant($"\"{stream.Name}\" {what} {celsius:G4} degC, and its properties are only known from {stream.Fluid.LowestCelsius} to {stream.Fluid.HighestCelsius} degC.");
+
+    private static string? Join(params string?[] doubts) => doubts.Any(it => it is not null) ? string.Join(" ", doubts.OfType<string>()) : null;
+
+    private static double Wetted(FluidStream stream) => stream.Channels.Count * stream.Channels.WettedAreaMm2 * 1e-6;
+
+    private static double CapacityRate(FluidStream stream, double meanCelsius) => stream.MassFlowKgPerS * At(stream, meanCelsius).HeatCapacityJPerKgK;
+
+    // Past the end of what is known, the nearest known temperature. Range() then says that the answer can't be trusted.
+    private static FluidProperties At(FluidStream stream, double celsius) =>
+        stream.Fluid.At(Math.Clamp(celsius, stream.Fluid.LowestCelsius, stream.Fluid.HighestCelsius));
+
+    private static double Number(Estimate estimate) => estimate.Value ?? estimate.OutsideRange ?? double.NaN;
+}

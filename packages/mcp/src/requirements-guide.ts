@@ -17,6 +17,8 @@ export const BUILT_CHECKS = [
   "deflection",
   "stiffness",
   "max_temperature",
+  "pressure_drop",
+  "heat_transfer",
 ];
 
 /** Also in packages/core/src/claude-skill.md. Tests read both with the real parser. */
@@ -63,6 +65,8 @@ function describeCheck(name: string): string {
   if (check.flatStrips) takes.push("strip_mm (optional)", "bridge_mm (optional)");
   if (check.load === "required") takes.push("load");
   if (check.heat) takes.push("a heat list (see below)");
+  if (check.flow === "one") takes.push("fluid, by its name in the fluids list (see below)");
+  if (check.flow === "both") takes.push("exactly two in the fluids list (see below)");
   if (check.region) takes.push("region (optional)");
   // A wall that a region leaves out isn't checked at all, so an agent has to know what it covers.
   const reach =
@@ -80,14 +84,18 @@ export function requirementsGuide(materials: string[]): string {
     "",
     REQUIREMENTS_EXAMPLE,
     "Checks that Patina runs:",
-    ...BUILT_CHECKS.filter((name) => !isSimulated(name)).map(describeCheck),
+    ...BUILT_CHECKS.filter((name) => !isSimulated(name) && !isNeverDecided(name)).map(describeCheck),
     "",
     'Checks that Patina simulates. They pass or fail only with 10% to spare, and are "Inconclusive" where the',
     "simulation can't be trusted, such as a stress beside a sharp inside corner or at the edge of a support:",
     ...BUILT_CHECKS.filter((name) => isSimulated(name) && !isNeverDecided(name)).map(describeCheck),
     "",
     'Patina simulates this one too, but it is always "Inconclusive" for now. Include it if the user needs it:',
-    ...BUILT_CHECKS.filter(isNeverDecided).map(describeCheck),
+    ...BUILT_CHECKS.filter((name) => isSimulated(name) && isNeverDecided(name)).map(describeCheck),
+    "",
+    'Checks of what flows through the part. They are always "Inconclusive" for now and give no number, because Patina',
+    "can't measure channels yet. Include them if the user needs them:",
+    ...BUILT_CHECKS.filter((name) => !isSimulated(name) && isNeverDecided(name)).map(describeCheck),
     "",
     `- material is one of: ${materials.join(", ")}.`,
     "- size is along the model's own x, y and z, so model the part the same way round.",
@@ -103,8 +111,13 @@ export function requirementsGuide(materials: string[]): string {
     "  temperature or convection. Surfaces left out let no heat through. Leave heat out unless the user needs it.",
     "- fluids names what flows through the part, such as the two sides of a heat exchanger, with the opening where each",
     "  enters and leaves: fluids: [{ name: hot, inlet: hot_in, outlet: hot_out, source: from the user }]. The model has to",
-    "  mark each one and both openings, or the check stops. Every opening is used once. Nothing about the flow or the",
-    "  temperature of a fluid can be given yet, so list that under not_covered. Leave fluids out of any other part.",
+    "  mark each one and both openings, or the check stops. Every opening is used once. Leave fluids out of any other part.",
+    "- A fluid can also say what flows, as pressure_drop and heat_transfer need: fluid: water, or its own properties as",
+    "  fluid: { density_kg_m3: 870, heat_capacity_j_kg_k: 2000, viscosity_pa_s: 0.03, conductivity_w_m_k: 0.13, source: the",
+    `  data sheet }. Then flow, in total, with flow_unit (${unitsFor("volumeFlow").join(", ")}, ${unitsFor("massFlow").join(", ")})`,
+    "  and inlet_temperature with inlet_temperature_unit, such as { name: hot, inlet: hot_in, outlet: hot_out, fluid: water,",
+    "  flow: 2, flow_unit: l/min, inlet_temperature: 60, inlet_temperature_unit: degC }. A volume flow is taken at the inlet's",
+    "  temperature. Water goes from 0 to 100 degC. Take all of these from the user, and never make up a property.",
     "- Give a through_holes line for every size of round hole the user needs, such as screw holes. Leave room round the",
     "  size, such as 4.4 to 4.7 for 4.5 mm. The sizes of two lines can't overlap. It doesn't check where the holes",
     "  are, or blind holes, threads and slots, so list those under not_covered. A hole needs a straight wall of at",

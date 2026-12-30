@@ -5,37 +5,39 @@ using Patina.Protocol;
 namespace Patina.Worker;
 
 /// <summary>
-/// Runs a formula from <see cref="StructuralFormulas"/> by name. Only the formulas whose inputs are all numbers are
-/// offered, so that an agent can give them as plain values. The answer is an estimate, never a pass.
+/// Runs a formula from <see cref="StructuralFormulas"/> or <see cref="HeatFormulas"/> by name. Only the formulas whose inputs are
+/// all numbers are offered, so that an agent can give them as plain values. The answer is an estimate, never a pass.
 /// </summary>
 internal static class Estimator
 {
     private sealed record Known(string Id, MethodInfo Method, Formula Formula, string[] Inputs);
 
-    private static readonly IReadOnlyList<Known> Formulas = Checked([.. Find()]);
+    private static readonly Type[] Libraries = [typeof(StructuralFormulas), typeof(HeatFormulas)];
+
+    private static readonly IReadOnlyList<Known> Formulas = Checked([.. Libraries.SelectMany(Find)]);
 
     /// <summary>An overload, or a formula method without its Formula field, would be offered wrongly or not at all.</summary>
     private static IReadOnlyList<Known> Checked(IReadOnlyList<Known> found)
     {
         if (found.GroupBy(it => it.Id, StringComparer.OrdinalIgnoreCase).FirstOrDefault(it => it.Count() > 1) is { } twice)
-            throw new InvalidOperationException($"StructuralFormulas has more than one {twice.Key}. Give each formula its own name.");
-        var numeric = typeof(StructuralFormulas).GetMethods(BindingFlags.Public | BindingFlags.Static)
+            throw new InvalidOperationException($"There is more than one formula called {twice.Key}. Give each its own name.");
+        var numeric = Libraries.SelectMany(it => it.GetMethods(BindingFlags.Public | BindingFlags.Static))
             .Where(it => it.ReturnType == typeof(Estimate) && it.GetParameters().All(p => p.ParameterType == typeof(double)));
         if (numeric.FirstOrDefault(it => found.All(known => known.Method != it)) is { } lost)
-            throw new InvalidOperationException($"StructuralFormulas.{lost.Name} has no {lost.Name}Formula field, so it can't be offered.");
+            throw new InvalidOperationException($"{lost.DeclaringType!.Name}.{lost.Name} has no {lost.Name}Formula field, so it can't be offered.");
         return found;
     }
 
-    private static IEnumerable<Known> Find()
+    private static IEnumerable<Known> Find(Type library)
     {
-        foreach (var method in typeof(StructuralFormulas).GetMethods(BindingFlags.Public | BindingFlags.Static))
+        foreach (var method in library.GetMethods(BindingFlags.Public | BindingFlags.Static))
         {
             if (method.ReturnType != typeof(Estimate))
                 continue;
             var parameters = method.GetParameters();
             if (parameters.Any(it => it.ParameterType != typeof(double)))
                 continue; // LatticeStiffness needs a calibration, which isn't a number.
-            var field = typeof(StructuralFormulas).GetField($"{method.Name}Formula", BindingFlags.Public | BindingFlags.Static);
+            var field = library.GetField($"{method.Name}Formula", BindingFlags.Public | BindingFlags.Static);
             if (field?.GetValue(null) is not Formula formula)
                 continue;
             yield return new Known(method.Name, method, formula, [.. parameters.Select(it => it.Name!)]);
@@ -65,6 +67,7 @@ internal static class Estimator
             Formula = Info(known),
             Value = estimate.Value,
             InconclusiveReason = estimate.InconclusiveReason,
+            OutsideRange = estimate.OutsideRange,
         };
     }
 

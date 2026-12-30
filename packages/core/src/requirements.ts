@@ -1,7 +1,8 @@
 // Turns requirements.yaml into what the worker checks, and its results into text. See docs/verification.md.
 import { materialIds } from "@patina/mcp";
-import type { Outcome, Requirement, RequirementResult, Requirements } from "@patina/protocol";
+import type { Fluid, Outcome, Requirement, RequirementResult, Requirements } from "@patina/protocol";
 import {
+  type Fluid as AskedFluid,
   checks,
   FINE_VOXEL_MM,
   formatErrors,
@@ -22,9 +23,9 @@ export function requirementsFrom(text: string, path: string): Requirements | und
     });
   }
   const { material, requirements, loads, supports, heat, fluids, regions: limited } = parsed.value;
-  const list = requirements.map(({ check, count, min, max, stripMm, bridgeMm, load, region }): Requirement => {
+  const list = requirements.map(({ check, count, min, max, stripMm, bridgeMm, load, region, fluid }): Requirement => {
     const limit = (it: typeof min) => (it ? [it.working].flat() : undefined);
-    return { check, count, min: limit(min), max: limit(max), stripMm, bridgeMm, load, region };
+    return { check, count, min: limit(min), max: limit(max), stripMm, bridgeMm, load, region, fluid };
   });
   // The build fails if the model doesn't mark one of these, because a load on a place that isn't there means nothing.
   const regions = [...loads, ...supports, ...heat, ...requirements].flatMap((it) => it.region ?? []);
@@ -51,7 +52,7 @@ export function requirementsFrom(text: string, path: string): Requirements | und
           ),
         }
       : {}),
-    ...(fluids.length ? { fluids: fluids.map(({ name, inlet, outlet }) => ({ name, inlet, outlet })) } : {}),
+    ...(fluids.length ? { fluids: fluids.map(fluidFrom) } : {}),
     regions: [...new Set(regions)],
     ...(limited.length
       ? {
@@ -63,6 +64,17 @@ export function requirementsFrom(text: string, path: string): Requirements | und
           })),
         }
       : {}),
+  };
+}
+
+function fluidFrom({ name, inlet, outlet, fluid, flow, inletTemperature }: AskedFluid): Fluid {
+  return {
+    name,
+    inlet,
+    outlet,
+    ...(fluid === "water" ? { known: fluid } : fluid ? { properties: fluid } : {}),
+    ...(flow ? { [flow.kind === "mass" ? "massFlowKgPerS" : "volumeFlowM3PerS"]: flow.working } : {}),
+    ...(inletTemperature ? { inletCelsius: inletTemperature.working } : {}),
   };
 }
 
@@ -169,7 +181,7 @@ export const LABELS: Record<Outcome, string> = {
 const plain = (value: number) => Number(value.toPrecision(6)).toString();
 
 /** What a requirement asks for, without its name. Empty for a check without a limit, such as single_body. */
-export function describeLimit({ check, count, min, max, stripMm, bridgeMm, load, region }: Requirement): string {
+export function describeLimit({ check, count, min, max, stripMm, bridgeMm, load, region, fluid }: Requirement): string {
   const dimension = checks[check]?.dimension;
   const grams = dimension === "mass";
   const unit = grams ? "g" : dimension ? workingUnits[dimension] : "";
@@ -187,6 +199,7 @@ export function describeLimit({ check, count, min, max, stripMm, bridgeMm, load,
     allowed("bridges", bridgeMm),
     load && `under "${load}"`,
     region && `in ${region}`,
+    fluid && `for "${fluid}"`,
   ];
   return parts.filter(Boolean).join(", ");
 }

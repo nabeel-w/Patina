@@ -67,4 +67,5 @@ Fluids are for a part that something flows through, such as a heat exchanger. Le
 - An opening is a shape that reaches at least 2 voxels into its own fluid's space, and into no other fluid's. If other channels
   are close, intersect it with the space of its fluid.
 - At most 8 fluids and 32 openings. Patina measures the volume of each space. It doesn't check yet whether the openings are
-  joined, whether a wall between two fluids leaks, or how anything flows, so never say that it did.`;
+  joined, whether a wall between two fluids leaks, or how anything flows, so never say that it did. estimate has formulas for
+  the pressure drop and the heat transfer in round and rectangular channels. They don't cover lattices.`;

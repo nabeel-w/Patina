@@ -50,12 +50,14 @@ not_covered:                      # optional
 | `deflection` | `max` | length | Yes | Yes |
 | `stiffness` | `min` | stiffness | Yes | No |
 | `max_temperature` | `max`, above absolute zero | temperature | No, but needs `heat` | Yes |
+| `pressure_drop` | `max` | pressure | No, but needs `fluid`, the name of [one that flows](#fluids) | No |
+| `heat_transfer` | `min` | heat flow | No, but needs [exactly two fluids that flow](#fluids) | No |
 
 This is what the file accepts. `through_holes` needs all three numbers: at least `count` [round holes that go right through](../../docs/verification.md#through-holes), each between `min` and `max` wide. It can be listed again for another size, as long as the sizes don't overlap.
 
 `overhang_angle` can also say how wide a flat strip may still be, always in mm: `strip_mm` if something holds it up, and `bridge_mm` if it is held up on two opposite sides. Left out, they are 0.5 and 2. A bridge is a flat strip too, so `bridge_mm` can't be less than `strip_mm`. `strip_mm: 0` allows neither. See [overhangs](../../docs/verification.md#overhangs).
 
-**`max_temperature` can't pass yet.** It is [simulated](../../docs/simulation.md#reading-the-temperature), and always inconclusive for now. The four above it are simulated too, and pass or fail [only where the simulation can be trusted](../../docs/verification.md#when-a-simulation-passes-or-fails). `min_wall` and `min_gap` can be limited to [one region](../../docs/verification.md#in-one-region). See [verification](../../docs/verification.md) and [simulation](../../docs/simulation.md) for when each is planned.
+**`max_temperature` can't pass yet.** It is [simulated](../../docs/simulation.md#reading-the-temperature), and always inconclusive for now. `pressure_drop` and `heat_transfer` can't either, and [give no number yet](../../docs/verification.md#pressure-drop-and-heat-transfer-of-a-part). The four above `max_temperature` are simulated too, and pass or fail [only where the simulation can be trusted](../../docs/verification.md#when-a-simulation-passes-or-fails). `min_wall` and `min_gap` can be limited to [one region](../../docs/verification.md#in-one-region). See [verification](../../docs/verification.md) and [simulation](../../docs/simulation.md) for when each is planned.
 
 ### Heat
 
@@ -89,8 +91,42 @@ requirements:
 
 - The names follow the same rules as a region's. The model has to [mark each fluid and both openings](../../docs/architecture.md#fluids), or `patina check` and `patina save` stop.
 - A name can be there once, and so can an opening, whichever fluid or end it is for. A part can have at most 8 fluids.
-- Flow, the kind of fluid and its temperature aren't accepted yet, because nothing uses them ([#73](https://github.com/nabeel-w/Patina/issues/73)).
-- Every change to the list is unclear: another opening or another fluid is another problem, not an easier or a harder one.
+- Every change to the list is unclear: another opening, another fluid or more flow is another problem, not an easier or a harder one.
+
+A fluid can also say what flows, which `pressure_drop` and `heat_transfer` need:
+
+```yaml
+fluids:
+  - name: hot
+    inlet: hot_in
+    outlet: hot_out
+    fluid: water
+    flow: 2
+    flow_unit: l/min
+    inlet_temperature: 60
+    inlet_temperature_unit: degC
+  - name: cold
+    inlet: cold_in
+    outlet: cold_out
+    fluid:                          # or its own properties, the same at every temperature
+      density_kg_m3: 1060
+      heat_capacity_j_kg_k: 3400
+      viscosity_pa_s: 0.004         # dynamic, not kinematic
+      conductivity_w_m_k: 0.41
+      source: The coolant's data sheet, at 20 °C
+    flow: 0.05
+    flow_unit: kg/s
+    inlet_temperature: 15
+    inlet_temperature_unit: degC
+requirements:
+  - { check: pressure_drop, max: 20, unit: mbar, fluid: hot }
+  - { check: heat_transfer, min: 1.5, unit: kW }
+```
+
+- `flow` is the total through all of the fluid's channels. It is a volume or a mass over time. A volume is taken at the temperature of the inlet, because a fluid takes up more room as it warms.
+- `fluid: water` is liquid water from 0 to 100 °C, with [properties from IAPWS](../../docs/verification.md#heat-transfer-and-pressure-drop). Other fluids need all four properties, in the units that their names say, and a `source`.
+- `pressure_drop` names its fluid, and can be there once for each. `heat_transfer` is for the whole part, so the file has to name exactly two fluids, at different temperatures.
+- A lower largest pressure drop is stricter, and so is a higher least heat transfer.
 
 ### Regions
 
@@ -132,6 +168,9 @@ Values are converted to Patina's working units in one place, [`units.ts`](src/un
 | Temperature | degC | °C, K, degF, °F |
 | Heat flow | W | mW, kW |
 | Heat transfer coefficient | W/(m^2*K) | W/(m²·K), W/m^2K, W/m²K |
+| Pressure drop | Pa | kPa, MPa, mbar, bar, psi |
+| Mass flow | kg/s | g/s, kg/min, g/min, kg/h |
+| Volume flow | m^3/s | m³/s, m^3/h, m³/h, and l, L, ml or mL per minute, and l or L per second or hour |
 
 Units are case sensitive, so `Mpa` is an error that suggests `MPa`.
 

@@ -7,6 +7,7 @@ export { PLAIN_CHECKS, type PlainCheck, plainName, withPlainName } from "./names
 export type {
   Axis,
   Fluid,
+  FluidProperties,
   ForceLoad,
   Load,
   ParseOptions,

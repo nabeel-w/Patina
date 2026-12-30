@@ -44,6 +44,11 @@
             "min": [45],
             "stripMm": 0.5,
             "bridgeMm": 2
+          },
+          {
+            "check": "pressure_drop",
+            "max": [2000],
+            "fluid": "hot"
           }
         ],
         "loads": [
@@ -64,7 +69,30 @@
             "fixed": ["x", "z"]
           }
         ],
-        "fluids": [{ "name": "hot", "inlet": "hot_in", "outlet": "hot_out" }],
+        "fluids": [
+          {
+            "name": "hot",
+            "inlet": "hot_in",
+            "outlet": "hot_out",
+            "known": "water",
+            "volumeFlowM3PerS": 0.0000333,
+            "inletCelsius": 60
+          },
+          {
+            "name": "cold",
+            "inlet": "cold_in",
+            "outlet": "cold_out",
+            "properties": {
+              "densityKgPerM3": 1060,
+              "heatCapacityJPerKgK": 3400,
+              "viscosityPaS": 0.004,
+              "conductivityWPerMK": 0.41,
+              "source": "The coolant's data sheet"
+            },
+            "massFlowKgPerS": 0.05,
+            "inletCelsius": 15
+          }
+        ],
         "regions": ["shelf_face", "bolt_holes"]
       }
     }

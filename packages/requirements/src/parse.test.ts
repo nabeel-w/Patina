@@ -3,7 +3,14 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { FLAT_STRIP_DEFAULTS, SIMULATION_SPARE } from "./checks.ts";
-import { formatErrors, MOST_FLUIDS, parseRequirements, type Requirements, type RequirementsError } from "./parse.ts";
+import {
+  formatErrors,
+  MOST_FLUIDS,
+  parseRequirements,
+  type Requirements,
+  type RequirementsError,
+  WATER_CELSIUS,
+} from "./parse.ts";
 
 const valid = `# The example from docs/architecture.md, with units written out.
 material: alsi10mg-lpbf-as-built
@@ -695,14 +702,132 @@ describe("fluids", () => {
       "of its own",
     ],
     ["{ name: cold, inlet: a, outlte: b }", `"outlte" isn't something a fluid can have.`, 'Did you mean "outlet"?'],
-    // They come with the flow (#73). Until then nothing would use them, so they can't look as if something did.
-    ["{ name: cold, inlet: a, outlet: b, flow: 5 }", `"flow" isn't something a fluid can have.`, "Use one of: name"],
     ["cold", 'Each fluid must be a set of "key: value" pairs.', "{ name: hot, inlet: hot_in, outlet: hot_out }"],
   ])("%s is refused", (entry, problem, fix) => {
     const error = only(withFluids(hot, entry));
     expect(error).toMatchObject({ line: 3, problem });
     expect(error.path).toStartWith("fluids[1]");
     expect(error.fix).toContain(fix);
+  });
+
+  const own =
+    "{ density_kg_m3: 870, heat_capacity_j_kg_k: 2000, viscosity_pa_s: 0.03, conductivity_w_m_k: 0.13, source: A data sheet }";
+  const flowing = (name: string, celsius: number, fluid = "water") =>
+    `{ name: ${name}, inlet: ${name}_in, outlet: ${name}_out, fluid: ${fluid}, flow: 2, flow_unit: l/min, inlet_temperature: ${celsius}, inlet_temperature_unit: degC }`;
+  const asking = (requirement: string, ...entries: string[]) =>
+    withFluids(...entries).replace("{ check: single_body }", requirement);
+
+  test("reads what flows, how much and how warm (#73)", () => {
+    const [water, oil] = parsed(
+      withFluids(
+        flowing("hot", 60),
+        `{ name: cold, inlet: a, outlet: b, fluid: ${own}, flow: 180, flow_unit: kg/h, inlet_temperature: 59, inlet_temperature_unit: degF }`,
+      ),
+    ).fluids;
+    expect(water?.fluid).toBe("water");
+    expect(water?.flow).toMatchObject({ value: 2, unit: "l/min", kind: "volume" });
+    expect(water?.flow?.working).toBeCloseTo(2e-3 / 60, 15);
+    expect(water?.inletTemperature).toEqual({ value: 60, unit: "degC", working: 60 });
+    expect(oil?.fluid).toEqual({
+      densityKgPerM3: 870,
+      heatCapacityJPerKgK: 2000,
+      viscosityPaS: 0.03,
+      conductivityWPerMK: 0.13,
+      source: "A data sheet",
+    });
+    expect(oil?.flow).toMatchObject({ kind: "mass" });
+    expect(oil?.flow?.working).toBeCloseTo(0.05, 12);
+    expect(oil?.inletTemperature?.working).toBeCloseTo(15, 12);
+  });
+
+  test("water has the same limits as in the worker", () => {
+    const code = readFileSync(join(import.meta.dir, "../../../worker/src/Patina.Checks/Fluids/LiquidWater.cs"), "utf8");
+    expect(code).toContain(`public const double LowestCelsius = ${WATER_CELSIUS.lowest};`);
+    expect(code).toContain(`public const double HighestCelsius = ${WATER_CELSIUS.highest};`);
+  });
+
+  test.each([
+    ["fluid: glycol", `Patina doesn't know "glycol".`, 'Use "fluid: water", or give its own properties'],
+    ["fluid: 5", "This doesn't say what flows.", 'Use "fluid: water"'],
+    ["fluid: { density_kg_m3: 870, source: x, viscosity: 3 }", '"viscosity" isn\'t something', "Did you mean"],
+    [`fluid: ${own.replace("0.03", "0")}`, `"viscosity_pa_s" can't be 0.`, "over zero"],
+    [
+      `fluid: ${own.replace(", source: A data sheet", "")}`,
+      "The fluid's own properties need a source.",
+      "a data sheet",
+    ],
+    [`fluid: ${own.replace("density_kg_m3: 870, ", "")}`, 'own properties need "density_kg_m3"', "Give all four"],
+    ["flow: 5", "The flow's unit is missing.", "l/min"],
+    ["flow: 5, flow_unit: W", `"W" isn't a unit of flow`, "kg/s"],
+    ["flow: 0, flow_unit: l/min", "A flow can't be 0.", "over zero"],
+    ["flow: -2, flow_unit: g/s", "A flow can't be -2.", "over zero"],
+    ["flow_unit: l/min", 'There is a unit but no "flow".', 'Add "flow"'],
+    ["inlet_temperature: 20", "The inlet temperature's unit is missing.", "degC"],
+    ["inlet_temperature_unit: K", 'There is a unit but no "inlet_temperature".', "remove"],
+    ["inlet_temperature: -1, inlet_temperature_unit: K", "colder than absolute zero", "Correct"],
+    // Kelvin, given as °C.
+    [
+      "fluid: water, inlet_temperature: 298, inlet_temperature_unit: degC",
+      "Patina knows water from 0 to 100 degC",
+      "unit",
+    ],
+  ])("a fluid with %s is refused", (extra, problem, fix) => {
+    const error = only(withFluids(hot, `{ name: cold, inlet: a, outlet: b, ${extra} }`));
+    expect(error.line).toBe(3);
+    expect(error.problem).toContain(problem);
+    expect(error.fix).toContain(fix);
+  });
+
+  test("a pressure drop is for one fluid, and heat goes between two", () => {
+    const both = [flowing("hot", 60), flowing("cold", 15, own)];
+    const drop = parsed(asking("{ check: pressure_drop, max: 0.02, unit: bar, fluid: cold }", ...both)).requirements;
+    expect(drop[0]).toMatchObject({ check: "pressure_drop", fluid: "cold", max: { working: 2000 } });
+    const heat = parsed(asking("{ check: heat_transfer, min: 1.5, unit: kW }", ...both)).requirements;
+    expect(heat[0]).toMatchObject({ check: "heat_transfer", min: { working: 1500 } });
+    // One for each fluid is fine, and two for one isn't.
+    const each =
+      "{ check: pressure_drop, max: 1, unit: kPa, fluid: hot }\n  - { check: pressure_drop, max: 2, unit: kPa, fluid: ";
+    expect(parsed(asking(`${each}cold }`, ...both)).requirements).toHaveLength(2);
+    expect(only(asking(`${each}hot }`, ...both)).problem).toBe('The "pressure_drop" check is listed twice for "hot".');
+  });
+
+  test.each([
+    ["{ check: pressure_drop, max: 1, unit: kPa }", [flowing("hot", 60)], "needs to know which fluid", '"fluid: hot"'],
+    ["{ check: pressure_drop, max: 1, unit: kPa, fluid: hot }", [], 'no fluid called "hot"', '"fluids" list'],
+    ["{ check: pressure_drop, max: 1, unit: kPa, fluid: hit }", [flowing("hot", 60)], 'no fluid called "hit"', '"hot"'],
+    ["{ check: pressure_drop, max: 1, unit: kPa, fluid: hot }", [hot], 'more about the fluid "hot"', "on line 2"],
+    ["{ check: pressure_drop, min: 1, unit: kPa, fluid: hot }", [flowing("hot", 60)], "only a maximum", '"max:"'],
+    ["{ check: pressure_drop, max: 0, unit: kPa, fluid: hot }", [flowing("hot", 60)], "can't be met", "unit"],
+    ["{ check: heat_transfer, min: 5, unit: W }", [flowing("hot", 60)], "and the file has 1", "exactly two"],
+    ["{ check: heat_transfer, min: 5, unit: W }", [], "and the file has none", "exactly two"],
+    [
+      "{ check: heat_transfer, min: 5, unit: W }",
+      [flowing("a", 60), flowing("b", 50), flowing("c", 40)],
+      "and the file has 3",
+      "exactly two",
+    ],
+    ["{ check: heat_transfer, min: 5, unit: W }", [flowing("a", 60), hot], 'more about the fluid "hot"', '"flow"'],
+    ["{ check: heat_transfer, min: 5, unit: W }", [flowing("a", 60), flowing("b", 60)], "same temperature", "Correct"],
+    // The same temperature, although converting one of them leaves a rounding.
+    [
+      "{ check: heat_transfer, min: 5, unit: W }",
+      [flowing("a", 60), flowing("b", 140).replace("degC", "degF")],
+      "same temperature",
+      "Correct",
+    ],
+    ["{ check: heat_transfer, min: 5, unit: W, fluid: a }", [flowing("a", 6), flowing("b", 60)], "one fluid", "Remove"],
+    ["{ check: single_body, fluid: hot }", [hot], "isn't about one fluid", "Remove"],
+  ])("%s with %# is refused", (requirement, fluids, problem, fix) => {
+    const error = only(asking(requirement, ...fluids));
+    expect(error.problem).toContain(problem);
+    expect(error.fix).toContain(fix);
+  });
+
+  test("a mistake in a fluid isn't reported again for the requirement that needs it", () => {
+    const text = asking("{ check: heat_transfer, min: 5, unit: W }", flowing("hot", 60), flowing("cold", 200));
+    expect(only(text).problem).toContain("Patina knows water");
+    const drop = "{ check: pressure_drop, max: 5, unit: kPa, fluid: cold }";
+    expect(only(asking(drop, flowing("cold", 200))).problem).toContain("Patina knows water");
   });
 
   test("a misspelled key at the top is noticed, and so is something that isn't a list", () => {

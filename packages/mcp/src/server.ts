@@ -191,6 +191,8 @@ export type Estimated = {
   formula?: FormulaSummary;
   value?: number;
   inconclusiveReason?: string;
+  /** What the formula gives although it doesn't apply. Only to show beside the reason. */
+  outsideRange?: number;
 };
 
 /** The design that is current again. What it replaced is in `replacedIn`, or nothing was replaced. */
@@ -793,8 +795,8 @@ export function createServer({ project, core, guided = false }: ServerOptions): 
     {
       title: "Estimate with a formula",
       description:
-        "Runs a structural formula from Patina's verification library, such as AxialStress or CantileverDeflection, " +
-        'to size a part before building it. Leave out "formula" to list every formula and its inputs. Each input\'s ' +
+        "Runs a formula from Patina's verification library, such as AxialStress, CantileverDeflection, PressureDropRound or " +
+        'EffectivenessCounterflow, to size a part before building it. Leave out "formula" to list every formula and its inputs. Each input\'s ' +
         "name ends with its unit if it has one, such as forceN or lengthMm. The answer is an estimate, never a pass, and it is " +
         "inconclusive outside the formula's valid range.",
       inputSchema: z.object({
@@ -809,7 +811,8 @@ export function createServer({ project, core, guided = false }: ServerOptions): 
         return reply([result.message, "Next: call estimate with no formula to see each one and its inputs."], true);
       if (!result.formula) {
         const lines = result.formulas.map(
-          (it) => `- ${it.id}: ${it.name}, ${it.expression}, in ${it.unit}. Inputs: ${it.inputs.join(", ")}`,
+          (it) =>
+            `- ${it.id}: ${it.name}, ${it.expression}${it.unit && `, in ${it.unit}`}. Inputs: ${it.inputs.join(", ")}`,
         );
         return reply([
           `${result.formulas.length} formulas:`,
@@ -823,8 +826,15 @@ export function createServer({ project, core, guided = false }: ServerOptions): 
         .join(" ");
       const answer =
         result.value === undefined
-          ? [`${it.name}: no value. ${result.inconclusiveReason ?? "The formula can't answer this."}`]
-          : [`${it.name}: ${it.expression} = ${formatNumber(result.value)} ${it.unit}`];
+          ? [
+              `${it.name}: no value. ${result.inconclusiveReason ?? "The formula can't answer this."}`,
+              ...(result.outsideRange === undefined
+                ? []
+                : [
+                    `Outside its range the formula would give ${withUnit(result.outsideRange, it.unit)}. Don't rely on that, or tell the user that it is the answer.`,
+                  ]),
+            ]
+          : [`${it.name}: ${it.expression} = ${withUnit(result.value, it.unit)}`];
       return reply([
         ...answer,
         `Inputs      ${given}`,
@@ -943,6 +953,7 @@ export function describePart(part: DrawnPart | undefined): string {
 
 /** Four significant figures, without a trail of zeros. */
 const formatNumber = (value: number) => String(Number(value.toPrecision(4)));
+const withUnit = (value: number, unit: string) => `${formatNumber(value)}${unit && ` ${unit}`}`;
 
 /** Sends a progress notification for each stage, when the client asked for them. */
 function progress(context: ServerContext): (stage: Stage, voxelSizeMm?: number) => void {

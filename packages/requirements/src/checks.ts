@@ -32,6 +32,11 @@ export interface CheckDefinition {
   load: "required" | "none";
   /** Whether the check needs the file's `heat` list, which says where heat goes in and out. */
   heat?: boolean;
+  /**
+   * Whether it needs the file's `fluids` list, with what flows, how much and how warm it enters: "one" for a check of the
+   * fluid that the requirement names, and "both" for the heat between the only two.
+   */
+  flow?: "one" | "both";
   /** Whether the check can be limited to one named region. */
   region: boolean;
   /**
@@ -53,13 +58,15 @@ export const FLAT_STRIP_DEFAULTS = { stripMm: 0.5, bridgeMm: 2 };
  * Whether the worker simulates this check. Such a result is often inconclusive for good reasons, such as a stress that is highest
  * beside a sharp corner. docs/verification.md says when one can pass or fail.
  */
-export const isSimulated = (check: string): boolean => checks[check]?.load === "required" || isNeverDecided(check);
+export const isSimulated = (check: string): boolean =>
+  checks[check]?.load === "required" || checks[check]?.heat === true;
 
 /** How many times worse a simulated number may be and still pass. A copy of Spare in SimulationChecks.cs, which a test compares. */
 export const SIMULATION_SPARE = 1.1;
 
-/** Whether Patina simulates this check, but can't pass or fail it yet, whatever the part is like. */
-export const isNeverDecided = (check: string): boolean => checks[check]?.heat === true;
+/** Whether Patina can't pass or fail this check yet, whatever the part is like, although it accepts it. */
+export const isNeverDecided = (check: string): boolean =>
+  checks[check]?.heat === true || checks[check]?.flow !== undefined;
 
 const positive: Bound = { lowest: 0, lowestAllowed: false, reason: "it must be greater than zero" };
 
@@ -191,5 +198,25 @@ export const checks: Record<string, CheckDefinition> = {
     load: "none",
     heat: true,
     region: true,
+  },
+  pressure_drop: {
+    description: "Pressure that one fluid loses on its way through the part",
+    dimension: "pressure",
+    shape: "number",
+    limits: ["max"],
+    bound: positive,
+    load: "none",
+    flow: "one",
+    region: false,
+  },
+  heat_transfer: {
+    description: "Heat that goes from the warmer of the two fluids to the colder one, in the whole part",
+    dimension: "power",
+    shape: "number",
+    limits: ["min"],
+    bound: positive,
+    load: "none",
+    flow: "both",
+    region: false,
   },
 };
