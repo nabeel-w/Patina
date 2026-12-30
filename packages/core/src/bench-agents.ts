@@ -3,7 +3,7 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { type FoundAgent, type Permission, talk } from "@patina/acp";
+import { environmentInProject, type FoundAgent, type Permission, talk } from "@patina/acp";
 import { Agent, type Model, SessionStore, type Stop } from "@patina/agent";
 import type { BenchAgent, Ended, Task, Worked } from "@patina/bench";
 import { z } from "zod";
@@ -215,7 +215,7 @@ export const claudeAgent = (program: string[], model: string, stopMs = STOP_MS):
       running = Bun.spawn([...program, ...claudeArguments(task, model)], {
         cwd: project,
         // An empty settings folder, so that neither a login nor the user's own settings can be used by mistake.
-        env: { ...process.env, CLAUDE_CONFIG_DIR: scratch },
+        env: { ...environmentInProject(), CLAUDE_CONFIG_DIR: scratch },
         stdin: "pipe",
         stdout: "pipe",
         stderr: "pipe",

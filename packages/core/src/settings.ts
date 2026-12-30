@@ -44,7 +44,7 @@ export async function saveDefaults(secrets: Secrets, defaults: Defaults, materia
 
 export type SettingsDeps = {
   secrets: Secrets;
-  /** Where a program is on the PATH, as Bun.which says. */
+  /** Where a program is on the PATH, as `findProgram` says. */
   which: (name: string) => string | null;
   fetch: (url: string, init?: RequestInit) => Promise<Response>;
   materials: string[];

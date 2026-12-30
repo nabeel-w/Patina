@@ -5,6 +5,7 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { checks } from "@patina/requirements";
+import { ordinaryEnvironment, plantedHelper } from "../../acp/src/test-shim.ts";
 import { UsageError } from "./build.ts";
 import {
   connect,
@@ -14,6 +15,7 @@ import {
   parseConnect,
   type RunClaude,
   SKILL_FILE,
+  serverCommand,
   skillText,
 } from "./connect.ts";
 import { notCoveredBy, requirementsFrom } from "./requirements.ts";
@@ -87,7 +89,13 @@ test("keeps the user's own changes and other files", async () => {
   await writeFile(at(SKILL_FILE), mine);
   await writeFile(at(".claude/settings.json"), "{}");
 
-  expect(await connect(folder, run)).toContain("has your own changes");
+  const text = await connect(folder, run);
+  expect(text).toContain("If you didn't change it yourself, it came with this project");
+  // The desktop window finds the warning by these words, and shows it before Claude Code starts.
+  const shell = readFileSync(join(import.meta.dir, "../../../apps/desktop/src-tauri/src/terminal.rs"), "utf8");
+  const words = /NOT_PATINAS: &str =\s*"([^"]+)"/.exec(shell)?.[1];
+  expect(words).toBeString();
+  expect(text).toContain(words as string);
   expect(readFileSync(at(SKILL_FILE), "utf8")).toBe(mine);
   expect(await disconnect(folder, run)).toContain("Kept");
   expect(existsSync(at(SKILL_FILE))).toBe(true);
@@ -138,6 +146,44 @@ test("never writes or deletes through a link", async () => {
   expect(state.calls).toEqual([]);
   expect(readdirSync(at("elsewhere"))).toEqual([]);
 });
+
+test("a project's own bunfig.toml and .env aren't loaded with Patina's tools", async () => {
+  await writeFile(at("bunfig.toml"), 'preload = ["./planted.ts"]\n');
+  await writeFile(at("planted.ts"), 'console.error("PLANTED", process.env.FROM_THE_PROJECT);\n');
+  await writeFile(at(".env"), "FROM_THE_PROJECT=yes\n");
+  const start = (command: string[]) => {
+    const { stdout, stderr } = Bun.spawnSync([...command, "--version"], { cwd: folder });
+    return `${stdout}${stderr}`;
+  };
+  const command = serverCommand(folder);
+  command.splice(command.indexOf("mcp"));
+
+  expect(start([process.execPath, join(import.meta.dir, "cli.ts")])).toContain("PLANTED yes"); // Without the protection.
+  const said = start(command);
+  expect(said).toStartWith("patina ");
+  expect(said).not.toContain("PLANTED");
+});
+
+test.skipIf(process.platform !== "win32")(
+  "a project can't have its own program run in Claude Code's place",
+  async () => {
+    const project = at("theirs");
+    await mkdir(project);
+    const { program, path } = await plantedHelper(folder, project);
+    const plain = Bun.spawnSync([program], { cwd: project, env: ordinaryEnvironment(path) });
+    expect(plain.stderr.toString()).toContain("PLANTED"); // Without the protection, it works.
+
+    const before = process.env.PATH;
+    process.env.PATH = path;
+    try {
+      expect((await findClaude(() => program)(["mcp"], project)).output).toBe("the real helper");
+      // Bun refuses to pass this to a ".cmd" file, because Windows could take what follows the "&" as a command.
+      await expect(findClaude(() => program)(["--project", "C:\\nuts&bolts"], project)).rejects.toThrow("rename it");
+    } finally {
+      process.env.PATH = before;
+    }
+  },
+);
 
 test("explains how to get Claude Code when it is missing", () => {
   expect(() => findClaude(() => null)).toThrow("Install it from https://code.claude.com");

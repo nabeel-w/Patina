@@ -13,6 +13,7 @@ import {
   type ToolCallUpdate,
   type ToolKind,
 } from "@agentclientprotocol/sdk";
+import { environmentInProject } from "./environment.ts";
 
 /** What the agent says or does, as Patina shows it. */
 export type AgentEvent =
@@ -148,7 +149,13 @@ export async function talk({ agent, project, tools, conversation, signal }: Talk
   const [command = "", ...args] = tools;
   let running: ReturnType<typeof Bun.spawn<"pipe", "pipe", "pipe">>;
   try {
-    running = Bun.spawn([agent.path, ...agent.args], { cwd: project, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
+    running = Bun.spawn([agent.path, ...agent.args], {
+      cwd: project,
+      env: environmentInProject(),
+      stdin: "pipe",
+      stdout: "pipe",
+      stderr: "pipe",
+    });
   } catch (error) {
     return { ok: false, message: `Patina couldn't start ${agent.name} at ${agent.path}. ${message(error)}` };
   }
