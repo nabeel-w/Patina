@@ -189,11 +189,11 @@ const hashResults = ({ resultsHash: _, ...rest }: Results) => sha256(JSON.string
 /** Windows refuses for a moment while a virus scanner reads new files. */
 const remove = (path: string) => rm(path, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
 
-/** Renames, and tries again while Windows refuses because a virus scanner is reading a new file. */
-async function move(from: string, to: string): Promise<void> {
+/** Tries again while Windows refuses because a virus scanner is reading a new file. */
+export async function pastLocks<T>(work: () => Promise<T>): Promise<T> {
   for (let attempt = 1; ; attempt++) {
     try {
-      return await rename(from, to);
+      return await work();
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code ?? "";
       if (attempt === 10 || !["EPERM", "EACCES", "EBUSY"].includes(code)) throw error;
@@ -202,8 +202,10 @@ async function move(from: string, to: string): Promise<void> {
   }
 }
 
+const move = (from: string, to: string) => pastLocks(() => rename(from, to));
+
 /** Writes beside the file and then renames, so that something reading it meanwhile never gets half a file. */
-async function replaceFile(path: string, data: string | Buffer): Promise<void> {
+export async function replaceFile(path: string, data: string | Buffer): Promise<void> {
   const fresh = `${path}.${randomUUID()}.tmp`;
   try {
     await writeFile(fresh, data);
@@ -314,6 +316,11 @@ export class ProjectVersions {
       throw failed(`The model can't be called "${file}". Rename it to something like Bracket.cs.`);
     const path = join(folder, file);
     return { file, path, text: await readFile(path) };
+  }
+
+  /** Whether there is a model at all. One that can't be used counts too, because building it says why. */
+  async hasModel(): Promise<boolean> {
+    return (await this.#modelFiles()).length > 0;
   }
 
   /** Parameter values that differ from the model's defaults, from params.json. */

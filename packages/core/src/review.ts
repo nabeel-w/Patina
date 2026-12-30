@@ -18,6 +18,7 @@ import {
 } from "@patina/requirements";
 import type { Choice, Decided, ReviewStep } from "@patina/tui";
 import { printable, UsageError } from "./build.ts";
+import { ProjectVersions } from "./versions.ts";
 
 export const REVIEW_USAGE = `       patina review [--project <folder>]
                                        Read each change to the requirements that an agent proposed, and reject what
@@ -278,7 +279,11 @@ export async function reviewInApp(project: string, by = "the user, in Patina's t
 export async function reviewInWindow(project: string, by: string) {
   const found = await reviewSteps(project, by);
   if ("problem" in found) return { problem: printable(found.problem) };
-  return { steps: found.steps, afterApproval: `${CHECK_AGAIN} The part has to be checked again.` };
+  const model = await new ProjectVersions(project).hasModel();
+  return {
+    steps: found.steps,
+    afterApproval: model ? `${CHECK_AGAIN} The part has to be checked again.` : "Now ask the agent to make the part.",
+  };
 }
 
 /**

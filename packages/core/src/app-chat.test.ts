@@ -238,11 +238,11 @@ test("the window never tells anyone to type a command that belongs to a terminal
     for (const line of (await readFile(join(root, file), "utf8")).split("\n")) {
       if (/^\s*(\/\/|\/?\*)/.test(line)) continue;
       const text = line.replace(/\$\{[^}]*\}/g, "1").replace(/\\'/g, "'");
-      if (/patina (keys|chat|chatgpt|save)\b|\/(concerns|exit)\b/.test(text)) said.push(text);
+      if (/patina (keys|chat|chatgpt|save)\b|\/(concerns|exit)\b|--url\b/.test(text)) said.push(text);
     }
   expect(said.length).toBeGreaterThan(5);
   for (const text of said) {
     const told = forWindow(text.replace(/set 1/g, "set openai"));
-    expect(told).not.toMatch(/patina (keys|chat|chatgpt|save)\b|\/(concerns|exit)\b/);
+    expect(told).not.toMatch(/patina (keys|chat|chatgpt|save)\b|\/(concerns|exit)\b|--url\b/);
   }
 });

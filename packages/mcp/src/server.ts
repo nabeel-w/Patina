@@ -1173,7 +1173,13 @@ function describeCheck(result: Checked, askedMm: number, command: string, guided
     );
   else if (passed)
     lines.push(
-      `Next: this saves nothing. Ask the user to save this version with "${command} save --voxel ${result.voxelSizeMm}". Patina decides then whether the version passed.`,
+      `Next: this saves nothing. Ask the user to choose "Save a version" in Patina's window, ${
+        result.voxelSizeMm < FINE_VOXEL_MM
+          ? `which starts with ${FINE_VOXEL_MM} mm voxels and goes finer only as far as a result asks`
+          : 'with "Check it finely" ticked'
+      }, or to save this version with "${command} save --voxel ${result.voxelSizeMm}" in a terminal${
+        result.voxelSizeMm < FINE_VOXEL_MM ? ", which uses the size that passed here" : ""
+      }. Patina decides then whether the version passed.`,
     );
   else if (has("fail"))
     lines.push(

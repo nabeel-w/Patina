@@ -35,9 +35,9 @@ async function approve(text: string) {
   if (!result.ok) throw new Error(result.problem);
 }
 
-/** A worker's answer, with the mass passing or failing. */
+/** A worker's answer, with the mass passing or failing, or open until the voxels are `finer`. */
 const build =
-  (outcome: RequirementResult["outcome"] = "pass"): RunBuild =>
+  (outcome: RequirementResult["outcome"] = "pass", finer?: number): RunBuild =>
   async (params) => {
     const [stlPath, vdbPath] = [join(params.outputFolder, "part.stl"), join(params.outputFolder, "part.vdb")];
     await writeFile(stlPath, "solid");
@@ -51,6 +51,7 @@ const build =
         explanation: "What was found.",
         method: "Measured",
         voxelSizeMm: params.voxelSizeMm,
+        ...(requirement.check === "mass" && finer ? { finerVoxelSizeMm: finer } : {}),
       }),
     );
     return {
@@ -69,8 +70,8 @@ const build =
       versions: { protocolVersion: 3, workerVersion: "0", dotnetVersion: "10", picogkVersion: "2.4.1" },
     };
   };
-const check = (outcome?: RequirementResult["outcome"], voxelSizeMm = 0.5) =>
-  new ProjectVersions(folder).check({ voxelSizeMm }, build(outcome));
+const check = (outcome?: RequirementResult["outcome"], voxelSizeMm = 0.5, finer?: number) =>
+  new ProjectVersions(folder).check({ voxelSizeMm }, build(outcome, finer));
 const notes = ({ notes }: ProjectView) => notes.map((it) => it.text).join("\n");
 /** The rows as the terminal app draws them. */
 const withoutShort = (rows: ProjectView["requirements"]) => rows.map(({ short: _, ...it }) => it);
@@ -560,17 +561,52 @@ test("the guide says when a check found a failure, and never calls it passed", a
 
 test("the guide suggests a finer save when nothing failed and the voxels were too large to pass", async () => {
   await approve(FILE);
-  for (const [outcome, found] of [
-    ["inconclusive", "Nothing failed."],
-    ["pass", "Everything passed."],
+  for (const [outcome, found, finer] of [
+    ["inconclusive", "Nothing failed.", 0.25],
+    ["pass", "Everything passed.", undefined],
   ] as const) {
-    await check(outcome);
+    await check(outcome, 0.5, finer);
     expect((await readProject(folder)).guide[3]?.text).toBe(
       `${found} Save it with 0.25 mm voxels, which a version needs to pass.`,
     );
   }
   await check("fail");
   expect((await readProject(folder)).guide[3]?.text).toContain("Change the part");
+});
+
+test("the guide never says that 0.25 mm is enough when a result may need more than that (#240)", async () => {
+  await approve(FILE);
+  // One that asks for finer voxels still, one that says only in words what it needs, and one already checked finely.
+  for (const [voxelSizeMm, finer] of [
+    [0.5, 0.2],
+    [0.5, undefined],
+    [0.25, 0.15],
+  ] as const) {
+    await check("inconclusive", voxelSizeMm, finer);
+    const text = (await readProject(folder)).guide[3]?.text;
+    expect(text).toStartWith("Nothing failed, but 1 result is inconclusive. Open it to see what would settle it.");
+    expect(text).not.toContain("0.25");
+  }
+});
+
+test("without a model, the next step is to ask the agent for one (#240)", async () => {
+  await approve(FILE);
+  expect((await readProject(folder)).noModel).toBeUndefined();
+  await rm(at("model", "Part.cs"));
+  const view = await readProject(folder);
+  expect(view.noModel).toBe(true);
+  expect(view.guide.find((it) => it.state === "now")).toMatchObject({
+    step: "check",
+    text: "Ask the agent to make the part. It has no model yet.",
+  });
+  expect(await reviewInWindow(folder, "test")).toMatchObject({ afterApproval: "Now ask the agent to make the part." });
+});
+
+test("requirements that wait are never called missing (#240)", async () => {
+  const store = new RequirementsStore(folder);
+  expect(notes(await readProject(folder))).toContain("There are no requirements yet.");
+  await store.propose(FILE, { proposedBy: "agent over MCP", reason: "Why" });
+  expect(notes(await readProject(folder))).toBe("No requirements are approved yet. A proposal waits for you to read.");
 });
 
 test("a saved version is the part shown, until another is built after it", async () => {

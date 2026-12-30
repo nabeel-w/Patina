@@ -51,6 +51,12 @@
     outline-offset: 2px;
   }
 
+  /* Windows would draw wide, light grey ones. */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-ash) transparent;
+  }
+
   ::selection {
     background: var(--color-seam);
   }

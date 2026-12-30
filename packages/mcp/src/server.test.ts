@@ -1384,6 +1384,9 @@ describe("check", () => {
     });
     const fine = (await call("check", { voxelSizeMm: 0.25 })).text;
     expect(fine).toContain('save this version with "patina save --voxel 0.25"');
+    // The button first, because the person has the window open to approve (#240).
+    expect(fine.indexOf('"Save a version" in Patina\'s window')).toBeGreaterThan(0);
+    expect(fine.indexOf("Save a version")).toBeLessThan(fine.indexOf("patina save"));
     expect(fine).not.toContain("can't pass a version");
     core.checkResult = async () => ({ ...CHECKED, outcomes: ["pass", "not_checked"], summary: "1 not checked." });
     const partly = await call("check");

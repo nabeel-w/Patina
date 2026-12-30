@@ -60,7 +60,8 @@ export function SaveDialog({
             <span>
               Check it finely, with {fineVoxelMm} mm voxels
               <span className="block text-xs text-ash">
-                Slower, and the only way a version can pass. Without it, Patina starts at {voxelSizeMm} mm.
+                Slower. A version can pass only with voxels this small or smaller. Without it, Patina starts at{" "}
+                {voxelSizeMm} mm.
               </span>
             </span>
           </label>

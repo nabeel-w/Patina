@@ -8,7 +8,7 @@ import type { Stage } from "@patina/protocol";
 import { FINE_VOXEL_MM } from "@patina/requirements";
 import { printable, runBuild } from "./build.ts";
 import { readLastBuild } from "./last-build.ts";
-import { projectCore } from "./mcp.ts";
+import { projectCore, UNAPPROVED } from "./mcp.ts";
 import { readStartVoxel } from "./project.ts";
 import { summarise } from "./requirements.ts";
 import { partToShow } from "./shown-part.ts";
@@ -65,9 +65,31 @@ export async function readSliders(
 }
 
 type Build = typeof runBuild;
+type Done = { ok: true; text: string } | { ok: false; problem: string; finerHelps?: true };
 
-/** Runs one piece of work at a time for one project, and tells the window about it with `notify`. */
-export function workFor(project: string, notify: (line: string) => void, build: Build = runBuild) {
+const NO_MODEL = "There is no model to build yet. Ask the agent for one, in Chat or in Claude Code.";
+const NOT_APPROVED_BY_YOU =
+  "Nothing was checked, because requirements.yaml isn't approved as it is now. Read it over and approve it, then check the part.";
+
+/**
+ * Runs one piece of work at a time for one project, and tells the window about it with `notify`. `shown` shows the
+ * window the project as the work left it, before it hears that the work is done, so that the two never disagree.
+ */
+export function workFor(
+  project: string,
+  notify: (line: string) => void,
+  build: Build = runBuild,
+  shown: () => Promise<void> = async () => {},
+) {
+  const versions = new ProjectVersions(project);
+  /** Why it didn't work, for the person at the window. The words of the commands are for a terminal or an agent. */
+  const failed = async (problem: string, kind?: string): Promise<Done> => {
+    if (problem === UNAPPROVED) return { ok: false, problem: NOT_APPROVED_BY_YOU };
+    const aboutRequirements = kind === "requirements" || kind === "unapproved";
+    if (!aboutRequirements && !(await versions.hasModel().catch(() => true))) return { ok: false, problem: NO_MODEL };
+    // The worker and the building blocks say so themselves when their problem is the size of the voxels.
+    return { ok: false, problem, ...(/\bsmaller voxels\b/i.test(problem) ? { finerHelps: true as const } : {}) };
+  };
   const core = projectCore(project, build);
   let count = 0;
   let running: { id: number; controller: AbortController } | undefined;
@@ -80,14 +102,14 @@ export function workFor(project: string, notify: (line: string) => void, build: 
     fine: boolean,
     signal: AbortSignal,
     stage: (stage: Stage, voxelSizeMm: number) => void,
-  ): Promise<{ ok: true; text: string } | { ok: false; problem: string }> => {
+  ): Promise<Done> => {
     const values = { ...(await readParameters(project).catch(() => ({}))), ...parameters };
     // Stopped before it began, so nothing is built for values that are already old.
     if (signal.aborted) return { ok: false, problem: String(signal.reason) };
     if (kind === "preview") {
       const voxelSizeMm = coarseVoxelMm((await readLastBuild(project))?.sizeMm);
       const result = await core.build({ voxelSizeMm, parameters: values }, (it) => stage(it, voxelSizeMm), signal);
-      if (!result.ok) return { ok: false, problem: result.message };
+      if (!result.ok) return failed(result.message, result.kind);
       return {
         ok: true,
         text: `Built roughly, with ${result.voxelSizeMm} mm voxels, in ${result.seconds.toFixed(1)} s. Nothing was checked.`,
@@ -97,14 +119,14 @@ export function workFor(project: string, notify: (line: string) => void, build: 
     const start = fine ? Math.min(first, FINE_VOXEL_MM) : first;
     if (kind === "check") {
       const result = await core.check({ voxelSizeMm: start, parameters: values }, stage, signal);
-      if (!result.ok) return { ok: false, problem: result.message };
+      if (!result.ok) return failed(result.message, result.kind);
       return {
         ok: true,
         text: `${result.summary} This is about the part built with ${result.voxelSizeMm} mm voxels, and isn't saved.`,
       };
     }
     const notes: string[] = [];
-    const saved = await new ProjectVersions(project).save(
+    const saved = await versions.save(
       {
         voxelSizeMm: start,
         parameters: values,
@@ -143,15 +165,16 @@ export function workFor(project: string, notify: (line: string) => void, build: 
       const before = tail;
       tail = (async () => {
         await before;
-        let done: { ok: true; text: string } | { ok: false; problem: string };
+        let done: Done;
         try {
           done = await run(kind, parameters, note, fine, controller.signal, stage);
         } catch (error) {
-          done = { ok: false, problem: error instanceof Error ? error.message : String(error) };
+          done = await failed(error instanceof Error ? error.message : String(error));
         }
         // Work that finished is reported as it is, even when it was stopped as it ended: a version that was saved was.
         if (!done.ok && controller.signal.aborted) done = { ok: false, problem: String(controller.signal.reason) };
         if (running?.id === id) running = undefined;
+        if (done.ok || !controller.signal.aborted) await shown();
         notify(notificationLine("work.done", { id, kind, ...done }));
       })();
       return id;

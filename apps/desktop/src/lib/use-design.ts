@@ -1,6 +1,6 @@
 // The values the person has moved, and the slow work that uses them (#55, #235). It is kept above the panels, so that
 // "Check" means the same wherever it is pressed. Every build, check and version is the core's: nothing here decides one.
-import type { Result, Slider, WorkKind } from "@patina/app-protocol";
+import type { ProjectView, Result, Slider, WorkKind } from "@patina/app-protocol";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { WorkNotice } from "./session.ts";
 
@@ -9,13 +9,37 @@ export type DesignApi = {
   start: (kind: WorkKind, parameters: Record<string, number>, note?: string, fine?: boolean) => Promise<{ id: number }>;
   stop: () => Promise<unknown>;
   onWork: (listener: (notice: WorkNotice) => void) => () => void;
+  /** `workFacts` of the project as it is this moment, which can be newer than what was drawn last. */
+  facts?: () => string;
 };
 
 /** How long to wait after a change before a rough build, and before a check once the person lets go. */
 export type Delays = { previewMs: number; checkMs: number };
 const DELAYS: Delays = { previewMs: 150, checkMs: 900 };
 
-export type WorkStatus = { kind: WorkKind; text: string; running: boolean; problem?: boolean };
+export type WorkStatus = {
+  kind: WorkKind;
+  text: string;
+  running: boolean;
+  problem?: boolean;
+  /** Whether smaller voxels could help with the problem, as the core says. */
+  finerHelps?: boolean;
+  /** `workFacts` when the work ended. */
+  about?: string;
+};
+
+/**
+ * What the end of some work can be about: the approval, the model, the part, the latest check and the newest version.
+ * Once any of them changes, what was said before may not be true any more (#240).
+ */
+export const workFacts = (view: ProjectView | undefined) =>
+  JSON.stringify([
+    view?.approved ?? false,
+    view?.noModel ?? false,
+    view?.part?.key ?? "",
+    view?.standing?.at ?? "",
+    view?.versions[0]?.version ?? 0,
+  ]);
 
 /** A value the person moved, and what params.json had then, to see whether that changed since. */
 export type Moved = Record<string, { value: number; from: number }>;
@@ -38,8 +62,11 @@ export const triedValues = (sliders: Slider[]): Moved =>
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-/** `core` changes when the core starts again, which ends the work it was doing without a word. */
-export function useDesign(api: DesignApi, changed: string, core = 0, delays: Delays = DELAYS) {
+/**
+ * `core` changes when the core starts again, which ends the work it was doing without a word. `facts` is `workFacts` of
+ * the project on screen.
+ */
+export function useDesign(api: DesignApi, changed: string, core = 0, delays: Delays = DELAYS, facts = "") {
   const [sliders, setSliders] = useState<Slider[]>();
   /** The voxel size that checks and saves start from: the project's, or Patina's 0.5 mm. */
   const [voxelSizeMm, setVoxelSizeMm] = useState(0.5);
@@ -47,7 +74,17 @@ export function useDesign(api: DesignApi, changed: string, core = 0, delays: Del
   const [fineVoxelMm, setFineVoxelMm] = useState<number>();
   const [problem, setProblem] = useState<string>();
   const [moved, setMoved] = useState<Moved>({});
-  const [status, setStatus] = useState<WorkStatus>();
+  const [last, setLast] = useState<WorkStatus>();
+  const setStatus = useCallback(
+    (it: WorkStatus) => setLast(it.running ? it : { ...it, about: api.facts?.() ?? "" }),
+    [api],
+  );
+  // What was said about finished work goes away once it may not be true any more.
+  const outdated = last !== undefined && !last.running && last.about !== facts;
+  const status = outdated ? undefined : last;
+  useEffect(() => {
+    if (outdated) setLast(undefined);
+  }, [outdated]);
   const latest = useRef(0);
   const timers = useRef<{ preview?: ReturnType<typeof setTimeout>; check?: ReturnType<typeof setTimeout> }>({});
   const holding = useRef(false);
@@ -99,36 +136,41 @@ export function useDesign(api: DesignApi, changed: string, core = 0, delays: Del
         setStatus(
           notice.ok
             ? { kind: notice.kind, text: notice.text, running: false }
-            : { kind: notice.kind, text: notice.problem, problem: true, running: false },
+            : {
+                kind: notice.kind,
+                text: notice.problem,
+                problem: true,
+                running: false,
+                finerHelps: notice.finerHelps === true,
+              },
         );
         // After a save, params.json has the moved values too, and reading the sliders again lets go of them.
       }),
-    [api],
+    [api, setStatus],
   );
 
   const settle = useCallback(() => {
     clearTimeout(timers.current.preview);
     clearTimeout(timers.current.check);
   }, []);
+  const working = useRef<WorkKind>(undefined);
+  working.current = last?.running ? last.kind : undefined;
   const known = useRef(core);
   useEffect(() => {
     if (known.current === core) return;
     known.current = core;
     settle();
-    setStatus((it) =>
-      it?.running
-        ? {
-            kind: it.kind,
-            text:
-              it.kind === "save"
-                ? "Patina's core stopped while it saved. See whether the version is in the list before you save again."
-                : "Patina's core stopped before this was done. Start it again.",
-            problem: true,
-            running: false,
-          }
-        : it,
-    );
-  }, [core, settle]);
+    if (!working.current) return;
+    setStatus({
+      kind: working.current,
+      text:
+        working.current === "save"
+          ? "Patina's core stopped while it saved. See whether the version is in the list before you save again."
+          : "Patina's core stopped before this was done. Start it again.",
+      problem: true,
+      running: false,
+    });
+  }, [core, settle, setStatus]);
   // A slider let go of outside itself still counts as let go.
   useEffect(() => {
     const letGo = () => {
@@ -155,7 +197,7 @@ export function useDesign(api: DesignApi, changed: string, core = 0, delays: Del
         setStatus({ kind, text: messageOf(error), problem: true, running: false });
       }
     },
-    [api, settle],
+    [api, settle, setStatus],
   );
 
   /** A rough build soon, and a check once nothing has moved for a while and the person has let go. */
@@ -193,7 +235,7 @@ export function useDesign(api: DesignApi, changed: string, core = 0, delays: Del
   const hold = useCallback(() => {
     holding.current = true;
   }, []);
-  const dismiss = useCallback(() => setStatus((it) => (it?.running ? it : undefined)), []);
+  const dismiss = useCallback(() => setLast((it) => (it?.running ? it : undefined)), []);
   const stop = useCallback(() => {
     settle();
     void api.stop().catch(() => undefined);
