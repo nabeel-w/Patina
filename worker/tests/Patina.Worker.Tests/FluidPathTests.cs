@@ -36,7 +36,11 @@ public sealed class FluidPathTests : IDisposable
 
     public void Dispose() => TemporaryFolder.Delete(_folder);
 
-    private sealed record Part(Shape Solid, Shape Hot, Shape Cold, Shape HotIn, Shape HotOut, Shape ColdIn, Shape ColdOut, Vector3 Min, Vector3 Max);
+    private sealed record Part(Shape Solid, Shape Hot, Shape Cold, Shape HotIn, Shape HotOut, Shape ColdIn, Shape ColdOut, Vector3 Min, Vector3 Max)
+    {
+        /// <summary>A third fluid, with its openings.</summary>
+        public (Shape Space, Shape In, Shape Out)? Oil { get; init; }
+    }
 
     private static float And(params float[] all) => all.Max();
 
@@ -79,7 +83,7 @@ public sealed class FluidPathTests : IDisposable
         var (part, marks) = Save(it, turn ?? Quaternion.Identity, move);
         using (part)
         {
-            var found = RequirementChecks.Paths(part.FindFluidPaths(marks, Both, TestContext.Current.CancellationToken));
+            var found = RequirementChecks.Paths(part.FindFluidPaths(marks, it.Oil is null ? Both : [.. Both, new("oil", "oil_in", "oil_out")], TestContext.Current.CancellationToken));
             return (found, FluidChecks.SeparateFluids(found, Voxel), FluidChecks.MinFluidWall(found, Voxel, minMm));
         }
     }
@@ -102,6 +106,12 @@ public sealed class FluidPathTests : IDisposable
             fluids.Open("hot_out", "hot", Make(it.HotOut));
             fluids.Open("cold_in", "cold", Make(it.ColdIn));
             fluids.Open("cold_out", "cold", Make(it.ColdOut));
+            if (it.Oil is { } oil)
+            {
+                fluids.Fill("oil", Make(oil.Space));
+                fluids.Open("oil_in", "oil", Make(oil.In));
+                fluids.Open("oil_out", "oil", Make(oil.Out));
+            }
             fluids.Save(library, marks);
         }
         return (PicoGKPart.Open(vdb, Voxel), marks);
@@ -179,6 +189,24 @@ public sealed class FluidPathTests : IDisposable
             Assert.Equal(Outcome.Inconclusive, thin.Outcome);
             Assert.InRange(paths.Findings[0].AtMm.Y, -2.5f * Voxel, 2.5f * Voxel);
         }
+    }
+
+    // The same where openings cover both sides of it, so that only the search within them can see it, and to the outside.
+    [Fact]
+    public void A_way_over_edges_is_noticed_under_an_opening_and_in_the_outer_wall()
+    {
+        var part = Twin();
+        static Shape Stairs(float x, float y) => p => Abs(p.Y - y) > 4 ? 1 : Max(Max(Abs(p.X - x - Round(p.Y - y)), Abs(p.Y - y - Round(p.Y - y))) - 0.6f, Abs(p.Z) - 0.6f);
+        static Shape Deep(float from) => p => Box(p, new(-18, from, -6), new(-1, from + 12, 6));
+
+        var under = Follow(part with { Solid = Without(part.Solid, Stairs(-8, 0)), HotIn = Deep(-13), ColdOut = Deep(1) });
+        Assert.Equal(Outcome.Inconclusive, under.Separate.Outcome);
+        Assert.Contains("may leak into", under.Separate.Explanation);
+        Assert.Equal(Outcome.Inconclusive, under.Wall.Outcome);
+
+        var outer = Follow(part with { Solid = Without(part.Solid, Stairs(0, -14)) });
+        Assert.Equal(Outcome.Inconclusive, outer.Separate.Outcome);
+        Assert.Contains("may leak out of the part", outer.Separate.Explanation);
     }
 
     // A wall across the channel closes it for certain from √3 voxels on. With 1.5, corners can be open, depending on the angle.
@@ -331,7 +359,7 @@ public sealed class FluidPathTests : IDisposable
         var hollow = part with { Solid = Without(part.Solid, gap) };
 
         var (paths, separate, thin) = Follow(hollow, minMm: 1);
-        Assert.True(paths.Thinnest!.HasSpaceInside);
+        Assert.InRange(paths.ThinnestHollow!.ThicknessMm, 5.9 * Voxel, 6.1 * Voxel);
         Assert.Equal(Outcome.Pass, separate.Outcome);
         Assert.Equal(Outcome.Inconclusive, thin.Outcome);
 
@@ -352,6 +380,7 @@ public sealed class FluidPathTests : IDisposable
         { "as it should be", Outcome.Pass },
         { "only what is in the channel", Outcome.Pass },
         { "deep in the channel, with no hole", Outcome.Pass },
+        { "over the mouth of cold beside it as well", Outcome.Pass },
         { "too small for the mouth", Outcome.Fail },
         { "only inside the channel", Outcome.Fail },
         { "both at the inlet", Outcome.Fail },
@@ -362,6 +391,7 @@ public sealed class FluidPathTests : IDisposable
         { "a second shape in a hole to cold", Outcome.Fail },
         { "one shape round the mouth and a hole beside it", Outcome.Inconclusive },
         { "round the whole part", Outcome.Inconclusive },
+        { "over a hole beside the mouth that leads round the edge of the part", Outcome.Inconclusive },
     };
 
     [Theory]
@@ -378,6 +408,7 @@ public sealed class FluidPathTests : IDisposable
             "as it should be" => part,
             "only what is in the channel" => part with { HotIn = p => And(In(-3, 3)(p), part.Hot(p)) },
             "deep in the channel, with no hole" => part with { HotIn = In(-3, 14) },
+            "over the mouth of cold beside it as well" => part with { HotIn = p => Box(p, new(mouth - 3, -13, -6), new(mouth + 3, 13, 6)), ColdOut = p => Box(p, new(mouth - 3, 3, -6), new(mouth + 3, 13, 6)) },
             "too small for the mouth" => part with { HotIn = p => And(In(-3, 3)(p), p.Z) },
             "only inside the channel" => part with { HotIn = In(5, 9) },
             "both at the inlet" => part with { HotOut = part.HotIn },
@@ -390,6 +421,12 @@ public sealed class FluidPathTests : IDisposable
                 HotIn = With(In(-3, 3), p => Box(p, new(-6, -13, 3), new(6, -1, 12))),
             },
             "a second shape in a hole to cold" => part with { Solid = Without(part.Solid, Across(0)), HotIn = With(In(-3, 3), p => Bar(p, new(0, -1, 0), new(0, 1, 0), 5)) },
+            // It comes out on top, further back than the opening reaches.
+            "over a hole beside the mouth that leads round the edge of the part" => Twin(outer: 10) with
+            {
+                Solid = Without(Twin(outer: 10).Solid, p => Bar(p, new(mouth - 1, y, 9), new(mouth + 13, y, 18), 3)),
+                HotIn = p => Box(p, new(mouth - 3, -13, -7), new(mouth + 3, -1, 13)),
+            },
             "one shape round the mouth and a hole beside it" => part with
             {
                 Solid = Without(part.Solid, Outwards(-7)),
@@ -404,6 +441,26 @@ public sealed class FluidPathTests : IDisposable
             var it = Follow(wrong, turn, move).Separate;
             Assert.True(it.Outcome == expected, $"{it.Outcome}: {it.Explanation}");
         }
+    }
+
+    // A model can cut a channel to the part first, and subtract it then. If the face lies on the grid, that leaves points there with a
+    // distance of 0, which the exported surface leaves open. Rounding can leave a bit less, which closes it with a skin of no thickness.
+    [Theory]
+    [InlineData(4, 0, Outcome.Pass)]
+    [InlineData(8, 0, Outcome.Pass)]
+    [InlineData(14, 0, Outcome.Pass)]
+    [InlineData(4, 0.0001f, Outcome.Inconclusive)]
+    [InlineData(8, 0.0001f, Outcome.Inconclusive)]
+    public void A_channel_that_was_cut_to_the_part_before_it_was_subtracted_isnt_blocked(float side, float skin, Outcome expected)
+    {
+        var part = Twin(side: side);
+        Shape block = p => Box(p, part.Min, part.Max);
+
+        var it = Follow(part with { Solid = p => And(block(p), -part.Hot(p), -part.Cold(p)) - skin }).Separate;
+
+        Assert.True(it.Outcome == expected, it.Explanation);
+        if (expected == Outcome.Inconclusive)
+            Assert.Contains("may be closed", it.Explanation);
     }
 
     // Without a header, each channel has a mouth of its own at both ends, under the same two names.
@@ -433,7 +490,7 @@ public sealed class FluidPathTests : IDisposable
     [Fact]
     public void Two_short_holes_that_their_openings_cover_never_pass()
     {
-        // Through a plate of 7 voxels, so that the openings meet in the middle. A hole joins the two there.
+        // Through a plate of 7 voxels, less than the holes are wide, so that the middle of each is open air. A small hole joins the two.
         Shape hot = p => Bar(p, new(0, -7, -20), new(0, -7, 20), 10), cold = p => Bar(p, new(0, 7, -20), new(0, 7, 20), 10);
         Vector3 min = new(-9, -16, 0), max = new(9, 16, 7);
         Shape block = p => Box(p, min, max);
@@ -441,9 +498,296 @@ public sealed class FluidPathTests : IDisposable
         var part = new Part(p => And(block(p), -hot(p), -cold(p), -Bar(p, new(0, -5, 3.5f), new(0, 5, 3.5f), 2.5f)), p => And(hot(p), block(p)), p => And(cold(p), block(p)),
             Mouth(-7, 0), Mouth(-7, 7), Mouth(7, 0), Mouth(7, 7), min, max);
 
-        var it = Follow(part).Separate;
-        Assert.Equal(Outcome.Inconclusive, it.Outcome);
-        Assert.Contains("cover all of its space", it.Explanation);
+        var random = new Random(82);
+        foreach (var solid in new[] { part.Solid, p => And(block(p), -hot(p), -cold(p)) })
+        {
+            foreach (var (turn, move) in new[] { (Quaternion.Identity, default), (Turn(random), Move(random)), (Turn(random), Move(random)) })
+            {
+                var it = Follow(part with { Solid = solid }, turn, move).Separate;
+                Assert.True(it.Outcome == Outcome.Fail ? solid == part.Solid : it.Outcome == Outcome.Inconclusive, it.Explanation);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Two round channels, 8 wide, side by side along x, each with a port at x = -30. The solid between the ports is as thick as said
+    /// where it is thinnest.
+    /// </summary>
+    /// <param name="deep">How far the port goes in. A countersink or a bowl has a depth of its own.</param>
+    /// <param name="isMarked">Whether the port is marked with its channel. Otherwise the marks and the openings start at its bottom.</param>
+    private static Part Ports(string shape, float wide, float deep, float wall, float outer = 4, bool isMarked = true, float openingDeep = 3)
+    {
+        const float half = 30;
+        var (big, y) = (wide / 2, (wide + wall) / 2);
+        deep = shape switch { "sink" => big - 4, "flat sink" => (big - 4) / Sqrt(3), "bowl" => big, _ => deep };
+        Shape Port(float at) => p =>
+        {
+            var (x, round) = (p.X + half, new Vector2(p.Y - at, p.Z).Length());
+            return shape switch
+            {
+                "bore" => Max(round - big, x - deep),
+                "square" => And(Abs(p.Y - at) - big, Abs(p.Z) - big, x - deep),
+                "taper" => Max(round - big + (Max(x, 0) * 0.15f), x - deep),
+                "sink" => (round - big + Max(x, 0)) * Sqrt(0.5f),
+                "flat sink" => (round - big + (Max(x, 0) * Sqrt(3))) / 2,
+                "chamfer" => Max((round - big + Max(x, 0)) * Sqrt(0.5f), x - deep),
+                _ => new Vector3(Max(x, 0), p.Y - at, p.Z).Length() - big,
+            };
+        };
+        Shape Channel(float at) => p => Min(Port(at)(p), Bar(p, new(-half - 40, at, 0), new(half + 40, at, 0), 8));
+        var (hot, cold) = (Channel(-y), Channel(y));
+        Vector3 min = new(-half, -y - big - outer, -big - outer), max = new(half, y + big + outer, big + outer);
+        Shape block = p => Box(p, min, max);
+        var front = isMarked ? -half : -half + deep;
+        Shape Space(Shape channel) => p => And(channel(p), block(p), front - p.X);
+        Shape Side(float at, Shape shape) => p => Max(shape(p), at > 0 ? -p.Y : p.Y); // The openings of the two don't share a point.
+        Shape In(float at) => Side(at, p => Max(new Vector3(0, p.Y - at, p.Z).Length() - (wide * 0.72f), Abs(p.X - front) - openingDeep));
+        Shape Out(float at) => Side(at, Slab(new(half, at, 0), Vector3.UnitX, 10, 3));
+        return new(p => And(block(p), -hot(p), -cold(p)), Space(hot), Space(cold), In(-y), Out(-y), Out(y), In(y), min, max);
+    }
+
+    // What the first version of this check got wrong: it took the inside of a port for a place outside the part (#74).
+    [Theory]
+    [InlineData("bore", 20, 14)]
+    [InlineData("square", 16, 5)]
+    [InlineData("taper", 22, 12)]
+    [InlineData("sink", 20, 0)]
+    [InlineData("flat sink", 24, 0)]
+    [InlineData("bowl", 18, 0)]
+    [InlineData("chamfer", 23, 3)]
+    public void Ports_that_are_wider_than_their_channels_pass_and_the_wall_between_them_counts(string shape, float wide, float deep)
+    {
+        var random = new Random(83);
+        const float wall = 4;
+        for (var i = 0; i < 3; i++)
+        {
+            var (turn, move) = i == 0 ? (Quaternion.Identity, default) : (Turn(random), Move(random));
+            var part = Ports(shape, wide, deep, wall, openingDeep: i == 2 ? 12 : 3);
+            var (paths, separate, thin) = Follow(part, turn, move, (wall - 0.5f) * Voxel);
+            Assert.True(separate.Outcome == Outcome.Pass, $"{i}: {separate.Explanation}");
+            Assert.Equal(4, paths.Mouths.Count);
+            // Where the ports are straight, the wall is as thick everywhere. The others are thinnest right at the face, where voxels round it.
+            var isStraight = shape is "bore" or "square";
+            Assert.True(isStraight ? thin.Outcome == Outcome.Pass : thin.Outcome != Outcome.Fail, $"{i}: {thin.Explanation}");
+            if (isStraight)
+                Assert.InRange(paths.Thinnest!.ThicknessMm, (wall - FluidChecks.WallErrorVoxels) * Voxel, (wall + FluidChecks.WallErrorVoxels) * Voxel);
+
+            var tooThin = Follow(part, turn, move, (wall + 1) * Voxel).Wall;
+            Assert.True(isStraight ? tooThin.Outcome == Outcome.Fail : tooThin.Outcome != Outcome.Pass, $"{i}: {tooThin.Explanation}");
+            // Also if the model marks only the channel behind it. Then less is certain.
+            var unmarked = Follow(Ports(shape, wide, deep, wall, isMarked: false), turn, move, (wall + 1.5f) * Voxel);
+            Assert.True(unmarked.Separate.Outcome == Outcome.Pass, $"{i}: {unmarked.Separate.Explanation}");
+            Assert.True(unmarked.Wall.Outcome == Outcome.Inconclusive, $"{i}: {unmarked.Wall.Explanation}");
+            if (isStraight)
+                Assert.InRange(unmarked.Paths.ThinnestAtMouth!.ThicknessMm, (wall - FluidChecks.WallErrorVoxels) * Voxel, (wall + FluidChecks.WallErrorVoxels) * Voxel);
+        }
+    }
+
+    [Theory]
+    [InlineData("bore", 2, 3)]
+    [InlineData("bore", 14, 3)]
+    [InlineData("square", 6, 2)]
+    [InlineData("taper", 3, 2)]
+    [InlineData("sink", 2, 3)]
+    [InlineData("bowl", 3, 2)]
+    [InlineData("bowl", 9, 2)]
+    public void A_hole_between_two_ports_never_passes(string shape, float hole, float wall)
+    {
+        var random = new Random(84);
+        for (var i = 0; i < 3; i++)
+        {
+            var isMarked = i % 3 != 2;
+            var part = Ports(shape, 20, 18, wall, isMarked: isMarked, openingDeep: i % 2 == 0 ? 3 : 14);
+            // 2 voxels of solid are left before the face.
+            var x = -30 + 2 + (hole / 2);
+            var (turn, move) = i == 0 ? (Quaternion.Identity, default) : (Turn(random), Move(random));
+
+            var (paths, separate, thin) = Follow(part with { Solid = Without(part.Solid, p => Bar(p, new(x, -7, 0), new(x, 7, 0), hole)) }, turn, move);
+
+            // In wide open ports, or where nobody marked them, it can look like two channels that meet in one recess.
+            Assert.True(isMarked && shape != "sink" ? separate.Outcome == Outcome.Fail : separate.Outcome != Outcome.Pass, $"{i}: {separate.Explanation}");
+            Assert.NotEqual(Outcome.Pass, thin.Outcome);
+            if (separate.Outcome == Outcome.Fail)
+                Assert.Contains(paths.Findings, it => it.Trouble == FluidTrouble.ReachesFluid);
+        }
+    }
+
+    [Theory]
+    [InlineData("bore", 2, 4)]
+    [InlineData("bore", 16, 2)]
+    [InlineData("square", 8, 2)]
+    [InlineData("taper", 3, 3)]
+    [InlineData("sink", 3, 4)]
+    [InlineData("bowl", 2, 2)]
+    [InlineData("bowl", 12, 2)]
+    public void A_hole_from_a_port_to_the_outside_never_passes(string shape, float hole, float outer)
+    {
+        var random = new Random(85);
+        for (var i = 0; i < 3; i++)
+        {
+            var part = Ports(shape, 20, 20, 5, outer, isMarked: i % 3 != 2, openingDeep: i % 2 == 0 ? 3 : 16);
+            var x = -30 + 2 + (hole / 2);
+            var solid = Without(part.Solid, p => Bar(p, new(x, -12.5f, 0), new(x, -12.5f, 30), hole));
+
+            var (_, separate, thin) = Follow(part with { Solid = solid }, i == 0 ? null : Turn(random), i == 0 ? default : Move(random));
+
+            Assert.True(separate.Outcome != Outcome.Pass, $"{i}: {separate.Explanation}");
+            Assert.NotEqual(Outcome.Pass, thin.Outcome);
+        }
+    }
+
+    // So wide, and in so thin a wall, that the hole and the mouth are one open space, with a bridge of solid through it.
+    [Fact]
+    public void A_window_that_leaves_only_a_bridge_across_the_mouth_is_noticed()
+    {
+        var random = new Random(86);
+        for (var i = 0; i < 2; i++)
+        {
+            var part = Ports("square", 20, 16, 5, 1.8f, openingDeep: 14);
+            var solid = Without(part.Solid, p => Box(p, new(-28, -20.5f, 0), new(-16, -4.5f, 30)));
+
+            var (paths, separate, _) = Follow(part with { Solid = solid }, i == 0 ? null : Turn(random), i == 0 ? default : Move(random));
+
+            Assert.True(separate.Outcome == Outcome.Inconclusive, $"{i}: {separate.Explanation}");
+            Assert.Contains(paths.Findings, it => it.Trouble == FluidTrouble.HoleBeside);
+            Assert.Contains("with a bridge of solid between them", separate.Explanation);
+        }
+    }
+
+    // Such a recess is so wide and shallow that it counts as outside. If nobody marks it, the hole is in no fluid's space. In the wider
+    // one, it isn't close to a mouth or an opening either.
+    [Theory]
+    [InlineData(30, 4)]
+    [InlineData(90, 4.5f)]
+    public void A_hole_between_two_shallow_recesses_that_nobody_marked_never_passes(float wide, float deep)
+    {
+        var random = new Random(90);
+        for (var i = 0; i < (wide > 50 ? 2 : 3); i++)
+        {
+            var (part, y) = (Ports("bore", wide, deep, 3, isMarked: false), (wide + 3) / 2);
+            part = part with { HotIn = Slab(new(-30 + deep, -y, 0), Vector3.UnitX, 10, 2), ColdOut = Slab(new(-30 + deep, y, 0), Vector3.UnitX, 10, 2) };
+            var (turn, move) = i == 0 ? (Quaternion.Identity, new Vector3(0.03f, 0.05f, 0.07f)) : (Turn(random), Move(random));
+            var good = Follow(part, turn, move, minMm: 4.5f * Voxel);
+            Assert.True(good.Separate.Outcome == Outcome.Pass, $"{i}: {good.Separate.Explanation}");
+            Assert.True(good.Wall.Outcome == Outcome.Inconclusive, $"{i}: {good.Wall.Explanation}"); // It is only 3 thick.
+
+            var (paths, separate, thin) = Follow(part with { Solid = Without(part.Solid, p => Bar(p, new(-31.5f + deep, -5, 0), new(-31.5f + deep, 5, 0), 2)) }, turn, move);
+            Assert.True(separate.Outcome == Outcome.Inconclusive, $"{i}: {separate.Explanation}");
+            Assert.Contains(paths.Findings, it => it.Trouble == FluidTrouble.HoleBeside);
+            Assert.Equal(Outcome.Inconclusive, thin.Outcome);
+        }
+    }
+
+    [Fact]
+    public void Fluids_that_meet_only_in_front_of_the_part_are_inconclusive()
+    {
+        // A wall stands on the face, right beside both mouths.
+        var part = Ports("square", 14, 6, 4);
+        Shape ledge = p => Box(p, new(-45, -22, -30), new(-29, 22, -9));
+        var random = new Random(87);
+        foreach (var (turn, move) in new[] { (Quaternion.Identity, default), (Turn(random), Move(random)) })
+        {
+            var (paths, separate, thin) = Follow(part with { Solid = With(part.Solid, ledge), Min = new(-46, -30, -31) }, turn, move);
+
+            Assert.True(separate.Outcome == Outcome.Inconclusive, separate.Explanation);
+            Assert.Equal(FluidTrouble.MeetInFront, paths.Findings[0].Trouble);
+            Assert.Contains("both open into the same recess in front of the part", separate.Explanation);
+            Assert.Equal(Outcome.Inconclusive, thin.Outcome);
+        }
+    }
+
+    // Beside a wide way through, its volume is that of a small pocket. It is 3 wide, and closed by 2 voxels at both ends.
+    [Theory]
+    [InlineData(12)]
+    [InlineData(20)]
+    [InlineData(50)]
+    public void A_narrow_channel_that_is_closed_at_both_ends_is_noticed_beside_a_wide_one(float length)
+    {
+        var half = length / 2;
+        Shape hot = p => Min(Box(p, new(-half - 60, -7, -7), new(half + 60, 7, 7)), Box(p with { X = Abs(p.X) }, new(half + 2, -7, -7), new(half + 14, 26, 7)));
+        Shape narrow = p => Box(p, new(-half, 18, -1.5f), new(half, 21, 1.5f)), cold = p => Box(p, new(-half - 60, -21, -4), new(half + 60, -12, 4));
+        Vector3 min = new(-half - 20, -25, -11), max = new(half + 20, 30, 11);
+        Shape block = p => Box(p, min, max);
+        Shape Mouth(float x, float from, float to) => p => Box(p, new(x - 3, from - 1, -8), new(x + 3, to + 1, 8));
+        var part = new Part(p => And(block(p), -hot(p), -cold(p), -narrow(p)), p => And(Min(hot(p), narrow(p)), block(p)), p => And(cold(p), block(p)),
+            Mouth(min.X, -7, 7), Mouth(max.X, -7, 7), Mouth(max.X, -21, -12), Mouth(min.X, -21, -12), min, max);
+        var random = new Random(88);
+        foreach (var (turn, move) in new[] { (Quaternion.Identity, new Vector3(0.05f, 0.075f, 0.1f)), (Turn(random), Move(random)), (Turn(random), Move(random)) })
+        {
+            var it = Follow(part, turn, move).Separate;
+            Assert.True(it.Outcome == Outcome.Inconclusive, $"{it.Outcome}: {it.Explanation}");
+            Assert.Contains("cut off", it.Explanation);
+        }
+    }
+
+    [Fact]
+    public void A_sealed_gap_counts_between_any_two_fluids_and_not_only_the_closest()
+    {
+        // Hot in the middle, 4 from cold and 10 from oil, with a gap of 8.2 between hot and oil.
+        static Shape Channel(float at, float from = -60) => p => Box(p, new(from, at - 5, -5), new(60, at + 5, 5));
+        Vector3 min = new(-20, -30, -10), max = new(20, 24, 10);
+        Shape block = p => Box(p, min, max), gap = p => Box(p, new(-10, -14.1f, -4), new(10, -5.9f, 4));
+        Shape Inside(Shape it) => p => And(it(p), block(p));
+        Shape Mouth(float x, float at) => p => Box(p, new(x - 3, at - 6, -6), new(x + 3, at + 6, 6));
+        var (hot, cold, oil) = (Channel(0), Channel(14), Channel(-20));
+        var solid = Without(Without(Without(block, hot), cold), oil);
+        var part = new Part(solid, Inside(hot), Inside(cold), Mouth(-20, 0), Mouth(20, 0), Mouth(20, 14), Mouth(-20, 14), min, max) { Oil = (Inside(oil), Mouth(-20, -20), Mouth(20, -20)) };
+        Vector3 move = new(0.11f, 0.13f, 0.09f);
+
+        Assert.Equal(Outcome.Pass, Follow(part, move: move, minMm: 3 * Voxel).Wall.Outcome);
+        var (paths, _, thin) = Follow(part with { Solid = Without(solid, gap) }, move: move, minMm: 3 * Voxel);
+        Assert.InRange(paths.Thinnest!.ThicknessMm, 3.9 * Voxel, 4.1 * Voxel);
+        Assert.InRange(paths.ThinnestHollow!.ThicknessMm, 1.6 * Voxel, 2 * Voxel);
+        Assert.Equal(("hot", "oil"), (paths.ThinnestHollow.First, paths.ThinnestHollow.Second));
+        Assert.Equal(Outcome.Inconclusive, thin.Outcome);
+    }
+
+    // The build allows for a hundredth of a voxel, which is all that rounding can explain.
+    [Fact]
+    public void Marks_that_overlap_by_less_than_rounding_explains_dont_confuse_which_fluid_is_which()
+    {
+        Vector3 min = new(-20, -12, -9), max = new(20, 19, 9);
+        Shape block = p => Box(p, min, max);
+        Shape Mouth(float x, float from, float to) => p => Box(p, new(x - 3, from, -6), new(x + 3, to, 6));
+        // Nothing is between the two, so it is one space.
+        var part = new Part(p => Max(block(p), -Box(p, new(-60, -8, -5), new(60, 15, 5))), p => Max(Box(p, new(-60, -8, -5), new(60, 5.004f, 5)), block(p)), p => Max(Box(p, new(-60, 4.5f, -5), new(60, 15, 5)), block(p)),
+            Mouth(-20, -9, 3), Mouth(20, -9, 3), Mouth(20, 7, 16), Mouth(-20, 7, 16), min, max);
+
+        var (_, separate, thin) = Follow(part);
+
+        Assert.True(separate.Outcome == Outcome.Fail, separate.Explanation);
+        Assert.Equal(Outcome.Fail, thin.Outcome);
+    }
+
+    // By hand, the middle of a round hole sees the share (1 - deep / √(deep² + radius²)) / 2 of all directions.
+    [Fact]
+    public void How_much_of_the_sky_a_point_sees_is_right()
+    {
+        const float radius = 20;
+        var random = new Random(89);
+        foreach (var turn in new[] { Quaternion.Identity, Turn(random), Turn(random) })
+        {
+            var path = Path.Combine(_folder, $"{Guid.NewGuid():N}.vdb");
+            Shape solid = p => Max(Box(p, new(-40, -40, -60), new(40, 40, 0)), -Bar(p, new(0, 0, -50), new(0, 0, 9), 2 * radius));
+            using (var library = new Library(Voxel))
+            using (var voxels = new Voxels(library, new Function(solid, turn, default), new BBox3(new Vector3(-95 * Voxel), new Vector3(95 * Voxel))))
+                voxels.SaveToVdbFile(path);
+            using var part = PicoGKPart.Open(path, Voxel);
+            var field = part.Field;
+            var grid = new FluidGrid(field, [], TestContext.Current.CancellationToken);
+            var sky = new FluidSky(grid, field);
+            int Seen(Vector3 at)
+            {
+                var (x, y, z) = grid.Nearest(Vector3.Transform(at, turn) * Voxel);
+                return sky.Count(grid.Number(x, y, z));
+            }
+
+            foreach (var deep in new[] { 5f, 10, 20, 40 })
+                Assert.InRange(Seen(new(0, 0, -deep)), (50 * (1 - (deep / MathF.Sqrt((deep * deep) + (radius * radius))))) - 4, (50 * (1 - (deep / MathF.Sqrt((deep * deep) + (radius * radius))))) + 4);
+            Assert.InRange(Seen(new(30, 0, 1.5f)), 49, 54); // Beside the flat face.
+            Assert.InRange(Seen(new(radius - 1.5f, 0, -20)), 5, 15); // At the wall, half of what the middle sees and more.
+            Assert.Equal(sky.Count(grid.Number(20, 20, 20)) >= 35, sky.Sees(grid.Number(20, 20, 20), 35));
+        }
     }
 
     [Fact]

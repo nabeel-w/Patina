@@ -6,4 +6,8 @@
   <ItemGroup>
     <PackageReference Include="PicoGK" Version="[2.4.1]" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Patina.Worker.Tests" />
+  </ItemGroup>
+
 </Project>

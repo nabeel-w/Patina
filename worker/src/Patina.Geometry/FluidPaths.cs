@@ -41,14 +41,17 @@ public enum FluidTrouble
     /// <summary>An opening covers two separate holes into the same channel, so one of them can be a leak.</summary>
     SecondHole,
 
-    /// <summary>An opening also covers a hole that leads somewhere else than into its fluid.</summary>
-    OtherHole,
+    /// <summary>The space in front of a mouth leads round a bridge of solid, or into another hole, so a hole may join the mouth there.</summary>
+    HoleBeside,
 
     /// <summary>The inlet and the outlet are marked at one and the same mouth.</summary>
     SameMouth,
 
-    /// <summary>The openings cover all of the fluid, so there is nothing left to follow.</summary>
-    AllCovered,
+    /// <summary>It meets another fluid only in front of the part, in a recess that both open into.</summary>
+    MeetInFront,
+
+    /// <summary>Nothing that was marked for it is empty and inside the part, so there is nothing to follow.</summary>
+    NoChannel,
 }
 
 /// <param name="Other">The other fluid, or the opening.</param>
@@ -57,8 +60,8 @@ public enum FluidTrouble
 /// exported part may be open there, or not.
 /// </param>
 /// <param name="AtMm">For a leak, the narrowest place on the way.</param>
-/// <param name="WidthMm">Of a leak at its narrowest, roughly, or of the entrance of a dead end. Null if it isn't known, or a leak is over 6 voxels wide.</param>
-/// <param name="LengthMm">Of a dead end.</param>
+/// <param name="WidthMm">Of a leak at its narrowest, roughly, of the entrance of a dead end, or of a piece that is cut off. Null if it isn't known, or a leak is over 6 voxels wide.</param>
+/// <param name="LengthMm">Of a dead end or a piece that is cut off.</param>
 /// <param name="AreaMm2">Of a second hole.</param>
 /// <param name="VolumeMm3">Of what is blocked or leads nowhere.</param>
 /// <param name="ThroughMm">For those two, the narrowest place on the fluid's widest way through, as if it were round. 0 if there is no way.</param>
@@ -71,9 +74,14 @@ public sealed record FluidMouth(string Opening, double AreaMm2, Vector3 AtMm);
 
 /// <summary>The thinnest wall between two fluids, straight through the solid.</summary>
 /// <param name="AtMm">Its middle.</param>
-/// <param name="HasSpaceInside">Whether a sealed space between the two leaves less solid than this in all.</param>
-public sealed record FluidWall(string First, string Second, double ThicknessMm, Vector3 AtMm, bool HasSpaceInside);
+public sealed record FluidWall(string First, string Second, double ThicknessMm, Vector3 AtMm);
 
 /// <param name="Mouths">Of the fluids that stay inside, the largest of each opening first.</param>
 /// <param name="Thinnest">Null if there is only one fluid, one gets out, or no straight line through solid joins two.</param>
-public sealed record FluidPaths(IReadOnlyList<FluidFinding> Findings, IReadOnlyList<FluidMouth> Mouths, FluidWall? Thinnest);
+/// <param name="ThinnestAtMouth">The same for walls 1 to 3 voxels behind the outside at a mouth, and beside space there that no fluid is marked in. Null if there is none.</param>
+/// <param name="ThinnestAtEdge">The same right at the outside, where voxels round the edge, so it is too thin by up to 3 voxels.</param>
+/// <param name="ThinnestHollow">The two fluids with the least solid between them and sealed space, how much that is in all, and the thinner of the two. Null without such space beside two fluids.</param>
+/// <param name="GetsThinner">Whether the walls behind the mouths get thinner towards the outside, as between countersunk ones.</param>
+public sealed record FluidPaths(
+    IReadOnlyList<FluidFinding> Findings, IReadOnlyList<FluidMouth> Mouths, FluidWall? Thinnest, FluidWall? ThinnestAtMouth = null,
+    FluidWall? ThinnestAtEdge = null, FluidWall? ThinnestHollow = null, bool GetsThinner = false);

@@ -13,14 +13,16 @@ public enum FluidTrouble
     DeadEnd,
     Closed,
     SecondHole,
-    OtherHole,
+    HoleBeside,
     SameMouth,
-    AllCovered,
+    MeetInFront,
+    NoChannel,
 }
 
 /// <param name="Other">The other fluid, or the opening.</param>
 /// <param name="IsCertain">False if the way there, or the way that is missing, goes only over edges and corners of voxels.</param>
-/// <param name="WidthMm">Of a leak at its narrowest, roughly, or of the entrance of a dead end.</param>
+/// <param name="WidthMm">Of a leak at its narrowest, roughly, of the entrance of a dead end, or of a piece that is cut off.</param>
+/// <param name="LengthMm">Of a dead end or a piece that is cut off.</param>
 /// <param name="ThroughMm">The narrowest place on the fluid's widest way through, as if it were round. 0 if there is no way.</param>
 public sealed record FluidFinding(
     FluidTrouble Trouble, string Fluid, string? Other, bool IsCertain, Vector3 AtMm, double? WidthMm = null, double? LengthMm = null, double? AreaMm2 = null, double? VolumeMm3 = null, double? ThroughMm = null);
@@ -29,11 +31,16 @@ public sealed record FluidFinding(
 public sealed record FluidMouth(string Opening, double AreaMm2, Vector3 AtMm);
 
 /// <summary>The thinnest wall between two fluids, straight through the solid.</summary>
-/// <param name="HasSpaceInside">Whether a sealed space between the two leaves less solid than this in all.</param>
-public sealed record FluidWall(string First, string Second, double ThicknessMm, Vector3 AtMm, bool HasSpaceInside);
+public sealed record FluidWall(string First, string Second, double ThicknessMm, Vector3 AtMm);
 
 /// <param name="Thinnest">Null if there is only one fluid, one gets out, or no straight line through solid joins two.</param>
-public sealed record FluidPaths(IReadOnlyList<FluidFinding> Findings, IReadOnlyList<FluidMouth> Mouths, FluidWall? Thinnest);
+/// <param name="ThinnestAtMouth">The same for walls 1 to 3 voxels behind the outside at a mouth.</param>
+/// <param name="ThinnestAtEdge">The same right at the outside, where voxels round the edge.</param>
+/// <param name="ThinnestHollow">The least solid in all between two fluids and sealed space, and where the thinner part of it is.</param>
+/// <param name="GetsThinner">Whether the walls behind the mouths get thinner towards the outside, as between countersunk ones.</param>
+public sealed record FluidPaths(
+    IReadOnlyList<FluidFinding> Findings, IReadOnlyList<FluidMouth> Mouths, FluidWall? Thinnest, FluidWall? ThinnestAtMouth = null,
+    FluidWall? ThinnestAtEdge = null, FluidWall? ThinnestHollow = null, bool GetsThinner = false);
 
 /// <summary>
 /// Whether the fluids in a part stay apart and get through, and how thick the walls between them are. See "Leaks between fluids" in
@@ -47,7 +54,22 @@ public static class FluidChecks
     /// </summary>
     public const double WidestMissedVoxels = 1.75;
 
-    /// <summary>In 1,440 trials with walls of 1.5 to 12 voxels, the wall read from 0.02 voxels too thin to 0.12 too thick.</summary>
+    /// <summary>
+    /// A bridge of solid between a hole and a mouth that is at least this thick was always noticed in the trials. A thinner one can have
+    /// gaps in it, so that the two are one opening in the exported part.
+    /// </summary>
+    public const double ThinnestBridgeVoxels = 2;
+
+    /// <summary>Right at the edge of a mouth, voxels leave a wall up to about this much thinner than it is further in. In the trials, it was 2 on average.</summary>
+    public const double EdgeVoxels = 3.5;
+
+    /// <summary>
+    /// Between two ports that get wider towards the face, the last voxel isn't seen, so there it reads up to this much too thick. For
+    /// sides that lie flatter than 45° it can be more.
+    /// </summary>
+    public const double SlopeVoxels = 1;
+
+    /// <summary>In the trials with walls of 1.5 to 12 voxels, the wall read from 0.11 voxels too thin, between ports, to 0.12 too thick.</summary>
     public const double WallErrorVoxels = 0.15;
 
     // A dead end this many times as long as its entrance is wide is no accident of the shape. Good parts with a gyroid had pockets of up to
@@ -98,14 +120,14 @@ public static class FluidChecks
 
         var pockets = paths.Findings.Count;
         var thinnest = paths.Thinnest is { } wall
-            ? $" The thinnest wall is {Rounded(wall.ThicknessMm)} mm, between {Name(wall.First)} and {Name(wall.Second)} at {At(wall.AtMm)}" +
-              $"{(wall.HasSpaceInside ? ", with a sealed space inside it that makes it weaker" : "")}."
+            ? $" The thinnest wall is {Rounded(wall.ThicknessMm)} mm, between {Name(wall.First)} and {Name(wall.Second)} at {At(wall.AtMm)}." +
+              (paths.ThinnestHollow is { } hollow && hollow.ThicknessMm < wall.ThicknessMm ? $" Beside sealed space near {At(hollow.AtMm)}, only {Rounded(hollow.ThicknessMm)} mm of it are solid." : "")
             : "";
         return Result(Outcome.Pass, [],
             $"No fluid reaches another or the outside, and each one gets from its inlet to its outlet.{thinnest} The openings cover {Mouths(paths.Mouths)}, " +
             $"so check that these are all meant to be open.{(pockets > 0 ? $" {pockets} small {(pockets == 1 ? "pocket" : "pockets")} without a flow {(pockets == 1 ? "was" : "were")} left out." : "")} " +
-            $"A hole under {Rounded(WidestMissedVoxels * voxelSizeMm)} mm wide can be missing from this file, and so from this check. A blocked piece up to {Number(LongestMissedWidths)} times as long as " +
-            $"it is wide, or one that the fluid can go round, isn't seen. {Printed}");
+            $"Not seen: a hole under {Rounded(WidestMissedVoxels * voxelSizeMm)} mm wide, a larger one within {Rounded(ThinnestBridgeVoxels * voxelSizeMm)} mm of the edge of a mouth, " +
+            $"and a blocked piece up to {Number(LongestMissedWidths)} times as long as it is wide or that the fluid can go round. {Printed}");
     }
 
     /// <summary>The thinnest wall between any two fluids.</summary>
@@ -115,7 +137,7 @@ public static class FluidChecks
         Limit(minMm, nameof(minMm));
         const string check = "min_fluid_wall";
         var method = $"Shortest straight line through the solid between two surfaces that different fluids touch, in the exported part, built with {Number(voxelSizeMm)} mm voxels. " +
-            $"The last {Rounded(3 * voxelSizeMm)} mm before a mouth are left out, because voxels round its edge.";
+            $"Voxels round the edges of a mouth. A wall that is under the limit only within {Rounded(3 * voxelSizeMm)} mm of one is inconclusive, or isn't seen if it is under it by less than {Rounded(EdgeVoxels * voxelSizeMm)} mm.";
         CheckResult Result(Outcome outcome, double[] values, string explanation, Vector3? at = null) => new(check, outcome, values, "mm", explanation, method)
         {
             Places = at is { } place ? CheckResult.Listed([new CheckPlace(place, values.DefaultIfEmpty(0).Max() / 2)], voxelSizeMm) : [],
@@ -130,20 +152,29 @@ public static class FluidChecks
                 : Result(Outcome.Inconclusive, [], $"{Name(leak.Fluid)} may leak into {Name(leak.Other)} at {At(leak.AtMm)}, so the wall there can't be measured. Make it thicker, or use smaller voxels.", leak.AtMm) with
                 { FinerVoxelSizeMm = voxelSizeMm / 2 };
         }
-        if (paths.Findings.FirstOrDefault(it => it.Trouble == FluidTrouble.ReachesOutside && it.IsCertain) is { } lost)
+        if (paths.Findings.FirstOrDefault(it => it.Trouble is FluidTrouble.MeetInFront or FluidTrouble.NoChannel || (it.Trouble == FluidTrouble.ReachesOutside && it.IsCertain)) is { } lost)
             return Result(Outcome.Inconclusive, [], $"{Describe(lost)} Its walls can only be measured once it stays inside.", lost.AtMm);
-        if (paths.Thinnest is not { } wall)
-            return Result(Outcome.Inconclusive, [], "No straight line through solid joins two of the fluids, so there is no wall between them to measure. Use min_wall for the walls around each.");
-        if (!(double.IsFinite(wall.ThicknessMm) && wall.ThicknessMm >= 0 && IsPlace(wall.AtMm)))
+        if (paths.Findings.FirstOrDefault(it => it.Trouble is FluidTrouble.SecondHole or FluidTrouble.HoleBeside) is { } hole)
+            return Result(Outcome.Inconclusive, [], $"{Describe(hole)} If that hole goes through a wall between two fluids, the wall is open there.", hole.AtMm);
+        if (new[] { paths.Thinnest, paths.ThinnestAtMouth, paths.ThinnestHollow }.Any(it => it is not null && !(double.IsFinite(it.ThicknessMm) && it.ThicknessMm >= 0 && IsPlace(it.AtMm))))
             return Result(Outcome.Inconclusive, [], "The walls between the fluids could not be measured. Build the part again.");
+        if (paths.Thinnest is not { } wall)
+        {
+            return paths.ThinnestAtMouth is { } only
+                ? Result(Outcome.Inconclusive, [only.ThicknessMm], $"{Thinnest(only)} But all the walls between the fluids are this close to a mouth, where voxels round the edge. Use smaller voxels, or longer channels.", only.AtMm)
+                : Result(Outcome.Inconclusive, [], "No straight line through solid joins two of the fluids, so there is no wall between them to measure. Use min_wall for the walls around each.");
+        }
 
         var (limit, margin) = ($"the limit of {Number(minMm)} mm", WallErrorVoxels * voxelSizeMm);
         double[] values = [wall.ThicknessMm];
-        var found = $"The thinnest wall is {Rounded(wall.ThicknessMm)} mm, between {Name(wall.First)} and {Name(wall.Second)} at {At(wall.AtMm)}.";
+        var found = Thinnest(wall);
         if (wall.ThicknessMm < minMm - margin)
             return Result(Outcome.Fail, values, $"{found} That is under {limit}. Move the channels apart, or make them narrower there.", wall.AtMm);
-        if (wall.HasSpaceInside)
-            return Result(Outcome.Inconclusive, values, $"{found} But there is a sealed space inside it or beside it, so less of it is solid. Fill the space in, or mark it as part of a fluid.", wall.AtMm);
+        if (paths.ThinnestHollow is { } hollow && hollow.ThicknessMm < Math.Min(wall.ThicknessMm, minMm + margin))
+        {
+            return Result(Outcome.Inconclusive, [hollow.ThicknessMm], $"There may be only {Rounded(hollow.ThicknessMm)} mm of solid between {Name(hollow.First)} and {Name(hollow.Second)}, because of a sealed space near {At(hollow.AtMm)}. " +
+                "Fill the space in, or mark it as part of a fluid.", hollow.AtMm);
+        }
         if (wall.ThicknessMm < PartChecks.LeastVoxelsAcross * voxelSizeMm * (1 - 1e-6))
         {
             return Result(Outcome.Inconclusive, values, $"{found} That is less than {Number(PartChecks.LeastVoxelsAcross)} voxels, too few to be sure of it. Use smaller voxels.", wall.AtMm) with
@@ -155,7 +186,21 @@ public static class FluidChecks
             return Result(Outcome.Inconclusive, values, $"{found} That is too close to {limit} to be sure. Make the wall at least {Rounded(margin)} mm thicker than the limit.", wall.AtMm) with
             { FinerVoxelSizeMm = wall.ThicknessMm > minMm + (margin / 3) ? voxelSizeMm / 2 : null };
         }
+        // The edge itself counts only if it is thinner than rounding explains, as between two countersunk mouths.
+        var least = Math.Min(wall.ThicknessMm, paths.ThinnestAtMouth?.ThicknessMm ?? wall.ThicknessMm);
+        var edge = paths.ThinnestAtEdge is { } it && (paths.GetsThinner || it.ThicknessMm + (EdgeVoxels * voxelSizeMm) < Math.Max(least, minMm + margin)) ? it : null;
+        var mouth = edge is not null && edge.ThicknessMm < minMm + margin + (SlopeVoxels * voxelSizeMm) ? edge : paths.ThinnestAtMouth;
+        if (mouth is not null && (mouth == edge || mouth.ThicknessMm < Math.Min(wall.ThicknessMm, minMm + margin)))
+        {
+            return Result(Outcome.Inconclusive, [mouth.ThicknessMm], $"Right at a mouth, only about {Rounded(mouth.ThicknessMm)} mm are left between {Name(mouth.First)} and {Name(mouth.Second)}, at {At(mouth.AtMm)}. " +
+                $"That is too close to {limit} to be sure, because voxels round the edges there. Further in, the wall is at least {Rounded(wall.ThicknessMm)} mm. Move the mouths apart, or make them narrower.", mouth.AtMm);
+        }
+        mouth = new[] { edge, mouth }.OfType<FluidWall>().MinBy(it => it.ThicknessMm);
+        if (mouth is not null && mouth.ThicknessMm < wall.ThicknessMm)
+            found += $" Right at a mouth, about {Rounded(mouth.ThicknessMm)} mm are left.";
         return Result(Outcome.Pass, values, $"{found} {Printed}");
+
+        static string Thinnest(FluidWall it) => $"The thinnest wall is {Rounded(it.ThicknessMm)} mm, between {Name(it.First)} and {Name(it.Second)} at {At(it.AtMm)}.";
     }
 
     /// <summary>What one finding means for the result. A pass here only says that it is too small to matter.</summary>
@@ -171,7 +216,9 @@ public static class FluidChecks
                 return share >= ClearlyDead && it.IsCertain ? Outcome.Fail : share >= MaybeDead ? Outcome.Inconclusive : Outcome.Pass;
             case FluidTrouble.Blocked:
                 var size = through * through * through;
-                return it.VolumeMm3 >= size && it.IsCertain ? Outcome.Fail : it.VolumeMm3 >= size * SmallPiece ? Outcome.Inconclusive : Outcome.Pass;
+                var isLong = it.LengthMm >= ClearlyDead * it.WidthMm;
+                return it.IsCertain && (it.VolumeMm3 >= size || (isLong && it.WidthMm >= NarrowPocket * through)) ? Outcome.Fail
+                    : isLong || it.VolumeMm3 >= size * SmallPiece ? Outcome.Inconclusive : Outcome.Pass;
             case FluidTrouble.ReachesFluid or FluidTrouble.ReachesOutside or FluidTrouble.Closed:
                 return it.IsCertain ? Outcome.Fail : Outcome.Inconclusive;
             default:
@@ -210,9 +257,12 @@ public static class FluidChecks
             FluidTrouble.Closed => $"The opening {Name(it.Other)} of {fluid} leads nowhere at {at}. Cut the channel all the way out of the part there, and mark the opening across its mouth.",
             FluidTrouble.SecondHole =>
                 $"The opening {Name(it.Other)} covers a second hole into the same channel, at {at} and {Rounded(it.AreaMm2 ?? 0)} mm² across, which could be a leak. Close it, or lead both into one mouth.",
-            FluidTrouble.OtherHole => $"The opening {Name(it.Other)} also covers a hole at {at} that Patina can't tell from a leak. Mark only the mouth of the channel.",
+            FluidTrouble.HoleBeside =>
+                $"Another hole near {at} joins the mouth at {Name(it.Other)}, with a bridge of solid between them. Patina can't tell it from a leak. Close it, or end what stands in the mouth, such as fins, before the face.",
             FluidTrouble.SameMouth => $"The inlet and the outlet of {fluid} are both marked at the mouth at {at}, so nothing shows that it gets through. Mark each at its own mouth.",
-            _ => $"The openings of {fluid} cover all of its space, so there is no channel left to follow. Make them reach only 2 to 4 voxels into it.",
+            FluidTrouble.MeetInFront =>
+                $"{fluid} and {Name(it.Other)} both open into the same recess in front of the part, at {at}, and could mix there. Move their mouths apart, or bring them out to a flat face.",
+            _ => $"Nothing that the model marks for {fluid} is empty space inside the part, so there is no channel to follow. Mark the whole channel with Fluids.Fill, and cut it out of the part.",
         };
     }
 
@@ -222,7 +272,7 @@ public static class FluidChecks
 
     private static bool IsMeasurable(FluidFinding it) =>
         IsPlace(it.AtMm) && double.IsFinite((it.WidthMm ?? 0) + (it.LengthMm ?? 0) + (it.AreaMm2 ?? 0) + (it.VolumeMm3 ?? 0) + (it.ThroughMm ?? 0))
-        && (it.Trouble != FluidTrouble.DeadEnd || (it.WidthMm > 0 && it.LengthMm is not null)) && (it.Trouble != FluidTrouble.Blocked || it.VolumeMm3 is not null);
+        && (it.Trouble != FluidTrouble.DeadEnd || (it.WidthMm > 0 && it.LengthMm is not null)) && (it.Trouble != FluidTrouble.Blocked || (it.VolumeMm3 is not null && it.WidthMm is not null && it.LengthMm is not null));
 
     private static bool IsPlace(Vector3 it) => float.IsFinite(it.X + it.Y + it.Z);
 

@@ -46,7 +46,7 @@ public sealed class PicoGKPart : IPrintablePart, ISolidPart, IFluidPart
     // void as solid, and can include stray voxels outside the part. See "How volume is measured" in docs/verification.md.
     private Mesh Surface => _surface ??= _voxels.mshAsMesh();
 
-    private DistanceField Field => _field ??= new DistanceField(_voxels);
+    internal DistanceField Field => _field ??= new DistanceField(_voxels);
 
     private ThinPlaces Thin => _thin ??= new ThinPlaces(Field);
 

@@ -10,7 +10,7 @@ public sealed class FluidChecksTests
 
     private static readonly Vector3 Place = new(1, 2, 3);
     private static readonly FluidMouth[] Mouths = [new("hot_in", 28.3, new(0, 1, 2)), new("hot_out", 12, Place), new("hot_out", 11, Place)];
-    private static readonly FluidWall Wall = new("cold", "hot", 1.5, new(4, 5, 6), false);
+    private static readonly FluidWall Wall = new("cold", "hot", 1.5, new(4, 5, 6));
 
     private static CheckResult Separate(params FluidFinding[] findings) => FluidChecks.SeparateFluids(new(findings, Mouths, Wall), Voxel);
 
@@ -27,8 +27,9 @@ public sealed class FluidChecksTests
         Assert.Empty(it.Places);
         Assert.Contains("The thinnest wall is 1.5 mm, between \"cold\" and \"hot\" at (4, 5, 6) mm.", it.Explanation);
         Assert.Contains("28.3 mm² at hot_in, 2 holes of 11 to 12 mm² at hot_out", it.Explanation);
-        // 1.75 voxels of 0.2 mm.
-        Assert.Contains("A hole under 0.35 mm wide can be missing", it.Explanation);
+        // 1.75 and 2 voxels of 0.2 mm.
+        Assert.Contains("Not seen: a hole under 0.35 mm wide, a larger one within 0.4 mm of the edge of a mouth,", it.Explanation);
+        Assert.Contains("a blocked piece up to 3.5 times as long as it is wide", it.Explanation);
         Assert.Contains("test the printed part for leaks", it.Explanation);
         // With one fluid there is no wall between two.
         Assert.DoesNotContain("thinnest", FluidChecks.SeparateFluids(new([], Mouths, null), Voxel).Explanation);
@@ -44,20 +45,21 @@ public sealed class FluidChecksTests
         { FluidTrouble.Closed, false, Outcome.Inconclusive },
         { FluidTrouble.ReachesUnmarked, true, Outcome.Inconclusive },
         { FluidTrouble.SecondHole, false, Outcome.Inconclusive },
-        { FluidTrouble.OtherHole, false, Outcome.Inconclusive },
+        { FluidTrouble.HoleBeside, false, Outcome.Inconclusive },
         { FluidTrouble.SameMouth, false, Outcome.Inconclusive },
-        { FluidTrouble.AllCovered, false, Outcome.Inconclusive },
+        { FluidTrouble.MeetInFront, false, Outcome.Inconclusive },
+        { FluidTrouble.NoChannel, false, Outcome.Inconclusive },
     };
 
     [Theory]
     [MemberData(nameof(Findings))]
     public void Nothing_that_was_found_passes(FluidTrouble trouble, bool isCertain, Outcome expected)
     {
-        var it = Separate(Found(trouble, isCertain, volume: 5));
+        var it = Separate(Found(trouble, isCertain, wide: 1, length: 1, volume: 5));
 
         Assert.Equal(expected, it.Outcome);
         Assert.Equal(Place, Assert.Single(it.Places).PositionMm);
-        Assert.Contains("(1, 2, 3) mm", trouble == FluidTrouble.AllCovered ? "(1, 2, 3) mm" : it.Explanation);
+        Assert.Contains("(1, 2, 3) mm", trouble == FluidTrouble.NoChannel ? "(1, 2, 3) mm" : it.Explanation);
         // Smaller voxels help only where points meet at corners.
         Assert.Equal(expected == Outcome.Inconclusive && trouble is FluidTrouble.ReachesFluid or FluidTrouble.ReachesOutside or FluidTrouble.Closed && !isCertain, it.FinerVoxelSizeMm is not null);
     }
@@ -100,7 +102,7 @@ public sealed class FluidChecksTests
     [InlineData(0.81, 2, true, Outcome.Inconclusive)]
     [InlineData(0.79, 2, true, Outcome.Pass)] // What a wall that cuts a lattice leaves.
     public void What_is_cut_off_is_judged_by_its_volume(double volume, double through, bool isCertain, Outcome expected) =>
-        Assert.Equal(expected, Separate(Found(FluidTrouble.Blocked, isCertain, volume: volume, through: through)).Outcome);
+        Assert.Equal(expected, Separate(Found(FluidTrouble.Blocked, isCertain, wide: 1, length: 1, volume: volume, through: through)).Outcome);
 
     [Fact]
     public void Nothing_that_isnt_a_number_or_wasnt_found_passes()
@@ -159,11 +161,49 @@ public sealed class FluidChecksTests
         Assert.Equal(Outcome.Inconclusive, Thin(Found(FluidTrouble.ReachesFluid, false), Wall).Outcome);
         Assert.Equal(Outcome.Inconclusive, Thin(Found(FluidTrouble.ReachesOutside)).Outcome);
         Assert.Equal(Outcome.Inconclusive, FluidChecks.MinFluidWall(new([], Mouths, null), Voxel, 1).Outcome);
-        // A sealed space in the wall leaves less solid than it looks.
-        var hollow = FluidChecks.MinFluidWall(new([], Mouths, Wall with { HasSpaceInside = true }), Voxel, 1);
-        Assert.Equal(Outcome.Inconclusive, hollow.Outcome);
-        Assert.Contains("sealed space", hollow.Explanation);
+        // Nor can a wall count that a second hole may go through.
+        foreach (var trouble in new[] { FluidTrouble.SecondHole, FluidTrouble.HoleBeside, FluidTrouble.MeetInFront, FluidTrouble.NoChannel })
+            Assert.Equal(Outcome.Inconclusive, Thin(Found(trouble, false), Wall).Outcome);
         // A blocked channel doesn't change how thick the walls are.
-        Assert.Equal(Outcome.Pass, Thin(Found(FluidTrouble.Blocked, volume: 9, through: 1), Wall).Outcome);
+        Assert.Equal(Outcome.Pass, Thin(Found(FluidTrouble.Blocked, wide: 1, length: 9, volume: 9, through: 1), Wall).Outcome);
     }
+
+    // A wall of 1.5 mm, which passes a limit of 1, and less somewhere else. The error is 0.03 mm, and at an edge up to 3.5 voxels, so 0.7 mm.
+    [Theory]
+    [InlineData("hollow", 1.04, Outcome.Pass)]
+    [InlineData("hollow", 1.02, Outcome.Inconclusive)]
+    [InlineData("mouth", 1.04, Outcome.Pass)]
+    [InlineData("mouth", 1.02, Outcome.Inconclusive)]
+    [InlineData("edge", 1.02, Outcome.Pass)] // The wall there may well be as thick as further in.
+    [InlineData("edge", 0.81, Outcome.Pass)]
+    [InlineData("edge", 0.79, Outcome.Inconclusive)]
+    [InlineData("edge", 0, Outcome.Inconclusive)]
+    public void A_thinner_place_that_cant_fail_is_never_hidden(string where, double thick, Outcome expected)
+    {
+        var less = new FluidWall("hot", "oil", thick, Place);
+        var it = FluidChecks.MinFluidWall(new([], Mouths, Wall, where == "mouth" ? less : null, where == "edge" ? less : null, where == "hollow" ? less : null), Voxel, 1);
+
+        Assert.Equal(expected, it.Outcome);
+        if (expected != Outcome.Pass)
+        {
+            Assert.Equal([thick], it.Values);
+            Assert.Contains("\"hot\" and \"oil\"", it.Explanation);
+            Assert.Equal(Place, Assert.Single(it.Places).PositionMm);
+        }
+        // Between countersunk mouths, the edge isn't thinner only because of rounding.
+        if (where == "edge")
+            Assert.NotEqual(Outcome.Pass, FluidChecks.MinFluidWall(new([], Mouths, Wall, null, less, null, GetsThinner: true), Voxel, 1).Outcome);
+        // Without any other wall, it isn't enough to pass.
+        if (where != "hollow")
+            Assert.NotEqual(Outcome.Pass, FluidChecks.MinFluidWall(new([], Mouths, null, less with { ThicknessMm = 9 }), Voxel, 1).Outcome);
+    }
+
+    // Cut off at both ends, 1 mm wide, beside a way through that is 5 mm wide. By volume alone, it would be a small pocket.
+    [Theory]
+    [InlineData(2.9, 5, true, Outcome.Pass)]
+    [InlineData(3.1, 5, true, Outcome.Inconclusive)]
+    [InlineData(3.1, 1.9, true, Outcome.Fail)]
+    [InlineData(3.1, 1.9, false, Outcome.Inconclusive)]
+    public void What_is_cut_off_is_judged_by_its_length_too(double length, double through, bool isCertain, Outcome expected) =>
+        Assert.Equal(expected, Separate(Found(FluidTrouble.Blocked, isCertain, wide: 1, length: length, volume: 0.01, through: through)).Outcome);
 }

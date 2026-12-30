@@ -289,7 +289,9 @@ internal static class RequirementChecks
         [.. it.Findings.Select(found => new Checks.FluidFinding(
             Enum.Parse<Checks.FluidTrouble>(found.Trouble.ToString()), found.Fluid, found.Other, found.IsCertain, found.AtMm, found.WidthMm, found.LengthMm, found.AreaMm2, found.VolumeMm3, found.ThroughMm))],
         [.. it.Mouths.Select(mouth => new Checks.FluidMouth(mouth.Opening, mouth.AreaMm2, mouth.AtMm))],
-        it.Thinnest is { } wall ? new Checks.FluidWall(wall.First, wall.Second, wall.ThicknessMm, wall.AtMm, wall.HasSpaceInside) : null);
+        Wall(it.Thinnest), Wall(it.ThinnestAtMouth), Wall(it.ThinnestAtEdge), Wall(it.ThinnestHollow), it.GetsThinner);
+
+    private static Checks.FluidWall? Wall(Geometry.FluidWall? it) => it is null ? null : new(it.First, it.Second, it.ThicknessMm, it.AtMm);
 
     private static CheckResult Check(Requirement it, IPrintablePart part, PartSize size, IReadOnlyList<Piece> pieces, string? material, MarkedSurface? marked)
     {

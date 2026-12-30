@@ -53,9 +53,9 @@ Fluids are for a part that something flows through, such as a heat exchanger. Le
 
   public Fluids Fluids { get; } = new();                // in the class, exactly like this, or the marks are lost
   ...
-  var hot = channel.Build(lib);                         // in Build. The whole inside of the channel
+  var hot = channel.Build(lib);                         // in Build. The whole inside of the channel, and a bit past the part
+  part.BoolSubtract(hot);                               // first, or a skin can be left over its mouth
   hot.BoolIntersect(block);                             // ended where the channel leaves the part
-  part.BoolSubtract(hot);
   Fluids.Fill("hot", hot);                              // where the fluid flows. The same name again adds to it.
   Fluids.Open("hot_in", "hot", mouth.Build(lib));       // where it enters or leaves, across the mouth of the channel
 
@@ -68,6 +68,9 @@ Fluids are for a part that something flows through, such as a heat exchanger. Le
   reaches 2 to 4 voxels into its own fluid's space, and into no other fluid's. If other channels are close, intersect it with
   the space of its fluid. One name can cover a row of separate channels, but only one mouth of each. separate_fluids finds what
   else an opening covers, and is then "Inconclusive".
+- A port, counterbore or chamfer at the end of a channel is part of its space, so mark it with Fluids.Fill too, up to the face of
+  the part. End pins in a channel at least 2 voxels before its mouth, or it looks like several mouths. Put mouths on a flat face,
+  not beside a wall that stands in front of it: two fluids that open into one recess are "Inconclusive".
 - separate_fluids checks that no fluid leaks and that no channel is blocked, on the finished part. Leave walls of at least 3
   voxels between fluids, better 4, and lead every channel somewhere: a pocket over about 3 times as long as it is wide counts
   as blocked. End a header where its last channel is, and fill the pockets where a wall cuts a lattice.

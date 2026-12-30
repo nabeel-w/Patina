@@ -18,7 +18,10 @@ internal sealed class FluidGrid
     private const int OwnerShift = 4;
 
     // Notes for the fluid that is being looked at.
-    public const byte CapIn = 1, CapOut = 2, Cap = CapIn | CapOut, Outside = 4, Air = 8, Away = Outside | Air, Inside = 16, Maybe = 32, Seen = 64;
+    public const byte CapIn = 1, CapOut = 2, Cap = CapIn | CapOut, Outside = 4, Air = 8, Inside = 16, Maybe = 32, Seen = 64;
+
+    // Notes for the walls, once all fluids have been followed: right beside the outside at a mouth, one step in, and two steps in.
+    public const byte Edge = 1, NearEdge = 2, Rim = 4;
 
     /// <summary>
     /// In voxels. A surface this close to a point goes through it, as far as single precision can tell. The exported surface may
@@ -67,7 +70,8 @@ internal sealed class FluidGrid
                     // Not on the outermost points, so that everything around a fluid's point is still in the box.
                     if (what != Solid && !IsRim(i, j, k))
                     {
-                        for (var fluid = 0; fluid < spaces.Count; fluid++)
+                        // Two marks that touch can both hold a point by a hundredth of a voxel. Then it doesn't matter which one it is.
+                        for (var fluid = 0; fluid < spaces.Count && what >> OwnerShift == 0; fluid++)
                             if (spaces[fluid].At(x, y, z) < 0)
                                 what |= (byte)((fluid + 1) << OwnerShift);
                     }
@@ -143,8 +147,6 @@ internal sealed class FluidGrid
         var here = _solid.At(x, y, z);
         if (MathF.Abs(here) > Noise * VoxelSizeMm)
             return here > 0 ? Empty : Solid;
-        if (here == 0)
-            return Doubt;
         for (var i = -1; i <= 1; i++)
         {
             for (var j = -1; j <= 1; j++)
@@ -157,7 +159,7 @@ internal sealed class FluidGrid
                 }
             }
         }
-        return here > 0 ? Empty : Solid;
+        return here >= 0 ? Empty : Solid; // The surface has nothing where 0 is only next to open points.
     }
 
     /// <summary>Notes the points that aren't solid in an opening, and those up to 2 further steps through what isn't solid.</summary>
@@ -261,6 +263,73 @@ internal sealed class FluidGrid
             (_current, _next, count) = (_next, _current, found);
         }
         return -1;
+    }
+
+    /// <summary>
+    /// Spreads through a fluid's space like <see cref="Spread"/>, but also on into its openings, and beyond them, as far as the part is
+    /// around it. Only there it has to ask what is outside, which takes long, so it asks for many points at once.
+    /// </summary>
+    /// <param name="isOutside">Asked once for each point that is in an opening or that the outside leads to.</param>
+    /// <param name="air">Gets the points that are outside, noted as <see cref="Air"/>.</param>
+    public void SpreadInside(IEnumerable<int> starts, byte allowed, byte note, bool corners, Func<int, bool> isOutside, PointList into, PointList air, CancellationToken cancel)
+    {
+        var (what, notes, ways, stop) = (What, Notes, corners ? _all : _faces, (byte)(note | Air | Seen));
+        var (count, asked, answers) = (0, new PointList(), Array.Empty<bool>());
+        foreach (var at in starts)
+            Reach(at);
+        Ask();
+        while (count > 0)
+        {
+            cancel.ThrowIfCancellationRequested();
+            (_current, _next) = (_next, _current);
+            var end = count;
+            count = 0;
+            for (var i = 0; i < end; i++)
+                foreach (var way in ways)
+                    if ((uint)(_current[i] + way) < (uint)what.Length)
+                        Reach(_current[i] + way);
+            Ask();
+        }
+
+        void Reach(int at)
+        {
+            if ((what[at] & allowed) == 0 || (notes[at] & stop) != 0)
+                return;
+            if ((notes[at] & (Cap | Outside)) == 0 || (notes[at] & Inside) != 0)
+            {
+                Take(at);
+                return;
+            }
+            notes[at] |= Seen;
+            asked.Add(at);
+        }
+
+        void Take(int at)
+        {
+            notes[at] |= note;
+            Add(ref _next, ref count, at);
+            into.Add(at);
+        }
+
+        void Ask()
+        {
+            if (answers.Length < asked.Count)
+                answers = new bool[asked.Count * 2];
+            if (asked.Count > 0)
+                Parallel.For(0, asked.Count, new ParallelOptions { CancellationToken = cancel }, i => answers[i] = isOutside(asked[i]));
+            for (var i = 0; i < asked.Count; i++)
+            {
+                notes[asked[i]] &= unchecked((byte)~Seen);
+                if (!answers[i])
+                    Take(asked[i]);
+                else
+                {
+                    notes[asked[i]] |= Air;
+                    air.Add(asked[i]);
+                }
+            }
+            asked.Clear();
+        }
     }
 
     private static void Add(ref int[] list, ref int count, int value)

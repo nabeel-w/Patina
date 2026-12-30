@@ -18,20 +18,28 @@ internal sealed class FluidSearch(DistanceField solid, IReadOnlyList<(string Nam
     private const int FewPoints = 8;
 
     // Of a mouth's edge, which voxels round off.
-    private const int StepsFromRim = 2;
+    private const int StepsFromRim = 3;
+
+    // In voxels for each step towards the face. Between countersunk ports it is 1.7 or more, and between ports with a slight taper 0.3.
+    private const float Steep = 1;
 
     private const float Wide = 3; // In voxels. The part's distances go no further.
 
     private readonly List<FluidFinding> _findings = [];
     private readonly List<FluidMouth> _mouths = [];
-    private readonly PointList _rims = new();
+    private readonly PointList _edges = new(), _nearEdges = new(), _rims = new(); // At the mouths of all fluids.
+    private readonly PointList _outside = new(); // Marked, but outside the part.
+    private readonly List<(int At, int Number)> _later = []; // Not marked, and each fluid's own as far as walls go.
     private FluidGrid _grid = null!;
+    private FluidSky _sky = null!;
+    private int[] _followed = []; // The numbers of the fluids that are needed.
     private bool _isLost;
 
     public FluidPaths Find(
         IReadOnlyList<FluidPath> needed, Func<string, DistanceField> opening, Mesh surface, CancellationToken cancel)
     {
         _grid = new FluidGrid(solid, [.. spaces.Select(it => it.Space)], cancel);
+        _sky = new FluidSky(_grid, solid);
         var caps = needed.Select(it => (In: _grid.MarkCap(opening(it.Inlet), FluidGrid.CapIn), Out: _grid.MarkCap(opening(it.Outlet), FluidGrid.CapOut))).ToList();
         foreach (var it in caps)
         {
@@ -40,6 +48,7 @@ internal sealed class FluidSearch(DistanceField solid, IReadOnlyList<(string Nam
             foreach (var at in it.Out.Span)
                 _grid.What[at] |= FluidGrid.AnyCap;
         }
+        _followed = [.. needed.Select(it => spaces.Index().First(space => space.Item.Name == it.Fluid).Index + 1)];
         var marked = Marked(cancel);
         for (var i = 0; i < needed.Count; i++)
         {
@@ -48,10 +57,9 @@ internal sealed class FluidSearch(DistanceField solid, IReadOnlyList<(string Nam
                 _grid.Notes[at] |= FluidGrid.CapIn;
             foreach (var at in caps[i].Out.Span)
                 _grid.Notes[at] |= FluidGrid.CapOut;
-            var number = spaces.Index().First(it => it.Item.Name == needed[i].Fluid).Index + 1;
-            Follow(needed[i], number, marked[number], cancel);
+            Follow(needed[i], _followed[i], marked[_followed[i]], cancel);
         }
-        return new FluidPaths(_findings, _mouths, needed.Count > 1 && !_isLost ? Thinnest(surface, cancel) : null);
+        return needed.Count > 1 && !_isLost ? Thinnest(surface, cancel) : new FluidPaths(_findings, _mouths, null);
     }
 
     /// <summary>The points of each fluid that aren't solid, by its number.</summary>
@@ -75,92 +83,141 @@ internal sealed class FluidSearch(DistanceField solid, IReadOnlyList<(string Nam
         // 1. From outside the part, through everything empty but its own openings.
         _grid.Spread([0], FluidGrid.Empty, FluidGrid.Cap, FluidGrid.Outside, corners: false, cancel);
         NoteEdge(FluidGrid.Outside, cancel);
-        var hasEscaped = false;
-        foreach (var at in own.Span)
-            hasEscaped |= (what[at] & FluidGrid.Empty) != 0 && (notes[at] & FluidGrid.Outside) != 0;
-        if (hasEscaped)
+        if (HasEscaped(own, cancel))
         {
-            AddLeak(path, number, own, FluidGrid.Empty, FluidGrid.Cap, corners: false, isCertain: true, cancel);
+            AddLeak(path, number, Way(number, own, FluidGrid.Empty, corners: false, at => (notes[at] & FluidGrid.Cap) == 0, onlyFluids: false, cancel), isCertain: true);
             _isLost = true;
             return; // Where its mouths and its walls are means nothing then.
         }
         var maybe = new PointList();
-        if (_grid.Spread(own.Each(), FluidGrid.NotSolid, FluidGrid.Cap, FluidGrid.Maybe, corners: true, cancel, maybe, FluidGrid.Outside) >= 0)
-            AddLeak(path, number, own, FluidGrid.NotSolid, FluidGrid.Cap, corners: true, isCertain: false, cancel);
+        if (_grid.Spread(own.Each(), FluidGrid.NotSolid, FluidGrid.Cap | FluidGrid.Air, FluidGrid.Maybe, corners: true, cancel, maybe, FluidGrid.Outside) >= 0)
+            AddLeak(path, number, Way(number, own, FluidGrid.NotSolid, corners: true, at => (notes[at] & FluidGrid.Cap) == 0, onlyFluids: false, cancel), isCertain: false);
         Forget(maybe, FluidGrid.Maybe);
 
-        // 2. Where the outside ends in its openings. From here on, they are like any other point.
-        var caps = new PointList();
-        for (var at = 0; at < notes.Length; at++)
-            if ((notes[at] & FluidGrid.Cap) != 0)
-                caps.Add(at);
-        var alone = new FluidMouths(_grid).Find(caps, cancel);
-        Forget(caps, FluidGrid.Seen);
-        // A short channel that its openings cover from end to end would otherwise count as outside, with every hole in it.
-        var (covered, last) = (0, 0);
-        foreach (var at in alone.Span)
-            if (_grid.OwnerOf(at) == number)
-                (covered, last) = (covered + 1, at);
-        if (covered >= FewPoints)
-            _findings.Add(new(FluidTrouble.AllCovered, path.Fluid, null, false, _grid.PlaceMm(last)));
-
-        // 3. Everywhere the fluid gets to, for certain and perhaps.
-        var inside = new PointList();
-        _grid.Spread(own.Each(), FluidGrid.Empty, FluidGrid.Away, FluidGrid.Inside, corners: false, cancel, inside);
+        // 2. Everywhere the fluid gets to, for certain and perhaps. It ends where the part no longer closes it in, whatever the marks say.
+        bool IsOutside(int at) => _sky.Sees(at, _grid.OwnerOf(at) == number ? FluidSky.OutsideMarked : FluidSky.Outside);
+        var (inside, air) = (new PointList(), new PointList());
+        _grid.SpreadInside(own.Each(), FluidGrid.Empty, FluidGrid.Inside, corners: false, IsOutside, inside, air, cancel);
         if (inside.Count == 0)
         {
-            if (covered < FewPoints)
-                _findings.Add(new(FluidTrouble.AllCovered, path.Fluid, null, false, _grid.PlaceMm(own.Count > 0 ? own[own.Count / 2] : 0)));
+            _findings.Add(new(FluidTrouble.NoChannel, path.Fluid, null, false, _grid.PlaceMm(own.Count > 0 ? own[own.Count / 2] : 0)));
             _isLost = true;
             return;
         }
-        _grid.Spread(inside.Each(), FluidGrid.NotSolid, FluidGrid.Away, FluidGrid.Maybe, corners: true, cancel, maybe);
-        FindOthers(path, number, own, maybe, cancel);
-        FindUnmarked(path, number, maybe, cancel);
-        FindOtherHoles(path, caps, cancel);
-        var (inlet, outlet) = FindMouths(path, maybe, cancel);
-        FindDeadEnds(path, inside, inlet, outlet, cancel);
-
-        // From now on, the points that it gets to are its own.
+        _grid.SpreadInside(inside.Each(), FluidGrid.NotSolid, FluidGrid.Maybe, corners: true, IsOutside, maybe, air, cancel);
+        var ends = new FluidMouths(_grid, _sky, [.. _followed.Where(it => it != number)]);
+        ends.TakeEnclosed(air, maybe, cancel);
+        inside.Clear();
         foreach (var at in maybe.Span)
-            if (_grid.OwnerOf(at) == 0)
+            if ((notes[at] & FluidGrid.Inside) != 0)
+                inside.Add(at);
+
+        // 3. What is wrong there.
+        if (FindOthers(path, number, own, maybe, cancel))
+        {
+            _isLost = true;
+            return; // Both fluids are one space now, so the rest would be about neither.
+        }
+        var mouths = ends.Find(air, cancel);
+        var second = SecondMouths(mouths, maybe, cancel);
+        var slopes = new PointList();
+        var round = ends.FindWaysRound(mouths, cancel);
+        if (round.Count == 0 && ends.FindTunnel(mouths, number, slopes, cancel) is { } tunnel)
+            round.Add(tunnel);
+        FindUnmarked(path, number, maybe, cancel);
+        AddMouths(path, ends, mouths, second, round);
+        // Where nothing says which end is the outlet, or the outside goes right through, a way from one to the other means nothing. Nor
+        // does a missing one where only a skin without thickness closes a mouth. That is inconclusive already.
+        var (ins, outs) = (OpenAt(mouths, isInlet: true), OpenAt(mouths, isInlet: false));
+        if (!mouths.Exists(it => (it.IsInlet ? ins : outs).Count == 0))
+            FindDeadEnds(path, inside, ins, outs, cancel);
+
+        NoteRims(own, maybe, air);
+        // From now on, the points that it gets to in the part are its own. In front of it, or in a port that isn't marked, they
+        // only count for the walls, or another fluid could seem to reach this one there.
+        foreach (var at in maybe.Span)
+        {
+            if (_grid.OwnerOf(at) != 0)
+                continue;
+            if ((notes[at] & (FluidGrid.Cap | FluidGrid.Outside)) == 0)
                 what[at] |= (byte)(number << 4);
-        NoteRims(own, maybe);
+            else
+                _later.Add((at, number));
+        }
+        foreach (var at in slopes.Span)
+        {
+            _later.Add((at, number));
+            _edges.Add(at);
+        }
+    }
+
+    /// <summary>Whether the outside leads to any point that was marked for a fluid and is in the part. Marks that go on in front of it don't count.</summary>
+    private bool HasEscaped(PointList own, CancellationToken cancel)
+    {
+        const int together = 4096;
+        var (reached, isAir) = (new PointList(), new bool[together]);
+        for (var i = 0; i < own.Count; i++)
+        {
+            if ((_grid.What[own[i]] & FluidGrid.Empty) != 0 && (_grid.Notes[own[i]] & FluidGrid.Outside) != 0)
+                reached.Add(own[i]);
+            if (reached.Count < together && i < own.Count - 1)
+                continue;
+            Parallel.For(0, reached.Count, new ParallelOptions { CancellationToken = cancel }, j => isAir[j] = _sky.Sees(reached[j], FluidSky.Outside));
+            for (var j = 0; j < reached.Count; j++)
+            {
+                if (!isAir[j])
+                    return true;
+                _grid.Notes[reached[j]] |= FluidGrid.Air;
+            }
+            reached.Clear();
+        }
+        return false;
     }
 
     /// <summary>
-    /// Right at a mouth, the rounded rim and the face around it are beside the fluid too, so a wall between two mouths would look
-    /// thinner than it is. <see cref="Thinnest"/> leaves out what is this close to one.
+    /// Right at a mouth, voxels round off the edge, and in front of one there is no wall between two fluids. So the least that is found
+    /// there is kept apart from the rest.
     /// </summary>
-    private void NoteRims(PointList own, PointList maybe)
+    private void NoteRims(PointList own, PointList maybe, PointList air)
     {
         var rim = new PointList();
-        foreach (var at in maybe.Span)
+        foreach (var from in air.Span)
         {
-            if (!_grid.IsBeside(at, FluidGrid.Away))
-                continue;
-            _grid.Notes[at] |= FluidGrid.Seen;
-            rim.Add(at);
+            foreach (var way in _grid.All)
+            {
+                var at = from + way;
+                if ((_grid.Notes[at] & (FluidGrid.Maybe | FluidGrid.Seen)) != FluidGrid.Maybe)
+                    continue;
+                _grid.Notes[at] |= FluidGrid.Seen;
+                rim.Add(at);
+            }
         }
-        for (int step = 0, start = 0; step < StepsFromRim; step++)
+        var (edges, nearEdges) = (rim.Count, 0);
+        for (int step = 1, start = 0; step < StepsFromRim; step++)
         {
             for (var (i, end) = (start, start = rim.Count); i < end; i++)
             {
                 foreach (var way in _grid.All)
                 {
                     var at = rim[i] + way;
-                    if ((_grid.Notes[at] & FluidGrid.Maybe) == 0 || (_grid.Notes[at] & FluidGrid.Seen) != 0)
+                    if ((_grid.Notes[at] & (FluidGrid.Maybe | FluidGrid.Seen)) != FluidGrid.Maybe)
                         continue;
                     _grid.Notes[at] |= FluidGrid.Seen;
                     rim.Add(at);
                 }
             }
+            if (step == 1)
+                nearEdges = rim.Count;
         }
-        foreach (var at in rim.Span)
-            _rims.Add(at);
-        foreach (var at in own.Span)
-            if ((_grid.Notes[at] & FluidGrid.Away) != 0)
+        for (var i = 0; i < rim.Count; i++)
+            (i < edges ? _edges : i < nearEdges ? _nearEdges : _rims).Add(rim[i]);
+        // Where nothing is marked, nothing says whether it is a port or a corner in front of the part.
+        foreach (var at in maybe.Span)
+            if ((_grid.Notes[at] & (FluidGrid.Cap | FluidGrid.Outside)) != 0 && (_grid.Notes[at] & FluidGrid.Seen) == 0 && _grid.OwnerOf(at) == 0)
                 _rims.Add(at);
+        foreach (var at in own.Span)
+            if ((_grid.Notes[at] & FluidGrid.Air) != 0)
+                _outside.Add(at);
     }
 
     /// <summary>Points right beside those noted that the surface goes through belong to them, or a flat face on the grid would look like a crack.</summary>
@@ -185,23 +242,61 @@ internal sealed class FluidSearch(DistanceField solid, IReadOnlyList<(string Nam
         points.Clear();
     }
 
-    private void FindOthers(FluidPath path, int number, PointList own, PointList maybe, CancellationToken cancel)
+    /// <summary>
+    /// Whether its space holds points of another. Returns true if they are one space, and only one finding makes sense.
+    /// </summary>
+    private bool FindOthers(FluidPath path, int number, PointList own, PointList maybe, CancellationToken cancel)
     {
-        var (isReached, isCertain) = (false, false);
+        var (notes, isReached, isOpen) = (_grid.Notes, false, false);
         foreach (var at in maybe.Span)
         {
             var owner = _grid.OwnerOf(at);
             if (owner == 0 || owner == number)
                 continue;
             isReached = true;
-            isCertain |= (_grid.Notes[at] & FluidGrid.Inside) != 0;
+            isOpen |= (notes[at] & FluidGrid.Inside) != 0;
         }
-        if (isReached)
-            AddLeak(path, number, own, isCertain ? FluidGrid.Empty : FluidGrid.NotSolid, FluidGrid.Away, corners: !isCertain, isCertain, cancel);
+        if (!isReached)
+            return false;
+        if (!isOpen)
+        {
+            AddLeak(path, number, Way(number, own, FluidGrid.NotSolid, corners: true, at => (notes[at] & FluidGrid.Maybe) != 0, onlyFluids: true, cancel), isCertain: false);
+            return false;
+        }
+        // Two channels can end side by side in a recess in front of the part, and meet there. A hole between them has a way that stays
+        // well inside the part wherever it isn't marked, or one that goes straight from mark to mark: past a mouth, the face is
+        // between them. Either way, nothing passes.
+        bool IsInside(int at) => (notes[at] & FluidGrid.Inside) != 0
+            && ((notes[at] & (FluidGrid.Cap | FluidGrid.Outside)) == 0 || _grid.OwnerOf(at) != 0 || !_sky.Sees(at, FluidSky.WellInside));
+        var way = Way(number, own, FluidGrid.Empty, corners: false, IsInside, onlyFluids: true, cancel);
+        var isHole = way.Count > 0;
+        if (!isHole)
+        {
+            way = Way(number, own, FluidGrid.Empty, corners: false, at => (notes[at] & FluidGrid.Inside) != 0, onlyFluids: true, cancel);
+            isHole = IsStraight(way[0], way.First(at => _grid.OwnerOf(at) == number));
+        }
+        if (isHole)
+            AddLeak(path, number, way, isCertain: true);
+        else
+            _findings.Add(new(FluidTrouble.MeetInFront, path.Fluid, spaces[_grid.OwnerOf(way[0]) - 1].Name, false, _grid.PlaceMm(way[0])));
+        return true;
     }
 
-    /// <summary>Follows the widest way from a fluid to another or to the outside, and adds where that is narrowest.</summary>
-    private void AddLeak(FluidPath path, int number, PointList own, byte allowed, byte blocked, bool corners, bool isCertain, CancellationToken cancel)
+    /// <summary>Whether nothing solid is on the straight line between two points.</summary>
+    private bool IsStraight(int one, int other)
+    {
+        var (from, to) = (_grid.PlaceMm(one), _grid.PlaceMm(other));
+        var steps = 1 + (int)(2 * Vector3.Distance(from, to) / _grid.VoxelSizeMm);
+        for (var i = 1; i < steps; i++)
+            if (solid.Distance(Vector3.Lerp(from, to, i / (float)steps)) < 0)
+                return false;
+        return true;
+    }
+
+    /// <summary>
+    /// Follows the widest way from a fluid to another, or to the outside as well. Returns its points, the last one first, or none.
+    /// </summary>
+    private List<int> Way(int number, PointList own, byte allowed, bool corners, Func<int, bool> isOpen, bool onlyFluids, CancellationToken cancel)
     {
         const int levels = 13;
         var (what, notes, from) = (_grid.What, _grid.Notes, _grid.Numbers); // Each point keeps where it was reached from, plus 1.
@@ -211,7 +306,7 @@ internal sealed class FluidSearch(DistanceField solid, IReadOnlyList<(string Nam
         int Level(int at) => (what[at] & FluidGrid.Doubt) != 0 ? 0 : (int)(_grid.ClearVoxels(at) / Wide * (levels - 1));
         foreach (var at in own.Span)
         {
-            if ((what[at] & allowed) == 0 || (notes[at] & blocked) != 0)
+            if ((what[at] & allowed) == 0 || !isOpen(at) || (notes[at] & FluidGrid.Air) != 0)
                 continue;
             from[at] = at + 1;
             touched.Add(at);
@@ -226,6 +321,16 @@ internal sealed class FluidSearch(DistanceField solid, IReadOnlyList<(string Nam
             while (end < 0 && waiting[level].TryDequeue(out var at))
                 end = Visit(at, level);
         }
+        var points = new List<int>();
+        for (var at = end; at >= 0; at = from[at] - 1)
+        {
+            points.Add(at);
+            if (from[at] - 1 == at)
+                break;
+        }
+        foreach (var at in touched.Span)
+            from[at] = 0;
+        return points;
 
         bool IsOther(int owner) => owner != 0 && owner != number;
 
@@ -235,18 +340,18 @@ internal sealed class FluidSearch(DistanceField solid, IReadOnlyList<(string Nam
             foreach (var way in ways)
             {
                 var to = at + way;
-                if ((what[to] & allowed) == 0 || (notes[to] & blocked) != 0 || from[to] != 0)
+                if ((what[to] & allowed) == 0 || from[to] != 0 || !isOpen(to))
                     continue;
                 from[to] = at + 1;
                 touched.Add(to);
                 if (IsOther(_grid.OwnerOf(to)))
                     return to;
-                if (((what[to] & FluidGrid.AnyCap) != 0 && (notes[to] & FluidGrid.Cap) == 0) || _grid.IsRim(to))
+                if (!onlyFluids && (((what[to] & FluidGrid.AnyCap) != 0 && (notes[to] & FluidGrid.Cap) == 0) || _grid.IsRim(to)))
                 {
                     // Rounding leaves points between a fluid's mark and its wall.
                     foreach (var beside in _grid.All)
                     {
-                        if ((uint)(to + beside) >= (uint)what.Length || !IsOther(_grid.OwnerOf(to + beside)))
+                        if ((uint)(to + beside) >= (uint)what.Length || !IsOther(_grid.OwnerOf(to + beside)) || from[to + beside] != 0)
                             continue;
                         from[to + beside] = to + 1;
                         touched.Add(to + beside);
@@ -258,39 +363,34 @@ internal sealed class FluidSearch(DistanceField solid, IReadOnlyList<(string Nam
             }
             return -1;
         }
+    }
 
-        if (end >= 0)
+    /// <summary>Adds where a way to another fluid or to the outside is narrowest.</summary>
+    private void AddLeak(FluidPath path, int number, List<int> way, bool isCertain)
+    {
+        if (way.Count == 0)
         {
-            // What the model marked is the channel, so what lies between is the leak.
-            var between = new List<int>();
-            for (var at = end; ; at = from[at] - 1)
-            {
-                if (_grid.OwnerOf(at) == 0 && !_grid.IsRim(at))
-                    between.Add(at);
-                if (from[at] - 1 == at)
-                {
-                    if (between.Count == 0)
-                        between.Add(end);
-                    break;
-                }
-            }
-            var widths = between.ToDictionary(at => at, ClearAround);
-            var narrowest = widths.Values.Min();
-            var there = between.Where(at => widths[at] <= narrowest + 0.05f).ToList();
-            var other = _grid.OwnerOf(end);
-            var isFluid = IsOther(other);
-            var name = isFluid ? spaces[other - 1].Name : null;
-            // The other fluid finds the same leak.
-            if (!isFluid || !_findings.Any(it => it.Trouble == FluidTrouble.ReachesFluid && it.Fluid == name && it.Other == path.Fluid && it.IsCertain == isCertain))
-            {
-                _findings.Add(new(isFluid ? FluidTrouble.ReachesFluid : FluidTrouble.ReachesOutside, path.Fluid, name, isCertain,
-                    // The way ends far outside, so a wide leak is where it begins.
-                    _grid.PlaceMm(narrowest >= Wide && !isFluid ? there[^1] : there[there.Count / 2]),
-                    isCertain && narrowest < Wide ? 2 * narrowest * _grid.VoxelSizeMm : null));
-            }
+            // It got there, so there is a way. Never leave a leak out for want of a place.
+            _findings.Add(new(FluidTrouble.ReachesOutside, path.Fluid, null, isCertain, CapPlace(FluidGrid.CapIn)));
+            return;
         }
-        foreach (var at in touched.Span)
-            from[at] = 0;
+        // What the model marked is the channel, so what lies between is the leak.
+        var between = way.Where(at => _grid.OwnerOf(at) == 0 && !_grid.IsRim(at)).ToList();
+        if (between.Count == 0)
+            between.Add(way[0]);
+        var widths = between.ToDictionary(at => at, ClearAround);
+        var narrowest = widths.Values.Min();
+        var there = between.Where(at => widths[at] <= narrowest + 0.05f).ToList();
+        var other = _grid.OwnerOf(way[0]);
+        var isFluid = other != 0 && other != number;
+        var name = isFluid ? spaces[other - 1].Name : null;
+        // The other fluid finds the same leak.
+        if (isFluid && _findings.Any(it => it.Trouble == FluidTrouble.ReachesFluid && it.Fluid == name && it.Other == path.Fluid && it.IsCertain == isCertain))
+            return;
+        _findings.Add(new(isFluid ? FluidTrouble.ReachesFluid : FluidTrouble.ReachesOutside, path.Fluid, name, isCertain,
+            // The way ends far outside, so a wide leak is where it begins.
+            _grid.PlaceMm(narrowest >= Wide && !isFluid ? there[^1] : there[there.Count / 2]),
+            isCertain && narrowest < Wide ? 2 * narrowest * _grid.VoxelSizeMm : null));
     }
 
     /// <summary>The largest distance to the surface, in voxels, in the cube around a point. The middle of a hole hardly ever goes through a point.</summary>
@@ -333,7 +433,7 @@ internal sealed class FluidSearch(DistanceField solid, IReadOnlyList<(string Nam
         var (count, first) = (0, -1);
         foreach (var at in maybe.Span)
         {
-            if ((notes[at] & (FluidGrid.Seen | FluidGrid.Cap)) != 0 || _grid.OwnerOf(at) != 0 || (_grid.What[at] & FluidGrid.Empty) == 0)
+            if ((notes[at] & (FluidGrid.Seen | FluidGrid.Cap | FluidGrid.Outside)) != 0 || _grid.OwnerOf(at) != 0 || (_grid.What[at] & FluidGrid.Empty) == 0)
                 continue;
             count++;
             // The nearest one was reached first.
@@ -349,128 +449,63 @@ internal sealed class FluidSearch(DistanceField solid, IReadOnlyList<(string Nam
     }
 
     /// <summary>
-    /// What else the openings cover: a space that no fluid was marked in, or a hole that only joins two places outside. The second can
-    /// be a leak too, in a wide mouth where the ball goes in.
+    /// A row of channels that are fed together has a mouth for each. A second one into the same channel can be a leak that the model
+    /// marked as part of the opening, whatever its size.
     /// </summary>
-    private void FindOtherHoles(FluidPath path, PointList caps, CancellationToken cancel)
+    private List<FluidMouths.Mouth> SecondMouths(List<FluidMouths.Mouth> mouths, PointList maybe, CancellationToken cancel)
     {
-        var notes = _grid.Notes;
-        var seen = new PointList();
-        foreach (var start in caps.Span)
+        var (pieces, fed, second) = (Number(maybe, cancel), new HashSet<(bool, int)>(), new List<FluidMouths.Mouth>());
+        // The largest first, because the smaller one is more likely to be the leak.
+        foreach (var mouth in mouths.OrderByDescending(it => it.Outside.Count))
         {
-            if ((notes[start] & (FluidGrid.Away | FluidGrid.Maybe | FluidGrid.Seen)) != 0)
-                continue;
-            var piece = new PointList();
-            _grid.Spread([start], FluidGrid.NotSolid, FluidGrid.Away | FluidGrid.Maybe, FluidGrid.Seen, corners: true, cancel, piece);
-            foreach (var at in piece.Span)
-                seen.Add(at);
-            if (piece.Count < FewPoints)
-                continue;
-            var (beyond, edges) = (-1, new HashSet<int>()); // The outside at its ends.
-            var beyondCount = 0;
-            foreach (var at in piece.Span)
-            {
-                if ((notes[at] & FluidGrid.Cap) == 0 && (beyondCount++ == 0))
-                    beyond = at;
-                foreach (var way in _grid.All)
-                    if ((notes[at + way] & FluidGrid.Away) != 0)
-                        edges.Add(at + way);
-            }
-            if (beyondCount >= FewPoints)
-                Add(beyond);
-            else if (Groups(edges, 1, cancel) is { Count: > 1 } pieces && pieces[1].Count >= 4)
-                Add(pieces[1][0]);
-        }
-        // Where the ball goes into a wide mouth, a hole from its side to the outside can't be told from the mouth by what is left. But
-        // it is another place where the opening ends.
-        var outer = new List<int>();
-        foreach (var at in caps.Span)
-            if ((notes[at] & FluidGrid.Air) != 0 && _grid.IsBeside(at, FluidGrid.Outside))
-                outer.Add(at);
-        foreach (var opening in Groups(outer, 2, cancel).GroupBy(it => Opening(path, it[0])))
-            foreach (var it in opening.Where(it => it.Count >= 3 && it.Count < opening.Max(other => other.Count) / 2))
-                Add(it[0]);
-        Forget(seen, FluidGrid.Seen);
-
-        void Add(int at) => _findings.Add(new(FluidTrouble.OtherHole, path.Fluid, Opening(path, at), false, _grid.PlaceMm(at)));
-    }
-
-    private string Opening(FluidPath path, int at) => (_grid.Notes[at] & FluidGrid.CapOut) != 0 && (_grid.Notes[at] & FluidGrid.CapIn) == 0 ? path.Outlet : path.Inlet;
-
-    /// <summary>Where the fluid borders on the outside. Returns the points at the inlet and those at the outlet.</summary>
-    private (IReadOnlyCollection<int> Inlet, IReadOnlyCollection<int> Outlet) FindMouths(FluidPath path, PointList maybe, CancellationToken cancel)
-    {
-        // Grouped by the points outside. Those of two holes in one wall are as far apart as the wall is thick, or as the holes are.
-        var edge = new HashSet<int>();
-        foreach (var at in maybe.Span)
-            foreach (var way in _grid.All)
-                if ((_grid.Notes[at + way] & FluidGrid.Away) != 0)
-                    edge.Add(at + way);
-        var pieces = Number(maybe, cancel);
-        var (inlet, outlet) = (new List<int>(), new List<int>());
-        var found = new List<(bool IsInlet, bool IsOpen, double Area, Vector3 At, HashSet<int> Pieces)>();
-        foreach (var away in Groups(edge, 1, cancel))
-        {
-            var beside = new HashSet<int>();
-            foreach (var at in away)
-                foreach (var way in _grid.All)
-                    if ((_grid.Notes[at + way] & FluidGrid.Maybe) != 0)
-                        beside.Add(at + way);
-            var group = beside.ToList();
-            var (ins, outs) = (0, 0);
-            foreach (var at in group)
-            {
-                ins += _grid.Notes[at] & FluidGrid.CapIn;
-                outs += (_grid.Notes[at] & FluidGrid.CapOut) >> 1;
-            }
-            var (area, middle) = Across(away, FluidGrid.Maybe);
-            if (ins + outs == 0)
-            {
-                // Not at an opening, so it is a leak in doubt, which has been found before.
-                if (!_findings.Any(it => it.Trouble is FluidTrouble.ReachesFluid or FluidTrouble.ReachesOutside && (it.Fluid == path.Fluid || it.Other == path.Fluid)))
-                    _findings.Add(new(FluidTrouble.ReachesOutside, path.Fluid, null, false, middle));
-                continue;
-            }
-            // The marks reach two steps further than the model's, so two that are side by side may share a few points.
-            if (Math.Min(ins, outs) > group.Count / 4)
-            {
-                _findings.Add(new(FluidTrouble.SameMouth, path.Fluid, null, false, middle));
-                continue;
-            }
-            var isInlet = ins >= outs;
-            // Only what shares a face with the outside is certainly open. A thin skin across the mouth can be open over corners.
-            var open = group.Where(at => (_grid.Notes[at] & FluidGrid.Inside) != 0 && IsOpen(at)).ToList();
-            (isInlet ? inlet : outlet).AddRange(open);
-            found.Add((isInlet, open.Count > 0, area, middle, [.. group.Select(at => pieces[at])]));
+            var into = mouth.Beside.Select(at => (mouth.IsInlet, pieces[at])).ToHashSet();
+            if (into.Overlaps(fed))
+                second.Add(mouth);
+            fed.UnionWith(into);
         }
         foreach (var at in maybe.Span)
             pieces[at] = 0;
+        return second;
+    }
+
+    /// <summary>The fluid's points beside mouths that are open for certain. A thin skin across one can be open over corners.</summary>
+    private List<int> OpenAt(IEnumerable<FluidMouths.Mouth> mouths, bool isInlet) =>
+        [.. mouths.Where(it => it.IsInlet == isInlet && !it.IsShared).SelectMany(it => it.Beside).Where(IsOpen)];
+
+    private bool IsOpen(int at)
+    {
+        if ((_grid.Notes[at] & FluidGrid.Inside) == 0)
+            return false;
+        foreach (var way in _grid.Faces)
+            if ((_grid.Notes[at + way] & FluidGrid.Air) != 0 && (_grid.What[at + way] & FluidGrid.Empty) != 0)
+                return true;
+        return false;
+    }
+
+    private void AddMouths(FluidPath path, FluidMouths ends, List<FluidMouths.Mouth> mouths, List<FluidMouths.Mouth> second, List<(int At, FluidMouths.Mouth Mouth)> round)
+    {
+        var shared = mouths.FirstOrDefault(it => it.IsShared);
+        if (shared is not null)
+            _findings.Add(new(FluidTrouble.SameMouth, path.Fluid, null, false, ends.Across(shared).AtMm));
         foreach (var isInlet in new[] { true, false })
         {
             var name = isInlet ? path.Inlet : path.Outlet;
-            var mouths = found.Where(it => it.IsInlet == isInlet).OrderByDescending(it => it.Area).ToList();
-            _mouths.AddRange(mouths.Where(it => it.IsOpen).Select(it => new FluidMouth(name, it.Area, it.At)));
-            if (!mouths.Any(it => it.IsOpen) && !_findings.Any(it => it.Fluid == path.Fluid && it.Trouble == FluidTrouble.SameMouth))
-                _findings.Add(new(FluidTrouble.Closed, path.Fluid, name, mouths.Count == 0, CapPlace(isInlet ? FluidGrid.CapIn : FluidGrid.CapOut)));
-            // A row of channels that are fed together has a mouth for each. A second one into the same channel can be a leak that the
-            // model marked as part of the opening, whatever its size.
-            var fed = new HashSet<int>();
-            foreach (var it in mouths)
-            {
-                if (it.Pieces.Overlaps(fed))
-                    _findings.Add(new(FluidTrouble.SecondHole, path.Fluid, name, false, it.At, AreaMm2: it.Area));
-                fed.UnionWith(it.Pieces);
-            }
+            var here = mouths.Where(it => it.IsInlet == isInlet && !it.IsShared).ToList();
+            var open = here.Where(it => it.Beside.Exists(IsOpen)).Select(ends.Across).OrderByDescending(it => it.AreaMm2).ToList();
+            _mouths.AddRange(open.Select(it => new FluidMouth(name, it.AreaMm2, it.AtMm)));
+            if (open.Count == 0 && shared is null)
+                _findings.Add(new(FluidTrouble.Closed, path.Fluid, name, here.Count == 0, CapPlace(isInlet ? FluidGrid.CapIn : FluidGrid.CapOut)));
         }
-        return (inlet, outlet);
-
-        bool IsOpen(int at)
+        // Over a corner that may be open, the mouths of another fluid can show up here too. That leak is known already.
+        if (_findings.Exists(it => it.Trouble is FluidTrouble.ReachesFluid or FluidTrouble.ReachesOutside && (it.Fluid == path.Fluid || it.Other == path.Fluid)))
+            return;
+        foreach (var it in second.Where(it => !it.IsShared))
         {
-            foreach (var way in _grid.Faces)
-                if ((_grid.Notes[at + way] & FluidGrid.Away) != 0 && (_grid.What[at + way] & FluidGrid.Empty) != 0)
-                    return true;
-            return false;
+            var (area, at) = ends.Across(it);
+            _findings.Add(new(FluidTrouble.SecondHole, path.Fluid, it.IsInlet ? path.Inlet : path.Outlet, false, at, AreaMm2: area));
         }
+        foreach (var (at, mouth) in round)
+            _findings.Add(new(FluidTrouble.HoleBeside, path.Fluid, mouth.IsInlet ? path.Inlet : path.Outlet, false, _grid.PlaceMm(at)));
     }
 
     /// <summary>A number over 0 for each separate piece of a fluid, on each of its points.</summary>
@@ -515,55 +550,6 @@ internal sealed class FluidSearch(DistanceField solid, IReadOnlyList<(string Nam
         return count == 0 ? default : _grid.PlaceMm(sum / count * 1024);
     }
 
-    /// <summary>
-    /// The area of the hole that a group of points fills, and its middle. Adding up the faces towards the other side with their
-    /// directions gives the same area whatever the shape of the surface between them, because only its rim counts.
-    /// </summary>
-    private (double AreaMm2, Vector3 AtMm) Across(List<int> group, byte other)
-    {
-        var (area, middle) = (Vector3.Zero, Vector3.Zero);
-        foreach (var at in group)
-        {
-            var (x, y, z) = _grid.Split(at);
-            middle += new Vector3(x, y, z) / group.Count;
-            for (var i = 0; i < 6; i++)
-            {
-                if ((_grid.Notes[at + _grid.Faces[i]] & other) == 0)
-                    continue;
-                var sign = (i & 1) == 0 ? -1 : 1;
-                area += i < 2 ? new Vector3(sign, 0, 0) : i < 4 ? new Vector3(0, sign, 0) : new Vector3(0, 0, sign);
-            }
-        }
-        return (area.Length() * _grid.VoxelSizeMm * _grid.VoxelSizeMm, _grid.PlaceMm(middle));
-    }
-
-    /// <summary>Points that are at most so many steps from each other, largest group first.</summary>
-    private List<List<int>> Groups(IEnumerable<int> points, int steps, CancellationToken cancel)
-    {
-        var left = new HashSet<int>(points);
-        var ways = (from z in Enumerable.Range(-steps, (2 * steps) + 1)
-                    from y in Enumerable.Range(-steps, (2 * steps) + 1)
-                    from x in Enumerable.Range(-steps, (2 * steps) + 1)
-                    select _grid.Number(x, y, z)).ToArray();
-        var groups = new List<List<int>>();
-        foreach (var start in left.ToList())
-        {
-            if (!left.Remove(start))
-                continue;
-            var group = new List<int> { start };
-            for (var i = 0; i < group.Count; i++)
-            {
-                if ((i & 0xFFFF) == 0)
-                    cancel.ThrowIfCancellationRequested();
-                foreach (var way in ways)
-                    if (left.Remove(group[i] + way))
-                        group.Add(group[i] + way);
-            }
-            groups.Add(group);
-        }
-        return [.. groups.OrderByDescending(it => it.Count)];
-    }
-
     private void FindDeadEnds(FluidPath path, PointList inside, IReadOnlyCollection<int> inlet, IReadOnlyCollection<int> outlet, CancellationToken cancel)
     {
         var found = new FluidRoutes(_grid).Find(inside, inlet, outlet, FewPoints, cancel);
@@ -571,21 +557,34 @@ internal sealed class FluidSearch(DistanceField solid, IReadOnlyList<(string Nam
         foreach (var it in found.DeadEnds.OrderByDescending(it => it.Points))
         {
             _findings.Add(new(it.IsCutOff ? FluidTrouble.Blocked : FluidTrouble.DeadEnd, path.Fluid, null, it.IsCertain, _grid.PlaceMm(it.End),
-                it.IsCutOff ? null : it.Width * voxel, it.IsCutOff ? null : it.Length * voxel, VolumeMm3: it.Points * Math.Pow(voxel, 3), ThroughMm: found.Width * voxel));
+                it.Width * voxel, it.Length * voxel, VolumeMm3: it.Points * Math.Pow(voxel, 3), ThroughMm: found.Width * voxel));
         }
     }
 
-    private FluidWall? Thinnest(Mesh surface, CancellationToken cancel)
+    private FluidPaths Thinnest(Mesh surface, CancellationToken cancel)
     {
         MarkVoids(cancel);
-        foreach (var at in _rims.Span)
+        foreach (var at in _outside.Span)
             _grid.What[at] &= 0xF;
+        foreach (var (at, number) in _later)
+            if (_grid.OwnerOf(at) == 0)
+                _grid.What[at] |= (byte)(number << 4);
+        Array.Clear(_grid.Notes);
+        foreach (var at in _rims.Span)
+            _grid.Notes[at] = FluidGrid.Rim;
+        foreach (var at in _nearEdges.Span)
+            _grid.Notes[at] = FluidGrid.NearEdge;
+        foreach (var at in _edges.Span)
+            _grid.Notes[at] = FluidGrid.Edge;
         var found = new FluidWalls(_grid, solid).Find(surface, cancel);
-        if (found.Between is not { } wall)
-            return null;
-        var hasSpace = found.ToVoid.TryGetValue(wall.First, out var first) && found.ToVoid.TryGetValue(wall.Second, out var second)
-            && first.ThicknessMm + second.ThicknessMm < wall.ThicknessMm;
-        return new FluidWall(spaces[wall.First - 1].Name, spaces[wall.Second - 1].Name, wall.ThicknessMm, wall.MiddleMm, hasSpace);
+        FluidWall? Named(FluidWalls.Wall? it) => it is null ? null : new(spaces[it.First - 1].Name, spaces[it.Second - 1].Name, it.ThicknessMm, it.MiddleMm);
+        // Between any two fluids, and not only the two that are closest.
+        var skins = found.ToVoid.OrderBy(it => it.ThicknessMm).Take(2).ToList();
+        var hollow = skins.Count < 2 ? null : Named(skins[0] with { First = Math.Min(skins[0].First, skins[1].First), Second = Math.Max(skins[0].First, skins[1].First), ThicknessMm = skins.Sum(it => it.ThicknessMm) });
+        // Towards the face of a straight port, the wall stays about as thick as it is.
+        var getsThinner = found.NearEdge is { } near && (found.AtMouth is null || near.ThicknessMm < found.AtMouth.ThicknessMm - (Steep * _grid.VoxelSizeMm));
+        var mouth = new[] { found.AtMouth, found.NearEdge }.OfType<FluidWalls.Wall>().MinBy(it => it.ThicknessMm);
+        return new FluidPaths(_findings, _mouths, Named(found.Between), Named(mouth), Named(found.AtEdge), hollow, getsThinner);
     }
 
     /// <summary>Empty space that neither a fluid nor the outside reaches. It isn't solid, so it can't count as part of a wall.</summary>

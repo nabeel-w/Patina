@@ -25,10 +25,10 @@ internal sealed class FluidRoutes(FluidGrid grid)
 
     /// <summary>Part of a fluid's space without a way through it.</summary>
     /// <param name="Points">How many points of the voxel grid it has.</param>
-    /// <param name="Length">From its entrance to its far end, in voxels.</param>
-    /// <param name="Width">Of its entrance, as if that were round, in voxels.</param>
+    /// <param name="Length">From its entrance to its far end, in voxels. If it is cut off, from one end to the other.</param>
+    /// <param name="Width">Of its entrance, as if that were round, in voxels. If it is cut off, the width of a round channel of its length and volume, and at least 3.</param>
     /// <param name="End">A point at the far end.</param>
-    /// <param name="IsCutOff">Whether it is cut off from the inlet, the outlet or both, and so has no entrance to measure.</param>
+    /// <param name="IsCutOff">Whether it is cut off from the inlet, the outlet or both.</param>
     /// <param name="IsCertain">Whether it is still closed when the fluid can also go over edges and corners.</param>
     public sealed record DeadEnd(long Points, float Length, float Width, int End, bool IsCutOff, bool IsCertain);
 
@@ -159,15 +159,50 @@ internal sealed class FluidRoutes(FluidGrid grid)
                     waiting.Add(at);
                 }
             }
-            pieces.Add(new DeadEnd(waiting.Count, 0, 0, waiting[waiting.Count - 1], true, true));
+            var (length, wide) = Size(waiting[waiting.Count - 1], waiting.Count, other => other == number);
+            pieces.Add(new DeadEnd(waiting.Count, length, wide, waiting[waiting.Count - 1], true, true));
         }
 
         // Then whether each is still closed over corners.
         foreach (var (end, gate, holds) in branches.Where(it => it.End.Points >= fewest))
-            dead.Add(end with { IsCertain = !IsOpenOverCorners(end.End, gate == Source ? null : gate, end.Width, holds) });
+        {
+            var (length, wide) = gate == Source ? Size(end.End, end.Points, holds) : (end.Length, end.Width);
+            dead.Add(end with { Length = length, Width = wide, IsCertain = !IsOpenOverCorners(end.End, gate == Source ? null : gate, end.Width, holds) });
+        }
         foreach (var (index, it) in pieces.Index().Where(it => it.Item.Points >= fewest))
             dead.Add(it with { IsCertain = !IsOpenOverCorners(it.End, null, 0, other => other == -1 - index) });
         return new Found(width, dead);
+
+        // Of a piece that is cut off. The point is at one end, and the last one reached from there at the other. Slivers count as 3 voxels wide.
+        (float Length, float Width) Size(int start, long points, Func<int, bool> holds)
+        {
+            var (line, steps, end) = (new PointList(), 0, 0);
+            line.Add(start);
+            notes[start] |= FluidGrid.Seen;
+            for (var i = 0; i < line.Count; i++)
+            {
+                if (i == end)
+                    (steps, end) = (steps + 1, line.Count);
+                foreach (var way in grid.Faces)
+                {
+                    var at = line[i] + way;
+                    if ((notes[at] & (FluidGrid.Inside | FluidGrid.Seen)) != FluidGrid.Inside || !holds(numbers[at]))
+                        continue;
+                    notes[at] |= FluidGrid.Seen;
+                    line.Add(at);
+                }
+            }
+            foreach (var at in line.Span)
+                notes[at] &= unchecked((byte)~FluidGrid.Seen);
+            var straight = Math.Clamp(Vector3.Distance(Place(start), Place(line[line.Count - 1])) + 1, steps / Diagonal, steps);
+            return (straight, MathF.Max(3, 2 * MathF.Sqrt(points / straight / MathF.PI)));
+        }
+
+        Vector3 Place(int at)
+        {
+            var (x, y, z) = grid.Split(at);
+            return new(x, y, z);
+        }
 
         // From the far end of a dead end, over corners as well, but not through its entrance or right beside it.
         bool IsOpenOverCorners(int from, int? gate, float width, Func<int, bool> holds)

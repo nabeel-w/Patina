@@ -28,19 +28,32 @@ internal sealed class FluidWalls(FluidGrid grid, DistanceField solid)
     /// <summary>The thinnest wall, in mm, with its middle. The fluids are counted from 1.</summary>
     public sealed record Wall(int First, int Second, double ThicknessMm, Vector3 MiddleMm);
 
-    /// <summary>The thinnest between two fluids, and the thinnest solid between each fluid and sealed space.</summary>
-    public sealed record Found(Wall? Between, IReadOnlyDictionary<int, Wall> ToVoid);
+    /// <param name="Between">The thinnest between two fluids.</param>
+    /// <param name="AtMouth">The same with either end at <see cref="FluidGrid.Rim"/>.</param>
+    /// <param name="NearEdge">The same with either end at <see cref="FluidGrid.NearEdge"/>.</param>
+    /// <param name="AtEdge">The same with either end at <see cref="FluidGrid.Edge"/>.</param>
+    /// <param name="ToVoid">The thinnest solid between each fluid and sealed space, wherever it is.</param>
+    public sealed record Found(Wall? Between, Wall? AtMouth, Wall? NearEdge, Wall? AtEdge, IReadOnlyList<Wall> ToVoid);
+
+    private enum Place { Channel, Mouth, NearEdge, Edge }
+
+    // Which fluids a line joins, the lower number first, and the end that is closest to the outside.
+    private readonly record struct Key(int First, int Second, Place Place);
+
+    private Key KeyOf(int one, int other) => new(grid.OwnerOf(one), grid.OwnerOf(other), (Place)Math.Max((int)PlaceOf(one), (int)PlaceOf(other)));
+
+    private Place PlaceOf(int at) => (grid.Notes[at] & FluidGrid.Edge) != 0 ? Place.Edge : (grid.Notes[at] & FluidGrid.NearEdge) != 0 ? Place.NearEdge : (grid.Notes[at] & FluidGrid.Rim) != 0 ? Place.Mouth : Place.Channel;
 
     private readonly record struct Line(int One, int Other, float Voxels);
 
-    /// <summary>Goes by <see cref="FluidGrid.OwnerOf"/>: a fluid, <see cref="Void"/>, or 0 for what doesn't count.</summary>
+    /// <summary>Goes by <see cref="FluidGrid.OwnerOf"/>: a fluid, <see cref="Void"/>, or 0 for what doesn't count. Nothing may be noted but the edges and rims.</summary>
     public Found Find(Mesh surface, CancellationToken cancel)
     {
         var lines = Lines(cancel);
         var walls = Measure(lines, surface, cancel);
-        return new Found(
-            walls.Where(it => it.Second != Void).MinBy(it => it.ThicknessMm),
-            walls.Where(it => it.Second == Void).ToDictionary(it => it.First));
+        Wall? Least(Place place) => walls.Where(it => it.Key.Second != Void && it.Key.Place == place).Select(it => it.Value).MinBy(it => it.ThicknessMm);
+        return new Found(Least(Place.Channel), Least(Place.Mouth), Least(Place.NearEdge), Least(Place.Edge),
+            [.. walls.Values.Where(it => it.Second == Void).GroupBy(it => it.First).Select(it => it.MinBy(wall => wall.ThicknessMm)!)]);
     }
 
     // Three offsets of 10 bits, each plus 512, and never 0 together with them.
@@ -60,9 +73,10 @@ internal sealed class FluidWalls(FluidGrid grid, DistanceField solid)
                     from x in Enumerable.Range(-1, 3)
                     where x != 0 || y != 0 || z != 0
                     select (X: x, Y: y, Z: z, Way: grid.Number(x, y, z))).ToArray();
-        var shortest = new float[(Void + 1) * (Void + 1)];
+        var shortest = new float[4 * (Void + 1) * (Void + 1)];
         Array.Fill(shortest, float.PositiveInfinity);
-        var between = float.PositiveInfinity; // Two fluids.
+        int Index(Key key) => (((key.First * (Void + 1)) + key.Second) * 4) + (int)key.Place;
+        var between = float.PositiveInfinity; // Two fluids, and not at a mouth.
         var lines = new List<Line>();
         try
         {
@@ -129,10 +143,9 @@ internal sealed class FluidWalls(FluidGrid grid, DistanceField solid)
 
         void Meet(int one, int other, float length)
         {
-            var (first, second) = (grid.OwnerOf(one), grid.OwnerOf(other));
-            if (first > second)
-                (one, other, first, second) = (other, one, second, first);
-            var key = (first * (Void + 1)) + second;
+            if (grid.OwnerOf(one) > grid.OwnerOf(other))
+                (one, other) = (other, one);
+            var (joins, key) = (KeyOf(one, other), Index(KeyOf(one, other)));
             // The same two meet at every point between them.
             if (length > shortest[key] + Spare + BesideBoth || numbers[one] == other + 1)
                 return;
@@ -145,7 +158,7 @@ internal sealed class FluidWalls(FluidGrid grid, DistanceField solid)
             if (solid < shortest[key])
             {
                 shortest[key] = solid;
-                if (second != Void)
+                if (joins.Second != Void && joins.Place == Place.Channel)
                     between = MathF.Min(between, solid);
             }
             if (lines.Count == 4 * MostLines)
@@ -155,9 +168,8 @@ internal sealed class FluidWalls(FluidGrid grid, DistanceField solid)
         // Leaves the shortest between each two regions.
         void Trim()
         {
-            var short_ = lines.Where(it => it.Voxels <= shortest[(grid.OwnerOf(it.One) * (Void + 1)) + grid.OwnerOf(it.Other)] + Spare)
-                .GroupBy(it => (grid.OwnerOf(it.One), grid.OwnerOf(it.Other))).SelectMany(it => it.OrderBy(line => line.Voxels).Take(MostLines)).ToList();
-            lines = short_;
+            lines = [.. lines.GroupBy(it => KeyOf(it.One, it.Other)).SelectMany(it =>
+                it.Where(line => line.Voxels <= shortest[Index(it.Key)] + Spare).OrderBy(line => line.Voxels).Take(MostLines))];
         }
     }
 
@@ -182,12 +194,11 @@ internal sealed class FluidWalls(FluidGrid grid, DistanceField solid)
         return start < 0 ? 0 : (end < 0 ? length : end) - start;
     }
 
-    private List<Wall> Measure(List<Line> near, Mesh surface, CancellationToken cancel)
+    private Dictionary<Key, Wall> Measure(List<Line> near, Mesh surface, CancellationToken cancel)
     {
         if (near.Count == 0)
-            return [];
+            return new Dictionary<Key, Wall>();
         // Only triangles beside the ends of a line are needed.
-        Array.Clear(grid.Notes);
         foreach (var it in near)
         {
             foreach (var end in new[] { it.One, it.Other })
@@ -235,12 +246,11 @@ internal sealed class FluidWalls(FluidGrid grid, DistanceField solid)
             }
         }
 
-
-        var results = new Dictionary<(int, int), Wall>();
+        var results = new Dictionary<Key, Wall>();
         var gate = new Lock();
         Parallel.ForEach(near, new ParallelOptions { CancellationToken = cancel }, pair =>
         {
-            var key = (grid.OwnerOf(pair.One), grid.OwnerOf(pair.Other));
+            var key = KeyOf(pair.One, pair.Other);
             Wall? soFar;
             lock (gate)
                 soFar = results.GetValueOrDefault(key);
@@ -248,33 +258,33 @@ internal sealed class FluidWalls(FluidGrid grid, DistanceField solid)
             // is measured too, so that the same part always gives the same place.
             var limit = soFar is null ? float.PositiveInfinity : (float)soFar.ThicknessMm;
             var (least, middle) = (float.PositiveInfinity, Vector3.Zero);
-            Corners(pair.One, pair.Other, key.Item2, limit, ref least, ref middle);
-            Corners(pair.Other, pair.One, key.Item1, limit, ref least, ref middle);
+            Corners(pair.One, pair.Other, key, limit, ref least, ref middle);
+            Corners(pair.Other, pair.One, key, limit, ref least, ref middle);
             if (!float.IsFinite(least))
                 return;
             lock (gate)
             {
                 if (!results.TryGetValue(key, out var before) || least < before.ThicknessMm
                     || (least == before.ThicknessMm && (middle.Z, middle.Y, middle.X).CompareTo((before.MiddleMm.Z, before.MiddleMm.Y, before.MiddleMm.X)) < 0))
-                    results[key] = new Wall(key.Item1, key.Item2, least, middle);
+                    results[key] = new Wall(key.First, key.Second, least, middle);
             }
         });
         // Two regions without a triangle between them touch.
         foreach (var it in near)
         {
-            var key = (grid.OwnerOf(it.One), grid.OwnerOf(it.Other));
+            var key = KeyOf(it.One, it.Other);
             if (!results.ContainsKey(key))
-                results[key] = new Wall(key.Item1, key.Item2, it.Voxels * grid.VoxelSizeMm, (grid.PlaceMm(it.One) + grid.PlaceMm(it.Other)) / 2);
+                results[key] = new Wall(key.First, key.Second, it.Voxels * grid.VoxelSizeMm, (grid.PlaceMm(it.One) + grid.PlaceMm(it.Other)) / 2);
         }
-        return [.. results.Values];
+        return results;
 
-        void Corners(int from, int to, int fluid, float limit, ref float least, ref Vector3 middle)
+        void Corners(int from, int to, Key key, float limit, ref float least, ref Vector3 middle)
         {
             if (!triangles.TryGetValue(from, out var ones))
                 return;
             Near(to, ref least, ref middle);
             foreach (var way in grid.All)
-                if (grid.OwnerOf(to + way) == fluid)
+                if (grid.OwnerOf(to + way) == grid.OwnerOf(to) && PlaceOf(to + way) <= key.Place)
                     Near(to + way, ref least, ref middle);
 
             void Near(int at, ref float least, ref Vector3 middle)
