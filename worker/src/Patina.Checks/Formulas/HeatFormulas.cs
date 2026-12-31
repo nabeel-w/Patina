@@ -132,7 +132,7 @@ public static class HeatFormulas
         "Nusselt number, round pipe, average along it",
         "Nu = 3.657 / tanh(2.264 Gz^(−1/3) + 1.7 Gz^(−2/3)) + 0.0499 Gz tanh(1 / Gz), with Gz = Re Pr D / L, or Gnielinski's formula when turbulent",
         "",
-        $"{Regimes}. When turbulent, also a Prandtl number from 0.6 to 2,000 and a length of more than 10 diameters",
+        $"{Regimes}, and a length of more than 10 diameters. When turbulent, also a Prandtl number from 0.6 to 2,000",
         "The wall has one temperature. The speed no longer changes along the pipe where the heat transfer starts, so a pipe that starts there " +
         $"transfers a little more. A long pipe gives 3.657. {SmoothWalls}",
         $"{Textbook}, equations 7.29 and 7.41");
@@ -238,7 +238,7 @@ public static class HeatFormulas
         "",
         "Any positive size. Below 0.01, heat along the wall is usually left out",
         "A is the section of the wall, across the flow. C is the smaller capacity rate, mass flow × heat capacity. Heat that runs along the " +
-        "wall makes a counterflow exchanger worse, down to that of parallel flow.",
+        "wall makes a counterflow exchanger worse, down to one whose wall has the same temperature everywhere. The checks count it.",
         "Baek, Bradley and Radebaugh, International Journal of Heat and Mass Transfer 127 (2018), page 229. " +
         "Effect: Quintero, Vera and Hermanns, CHT-17, 2017");
 
@@ -329,7 +329,8 @@ public static class HeatFormulas
     /// <param name="diameterMm">The pipe's inside diameter.</param>
     public static Estimate NusseltRound(double reynoldsNumber, double prandtlNumber, double lengthMm, double diameterMm) =>
         Nusselt(NusseltRoundFormula, reynoldsNumber, prandtlNumber, lengthMm, diameterMm, gz =>
-            3.657 / Math.Tanh(2.264 * Math.Pow(gz, -1.0 / 3) + 1.7 * Math.Pow(gz, -2.0 / 3)) + 0.0499 * gz * Math.Tanh(1 / gz));
+            3.657 / Math.Tanh(2.264 * Math.Pow(gz, -1.0 / 3) + 1.7 * Math.Pow(gz, -2.0 / 3)) + 0.0499 * gz * Math.Tanh(1 / gz),
+            _ => ShortProblem(lengthMm, diameterMm));
 
     /// <param name="reynoldsNumber">Re, with the pipe's diameter.</param>
     /// <param name="prandtlNumber">Pr of the fluid.</param>

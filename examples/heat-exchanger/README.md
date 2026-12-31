@@ -9,7 +9,7 @@ cp -R examples/heat-exchanger ~/heat-exchanger
 patina check --project ~/heat-exchanger
 ```
 
-At 60 °C against 22.5 °C, Patina finds a wall of 0.6 mm between the two waters, no leak, a pressure drop of 609 Pa on the hot side and 692 Pa on the cold side, and 20.6 W.
+At 60 °C against 22.5 °C, Patina finds a wall of 0.6 mm between the two waters, no leak, a pressure drop of 608 Pa on the hot side and 694 Pa on the cold side, and 20.4 W.
 
 - The two waters stay apart, so that check and the wall pass.
 - **The pressure drop and the heat stay inconclusive.** The formulas aren't trusted enough to pass a part yet. The channels are also only 6 voxels deep, too few to measure them well.

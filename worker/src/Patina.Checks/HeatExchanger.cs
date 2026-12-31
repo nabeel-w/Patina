@@ -42,7 +42,7 @@ public sealed record FlowChannels(
 public sealed record FluidStream(string Name, WorkingFluid Fluid, double MassFlowKgPerS, double InletCelsius, FlowChannels Channels);
 
 /// <summary>What keeps the two fluids apart.</summary>
-/// <param name="AreaMm2">Area that heat goes through, from one fluid to the other.</param>
+/// <param name="AreaMm2">Area that heat goes through, from one fluid to the other. In a check, only the metal straight between the channels.</param>
 /// <param name="ConductivityWPerMK">Thermal conductivity of its material.</param>
 public sealed record SeparatingWall(double ThicknessMm, double AreaMm2, double ConductivityWPerMK);
 
@@ -60,10 +60,11 @@ public sealed record StreamResult(
 /// <param name="TransferUnits">NTU.</param>
 /// <param name="CapacityRatio">Cr.</param>
 /// <param name="AxialConduction">How much heat runs along the wall. See <see cref="HeatFormulas.AxialConductionFormula"/>.</param>
+/// <param name="LostAlongWall">The share of the heat that is gone because of it, already taken off. It can be under zero in parallel flow.</param>
 /// <param name="First">The fluid that was given first.</param>
 /// <param name="Doubt">Why the heat can't be trusted, or null if nothing speaks against it.</param>
 public sealed record ExchangerResult(
-    double Watts, double ConductanceWPerK, double TransferUnits, double CapacityRatio, double Effectiveness, double AxialConduction,
+    double Watts, double ConductanceWPerK, double TransferUnits, double CapacityRatio, double Effectiveness, double AxialConduction, double LostAlongWall,
     StreamResult First, StreamResult Second, string? Doubt);
 
 /// <summary>
@@ -72,7 +73,8 @@ public sealed record ExchangerResult(
 /// temperatures no longer change. It only gives numbers: <see cref="HeatChecks"/> decides what they are worth.
 /// </summary>
 /// <remarks>
-/// It leaves out heat that runs along the wall, dirt on the walls, and a flow that doesn't share evenly between the channels. It
+/// Of the heat that runs back along the metal, it counts what the wall between the fluids carries, and not what covers and ribs do. It
+/// leaves out dirt on the walls, and a flow that doesn't share evenly between the channels. It
 /// takes the whole surface of a channel to be as warm as the wall between the two fluids. A real part transfers less heat for
 /// each of these. The last one can matter most: with thin walls, a poor conductor and fast flow, the answer can be twice too high. Heat that is lost to the outside is left out too, and can go either way.
 /// </remarks>
@@ -170,12 +172,21 @@ public static class HeatExchanger
         var (one, two) = (Flow(first, firstMean), Flow(second, secondMean));
         var (firstRate, secondRate) = (CapacityRate(first, firstMean), CapacityRate(second, secondMean));
         var (least, most) = (Math.Min(firstRate, secondRate), Math.Max(firstRate, secondRate));
+        var across = wall.ThicknessMm / 1000 / (wall.ConductivityWPerMK * wall.AreaMm2 * 1e-6);
         var resistance = 1 / (one.CoefficientWPerM2K * Wetted(first))
-            + wall.ThicknessMm / 1000 / (wall.ConductivityWPerMK * wall.AreaMm2 * 1e-6)
+            + across
             + 1 / (two.CoefficientWPerM2K * Wetted(second));
         var units = 1 / (resistance * least);
         var ratio = least / most;
-        var effectiveness = Number(direction == FlowDirection.Counterflow
+        // The section of a flat wall is its area × its thickness ÷ its length. The shorter channel lets the most heat run back.
+        var length = Math.Min(first.Channels.LengthMm, second.Channels.LengthMm);
+        var along = Number(HeatFormulas.AxialConduction(
+            wall.ConductivityWPerMK, wall.AreaMm2 * wall.ThicknessMm / length, length, least));
+        // Half of the wall is on each side of its middle.
+        double Units(StreamResult it, FluidStream stream, double rate) => 1 / (((1 / (it.CoefficientWPerM2K * Wetted(stream))) + (across / 2)) * rate);
+        var share = WallConduction.Share(
+            Units(one, first, firstRate), Units(two, second, secondRate), secondRate / firstRate, along * least / firstRate, direction);
+        var effectiveness = share * Number(direction == FlowDirection.Counterflow
             ? HeatFormulas.EffectivenessCounterflow(units, ratio)
             : HeatFormulas.EffectivenessParallelFlow(units, ratio));
         // Over zero when the first fluid is the warmer one.
@@ -183,12 +194,8 @@ public static class HeatExchanger
         one = one with { OutletCelsius = first.InletCelsius - fromFirst / firstRate };
         two = two with { OutletCelsius = second.InletCelsius + fromFirst / secondRate };
 
-        // The section of a flat wall is its area × its thickness ÷ its length. The shorter channel leaves the most room for doubt.
-        var length = Math.Min(first.Channels.LengthMm, second.Channels.LengthMm);
-        var along = Number(HeatFormulas.AxialConduction(
-            wall.ConductivityWPerMK, wall.AreaMm2 * wall.ThicknessMm / length, length, least));
         return new ExchangerResult(
-            Math.Abs(fromFirst), 1 / resistance, units, ratio, effectiveness, along, one, two,
+            Math.Abs(fromFirst), 1 / resistance, units, ratio, effectiveness, along, 1 - share, one, two,
             Join(Named(one), Named(two), Range(first, one.OutletCelsius, "would leave at"), Range(second, two.OutletCelsius, "would leave at")));
     }
 

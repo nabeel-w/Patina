@@ -91,9 +91,9 @@ test.each(Object.keys(EXPECTED))(
       // Systems can differ a little in the voxels.
       const near = (value: unknown, expected: number) =>
         expect(Math.abs((value as number) / expected - 1)).toBeLessThan(0.005);
-      near(drops[0], 609);
-      near(drops[1], 692);
-      near(found("heat_transfer")?.values[0], 20.6);
+      near(drops[0], 608);
+      near(drops[1], 694);
+      near(found("heat_transfer")?.values[0], 20.4);
     }
     if (name === "bracket") expect(found("safety_factor")?.explanation).toContain("less than 3 voxels");
 

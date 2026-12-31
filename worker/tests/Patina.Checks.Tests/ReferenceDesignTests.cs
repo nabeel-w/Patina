@@ -20,6 +20,10 @@ public sealed class ReferenceDesignTests
 
     private const double LengthMm = 16, PlateMm = 4, PlateAreaMm2 = 20 * 16;
 
+    // Both plates have channels over half of their width. If they lie exactly opposite, this is the metal straight between them, which is
+    // all that a check of a finished part measures.
+    private const double StraightAreaMm2 = PlateAreaMm2 / 2;
+
     // The paper gives neither the steel nor this. It follows from the plate's resistance in its figure 17: 0.423 K/W behind the
     // channels of 0.2 mm, and 0.447 K/W behind those of 0.1 mm.
     private const double SteelWPerMK = 26.6;
@@ -59,7 +63,7 @@ public sealed class ReferenceDesignTests
         (750, 1385, 5240), (784, 1423, 5270), (818, 1488, 5150), (845, 1533, 5330), (869, 1588, 5420), (879, 1618, 5420), (886, 1644, 5330),
     ];
 
-    private static (double Error, ExchangerResult Found) Heat(Plate plate, (double Cold, double Hot, double Coefficient) it)
+    private static (double Error, ExchangerResult Found) Heat(Plate plate, (double Cold, double Hot, double Coefficient) it, double wallAreaMm2 = PlateAreaMm2)
     {
         // Their heat follows from their U, for these inlets. It moves the average temperatures, which move the flow.
         var (hotMean, coldMean, measured, hotFlow, coldFlow) = (plate.HotInlet, plate.ColdInlet, 0.0, 0.0, 0.0);
@@ -73,7 +77,7 @@ public sealed class ReferenceDesignTests
         }
         var found = HeatExchanger.Solve(
             new("hot", WorkingFluid.Water, hotFlow, plate.HotInlet, plate.Channels), new("cold", WorkingFluid.Water, coldFlow, plate.ColdInlet, plate.Channels),
-            new(plate.WallMm, PlateAreaMm2, SteelWPerMK), FlowDirection.Counterflow);
+            new(plate.WallMm, wallAreaMm2, SteelWPerMK), FlowDirection.Counterflow);
         return ((found.Watts / measured) - 1, found);
     }
 
@@ -108,8 +112,8 @@ public sealed class ReferenceDesignTests
     // These numbers are a record of what came out, as docs/verification.md gives it, and not limits. If a change moves them, look at
     // why, and correct both.
     [Theory]
-    [InlineData(false, -5.7, 28.7, 2, 46)]
-    [InlineData(true, -1.3, 21.4, 10, 39)]
+    [InlineData(false, -5.8, 23.1, 1, 46)]
+    [InlineData(true, -1.3, 17.8, 5, 39)]
     public void The_heat_is_off_by_what_the_documentation_says(bool fine, double lowest, double highest, int missed, int cases)
     {
         var all = (fine ? FineCases : WideCases).Select(it => Heat(fine ? Fine : Wide, it)).ToList();
@@ -117,8 +121,25 @@ public sealed class ReferenceDesignTests
         Assert.Equal((lowest, highest), (Percent(all.Min(it => it.Error)), Percent(all.Max(it => it.Error))));
         var misses = all.Where(it => Math.Abs(it.Error) > MostOffHeat).ToList();
         Assert.Equal((missed, cases), (misses.Count, all.Count));
-        // All of them are too much heat, with slow flow, and Patina warns in each that heat runs along the plate. That is only part of it.
+        // All of them are too much heat, with slow flow, although what runs along the plate is counted. The result says that it matters.
         Assert.All(misses, it => Assert.True(it.Error > 0 && it.Found.AxialConduction >= HeatFormulas.SmallAxialConduction));
+    }
+
+    /// <summary>
+    /// The same with only the metal straight between the channels, as a check of a part like this would measure it. Heat also spreads
+    /// into the metal beside that, so this is too low, by far more than the limit. docs/verification.md says so.
+    /// </summary>
+    [Theory]
+    [InlineData(false, -39.2, 3.4, 42)]
+    [InlineData(true, -42.7, -2.9, 36)]
+    public void With_only_the_metal_straight_between_the_channels_the_heat_is_too_low(bool fine, double lowest, double highest, int missed)
+    {
+        var all = (fine ? FineCases : WideCases).Select(it => Heat(fine ? Fine : Wide, it, StraightAreaMm2).Error).ToList();
+
+        Assert.Equal((lowest, highest), (Percent(all.Min()), Percent(all.Max())));
+        var misses = all.Where(it => Math.Abs(it) > MostOffHeat).ToList();
+        Assert.Equal(missed, misses.Count);
+        Assert.All(misses, it => Assert.True(it < 0));
     }
 
     [Theory]

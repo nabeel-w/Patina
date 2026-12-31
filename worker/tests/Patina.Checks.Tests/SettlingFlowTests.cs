@@ -95,6 +95,8 @@ public sealed class SettlingFlowTests(ITestOutputHelper output)
         Outside(PressureDropRectangular(1000, 1e-3, 0.01, 10, 1, 1), "must be more than 10");
         Assert.False(PressureDropRectangular(1000, 1e-3, 0.01, 10.1, 1, 1).IsInconclusive);
         Outside(NusseltRectangular(10, 5, 10, 1, 1), "must be more than 10");
+        Outside(NusseltRound(500, 5, 5, 2), "must be more than 10");
+        Assert.False(NusseltRound(500, 5, 20.1, 2).IsInconclusive);
         // 0.005 × 1000 × 5 × 2 mm.
         Outside(NusseltRectangular(1000, 5, 49, 2, 1), "must be at least 50 mm long");
         Assert.False(NusseltRectangular(1000, 5, 51, 2, 1).IsInconclusive);
