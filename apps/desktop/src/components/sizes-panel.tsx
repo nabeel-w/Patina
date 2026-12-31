@@ -17,8 +17,8 @@ function Size({ slider, design, ready }: { slider: Slider; design: Design; ready
   const id = `size-${slider.name}`;
   const unit = slider.unit ? ` ${slider.unit}` : "";
   const text = (it: number) => `${shown(it, slider)}${unit}`;
-  // Moving one would stop a search, which starts from where they are.
-  const busy = design.status?.running && (design.status.kind === "save" || design.status.kind === "optimise");
+  // Moving one would stop a search, which starts from where they are, or a design that is being put in the project.
+  const busy = design.status?.running && design.status.kind !== "preview" && design.status.kind !== "check";
   const off = !ready || busy;
   /** params.json changed since the person moved this one, so they choose which value counts. */
   const clash = mine !== undefined && mine.from !== slider.saved;

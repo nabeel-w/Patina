@@ -33,10 +33,14 @@ Keep clear space of at least a quarter of the logo's width. Don't recolour, outl
 | Verdigris | `#5DAE98` | Pass, and nothing else | 7.2 |
 | Crimson | `#EF5B5B` | Fail | 5.7 |
 | Amber | `#D9A441` | Inconclusive, warnings | 8.4 |
+| Cobalt | `#4C8FDB` | A shape in a comparison, never text | 5.7 |
+| Mallow | `#C2609C` | A shape in a comparison, never text | 4.9 |
 
 All text colours exceed the 4.5 minimum for normal text on Soot, Iron and Slag. The logo uses a slightly deeper verdigris, `#4F9E89`.
 
 Rust and crimson are close, so **a result is never shown by colour alone**. It always has an icon and a word: ✓ Pass, ✕ Fail, ? Inconclusive.
+
+Shapes that are compared take copper, cobalt and mallow in turn, and each has a marker of its own, such as a circle or a square, with its name beside it. So no shape is known by its colour alone, and none wears the colour of a result.
 
 Stress and temperature maps use a perceptually even scale such as Inferno. Rainbow scales, like the one in the mock-up, create false edges and are hard to read for colour-blind users.
 

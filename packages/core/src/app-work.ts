@@ -124,8 +124,8 @@ export interface Asked {
 }
 type Said = { trial?: Trial; plot?: Plot; point?: Point };
 type Done =
-  | { ok: true; text: string; proposal?: Proposal; explored?: ExploredShapes }
-  | { ok: false; problem: string; finerHelps?: true };
+  | { ok: true; text: string; proposal?: Proposal; explored?: ExploredShapes; used?: true }
+  | { ok: false; problem: string; finerHelps?: true; used?: true };
 
 const NO_MODEL = "There is no model to build yet. Ask the agent for one, in Chat or in Claude Code.";
 const NOT_APPROVED_BY_YOU =
@@ -328,11 +328,12 @@ export function workFor(
     const result = await core.check({ voxelSizeMm: FINE_VOXEL_MM, parameters: {} }, stage, signal);
     if (!result.ok) {
       const problem = await failed(result.message, result.kind);
-      return problem.ok ? problem : { ...problem, problem: `${put} ${problem.problem}` };
+      return problem.ok ? problem : { ...problem, problem: `${put} ${problem.problem}`, used: true };
     }
     return {
       ok: true,
       text: `${put} ${result.summary} This is about the part built with ${result.voxelSizeMm} mm voxels, and isn't saved.`,
+      used: true,
     };
   };
 
@@ -503,7 +504,11 @@ export function workFor(
         // Work that finished is reported as it is, even when it was stopped as it ended: a version that was saved was.
         if (!done.ok && controller.signal.aborted) {
           const goesOn = kind === "optimise" ? " Start it again with the same limits, and it goes on from there." : "";
-          done = { ok: false, problem: `${controller.signal.reason}${goesOn}` };
+          done = {
+            ok: false,
+            problem: done.used ? done.problem : `${controller.signal.reason}${goesOn}`,
+            ...(done.used ? { used: true as const } : {}),
+          };
         }
         if (running?.id === id) running = undefined;
         if (done.ok || !controller.signal.aborted) await shown();

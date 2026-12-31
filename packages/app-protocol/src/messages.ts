@@ -451,6 +451,8 @@ export const WorkDone = z.union([
     text: z.string(),
     proposal: Proposal.optional(),
     explored: ExploredShapes.optional(),
+    /** For "use": the design is in the project now, whatever its check came to. */
+    used: z.literal(true).optional(),
   }),
   z.object({
     id: z.number().int().positive(),
@@ -458,6 +460,7 @@ export const WorkDone = z.union([
     ok: z.literal(false),
     problem: z.string(),
     finerHelps: z.literal(true).optional(),
+    used: z.literal(true).optional(),
   }),
 ]);
 export type WorkDone = z.infer<typeof WorkDone>;

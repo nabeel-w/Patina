@@ -21,7 +21,8 @@ import type { LoadedPart } from "../lib/fetch-part.ts";
 import type { WorkNotice } from "../lib/session.ts";
 import type { TerminalBridge, TerminalEvent } from "../lib/terminal.ts";
 import type { ChatApi } from "../lib/use-chat.ts";
-import type { DesignApi } from "../lib/use-design.ts";
+import type { DesignApi, Shapes } from "../lib/use-design.ts";
+import type { ShapesApi } from "../lib/use-shapes.ts";
 
 beforeAll(() => GlobalRegistrator.register());
 afterAll(() => GlobalRegistrator.unregister());
@@ -1405,4 +1406,212 @@ test("a version opens as its verdict, its results and its sizes, with a way to t
     expect(text).toContain(words);
   expect(text).not.toContain("Passed");
   expect(text).not.toContain("PLAIN TEXT");
+});
+
+/** The shapes and their comparison, with what the window keeps above them. */
+async function showShapes() {
+  const { SizesPanel } = await import("./sizes-panel.tsx");
+  const { ShapesPanel } = await import("./shapes-panel.tsx");
+  const { ExplorePanel } = await import("./explore-panel.tsx");
+  const { useDesign } = await import("../lib/use-design.ts");
+  const { useShapes } = await import("../lib/use-shapes.ts");
+  const started: [WorkKind, Shapes | undefined][] = [];
+  const listeners = new Set<(notice: WorkNotice) => void>();
+  const onWork = (it: (notice: WorkNotice) => void) => {
+    listeners.add(it);
+    return () => void listeners.delete(it);
+  };
+  const state = { about: "as it was", removed: [] as number[] };
+  const { api } = designApi(SLIDERS);
+  const design: DesignApi = {
+    ...api,
+    onWork,
+    start: async (kind, _values, _note, _fine, _search, more) => {
+      started.push([kind, more]);
+      return { id: started.length };
+    },
+  };
+  const shapes: ShapesApi = {
+    onWork,
+    read: async () => ({
+      shapes: [
+        { id: 0, name: "Your design at the start" },
+        { id: 1, name: "Two ribs", idea: "A rib on each side" },
+      ],
+      about: state.about,
+    }),
+    remove: async (id) => state.removed.push(id),
+  };
+  // biome-ignore lint/correctness/noComponentHookFactories: React may only load once happy-dom has given it a document.
+  function Shapes() {
+    const work = useDesign(design, "", 0, DELAYS);
+    const kept = useShapes(shapes, "", 0);
+    return (
+      <>
+        <output>{work.status?.text}</output>
+        <span id="moved">{Object.keys(work.moved).join(",")}</span>
+        <SizesPanel design={work} ready />
+        <ShapesPanel state={kept} design={work} ready ask={() => undefined} />
+        <ExplorePanel
+          state={kept}
+          design={work}
+          ready
+          compareBy={(goal) => {
+            const { current } = kept.last;
+            if (current) void work.start("explore", undefined, undefined, undefined, { explore: { ...current, goal } });
+          }}
+        />
+      </>
+    );
+  }
+  const container = await show(<Shapes />);
+  await wait(1);
+  const say = async (notice: WorkNotice) => {
+    const { act } = await import("react");
+    await act(async () => {
+      for (const it of [...listeners]) it(notice);
+    });
+    await wait(1);
+  };
+  return { container, started, state, say };
+}
+
+const GOALS = [
+  { index: 2, check: "stiffness", name: "Stiffness", unit: "N/mm", isMore: true },
+  { index: 3, check: "deflection", name: "Movement", unit: "mm", isMore: false },
+] as const;
+const plotOf = { goal: GOALS[0], goals: [...GOALS], gramsPerMm3: 0.001, voxelSizeMm: 0.5 };
+const pointsOf = [
+  { number: 1, shape: 0, volumeMm3: 50_000, goal: 900, good: true, text: "Looks good" },
+  { number: 2, shape: 1, volumeMm3: 30_000, goal: 800, good: true, text: "Looks good" },
+  { number: 3, shape: 1, volumeMm3: 10_000, goal: 200, good: false, text: "Not good enough: stiffness" },
+].map((it) => ({ ...it, sizes: [{ name: "Rib", value: it.number }] }));
+
+test("compares shapes, shows a design first, and puts it in the project only when asked (#79)", async () => {
+  const { container, started, state, say } = await showShapes();
+  expect(container.textContent).toContain("Your design as it is now");
+  expect(container.textContent).toContain("A rib on each side");
+  await pressed("Compare shapes");
+  expect(started).toEqual([["explore", { explore: { shapes: [0, 1], trials: 150, minutes: 60 } }]]);
+  await say({ method: "work.stage", id: 1, kind: "explore", text: "Comparing the shapes…", plot: plotOf });
+  for (const point of pointsOf)
+    await say({ method: "work.stage", id: 1, kind: "explore", text: `Tried ${point.number} designs…`, point });
+  expect(container.querySelector("output")?.textContent).toBe("Tried 3 designs…");
+  // Nothing can be built meanwhile, because that would stop it.
+  expect((container.querySelector('input[type="range"]') as HTMLInputElement).disabled).toBe(true);
+  const shapes = [0, 1].map((id) => ({ id, name: ["Your design at the start", "Two ribs"][id] as string, tried: 1 }));
+  const explored = { best: [2, 1], shapes: shapes.map((it) => ({ ...it, beaten: false })), about: "as it was" };
+  await say({ method: "work.done", id: 1, kind: "explore", ok: true, text: "Compared 3 designs.", explored });
+  const table = container.querySelector("table") as HTMLTableElement;
+  expect([...table.querySelectorAll("tbody tr")].map((it) => it.textContent)).toEqual([
+    "Two ribs30 g800 N/mmShow",
+    "Your design at the start50 g900 N/mmShow",
+  ]);
+  expect(container.textContent).toContain("Estimates with 0.5 mm voxels, not results.");
+  // Neither the word nor the colour of a result.
+  expect(container.textContent).not.toMatch(/\bpass/i);
+  expect(container.innerHTML.toLowerCase()).not.toContain("5dae98");
+  expect(container.innerHTML).not.toContain("verdigris");
+
+  await click(container, "Show design 2");
+  expect(started.at(-1)).toEqual(["show", { point: 2 }]);
+  expect(container.textContent).toContain("Two ribs, design 2");
+  await say({ method: "work.done", id: 2, kind: "show", ok: true, text: "Showing design 2." });
+  expect(started).toHaveLength(2);
+
+  // A value moved on the design before doesn't go with the one that is used.
+  await setValue(container.querySelector('input[type="range"]') as HTMLInputElement, "8");
+  expect(container.querySelector("#moved")?.textContent).toBe("Thickness");
+  await wait(DELAYS.checkMs * 2);
+  await say({ method: "work.done", id: started.length, kind: "check", ok: true, text: "Checked." });
+  await pressed("Use this design");
+  expect(started.at(-1)).toEqual(["use", { point: 2 }]);
+  await say({ method: "work.done", id: started.length, kind: "use", ok: true, text: "It is in.", used: true });
+  expect(container.querySelector("#moved")?.textContent).toBe("");
+
+  // Once the requirements or a shape changed, its points say nothing any more.
+  state.about = "changed";
+  await click(container, "Take away Two ribs");
+  expect(state.removed).toEqual([1]);
+  expect(container.textContent).toContain("changed since, so they say nothing about them any more");
+  const buttons = [...container.querySelectorAll("button")].filter((it) => /^(Use this|Show)/.test(it.textContent));
+  expect(buttons.length).toBeGreaterThan(1);
+  expect(buttons.every((it) => it.disabled)).toBe(true);
+});
+
+test("the plot can be used with the keyboard, and compares by another number on request (#79)", async () => {
+  const { act } = await import("react");
+  const { container, started, say } = await showShapes();
+  await pressed("Compare shapes");
+  await say({ method: "work.stage", id: 1, kind: "explore", text: "", plot: plotOf });
+  for (const point of pointsOf) await say({ method: "work.stage", id: 1, kind: "explore", text: "", point });
+  const plot = container.querySelector('svg[role="group"]') as SVGSVGElement;
+  const key = (name: string) =>
+    act(async () => void plot.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true })));
+  // While it runs, a design can be read but not built. The lightest is first, and says why it isn't good enough.
+  await key("ArrowRight");
+  expect(container.textContent).toContain("? Not good enough: stiffness");
+  await key("Enter");
+  expect(started).toHaveLength(1);
+  const explored = { best: [2, 1], shapes: [], about: "as it was" };
+  await say({ method: "work.done", id: 1, kind: "explore", ok: true, text: "", explored });
+  await key("End");
+  expect(container.textContent).toContain("Your design at the start, design 1");
+  await key("ArrowLeft");
+  await key("Enter");
+  expect(started.at(-1)).toEqual(["show", { point: 2 }]);
+  await say({ method: "work.done", id: 2, kind: "show", ok: true, text: "" });
+
+  const goal = container.querySelector("select") as HTMLSelectElement;
+  await act(async () => {
+    goal.value = "3";
+    goal.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  expect(started.at(-1)).toEqual([
+    "explore",
+    { explore: { shapes: [0, 1], trials: 150, minutes: 60, goal: { check: "deflection", index: 3 } } },
+  ]);
+});
+
+test("asks for shapes in Patina's chat, or only copies the words for Claude Code (#79)", async () => {
+  const { AskShapesDialog } = await import("./shapes-panel.tsx");
+  const sent: [string, number | undefined][] = [];
+  const went: string[] = [];
+  const copied: string[] = [];
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { writeText: async (text: string) => void copied.push(text) },
+  });
+  const chat = {
+    opened: { session: 1, model: "m", local: true, goes: [], items: [], spent: "" },
+    running: false,
+    guided: false,
+    send: async (text: string, shapes?: number) => void sent.push([text, shapes]),
+  };
+  const dialog = (more: object = {}) => (
+    <AskShapesDialog
+      chat={{ ...chat, ...more }}
+      ready
+      close={() => went.push("closed")}
+      toChat={() => went.push("chat")}
+      toClaude={() => went.push("claude")}
+    />
+  );
+  await show(dialog());
+  await pressed("Send to Patina's agent");
+  expect(sent).toEqual([[expect.stringContaining("Make 3 shapes"), 3]]);
+  await pressed("Copy for Claude Code");
+  expect(copied).toEqual([sent[0]?.[0] as string]);
+  expect(went).toEqual(["chat", "closed", "claude", "closed"]);
+  for (const [more, why] of [
+    [{ opened: undefined }, "choose an AI model there first"],
+    [{ guided: true }, "only puts building blocks together"],
+    [{ running: true }, "still working"],
+  ] as const) {
+    const { act } = await import("react");
+    await act(async () => root?.render(dialog(more)));
+    expect(document.body.textContent).toContain(why);
+    const send = [...document.querySelectorAll("button")].find((it) => it.textContent === "Send to Patina's agent");
+    expect(send?.disabled).toBe(true);
+  }
 });

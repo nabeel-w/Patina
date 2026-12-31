@@ -442,6 +442,7 @@ test("in the window, a design is shown first, and only using it changes the proj
   expect(existsSync(join(folder, own, ".patina", "last-build.stl"))).toBe(true);
 
   const used = await done(work.start("use", {}, { point: point.number }));
+  expect(used.used).toBe(true);
   const said = used.ok ? used.text : used.problem;
   expect(said).toStartWith('"hollow" is in your project now.');
   expect(readFileSync(join(folder, "model/Bar.cs"), "utf8")).toBe("// hollow\n");
