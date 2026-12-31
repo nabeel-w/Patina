@@ -48,6 +48,8 @@ export interface CheckDefinition {
   counted?: boolean;
   /** Whether it lets short flat strips pass, up to `strip_mm` and `bridge_mm` wide. */
   flatStrips?: boolean;
+  /** Whether it measures from one region to another: it then needs `region`, `from` and `along`. */
+  between?: boolean;
 }
 
 /**
@@ -127,6 +129,16 @@ export const checks: Record<string, CheckDefinition> = {
     load: "none",
     region: false,
     counted: true,
+  },
+  distance: {
+    description: "How far the middle of one region is from the middle of another, along x, y or z",
+    dimension: "length",
+    shape: "number",
+    limits: ["min", "max"],
+    bound: positive,
+    load: "none",
+    region: true,
+    between: true,
   },
   overhang_angle: {
     description: "Smallest angle between a downward-facing surface and the build plate",

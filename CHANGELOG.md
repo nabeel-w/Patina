@@ -31,6 +31,7 @@ Use only the headings you need, in this order:
 
 ### Added
 
+- A check for the distance between two places on the part, such as a motor that has to sit 80 mm out from the wall: [`distance`](docs/verification.md#distance-between-two-regions). Before, a motor mount with an arm of 45.8 mm passed every check. Agents are told to propose it when you name a distance (#256).
 - AlSi10Mg, Ti-6Al-4V and PLA have a thermal expansion measured on printed material, so a load can count the stress from temperature for AlSi10Mg, as-built Ti-6Al-4V and PLA too. Heat-treated Ti-6Al-4V still lacks a thermal conductivity, and for PETG and PA12 we [found none](docs/simulation.md#material-properties) that we could trust (#248).
 - Agents now see whether a design comes closer to a limit for heat, pressure drop and temperature, although those results stay inconclusive. Before, Patina's own agent stopped after three checks, however much better its design got. A number that Patina has a doubt about doesn't count, and no result changes (#251).
 - `patina bench` has seven heat exchanger problems beside the ten brackets, and a run without `--problem` now does all seventeen. Six of the new ones ask for heat or a pressure drop, which Patina can't pass or fail yet, so they can't count as solved, and the report names them. The guided mode can't do heat exchangers (#77).
@@ -156,6 +157,7 @@ Use only the headings you need, in this order:
 
 ### Fixed
 
+- The guided mode for small models no longer refuses a bracket with a size that it named itself, and always says what to change (#255).
 - A build that takes longer than 10 s no longer ends now and then with "The model ended its process before saving a part". PicoGK counted the memory of shapes while they were being changed, and Patina now stops it from doing that (#230).
 - The desktop app no longer keeps a message about a check after an approval or a newer check made it untrue, and offers smaller voxels only where they can help (#240).
 - The next step in the desktop app no longer says that 0.25 mm voxels are enough when a result may need smaller ones. Without a model, it says to ask the agent for one (#240).

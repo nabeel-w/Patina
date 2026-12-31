@@ -80,6 +80,9 @@ export type Limits = z.infer<typeof Limits>;
 
 const limit = "One number, or one for each of x, y and z.";
 
+export const Axis = define("Axis", "An axis of the part. Z is up.", z.enum(["x", "y", "z"]));
+export type Axis = z.infer<typeof Axis>;
+
 export const Requirement = define(
   "Requirement",
   "One line of requirements.yaml, in mm, kg, N, MPa, degrees, °C and W. A pressure drop is in Pa.",
@@ -106,6 +109,8 @@ export const Requirement = define(
         "True if the load counts what the heat list does, which can't pass or fail yet. Only for showing: the worker reads the load.",
       ),
     region: z.string().optional(),
+    from: z.string().optional().describe("The region to measure from. Only for distance, which needs it."),
+    along: Axis.optional().describe("The direction to measure in. Only for distance, which needs it."),
     fluid: z.string().optional().describe("The fluid that it is about. Only for pressure_drop, which needs it."),
   }),
 );
@@ -126,9 +131,6 @@ export const Load = define(
   }),
 );
 export type Load = z.infer<typeof Load>;
-
-export const Axis = define("Axis", "An axis of the part. Z is up.", z.enum(["x", "y", "z"]));
-export type Axis = z.infer<typeof Axis>;
 
 export const Support = define(
   "Support",

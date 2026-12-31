@@ -81,11 +81,13 @@ Tried by hand on Windows with Claude Code 2.1.358 and a pretend API on the same 
 
 `qwen3:8b`, a 5 GB model, in Ollama 0.40.26 on a MacBook with an Apple M5 and 16 GB of memory, on 31 December 2026. One try at each problem, with `--guided --thinking none --minutes 12` and a context of 16,384 tokens, at commit `49725f4`. "Before" is the same run on 29 December at commit `f7a9675`:
 
+**These results can't be compared with later ones for problems 03, 04, 05, 07, 08, 09 and 10.** Their requests name a distance, such as 80 mm from the frame to the motor. Since this run, their requirements ask for it too, with [`distance`](../docs/verification.md#distance-between-two-regions) ([#256](https://github.com/nabeel-w/Patina/issues/256)). It hasn't been run again yet.
+
 | Problem | Before | Result | What was left open or went wrong |
 | --- | --- | --- | --- |
 | 01 Shelf bracket | – Passed every check | – Passed every check Patina has | Strength: the simulation ran out of time. The finer build ran out of memory, so the pass isn't confirmed |
 | 02 Coat hook | – Passed every check | – Passed every check Patina has | Strength: the simulated number can't be trusted. The safety factor read 0.709, and 2 is asked for |
-| 03 Camera arm | – Passed every check | ✕ Not solved | No model. Patina refused an arm width that it had asked for itself ([#255](https://github.com/nabeel-w/Patina/issues/255)) |
+| 03 Camera arm | – Passed every check | ✕ Not solved | No model. Patina refused an arm width that it had asked for itself, which is fixed since ([#255](https://github.com/nabeel-w/Patina/issues/255)) |
 | 04 Pipe hanger | – Passed every check | ✕ Not solved | A speck of 44°, 0.1 mm wide, where the slope meets the wall. The finer build that would settle it ran out of memory, and strength wasn't simulated because of it |
 | 05 Motor mount | ✕ Not solved | – Passed every check Patina has, **but it isn't what was asked for** | The arm is 45.8 mm long, and the request says 80 mm. Strength and movement: the simulation ran out of time. The finer build ran out of memory |
 | 06 Shelf bracket, titanium | ✕ Not solved | – Passed every check Patina has | Strength: the simulation ran out of time. The finer build ran out of memory, so the pass isn't confirmed |
@@ -98,7 +100,7 @@ Tried by hand on Windows with Claude Code 2.1.358 and a pretend API on the same 
 
 - **The five passes say nothing about strength.** They mean that size, weight, walls, overhangs and holes are right. The numbers for the coat hook and the drone arm suggest that both are far too weak.
 - **What changed between the runs:** Patina now names a reach or a height when the slope under the arm is too flat ([#228](https://github.com/nabeel-w/Patina/issues/228)). The slope was 30° in 05 and 43.75° in 06. In both, the model's next bracket had the reach that Patina named, and that slope passed.
-- **05 shows what the checks miss.** Patina said to shorten the arm only "if the user doesn't need it longer", and otherwise to tell the user. The model shortened it and said nothing. The problem's requirements don't ask for a least length, so no check noticed ([#256](https://github.com/nabeel-w/Patina/issues/256)).
+- **05 shows what the checks miss.** Patina said to shorten the arm only "if the user doesn't need it longer", and otherwise to tell the user. The model shortened it and said nothing. The problem's requirements don't ask for a least length, so no check noticed. They do now ([#256](https://github.com/nabeel-w/Patina/issues/256)).
 - **06 took nine checks.** After the slope was right, the roofs of the screw holes were too close to the limit, and Patina has no size to name for that.
 - **03 and 04 got worse,** and not because of the new advice, which wasn't given in either. In 04 the slope itself was steep enough, at 45.6°, and Patina has no size to name for the speck.
 - **The materials of all ten problems can now be simulated,** because PETG and heat-treated titanium got a Poisson's ratio too ([#227](https://github.com/nabeel-w/Patina/issues/227)). It settled no result in this run.
@@ -150,4 +152,5 @@ For each of the ten brackets, code makes four versions of the requirements, and 
 - **Four of the five missed gaps were described correctly, under a label that Patina didn't ask for,** such as "loads". `/concerns` still shows these, as "Other", but they count as missed here. In the fifth the model said nothing about PLA changed to PETG.
 - **Its concerns of the kind "other" are less reliable.** It raised three about untouched problems. Two said that a part couldn't be light enough, where the problem's notes show one that is. The third said, rightly, that the rigid PLA arm can't be made as stated, but its deflection was ten times too high.
 - **The instructions were adjusted while we looked at problems 01 and 05,** so those two are not a fair test. Without them it noticed 20 of 24.
+- **Another run would plant other gaps.** Since this one, seven of the problems also ask for a [distance](../docs/verification.md#distance-between-two-regions), so a different requirement is removed from some of them.
 - **One run of one model says little.** The same model can answer differently next time. No cloud model has been measured.

@@ -51,12 +51,24 @@ describe.each(problems)("%s", (name) => {
     const request = await readFile(join(folder, name, "request.md"), "utf8");
     const result = parseRequirements(text, { materials });
     if (!result.ok) return;
+    const isAsked = (value: number | string) =>
+      new RegExp(`(?<![\\d.])${String(value).replace(".", "\\.")}(?![\\d])`).test(request);
     for (const requirement of result.value.requirements) {
+      // It is measured between two middles, so its limits leave room round the distance in the request, which its source names.
+      if (requirement.check === "distance") {
+        const asked = /(\d+) mm\b/.exec(requirement.source ?? "")?.[1];
+        expect(asked !== undefined && isAsked(asked), `${requirement.source} isn't in request.md`).toBe(true);
+        const [min, max] = [requirement.min?.working as number, requirement.max?.working as number | undefined];
+        expect(Number(asked) - min).toBeGreaterThan(0);
+        expect(Number(asked) - min).toBeLessThanOrEqual(5);
+        if (max !== undefined) expect(max - Number(asked)).toBeGreaterThan(0);
+        if (max !== undefined) expect(max - Number(asked)).toBeLessThanOrEqual(15);
+        continue;
+      }
       for (const limit of [requirement.min, requirement.max]) {
         if (!limit) continue;
         for (const value of [limit.value].flat()) {
-          const pattern = new RegExp(`(?<![\\d.])${String(value).replace(".", "\\.")}(?![\\d])`);
-          expect(pattern.test(request), `${requirement.check} limit ${value} isn't in request.md`).toBe(true);
+          expect(isAsked(value), `${requirement.check} limit ${value} isn't in request.md`).toBe(true);
         }
       }
     }

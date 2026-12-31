@@ -3,6 +3,7 @@ import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  type Bracket,
   bracketPieces,
   codeFor,
   describePieces,
@@ -239,4 +240,60 @@ test("a new bracket replaces the old one, and keeps what was added to it", async
   const { pieces } = await putBracket(project, { ...GUIDED_EXAMPLE, screws: 2, slope: false });
   expect(pieces.map((it) => it.name)).toEqual(["wall", "arm", "screw_1", "screw_2", "lip"]);
   expect(putBracket(project, { ...GUIDED_EXAMPLE, screws: 2, slope: false })).rejects.toThrow("Nothing changed");
+});
+
+test("A size that a refusal names is accepted, and no refusal is without one", () => {
+  // From the benchmark (#255): (30 - 21.6) / 2 is stored as a little less than 4.2.
+  const arm: Bracket = {
+    reach: 80,
+    width: 30,
+    height: 30,
+    wallThickness: 1.2,
+    armThickness: 2,
+    armWidth: 21.6,
+    slope: true,
+    slopeAngle: 45,
+    screwDiameter: 1.2,
+    screws: 4,
+  };
+  expect(bracketPieces(arm).pieces.filter((it) => it.block === "hole")).toHaveLength(4);
+
+  const refusal = (it: Bracket) => {
+    try {
+      bracketPieces(it);
+      return undefined;
+    } catch (error) {
+      return (error as Error).message;
+    }
+  };
+  // What a small model does with it: it puts in every size that a sentence names, exactly as written.
+  const followed = (it: Bracket, sentence: string): Bracket => ({
+    ...it,
+    ...Object.fromEntries(
+      [...sentence.matchAll(/(\w+) at (?:least|most) ([\d.]+\d|\d)/g)].map(([, name, value]) => [name, Number(value)]),
+    ),
+  });
+  let [refused, above] = [0, 0];
+  for (const width of [12.3, 21.7, 30, 47.9])
+    for (const height of [9.1, 14, 30, 61.3, 120])
+      for (const armWidth of [4.1, 11.6, 12.3, 21.6])
+        for (const screwDiameter of [1.1, 1.2, 3.3, 4.7])
+          for (const screws of [2, 4] as const)
+            for (const slope of [true, false]) {
+              const asked: Bracket = {
+                ...arm,
+                ...{ reach: 25.3, armThickness: 2.1, width, height, armWidth, screwDiameter, screws, slope },
+              };
+              const said = refusal(asked);
+              if (!said?.includes("no room for")) continue;
+              refused++;
+              const [beside, over] = said.split(" Or make room above and below it: ") as [string, string?];
+              expect(beside).toMatch(/Make (armWidth|width|height) at (least|most) \d/);
+              expect(refusal(followed(asked, beside))).toBeUndefined();
+              if (!over) continue;
+              above++;
+              expect(refusal(followed(asked, over))).toBeUndefined();
+            }
+  expect(refused).toBeGreaterThan(50);
+  expect(above).toBeGreaterThan(5);
 });

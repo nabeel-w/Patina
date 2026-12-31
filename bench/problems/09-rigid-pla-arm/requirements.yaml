@@ -13,5 +13,6 @@ supports:
 requirements:
   - { check: deflection, max: 0.15, unit: mm, load: weight, region: arm_end, source: "From the request" }
   - { check: safety_factor, min: 2, load: weight, source: "From the request" }
+  - { check: distance, region: arm_end, from: wall_plate, along: x, min: 95, unit: mm, source: "100 mm from the request. With 5 mm of room for where the weight is marked" }
   - { check: size, max: [120, 20, 20], unit: mm, source: "From the request" }
   - { check: single_body, source: "One printed part" }

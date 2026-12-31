@@ -100,7 +100,7 @@ public sealed class Bracket : IDesign
 - **The area is off by up to 1.5 voxels along each edge,** low at the ends of a face, and high where something stands on it.
 - **It takes little time.** Six whole faces of a 100 mm lattice at 0.25 mm voxels added about 1.5 s to 19 s.
 
-[Loads and supports](simulation.md#boundary-conditions) act on regions, and a stress or a movement can be read on one. `min_wall` and `min_gap` can be [limited to one](verification.md#in-one-region).
+[Loads and supports](simulation.md#boundary-conditions) act on regions, and a stress or a movement can be read on one. `min_wall` and `min_gap` can be [limited to one](verification.md#in-one-region), and `distance` measures [how far one is from another](verification.md#distance-between-two-regions).
 
 ### Fluids
 

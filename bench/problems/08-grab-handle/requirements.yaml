@@ -23,6 +23,7 @@ requirements:
   - { check: safety_factor, min: 2, load: pull, source: "From the request" }
   - { check: deflection, max: 0.2, unit: mm, load: lean, region: grip, source: "From the request" }
   - { check: mass, max: 150, unit: g, source: "From the request" }
+  - { check: distance, region: right_mount, from: left_mount, along: y, min: 99, max: 101, unit: mm, source: "The bolts are 100 mm apart, from the request. With 1 mm of room on each side" }
   - { check: size, max: [50, 130, 60], unit: mm, source: "From the request" }
   - { check: min_wall, min: 1, unit: mm, source: "From the request" }
   - { check: trapped_powder, source: "From the request" }

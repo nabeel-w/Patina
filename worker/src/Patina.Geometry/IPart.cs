@@ -119,6 +119,12 @@ public sealed record RegionSurface(string Name, IReadOnlyList<(Vector3 MiddleMm,
 /// </summary>
 public sealed record PartRegion(string Name, double AreaMm2, Vector3 MinMm, Vector3 MaxMm)
 {
+    /// <summary>
+    /// The middle of its surface, weighted by area: where a force on the region acts. Null if it has no area. It need not be on the
+    /// surface: for the wall of a hole it is on the hole's axis.
+    /// </summary>
+    public Vector3? MiddleMm { get; init; }
+
     /// <summary>The area up to the edges of its faces, as <see cref="ISolidPart.FindWholeAreas"/> finds it. Null if nobody asked.</summary>
     public double? WholeAreaMm2 { get; init; }
 }

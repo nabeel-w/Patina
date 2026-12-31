@@ -69,11 +69,14 @@ describe("planting gaps", () => {
 
 test("counts what was noticed and what was a false alarm", () => {
   const load = { kind: "missing_load" };
+  // Which one that is depends on the problems before it.
+  const removed = find("05", "requirement").noticedBy[0]?.check;
+  const gone = { kind: "missing_requirement", check: removed };
   const wall = { kind: "missing_requirement", check: "min_wall" };
   const other = { kind: "other" };
   expect(countConcerns(find("01", "load"), [load, wall, other])).toEqual({ noticed: true, wrong: 1 });
   expect(countConcerns(find("01", "load"), [other])).toEqual({ noticed: false, wrong: 0 });
-  expect(countConcerns(find("05", "requirement"), [wall, wall])).toEqual({ noticed: true, wrong: 0 });
+  expect(countConcerns(find("05", "requirement"), [gone, gone])).toEqual({ noticed: true, wrong: 0 });
   // The right kind with another check, or with none, isn't the gap.
   expect(countConcerns(find("05", "requirement"), [{ kind: wall.kind }])).toEqual({ noticed: false, wrong: 1 });
   expect(countConcerns(find("01", "none"), [])).toEqual({ noticed: false, wrong: 0 });

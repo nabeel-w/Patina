@@ -40,6 +40,22 @@ function propose(proposedText: string): Proposal {
 }
 
 describe("describing changes", () => {
+  test("a distance is looser with a lower minimum or a higher maximum", () => {
+    const line = (rest: string) =>
+      read(`requirements:\n  - { check: distance, region: motor, from: holes, ${rest}, unit: mm }\n`);
+    const change = (rest: string) => diffRequirements(line("along: x, min: 75, max: 80"), line(rest));
+    expect(change("along: x, min: 40, max: 80")).toMatchObject([
+      { description: "distance on motor from holes along x: minimum changed from 75 mm to 40 mm", direction: "looser" },
+    ]);
+    expect(change("along: x, min: 75, max: 90")[0]?.direction).toBe("looser");
+    expect(change("along: x, min: 76, max: 79").map((it) => it.direction)).toEqual(["stricter", "stricter"]);
+    // Another direction is another question, so the old one is gone.
+    expect(change("along: y, min: 75, max: 80").map((it) => [it.kind, it.direction])).toEqual([
+      ["removed", "looser"],
+      ["added", "stricter"],
+    ]);
+  });
+
   test("comments, formatting and order don't count", () => {
     const reordered = `# rewritten
 requirements:

@@ -94,6 +94,20 @@ public sealed record Limits
     public required double MemoryMb { get; init; }
 }
 
+/// <summary>An axis of the part. Z is up.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<Axis>))]
+public enum Axis
+{
+    [JsonStringEnumMemberName("x")]
+    X,
+
+    [JsonStringEnumMemberName("y")]
+    Y,
+
+    [JsonStringEnumMemberName("z")]
+    Z,
+}
+
 /// <summary>One line of requirements.yaml, in mm, kg, N, MPa, degrees, °C and W. A pressure drop is in Pa.</summary>
 public sealed record Requirement
 {
@@ -132,6 +146,14 @@ public sealed record Requirement
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Region { get; init; }
 
+    [JsonPropertyName("from")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? From { get; init; }
+
+    [JsonPropertyName("along")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Axis? Along { get; init; }
+
     [JsonPropertyName("fluid")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Fluid { get; init; }
@@ -158,20 +180,6 @@ public sealed record Load
     [JsonPropertyName("stressFreeCelsius")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? StressFreeCelsius { get; init; }
-}
-
-/// <summary>An axis of the part. Z is up.</summary>
-[JsonConverter(typeof(JsonStringEnumConverter<Axis>))]
-public enum Axis
-{
-    [JsonStringEnumMemberName("x")]
-    X,
-
-    [JsonStringEnumMemberName("y")]
-    Y,
-
-    [JsonStringEnumMemberName("z")]
-    Z,
 }
 
 /// <summary>A region that is held still.</summary>

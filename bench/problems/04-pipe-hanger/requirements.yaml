@@ -13,6 +13,7 @@ supports:
 requirements:
   - { check: safety_factor, min: 3, load: pipe, source: "From the request" }
   - { check: mass, max: 150, unit: g, source: "From the request" }
+  - { check: distance, region: pipe_loop, from: ceiling_plate, along: z, min: 95, max: 115, unit: mm, source: "The pipe's centre is 100 mm below the ceiling, from the request. The place that carries it can be its lower half, up to 12.5 mm lower, and the screw holes a few mm under the ceiling" }
   - { check: size, max: [40, 40, 130], unit: mm, source: "From the request" }
   - { check: min_wall, min: 1, unit: mm, source: "From the request" }
   - { check: trapped_powder, source: "From the request" }

@@ -41,6 +41,11 @@ export const PLAIN_CHECKS: Record<string, PlainCheck> = {
     asks: "Are there enough round holes that go right through, of the right size?",
     misses: "Whether they are in the right place, or whether a screw head or a screwdriver fits.",
   },
+  distance: {
+    name: "Distance",
+    asks: "Is one place on the part as far from another as you need, along x, y or z?",
+    misses: "Whether the model marked the right places. The result says where they are.",
+  },
   overhang_angle: {
     name: "Overhang",
     asks: "Is any underside too flat to print without supports? 90° is an upright wall and 0° a level ceiling.",

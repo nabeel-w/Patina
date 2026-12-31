@@ -64,14 +64,20 @@ public sealed class PicoGKPart : IPrintablePart, ISolidPart, IFluidPart
     public IReadOnlyList<PartRegion> FindRegions(string vdbPath)
     {
         var regions = RegionFile.Read(_library, vdbPath);
-        var found = new (double Area, Vector3 Min, Vector3 Max)[regions.Count];
-        Array.Fill(found, (0, new(float.PositiveInfinity), new(float.NegativeInfinity)));
-        InRegions(regions, (r, _, a, b, c) => found[r] = (
-            found[r].Area + (Vector3.Cross(b - a, c - a).Length() / 2),
-            Vector3.Min(found[r].Min, Vector3.Min(a, Vector3.Min(b, c))),
-            Vector3.Max(found[r].Max, Vector3.Max(a, Vector3.Max(b, c)))));
+        var found = new (double Area, Vector3 Min, Vector3 Max, double X, double Y, double Z)[regions.Count];
+        Array.Fill(found, (0, new(float.PositiveInfinity), new(float.NegativeInfinity), 0, 0, 0));
+        InRegions(regions, (r, _, a, b, c) =>
+        {
+            var (area, middle) = (Vector3.Cross(b - a, c - a).Length() / 2.0, (a + b + c) / 3);
+            // In double precision, because a region can have millions of triangles.
+            found[r] = (
+                found[r].Area + area,
+                Vector3.Min(found[r].Min, Vector3.Min(a, Vector3.Min(b, c))),
+                Vector3.Max(found[r].Max, Vector3.Max(a, Vector3.Max(b, c))),
+                found[r].X + (area * middle.X), found[r].Y + (area * middle.Y), found[r].Z + (area * middle.Z));
+        });
         return [.. regions.Zip(found, (region, it) => it.Area > 0
-            ? new PartRegion(region.Name, it.Area, it.Min, it.Max)
+            ? new PartRegion(region.Name, it.Area, it.Min, it.Max) { MiddleMm = new((float)(it.X / it.Area), (float)(it.Y / it.Area), (float)(it.Z / it.Area)) }
             : new PartRegion(region.Name, 0, Vector3.Zero, Vector3.Zero))];
     }
 

@@ -1735,6 +1735,22 @@ test("the guided mode offers blocks instead of C#, and the same rules", async ()
   expect(await overhang("inconclusive")).not.toContain(none);
   await put("remove_piece", { name: "base" });
   await put("put_bracket", { ...GUIDED_EXAMPLE, height: 44 });
+  // A bracket marks all of its arm's top, so a longer arm alone would need twice the reach (#256).
+  const distance = async () => {
+    const requirement = { check: "distance", region: "load", from: "screws", along: "x" as const, min: [75] };
+    core.checkResult = async () => ({
+      ...CHECKED,
+      outcomes: ["fail"],
+      results: [{ requirement, outcome: "fail", values: [40], voxelSizeMm: 0.25 }],
+    });
+    return (await put("check")).text;
+  };
+  await put("put_bracket", { ...GUIDED_EXAMPLE, height: 44, loadRegion: undefined });
+  const moved = "distance: move the piece with load away from the one with screws, along x.";
+  expect(await distance()).toContain(`${moved} If it doesn't fit, tell the user.`);
+  await put("put_bracket", { ...GUIDED_EXAMPLE, height: 44, loadRegion: "load" });
+  expect(await distance()).toContain(`${moved} The bracket marks the whole top of its arm`);
+  await put("put_bracket", { ...GUIDED_EXAMPLE, height: 44 });
   for (const outcome of ["fail", "inconclusive"] as const) {
     const said = await overhang(outcome);
     expect(said).toStartWith("THE RESULT");

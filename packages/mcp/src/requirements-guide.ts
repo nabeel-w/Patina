@@ -10,6 +10,7 @@ export const BUILT_CHECKS = [
   "min_wall",
   "min_gap",
   "through_holes",
+  "distance",
   "overhang_angle",
   "trapped_powder",
   "separate_fluids",
@@ -70,10 +71,11 @@ function describeCheck(name: string): string {
   if (check.flow === "one") takes.push("fluid, by its name in the fluids list (see below)");
   if (check.flow === "both") takes.push("exactly two in the fluids list (see below)");
   if (check.fluids) takes.push(`at least ${check.fluids === 1 ? "one" : "two"} in the fluids list (see below)`);
-  if (check.region) takes.push("region (optional)");
+  if (check.between) takes.push("region and from, the two regions", "along (x, y or z)");
+  else if (check.region) takes.push("region (optional)");
   // A wall that a region leaves out isn't checked at all, so an agent has to know what it covers.
   const reach =
-    check.region && !isSimulated(name)
+    check.region && !check.between && !isSimulated(name)
       ? ` With a region, only the ${name === "min_gap" ? "gaps directly in front of" : "walls directly behind"} its surface count.`
       : "";
   return `- ${name}: ${check.description}. Takes ${takes.join(", ")}.${reach}`;
@@ -133,6 +135,11 @@ export function requirementsGuide(materials: string[]): string {
     "  size, such as 4.4 to 4.7 for 4.5 mm. The sizes of two lines can't overlap. It doesn't check where the holes",
     "  are, or blind holes, threads and slots, so list those under not_covered. A hole needs a straight wall of at",
     "  least 8 voxels, so 2 mm at 0.25 mm voxels.",
+    "- Give a distance line for every distance that the user names, such as how far out a motor sits or how far apart two mounts",
+    "  are: { check: distance, region: motor_face, from: frame_holes, along: x, min: 75, unit: mm }. Without it, a part that is too",
+    "  short can pass everything. It measures from the middle of one region to the middle of the other, so work out what that",
+    "  is: holes through a 5 mm plate have their middle 2.5 mm into it. Leave a few mm of room, or at least 1 mm on each side",
+    "  if both limits matter, and never less than the user needs. Mark only the place itself, not the whole arm that leads to it.",
     "- overhang_angle is for parts printed without supports, and trapped_powder for parts printed in a bed of powder.",
     "  The build plate is under the model's lowest z, so model the part the way up it is printed. 0 deg is a level ceiling and 90 an upright wall. A round",
     "  hole on its side has a level ceiling, so make it a teardrop. For a limit of 45 deg, give it sides of at least 50.",

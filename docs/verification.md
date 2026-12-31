@@ -64,6 +64,7 @@ Reading a version refuses one whose verdict says it passed when its own results 
 | Minimum wall (built) | [Distance straight through the solid](#minimum-wall-and-gap) to the opposite face |
 | Minimum gap or channel (built) | The same through the empty space |
 | Through holes (built) | [Circles fitted to the wall](#through-holes) of each hole, followed from end to end |
+| Distance (built) | [Between the middles of two regions](#distance-between-two-regions), along x, y or z |
 | Overhang (built) | [Angle between each underside and the build plate](#overhangs) |
 | Trapped powder (built) | [Surfaces that face inwards](#trapped-powder), which enclose a sealed space |
 | Leaks between fluids (built) | [Search through the empty space](#leaks-between-fluids) from each fluid to the others and to the outside |
@@ -241,12 +242,41 @@ On a 100 mm gyroid with 0.25 mm voxels, which has no such holes, the search took
 
 **What it doesn't cover**
 
-- **Where the holes are.** The result lists the position of each, so compare them with your drawing. Four holes in the wrong place pass.
+- **Where the holes are.** The result lists the position of each, so compare them with your drawing. Four holes in the wrong place pass. A [distance](#distance-between-two-regions) can say how far apart two marked holes have to be.
 - **Blind holes, threads, slots and square holes.** They aren't counted. List them under `not_covered`.
 - **Tapered holes.** They are doubtful, even when both ends are within the range. A countersink above a straight hole is fine.
 - **Holes nearly as wide as the tube they go into.** They are doubtful, because no part of the wall goes all the way round. If less than about 200° of it is left anywhere, the hole can be reported as missing.
 - **Holes in thin walls.** They are doubtful with less than 8 voxels of wall. With less than 3, some weren't found at all, so nothing is reported as missing while a wall under 4 voxels is large enough to hide a hole. Smaller voxels help. A 2 mm plate needs about 0.2 mm voxels, and `patina check` [tries that by itself](#when-the-voxels-are-too-large).
 - **Whether a screw head or a tool fits.** It looks only as far past each end as the hole is wide.
+
+### Distance between two regions
+
+**Built**, as `distance`. It checks how far one marked place is from another, along x, y or z, with a least, a most or both:
+
+```yaml
+- { check: distance, region: motor_face, from: frame_holes, along: x, min: 75, unit: mm }
+- { check: distance, region: right_mount, from: left_mount, along: y, min: 99, max: 101, unit: mm }
+```
+
+Without it, a motor mount passed every check with an arm of 45.8 mm, where the request said 80 mm (#256). `size` limits how large the whole part is, and doesn't say where on it something sits.
+
+Patina measures it on the finished part, from the middle of one [region](architecture.md#named-regions) to the middle of the other. The middle is weighted by area, so it is where a force on that region acts, and a speck of surface somewhere else hardly moves it. It counts the same whichever is further along.
+
+| Result | When |
+| --- | --- |
+| Pass | The distance is more than one voxel inside every limit |
+| Fail | It is more than one voxel outside one |
+| Inconclusive | It is within one voxel of a limit, or a region breaks [the limits that hold it in place](simulation.md#holding-a-region-in-place) |
+
+The voxel was decided before the first result (row 55 in [decisions](decisions.md)). We measured 84 distances that are known from the part's sizes, on four brackets at three voxel sizes: to faces, holes, a slope and half a hole, most of them between the voxels. The largest error was 0.35 voxels.
+
+**Think of what the middle is.** Holes through a 5 mm plate have theirs 2.5 mm into it, so a motor 80 mm out is 77.5 mm from the middle of its holes. A limit also needs more than a voxel of room, so leave a few mm.
+
+**What it doesn't cover**
+
+- **Whether the model marked the right place.** Only the name comes from the requirements. Every result says where both middles are, and how large each region is. Marking the whole arm of a bracket puts the middle halfway out, which is too short and fails.
+- **A distance at an angle.** Give one line for each direction that matters.
+- **The gap between two places.** It measures between middles, not between the nearest edges.
 
 ### Overhangs
 

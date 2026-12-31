@@ -10,6 +10,7 @@
 | Lean 980.67 N | 100 kg in the request × 9.80665 m/s² (standard gravity, defined by the 3rd CGPM, 1901) |
 | Pull 294.2 N | 30 kgf in the request. 1 kgf = 9.80665 N by definition |
 | Safety factor, deflection 0.2 mm, mass, size, wall, overhang | The request |
+| The mounts, 99 to 101 mm apart | The bolts are 100 mm apart, from the request. With 1 mm of room on each side |
 
 ### Material
 

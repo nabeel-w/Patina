@@ -565,6 +565,51 @@ public class PartChecksTests
         Assert.All(wall.Places, it => Assert.True(float.IsFinite(it.PositionMm.X)));
     }
 
+    // Two places 30 mm apart along x, with 0.5 mm voxels: anything within 0.5 mm of a limit is open.
+    [Theory]
+    [InlineData(29.4, null, Outcome.Pass)]
+    [InlineData(29.5, null, Outcome.Inconclusive)] // Exactly a voxel clear isn't more than a voxel.
+    [InlineData(30.0, null, Outcome.Inconclusive)]
+    [InlineData(30.5, null, Outcome.Inconclusive)]
+    [InlineData(30.6, null, Outcome.Fail)]
+    [InlineData(null, 30.6, Outcome.Pass)]
+    [InlineData(null, 30.2, Outcome.Inconclusive)]
+    [InlineData(null, 29.4, Outcome.Fail)]
+    [InlineData(29.0, 31.0, Outcome.Pass)]
+    [InlineData(29.8, 31.0, Outcome.Inconclusive)]
+    [InlineData(29.0, 30.2, Outcome.Inconclusive)]
+    [InlineData(31.0, 32.0, Outcome.Fail)]
+    [InlineData(28.0, 29.0, Outcome.Fail)]
+    public void A_distance_needs_a_voxel_of_room_to_be_decided(double? min, double? max, Outcome expected)
+    {
+        MarkedPlace left = new("left", 10, new(-10, 3, 0)), right = new("right", 20, new(20, 50, 0));
+        foreach (var result in new[] { PartChecks.Distance(left, right, 0, 0.5, min, max), PartChecks.Distance(right, left, 0, 0.5, min, max) })
+        {
+            Assert.Equal(expected, result.Outcome);
+            Assert.Equal(30, Assert.Single(result.Values), 6);
+            Assert.Equal(expected == Outcome.Inconclusive, result.FinerVoxelSizeMm is > 0 and <= 0.25);
+            Assert.Equal(expected == Outcome.Inconclusive ? OpenBecause.Close : null, result.Because);
+            Assert.Equal(expected == Outcome.Pass ? 0 : 2, result.Places.Count);
+        }
+    }
+
+    [Fact]
+    public void A_distance_says_where_the_model_marked_the_two_places()
+    {
+        var result = PartChecks.Distance(new("motor", 480, new(45.9f, 0, 15)), new("holes", 36.2, new(0.6f, 0, 15)), 0, 0.25, 75, null);
+        Assert.Equal("The middle of \"motor\" is 45.3 mm from the middle of \"holes\" along x. They are at (45.9, 0, 15) and (0.6, 0, 15) mm. That is 29.7 mm less than the least, 75 mm. Move them further apart.", result.Explanation);
+        Assert.Contains("\"motor\" has 480 mm² of surface, and \"holes\" 36.2 mm². It is known to about 0.25 mm.", result.Method);
+    }
+
+    [Fact]
+    public void A_distance_to_something_without_a_surface_is_not_known()
+    {
+        var good = new MarkedPlace("a", 1, new(1, 1, 1));
+        foreach (var bad in new[] { good with { AreaMm2 = 0 }, good with { MiddleMm = new(float.NaN) }, good with { AreaMm2 = double.NaN } })
+            Assert.Equal(Outcome.Inconclusive, PartChecks.Distance(good, bad, 1, 0.5, 1, null).Outcome);
+        Assert.Throws<ArgumentException>(() => PartChecks.Distance(good, good, 0, 0.5, null, null));
+    }
+
     private static Piece Cube(double volumeMm3, float x)
     {
         var half = new Vector3((float)Math.Cbrt(volumeMm3) / 2);

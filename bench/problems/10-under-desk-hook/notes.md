@@ -9,6 +9,7 @@
 | --- | --- |
 | Load 98.07 N | 10 kg in the request × 9.80665 m/s² (standard gravity, defined by the 3rd CGPM, 1901) |
 | Safety factor 2, size 120 × 25 × 6 mm | The request |
+| The backpack, 95 mm or more from the screw holes | 100 mm from the request. With 5 mm of room for where the backpack is marked |
 
 ### Material
 
