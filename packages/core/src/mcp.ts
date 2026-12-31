@@ -9,6 +9,7 @@ import { type Core, createServer, type DrawnPart, type Stopped, serveStdio } fro
 import { isNeverDecided, RequirementsStore } from "@patina/requirements";
 import { showingWork } from "./agent-work.ts";
 import { explain, runBuild, UsageError } from "./build.ts";
+import { keepConcept, listConcepts } from "./concepts.ts";
 import { describeFluids } from "./fluids.ts";
 import { keepLastBuild, LAST_BUILD, type LastBuild, readLastBuild, refuseLink, sha256 } from "./last-build.ts";
 import { readLimits } from "./project.ts";
@@ -331,6 +332,16 @@ export function projectCore(
           voxelSizeMm: best.voxelSizeMm,
           ...(replacedIn ? { replacedIn: replacedIn.replaceAll("\\", "/") } : {}),
         };
+      } catch (error) {
+        if (!(error instanceof PatinaError)) throw error;
+        return { ok: false, message: error.message };
+      }
+    },
+    async keepConcept(shape) {
+      try {
+        const { concept, replaced } = await keepConcept(project, shape);
+        const names = (await listConcepts(project)).map((it) => it.name);
+        return { ok: true, id: concept.id, name: concept.name, replaced, names };
       } catch (error) {
         if (!(error instanceof PatinaError)) throw error;
         return { ok: false, message: error.message };

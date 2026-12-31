@@ -112,5 +112,6 @@ export function showingWork(core: Core, project: string, beatMs = BEAT_MS): Core
     estimate: (...args) => core.estimate(...args),
     render: (...args) => core.render(...args),
     restoreBest: () => core.restoreBest(),
+    keepConcept: (shape) => core.keepConcept(shape),
   };
 }

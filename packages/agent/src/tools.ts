@@ -29,13 +29,14 @@ const LONGEST_MS = 60 * 60_000;
 /**
  * Starts Patina's MCP server on `core` and connects to it. `onChecked` sees each finished check, or a check that
  * couldn't build, as the core gave it, so that code, not the model's words, follows the progress. `guided` gives the
- * tools for small models instead, which put building blocks together (#68).
+ * tools for small models instead, which put building blocks together (#68). `onKept` sees each shape that was kept (#79).
  */
 export async function openTools(
   project: string,
   core: Core,
   onChecked: (checked: Checked | BuildFailed) => void,
   guided = false,
+  onKept: (id: number) => void = () => {},
 ): Promise<Tools> {
   const observed: Core = {
     command: core.command,
@@ -44,6 +45,11 @@ export async function openTools(
     estimate: (...args) => core.estimate(...args),
     render: (...args) => core.render(...args),
     restoreBest: () => core.restoreBest(),
+    async keepConcept(shape) {
+      const result = await core.keepConcept(shape);
+      if (result.ok) onKept(result.id);
+      return result;
+    },
     async check(...args) {
       const result = await core.check(...args);
       onChecked(result);

@@ -32,6 +32,7 @@ const massResult = (grams: number, voxelSizeMm: number): CheckResult => ({
 
 /** A core whose checks give the masses in `masses`, one per check, at the voxel size asked for. */
 function fakeCore(masses: number[]): Core & { checks: number; notCovered: string[] | undefined } {
+  const kept: string[] = [];
   const core = {
     checks: 0,
     notCovered: undefined as string[] | undefined,
@@ -73,6 +74,11 @@ function fakeCore(masses: number[]): Core & { checks: number; notCovered: string
     },
     async render() {
       return { ok: false as const, message: "no" };
+    },
+    async keepConcept({ name }: { name: string }) {
+      const replaced = kept.includes(name);
+      if (!replaced) kept.push(name);
+      return { ok: true as const, id: kept.indexOf(name) + 1, name, replaced, names: kept };
     },
     async restoreBest() {
       return { ok: true as const, file: "Part.cs", parameters: [], summary: "", voxelSizeMm: 0.5, replacedIn: "x" };
@@ -164,6 +170,7 @@ describe("the loop", () => {
       "check",
       "set_params",
       "restore_best",
+      "keep_concept",
       "compare",
       "estimate",
       "render",
@@ -180,6 +187,65 @@ describe("the loop", () => {
     expect(stop).toMatchObject({ kind: "passed", message: expect.stringContaining('patina save --voxel 0.25"') });
     expect(model.requests).toHaveLength(2);
     await agent.close();
+  });
+
+  describe("several shapes", () => {
+    const keep = (name: string) => reply("", [call("keep_concept", { name, idea: "Another way" })]);
+    const notes = (agent: Agent) =>
+      agent.messages.flatMap((it) => (it.role === "user" && it.fromPatina ? [it.text] : []));
+
+    test("goes on after a pass until as many are kept as the user asked for", async () => {
+      const model = scripted([
+        reply("", [check()]),
+        keep("Ribs"),
+        reply("", [check()]),
+        // The same name again is no other shape.
+        keep("Ribs"),
+        reply("", [check(), call("keep_concept", { name: "Lattice", idea: "Lighter" })]),
+      ]);
+      const { agent } = await start(model, fakeCore([90]));
+      const stop = await agent.send("Make two shapes", live(), { shapes: 2 });
+      expect(stop).toEqual({ kind: "shapes", message: '2 shapes are kept. Compare them with "patina explore".' });
+      expect(notes(agent)[0]).toContain("Every requirement passed for this shape. Keep it with keep_concept");
+      expect(notes(agent)[1]).toContain("The user asked for 2 shapes, and 1 is kept.");
+      expect(model.requests).toHaveLength(5);
+      // The next message is an ordinary one again.
+      expect(await agent.send("Thanks", live())).toEqual({ kind: "answered" });
+      await agent.close();
+    });
+
+    test("only the user's number does that, never the model's words or its calls", async () => {
+      const model = scripted([keep("Ribs"), reply("I will make five shapes.", [check()])]);
+      const { agent } = await start(model, fakeCore([90]));
+      expect(await agent.send("Design a bracket", live())).toMatchObject({ kind: "passed" });
+      await agent.close();
+    });
+
+    test("gives each shape its own share of checks, and leaves one that brings nothing", async () => {
+      const checks = () => reply("", [check(), check()]);
+      const model = scripted([checks(), checks(), keep("Weak"), checks(), checks(), keep("Weaker")]);
+      const { agent } = await start(model, fakeCore([150]), { withoutImprovement: 3 });
+      const stop = await agent.send("Make two shapes", live(), { shapes: 2 });
+      expect(notes(agent)[0]).toContain("This shape had its share of checks.");
+      // Kept late, so it is the first of the two and not another one.
+      expect(notes(agent)[1]).toContain("1 is kept");
+      expect(stop).toMatchObject({ kind: "shapes", message: expect.stringContaining("1 of the 2 shapes is kept") });
+      await agent.close();
+    });
+
+    test("ends when no shape comes close, and keeps the limit on tokens for all of them", async () => {
+      const endless = () => scripted(Array.from({ length: 60 }, () => reply("", [check()])));
+      const first = await start(endless(), fakeCore([150]));
+      expect(await first.agent.send("Make three", live(), { shapes: 3 })).toMatchObject({
+        kind: "no_improvement",
+        message: expect.stringContaining("None of the 3 shapes are kept"),
+      });
+      await first.agent.close();
+      store.close();
+      const second = await start(endless(), fakeCore([150]), { tokens: 45 });
+      expect(await second.agent.send("Make three", live(), { shapes: 3 })).toMatchObject({ kind: "tokens" });
+      await second.agent.close();
+    });
   });
 
   test("a pass says to save with the voxels it passed with, because larger ones may not settle it", async () => {

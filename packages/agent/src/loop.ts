@@ -39,7 +39,7 @@ export type AgentEvent =
 export type Stop =
   | { kind: "answered" }
   | {
-      kind: "passed" | "attempts" | "tokens" | "cost" | "no_improvement" | "steps" | "cancelled" | "failed";
+      kind: "passed" | "shapes" | "attempts" | "tokens" | "cost" | "no_improvement" | "steps" | "cancelled" | "failed";
       message: string;
     };
 
@@ -97,7 +97,7 @@ export type AgentOptions = {
 const SAME_MISTAKE = 4;
 
 /** Tools that change nothing a check depends on. Any other call after a passing check makes that pass stale. */
-const LOOKS_ONLY = new Set(["read_docs", "compare", "estimate", "render", "requirements_format"]);
+const LOOKS_ONLY = new Set(["read_docs", "compare", "estimate", "render", "requirements_format", "keep_concept"]);
 
 /** A check that couldn't give results for the reasons only the user can fix. It isn't an attempt at the design. */
 const isUsersToFix = (failed: BuildFailed) => failed.kind === "requirements" || failed.kind === "unapproved";
@@ -108,6 +108,8 @@ export class Agent {
   readonly #messages: Message[];
   #state: SessionState;
   #checked: Checked | BuildFailed | undefined;
+  /** The shapes that were kept since the last message, by their number. */
+  #kept = new Set<number>();
   #running = false;
   #tools!: Tools;
 
@@ -135,7 +137,9 @@ export class Agent {
     const onChecked = (checked: Checked | BuildFailed) => {
       agent.#checked = checked;
     };
-    agent.#tools = await openTools(options.project, options.core, onChecked, options.guided);
+    agent.#tools = await openTools(options.project, options.core, onChecked, options.guided, (id) =>
+      agent.#kept.add(id),
+    );
     return agent;
   }
 
@@ -157,12 +161,16 @@ export class Agent {
     await this.#tools.close();
   }
 
-  /** Sends the user's message and runs the loop until code decides to stop, or the model answers in words. */
-  async send(text: string, signal: AbortSignal): Promise<Stop> {
+  /**
+   * Sends the user's message and runs the loop until code decides to stop, or the model answers in words. `shapes` is how many
+   * different shapes the user asked for (#79). Then a pass isn't the end, and each shape gets the limits on checks for itself.
+   * Those on tokens and cost stay for all of them.
+   */
+  async send(text: string, signal: AbortSignal, { shapes = 1 }: { shapes?: number } = {}): Promise<Stop> {
     if (this.#running) throw new Error("The agent is still working on the last message. Wait for it, or stop it.");
     this.#running = true;
     try {
-      return await this.#run(text, signal);
+      return await this.#run(text, signal, shapes);
     } finally {
       this.#running = false;
     }
@@ -241,7 +249,7 @@ export class Agent {
     }
   }
 
-  async #run(text: string, signal: AbortSignal): Promise<Stop> {
+  async #run(text: string, signal: AbortSignal, shapes: number): Promise<Stop> {
     const emit = (event: AgentEvent) => this.#emit(event);
     const added: Message[] = [];
     const add = (message: Message) => {
@@ -306,10 +314,20 @@ export class Agent {
     let isWorse = false;
     // The same mistake again and again, which a small model doesn't notice. Told by the answer, not by the call.
     let mistake = { text: "", times: 0 };
+    this.#kept.clear();
+    // Shapes that Patina gave up on. The model may still keep the last of them, which doesn't make it another one.
+    let givenUp = 0;
+    let isLeft = false;
+    const next = (why: string) => {
+      [attempts, withoutImprovement, best, isWorse] = [0, 0, undefined, false];
+      const text = `[Patina] ${why} The user asked for ${shapes} shapes, and ${this.#kept.size} ${this.#kept.size === 1 ? "is" : "are"} kept. Now write one that carries the load in a different way, not the same one with other sizes.`;
+      add({ role: "user", text, fromPatina: true });
+    };
+    const isEnough = () => this.#kept.size + givenUp >= shapes;
     const goBack = () =>
       isWorse ? " A design before this one did better. Patina kept it, so ask me to go back to it." : "";
     try {
-      for (let step = 0; step < this.limits.steps; step++) {
+      for (let step = 0; step < this.limits.steps * shapes; step++) {
         if (signal.aborted) return { kind: "cancelled", message: "Stopped, as you asked." };
         const limited = this.#limitReached();
         if (limited) return limited;
@@ -320,6 +338,7 @@ export class Agent {
         let passed = false;
         let passedAtMm = FINE_VOXEL_MM;
         let notCovered: string[] = [];
+        const keptBefore = this.#kept.size;
         for (const [index, call] of reply.toolCalls.entries()) {
           if (signal.aborted) {
             // Every call gets an answer, or the next request to the model would be refused.
@@ -351,6 +370,7 @@ export class Agent {
           if (!checked) {
             if (!LOOKS_ONLY.has(call.name)) passed = false;
             if (call.name === "restore_best" && !result.isError) isWorse = false;
+            if (call.name === "write_model" && !result.isError) isLeft = false;
             continue;
           }
           if (!checked.ok) {
@@ -377,6 +397,31 @@ export class Agent {
             best = { score, requirements: checked.requirementsSha256 };
             withoutImprovement = 0;
           } else withoutImprovement++;
+        }
+        if (shapes > 1) {
+          if (this.#kept.size > keptBefore) {
+            if (isLeft) givenUp--;
+            isLeft = false;
+            if (!isEnough()) next("That shape is kept.");
+          } else if (passed) {
+            const text =
+              "[Patina] Every requirement passed for this shape. Keep it with keep_concept, before you change it.";
+            add({ role: "user", text, fromPatina: true });
+          } else if (withoutImprovement >= this.limits.withoutImprovement || attempts >= this.limits.attempts) {
+            givenUp++;
+            isLeft = true;
+            if (!isEnough())
+              next("This shape had its share of checks. Keep it if other sizes might be enough, or leave it out.");
+          }
+          save();
+          if (isEnough()) {
+            const count = this.#kept.size;
+            const some = `${count === 0 ? "None" : count} of the ${shapes} shapes ${count === 1 ? "is" : "are"} kept, and the others came no closer to the requirements.`;
+            const message = `${count >= shapes ? `${count} shapes are kept.` : some}${count ? ' Compare them with "patina explore".' : ""}`;
+            const stop = { kind: count ? "shapes" : "no_improvement", message } as const;
+            return count >= shapes ? stop : await explain(stop);
+          }
+          if (mistake.times < SAME_MISTAKE) continue;
         }
         save();
         if (passed)

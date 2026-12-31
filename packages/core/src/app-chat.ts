@@ -59,6 +59,7 @@ const TITLES: Record<string, string> = {
   check: "Check the part",
   set_params: "Change sizes",
   restore_best: "Go back to the best design so far",
+  keep_concept: "Keep this shape to compare",
   compare: "Compare two versions",
   estimate: "Work it out with a formula",
   render: "Look at the part",
