@@ -21,7 +21,7 @@ internal static partial class Measurement
     // Of the time that is left. A simulation that takes longer is inconclusive, and the other results are kept.
     private const double SimulationShare = 0.8;
 
-    private sealed record Job(string VdbPath, string? RegionsPath, string? FluidsPath, string StlPath, float VoxelSizeMm, MaxSize MaxSize, Requirements? Requirements, double SimulationSeconds, double MemoryMb, bool KeepFields);
+    private sealed record Job(string VdbPath, string? RegionsPath, string? FluidsPath, string StlPath, float VoxelSizeMm, MaxSize MaxSize, Requirements? Requirements, double SimulationSeconds, double MemoryMb, bool KeepFields, bool AlwaysSimulate);
 
     private sealed record Reply(
         double VolumeMm3, Bounds? Bounds, IReadOnlyList<Region> Regions, IReadOnlyList<RequirementResult> Checks, string? Error, string? RegionError = null,
@@ -44,9 +44,9 @@ internal static partial class Measurement
 
     public static async Task<Found> Run(
         ChildProcess programs, string vdbPath, string? regionsPath, string? fluidsPath, string stlPath, float voxelSizeMm, MaxSize maxSize, Requirements? requirements,
-        double secondsLeft, double memoryMb, bool keepFields, CancellationToken cancel)
+        double secondsLeft, double memoryMb, bool keepFields, bool alwaysSimulate, CancellationToken cancel)
     {
-        var job = JsonSerializer.Serialize(new Job(vdbPath, regionsPath, fluidsPath, stlPath, voxelSizeMm, maxSize, requirements, secondsLeft * SimulationShare, memoryMb, keepFields), Wire.Options);
+        var job = JsonSerializer.Serialize(new Job(vdbPath, regionsPath, fluidsPath, stlPath, voxelSizeMm, maxSize, requirements, secondsLeft * SimulationShare, memoryMb, keepFields, alwaysSimulate), Wire.Options);
         var folder = Path.GetDirectoryName(stlPath)!;
         var result = await programs.Run("patina-worker", [Command], job, folder, [.. new[] { vdbPath, regionsPath, fluidsPath }.OfType<string>()], cancel);
         if (result.OutOfMemory || result.ExitCode == RunnerExitCodes.OutOfMemory)
@@ -97,7 +97,7 @@ internal static partial class Measurement
             var regionError = fits ? RegionProblems.Find(regions, job.Requirements?.Regions ?? []) : null;
             var fluids = fits && regionError is null && job.FluidsPath is not null ? part.FindFluids(job.FluidsPath) : new PartFluids([], []);
             var fluidError = fits && regionError is null ? FluidProblems.Find(fluids, job.Requirements?.Fluids ?? []) : null;
-            var checks = fits && regionError is null && fluidError is null ? RequirementChecks.Run(part, size, job.Requirements, simulation, job.RegionsPath, regions, job.FluidsPath) : [];
+            var checks = fits && regionError is null && fluidError is null ? RequirementChecks.Run(part, size, job.Requirements, simulation, job.RegionsPath, regions, job.FluidsPath, job.AlwaysSimulate) : [];
             // The solver has already read the whole surface for these, so this takes little more time. They show what the user could
             // hold each region to.
             if (simulation.Runs.Count > 0 || simulation.Heat is not null)

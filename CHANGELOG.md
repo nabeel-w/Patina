@@ -31,6 +31,7 @@ Use only the headings you need, in this order:
 
 ### Added
 
+- [`patina optimise`](docs/simulation.md#the-optimiser) looks for the lightest sizes that keep to your requirements, by trying other values of the model's parameters, without any AI. It builds the best design again with fine voxels and gives you the command that saves it. It can be stopped and goes on where it was (#78).
 - A check for the distance between two places on the part, such as a motor that has to sit 80 mm out from the wall: [`distance`](docs/verification.md#distance-between-two-regions). Before, a motor mount with an arm of 45.8 mm passed every check. Agents are told to propose it when you name a distance (#256).
 - AlSi10Mg, Ti-6Al-4V and PLA have a thermal expansion measured on printed material, so a load can count the stress from temperature for AlSi10Mg, as-built Ti-6Al-4V and PLA too. Heat-treated Ti-6Al-4V still lacks a thermal conductivity, and for PETG and PA12 we [found none](docs/simulation.md#material-properties) that we could trust (#248).
 - Agents now see whether a design comes closer to a limit for heat, pressure drop and temperature, although those results stay inconclusive. Before, Patina's own agent stopped after three checks, however much better its design got. A number that Patina has a doubt about doesn't count, and no result changes (#251).

@@ -342,6 +342,8 @@ export class ProjectVersions {
    * With `refine`, the voxel size is only the first to try, and `refine` is told about every other. `keep` can copy
    * the files of the part that was checked, and gets the model it was built from. `withoutSimulation` leaves every
    * simulated check open without running it, so nothing can pass by it.
+   * `isTrial` also leaves the last check as it was, because an optimiser tries many designs that nobody asked to see.
+   * Without `refine` it simulates each one, even if another check needs smaller voxels.
    * `requirementsSha256` is of the text that was checked, so a caller can tell whether that text was approved.
    */
   async check(
@@ -352,6 +354,7 @@ export class ProjectVersions {
       signal?: AbortSignal;
       keep?: (result: BuildResult, model: Buffer) => Promise<void>;
       withoutSimulation?: boolean;
+      isTrial?: boolean;
     },
     build: RunBuild,
   ): Promise<
@@ -359,6 +362,7 @@ export class ProjectVersions {
       notCovered: string[] | undefined;
       /** Those that carry a load, a support or heat, and that a model may shrink or move. */
       openRegions: string[];
+      modelSha256: string;
       requirementsSha256: string;
       requirements: Requirements;
       picogkVersion: string;
@@ -392,7 +396,7 @@ export class ProjectVersions {
             .filter(([name, value]) => saved[name] !== value)
             .map(([name, value]) => [name, { value, ...(saved[name] === undefined ? {} : { saved: saved[name] }) }]),
         );
-        if (!options.signal?.aborted)
+        if (!options.signal?.aborted && !options.isTrial)
           await this.#keepLastCheck({ ...result, checks }, model.text, requirements.text, tried);
         const { stlPath: _, vdbPath: __, ...rest } = result;
         return {
@@ -400,6 +404,7 @@ export class ProjectVersions {
           checks,
           notCovered: notCoveredBy(requirements.text.toString("utf8")),
           openRegions: options.withoutSimulation ? [] : openRegionsIn(requirements.text.toString("utf8")),
+          modelSha256: sha256(model.text),
           requirementsSha256: sha256(requirements.text),
           requirements: toCheck,
           picogkVersion: versions.picogkVersion,
@@ -407,7 +412,11 @@ export class ProjectVersions {
         };
       },
       options.withoutSimulation ? withoutSimulated(toCheck) : toCheck,
-      { say: options.refine, signal: options.signal },
+      {
+        say: options.refine,
+        signal: options.signal,
+        alwaysSimulate: options.isTrial === true && !options.refine,
+      },
     );
   }
 
@@ -891,8 +900,14 @@ export class ProjectVersions {
     requirements?: Requirements,
     {
       keepFields,
+      alwaysSimulate,
       ...refine
-    }: { say?: Refine | undefined; signal?: AbortSignal | undefined; keepFields?: boolean } = {},
+    }: {
+      say?: Refine | undefined;
+      signal?: AbortSignal | undefined;
+      keepFields?: boolean;
+      alwaysSimulate?: boolean;
+    } = {},
   ): Promise<T> {
     // Read from the project, because its patina.yaml can't be found from the temporary folder.
     const limits = readLimits(join(this.folder, "model", model.file));
@@ -911,6 +926,7 @@ export class ProjectVersions {
           limits: { ...limits, timeSeconds },
           requirements,
           ...(keepFields ? { keepFields } : {}),
+          ...(alwaysSimulate ? { alwaysSimulate } : {}),
         });
         if (!answersAll(requirements, built.result.checks))
           throw new Untrusted({

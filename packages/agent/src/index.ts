@@ -19,7 +19,7 @@ export { localModel, OLLAMA_URL, THINKING, toModelMessages } from "./local.ts";
 export { Agent, type AgentEvent, type AgentOptions, DEFAULT_LIMITS, type Limits, type Stop } from "./loop.ts";
 export type { Image, Message, Model, Reply, Request, ToolCall, ToolSpec, Usage } from "./model.ts";
 export { costAt, dollars, knownModels, PRICES_READ_ON, type Price, priceOf } from "./prices.ts";
-export { improves, passesFinely, type Score, scoreOf } from "./progress.ts";
+export { improves, passesFinely, type Score, scoreOf, shortfallOf } from "./progress.ts";
 export {
   type CloudModelOptions,
   type ConnectionTest,

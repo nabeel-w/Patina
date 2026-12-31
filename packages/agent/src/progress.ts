@@ -13,7 +13,7 @@ export type Score = { passed: number; total: number; shortfall: number };
  * that goes from failing by a little to almost passing would look worse. A check that Patina can't pass or fail yet counts by its
  * value too, if there is no doubt about it (decision 54): always less than 1, so that having a number is better than not having one.
  */
-function shortfallOf({ requirement, outcome, values, because }: CheckResult): number {
+export function shortfallOf({ requirement, outcome, values, because }: CheckResult): number {
   if (outcome === "pass") return 0;
   if ((outcome !== "fail" && !because) || !values.length) return 1;
   const undecided = outcome === "inconclusive" && because === "undecided";

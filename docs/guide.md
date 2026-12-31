@@ -94,6 +94,21 @@ An agent's own tools, such as its shell, run outside Patina's sandbox. **Read wh
 - **"Voxels" are the small cubes that a part is made of here.** Smaller ones are more exact and slower. If a check needs smaller ones, Patina builds again by itself.
 - **If you get stuck on "Inconclusive"** for the strength, that is common. Real screws hold a part more gently than the simulation does, so the highest stress is often at the edge of a screw hole, where the number means little.
 
+## Make it lighter, without any AI
+
+If the part keeps to its limits, Patina can look for sizes that make it lighter. It tries other values for the model's sliders, so the shape itself stays. This is a command for now, and uses no subscription:
+
+```sh
+patina optimise --project ~/my-bracket
+```
+
+It tries 100 designs, or as many as fit in an hour, and ends with the sizes, how much lighter the part gets, and a command that saves it. Nothing in the project changes until you use that. Ctrl+C stops it, and the same command goes on from there.
+
+- **Look at every size that it changed.** It knows only your requirements. It may make a screw hole larger to save weight, unless a requirement or `--limit Hole=4.5..4.5` holds it.
+- **"Confirmed" isn't a pass yet.** Save the design, and the version says whether it passed.
+- **"A candidate, not confirmed"** means that Patina can't pass one of your requirements for any part yet, such as a temperature.
+- **If it finds nothing,** it says which requirements the designs missed. A safety factor that stays inconclusive at a screw hole often stays so at every size.
+
 ## What each check tells you
 
 "Limits" here means where the check stops being useful. [Verification](verification.md) has the methods and how each was tested. **No printed part has been measured against any of them yet.**

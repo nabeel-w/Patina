@@ -85,7 +85,7 @@ public static class Builder
             var measured = Directory.CreateDirectory(Path.Combine(temporary, "measured")).FullName;
             var stl = Path.Combine(measured, "part.stl");
             var found = await Measurement.Run(programs, vdb, File.Exists(regions) ? regions : null, File.Exists(fluids) ? fluids : null, stl, voxelSize, model.MaxSize, request.Requirements,
-                Math.Max(0, request.Limits.TimeSeconds - all.Elapsed.TotalSeconds), memoryMb, request.KeepFields == true, cancel);
+                Math.Max(0, request.Limits.TimeSeconds - all.Elapsed.TotalSeconds), memoryMb, request.KeepFields == true, request.AlwaysSimulate == true, cancel);
             SizeLimit.CheckPart(model.MaxSize, found.Bounds, voxelSize);
 
             var (vdbPath, stlPath) = Publish(vdb, stl, request.OutputFolder);

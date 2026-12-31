@@ -48,6 +48,12 @@ public sealed record CheckResult
     /// <summary>Why a result is inconclusive although its number can be trusted. Null for every other result. It never changes the outcome.</summary>
     public OpenBecause? Because { get; internal init; }
 
+    /// <summary>
+    /// Whether the only doubt about a simulated number is that it depends too much on the voxels, so that smaller ones could settle it.
+    /// The optimiser reads it to choose which designs to build again. It never changes the outcome.
+    /// </summary>
+    public bool DependsOnVoxels { get; internal init; }
+
     /// <summary>The most places a result names.</summary>
     public const int MostPlaces = 5;
 

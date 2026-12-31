@@ -100,6 +100,7 @@
         "@patina/app-protocol": "workspace:*",
         "@patina/bench": "workspace:*",
         "@patina/mcp": "workspace:*",
+        "@patina/optimiser": "workspace:*",
         "@patina/protocol": "workspace:*",
         "@patina/reference": "workspace:*",
         "@patina/requirements": "workspace:*",
@@ -125,6 +126,10 @@
       "devDependencies": {
         "@modelcontextprotocol/client": "2.6.0",
       },
+    },
+    "packages/optimiser": {
+      "name": "@patina/optimiser",
+      "version": "0.0.0",
     },
     "packages/protocol": {
       "name": "@patina/protocol",
@@ -353,6 +358,8 @@
     "@patina/desktop": ["@patina/desktop@workspace:apps/desktop"],
 
     "@patina/mcp": ["@patina/mcp@workspace:packages/mcp"],
+
+    "@patina/optimiser": ["@patina/optimiser@workspace:packages/optimiser"],
 
     "@patina/protocol": ["@patina/protocol@workspace:packages/protocol"],
 

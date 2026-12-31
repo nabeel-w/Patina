@@ -249,7 +249,8 @@ bracket/
   .patina/best.json      the best design so far, to go back to (not committed)
   .patina/replaced/      what was there each time an agent went back to it (not committed)
   .patina/last-build.*     the last part built, its record and its stress, only for showing (not committed)
-  .patina/agent-work.json  what an agent is building or checking now, only for the desktop app to show (not committed)
+  .patina/agent-work.json  what an agent or the optimiser is doing now, only for the desktop app to show (not committed)
+  .patina/optimise/        the designs that `patina optimise` tried, so that it can go on (not committed)
 ```
 
 Requirements are plain text:
@@ -493,6 +494,7 @@ PicoGK 2.x has moved to [maintenance mode](https://github.com/leap71/PicoGK.Lega
 apps/desktop/        Tauri and Next.js
 apps/tui/            terminal app
 packages/bench/      benchmark runs, scores and reports
+packages/optimiser/  the search behind `patina optimise`
 packages/core/       agent loop, providers, projects
 packages/protocol/   shared message types
 packages/app-protocol/ messages between the interfaces and the core

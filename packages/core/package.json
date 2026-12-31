@@ -13,6 +13,7 @@
     "@patina/app-protocol": "workspace:*",
     "@patina/bench": "workspace:*",
     "@patina/mcp": "workspace:*",
+    "@patina/optimiser": "workspace:*",
     "@patina/protocol": "workspace:*",
     "@patina/reference": "workspace:*",
     "@patina/requirements": "workspace:*",

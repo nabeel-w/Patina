@@ -157,9 +157,10 @@ internal static class RequirementChecks
     /// <param name="regionsPath">The regions that the model saved, or null if it marked none.</param>
     /// <param name="fluidsPath">The same for its fluids.</param>
     /// <param name="regions">The same regions, measured. A region with limits that isn't among them doesn't keep to them.</param>
+    /// <param name="alwaysSimulate">Even if another check needs smaller voxels, because the part won't be built again.</param>
     public static IReadOnlyList<RequirementResult> Run(
         IPrintablePart part, PartSize size, Requirements? requirements, Simulation? simulation = null, string? regionsPath = null, IReadOnlyList<PartRegion>? regions = null,
-        string? fluidsPath = null)
+        string? fluidsPath = null, bool alwaysSimulate = false)
     {
         if (requirements is not { List.Count: > 0 })
             return [];
@@ -217,7 +218,7 @@ internal static class RequirementChecks
                     ? Answer(it, limits.Flow ? FlowingFluids.Check(it, requirements, found, spread, part.VoxelSizeMm) : it.Check == "separate_fluids" ? FluidChecks.SeparateFluids(Paths(found), part.VoxelSizeMm) : FluidChecks.MinFluidWall(Paths(found), part.VoxelSizeMm, it.Min![0]))
                     : Unanswered(it, Outcome.Inconclusive, paths.Value.Problem!);
             }
-            if (limits.Simulated && FinerFirst() is { } other)
+            if (limits.Simulated && !alwaysSimulate && FinerFirst() is { } other)
                 return Unanswered(it, Outcome.Inconclusive, $"Not simulated, because {other} needs smaller voxels first.");
             try
             {
@@ -266,6 +267,7 @@ internal static class RequirementChecks
             Method = found.Method,
             FinerVoxelSizeMm = found.FinerVoxelSizeMm is { } finer ? Rounded((float)finer) : null,
             VoxelSizeMm = Rounded(part.VoxelSizeMm),
+            DependsOnVoxels = found.DependsOnVoxels ? true : null,
             Because = found.Because switch
             {
                 Checks.OpenBecause.Close => Protocol.OpenBecause.Close,
