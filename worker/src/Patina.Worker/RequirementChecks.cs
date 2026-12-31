@@ -67,6 +67,13 @@ internal static class RequirementChecks
                     $"The heat on the region \"{it.Region}\" can't be used: it needs exactly one of a temperature above absolute zero, a heat " +
                     "flow that isn't zero, and convection with a coefficient over zero. Correct it in requirements.yaml and try again.");
         }
+        foreach (var it in requirements?.Loads ?? [])
+        {
+            if (it.StressFreeCelsius is { } stressFree && (!IsTemperature(stressFree) || requirements!.Heat is not { Count: > 0 }))
+                throw new BuildException(FailureKind.InvalidParameter,
+                    $"The load \"{it.Name}\" can't be used: with a temperature at which the part has no stress, that has to be above absolute zero, and " +
+                    "the file needs a heat list. Correct it in requirements.yaml and try again.");
+        }
         foreach (var it in requirements?.Locks ?? [])
         {
             if (!RegionLocks.IsUsable(it))
@@ -93,6 +100,12 @@ internal static class RequirementChecks
                     $"The requirement \"{it.Check}\" has limits that its check can't use: one is missing, not needed, zero or out of " +
                     "range. Correct it in requirements.yaml and try again.");
             }
+            if (it.Check == "stiffness" && CountsHeat(it, requirements!))
+            {
+                throw new BuildException(FailureKind.InvalidParameter,
+                    $"The requirement \"stiffness\" can't use the load \"{it.Load}\", because the part also moves when it gets warmer, without a force. " +
+                    "Use deflection, or a load without a temperature. Correct it in requirements.yaml and try again.");
+            }
             if (fluids.Count < limits.Fluids)
             {
                 throw new BuildException(FailureKind.InvalidParameter,
@@ -106,6 +119,10 @@ internal static class RequirementChecks
             }
         }
     }
+
+    /// <summary>Whether the load of a requirement counts what the part's temperatures do.</summary>
+    private static bool CountsHeat(Requirement it, Requirements requirements) =>
+        it.Load is not null && (requirements.Loads ?? []).Any(load => load.Name == it.Load && load.StressFreeCelsius is not null);
 
     private static bool Fits(Requirement it, Limits limits)
     {
@@ -158,8 +175,9 @@ internal static class RequirementChecks
         var marked = new Dictionary<string, MarkedSurface>(); // A wall and a gap often ask for the same one.
         (Geometry.FluidPaths? Found, string? Problem)? paths = null; // All checks of fluids ask for the same.
         var results = new RequirementResult[requirements.List.Count];
-        // The heat goes after the loads, so that only one simulation is kept at a time.
-        foreach (var (index, it) in requirements.List.Index().OrderBy(it => IsSimulated(it.Item)).ThenBy(it => it.Item.Load is null).ThenBy(it => it.Item.Load, StringComparer.Ordinal))
+        // The heat goes after the loads that don't need it, so that those have the memory to themselves.
+        foreach (var (index, it) in requirements.List.Index().OrderBy(it => IsSimulated(it.Item)).ThenBy(it => it.Item.Load is null)
+            .ThenBy(it => CountsHeat(it.Item, requirements)).ThenBy(it => it.Item.Load, StringComparer.Ordinal))
             results[index] = Result(it);
         simulation?.SaveFields();
         return results;
@@ -322,12 +340,21 @@ internal static class RequirementChecks
             return SimulationChecks.NoAnswer(it.Check, $"{material.Name} has no Young's modulus with a source. Add one to a material file.");
         if (material.PoissonsRatio is not { } ratio)
             return SimulationChecks.NoAnswer(it.Check, $"{material.Name} has no Poisson's ratio with a source, and Patina doesn't guess one. Ask the user whether another material would do.");
+        WarmedMaterial? warmed = null;
+        if (CountsHeat(it, requirements))
+        {
+            if (material.ThermalExpansionPerK is not { } expansion)
+                return SimulationChecks.NoAnswer(it.Check, $"{material.Name} has no thermal expansion with a source, and Patina doesn't guess one. So the stress from temperature isn't known. Ask the user whether another material would do.");
+            if (material.ThermalConductivityWPerMmK is not { } perMm)
+                return SimulationChecks.NoAnswer(it.Check, $"{material.Name} has no thermal conductivity with a source, and Patina doesn't guess one. So the part's temperatures aren't known. Ask the user whether another material would do.");
+            warmed = new(material.Name, perMm * 1000, expansion, material.ThermalExpansion!);
+        }
         try
         {
             if (simulation.TooFine is { } tooFine)
                 return SimulationChecks.NoAnswer(it.Check, tooFine);
-            var solved = simulation.Solve(requirements, it.Load!, new ElasticMaterial(modulus, ratio.Value));
-            var on = new SimulatedLoad(it.Load!, Rounded(part.VoxelSizeMm), solved.Solver);
+            var solved = simulation.Solve(requirements, it.Load!, new ElasticMaterial(modulus, ratio.Value), warmed);
+            var on = new SimulatedLoad(it.Load!, Rounded(part.VoxelSizeMm), solved.Solver) { Warmth = solved.Warmth };
             var sides = size.MaxMm - size.MinMm;
             var highest = simulation.HighestStress(solved);
             var whole = new WholePart(

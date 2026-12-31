@@ -111,7 +111,7 @@ public sealed class RegionLockTests
     {
         var asked = Asked(Lock("tip", 100, (0, 0, 0), (1, 1, 1)), Lock("root", 1, (0, 0, 0), (9, 9, 9)), Lock("web", 100, (0, 0, 0), (9, 9, 9)), Lock("hot", 100, (0, 0, 0), (9, 9, 9))) with
         {
-            Loads = [new Load { Name = "push", Region = "tip", ForceN = [1, 0, 0] }, new Load { Name = "pull", Region = "root", ForceN = [1, 0, 0] }],
+            Loads = [new Load { Name = "push", Region = "tip", ForceN = [1, 0, 0] }, new Load { Name = "pull", Region = "root", ForceN = [1, 0, 0] }, new Load { Name = "warm", StressFreeCelsius = 20 }],
             Heat = [new HeatEntry { Region = "hot", Watts = 5 }],
         };
         string? Problem(string check, string? load = null, string? region = null, bool heat = false) =>
@@ -123,6 +123,8 @@ public sealed class RegionLockTests
         Assert.Contains("\"web\"", Problem("min_wall", region: "web"));
         Assert.DoesNotContain("\"tip\"", Problem("max_stress", "pull", "web"));
         Assert.Contains("\"hot\"", Problem("max_temperature", heat: true));
+        Assert.Contains("\"hot\"", Problem("max_stress", "warm"));
+        Assert.DoesNotContain("\"tip\"", Problem("max_stress", "warm"));
     }
 
     [Fact]

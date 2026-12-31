@@ -737,9 +737,9 @@ PicoGK's voxels can be used directly as simulation elements, which removes the m
 
 **Version 1:** linear elastic stress and steady heat conduction. The solver treats each voxel as an eight-node brick and solves iteratively without storing the full matrix, which saves memory. We start on the CPU, inside the worker, and move to the GPU only if measurements show we need to.
 
-**Partly built:** `patina check` simulates strength and movement, which can pass or fail, and temperature, which is always inconclusive for now. The solver interface, materials, loads and the way results guide the next design are described in [simulation](simulation.md).
+**Partly built:** `patina check` simulates strength and movement, which can pass or fail, and temperature and the [stress that it causes](simulation.md#stress-from-temperature), which are always inconclusive for now. The solver interface, materials, loads and the way results guide the next design are described in [simulation](simulation.md).
 
-**Later:** coupled heat and stress, buckling, vibration, and fluid flow.
+**Later:** buckling, vibration, and fluid flow.
 
 ### When a simulation passes or fails
 
@@ -754,6 +754,8 @@ PicoGK's voxels can be used directly as simulation elements, which removes the m
 | **For a pass only:** the highest stress anywhere on the part, sharp places included, is at least 20% below the yield strength | The simulation assumes that the part springs back. Past that it moves further than the number says. It is 20% because that is how far too low it was beside a held hole. A material without a yield strength never passes |
 | **For a fail only:** the part moves by at most a quarter of its thinnest wall | A thin plate held all round gets stiffer as it moves. At a quarter of its thickness it moves 3% less than the simulation says, or 9% if its edge can turn, and at its whole thickness 24% or 41%. We solved von Kármán's equations for a round plate to find this. Such a part might still meet its limit |
 
+**A load that counts the [stress from temperature](simulation.md#stress-from-temperature) never passes or fails yet,** whatever its number ([decision 53](decisions.md)).
+
 **A pass says nothing about** how printed material varies, buckling, repeated loads or impact. The 10% covers only the simulation. For the rest, ask for a larger safety factor. A notch or a hole only a few voxels wide can also hide a higher stress than the one read, which can bend a small spot for good but hardly changes how far the part moves.
 
 Patina doesn't build a part again with smaller voxels only for a simulation, because that takes at least 8 times as many. The result says which size to try.
@@ -766,7 +768,7 @@ Patina doesn't build a part again with smaller voxels only for a simulation, bec
 - **Linear only.** No yielding, large movement, contact, fatigue or impact.
 - **Printed material varies** with direction, machine and heat treatment. Material values carry a source, and users can enter their own test data.
 
-Version 1 ships a small set of common metals and plastics, with only the properties the checks need: density, stiffness, Poisson's ratio, yield strength and thermal conductivity.
+Version 1 ships a small set of common metals and plastics, with only the properties the checks need: density, stiffness, Poisson's ratio, yield strength, thermal conductivity and, so far for 316L only, thermal expansion.
 
 ## Proving the checks work
 
@@ -780,6 +782,8 @@ Every check is tested against a known answer before release:
 | Large plate with a small round hole | Stress at the hole's edge is 3 × the applied stress |
 | Thick pressurised cylinder | Hoop stress at the bore = p (rₒ² + rᵢ²) / (rₒ² − rᵢ²) |
 | Heat through a flat wall | Straight-line temperature profile |
+| Warm bar that can't get longer, and one that is free | σ = E α ΔT, and no stress |
+| Long cylinder with a colder inside | [Timoshenko's formula](simulation.md#validation-cases), as in Ansys VM32 |
 | Heat exchangers, channels and fins | [Published examples](#heat-transfer-and-pressure-drop), within 1% |
 | Known thin wall, sealed void, overhang, hole between two fluids, blocked channel | Built deliberately, and must be caught |
 | Round, rectangular and finned channels | [Exact sizes](#measuring-channels), within 3% |

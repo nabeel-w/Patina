@@ -19,6 +19,7 @@ internal static class MaterialRecord
                 .. Property("poissons_ratio", it.PoissonsRatio),
                 .. Property("yield_strength", it.YieldStrength),
                 .. Property("thermal_conductivity", it.ThermalConductivity),
+                .. Property("thermal_expansion", it.ThermalExpansion),
             ],
         }
         : null;

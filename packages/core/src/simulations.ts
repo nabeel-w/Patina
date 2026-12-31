@@ -82,8 +82,9 @@ export function measuredIn({ number, folder, results, requirements }: SavedVersi
 }
 
 /** What a requirement's number depends on, besides the part. It says these only by name, or not at all. */
-function conditionsOf({ check, load }: Requirement, all: Requirements | undefined) {
-  if (load !== undefined) return [all?.material, all?.loads?.find((it) => it.name === load), all?.supports];
+function conditionsOf({ check, load, heated }: Requirement, all: Requirements | undefined) {
+  if (load !== undefined)
+    return [all?.material, all?.loads?.find((it) => it.name === load), all?.supports, ...(heated ? [all?.heat] : [])];
   if (checks[check]?.heat) return [all?.material, all?.heat];
   return check === "mass" ? [all?.material] : [];
 }
@@ -111,12 +112,12 @@ export function describeProgress(before: Before | undefined, now: Measured): str
   const lines = now.checks.flatMap((it) => {
     const old = before.checks.find((other) => Bun.deepEquals(other.requirement, it.requirement));
     if (!old?.values.length || !it.values.length) return [];
-    const { check, load, region } = it.requirement;
+    const { check, load, heated, region } = it.requirement;
     const what = [check, load && `under "${load}"`, region && `in ${region}`].filter(Boolean).join(" ");
     const conditions = [before, now].map((that) => conditionsOf(it.requirement, that.requirements));
     if (!Bun.deepEquals(conditions[0], conditions[1]))
       return [
-        `${what}: not compared, because ${load ? "its load, the supports or the material" : checks[check]?.heat ? "the heat or the material" : "the material"} changed`,
+        `${what}: not compared, because ${load ? `its load, the supports${heated ? ", the heat" : ""} or the material` : checks[check]?.heat ? "the heat or the material" : "the material"} changed`,
       ];
     const [from, to] = [describeValues(old), describeValues(it)];
     return [`${what}: ${from === to ? `${to}, same` : `${from} → ${to}`}`];

@@ -44,6 +44,7 @@ internal static class MaterialFile
             PoissonsRatio = ToValue(properties.PoissonsRatio, "poissons_ratio", Units.Ratio),
             YieldStrength = ToValue(properties.YieldStrength, "yield_strength", Units.Stress),
             ThermalConductivity = ToValue(properties.ThermalConductivity, "thermal_conductivity", Units.Conductivity),
+            ThermalExpansion = ToValue(properties.ThermalExpansion, "thermal_expansion", Units.Expansion),
         };
         if (material.PoissonsRatio is { Value: >= 0.5 })
             throw new MaterialException($"{origin}: {entry.Id} poissons_ratio must be below 0.5.");
@@ -93,6 +94,7 @@ internal static class MaterialFile
         public ValueEntry? PoissonsRatio { get; set; }
         public ValueEntry? YieldStrength { get; set; }
         public ValueEntry? ThermalConductivity { get; set; }
+        public ValueEntry? ThermalExpansion { get; set; }
     }
 
     private sealed class ValueEntry

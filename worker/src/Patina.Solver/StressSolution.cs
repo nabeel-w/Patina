@@ -7,11 +7,14 @@ public sealed class StressSolution
     private readonly BrickElement _element;
     private readonly double[] _movement;
     private readonly double _stressScale;
+    private readonly double _sizeMm;
+    private readonly Warming? _warming;
 
     internal StressSolution(StressProblem problem, ElementMesh mesh, BrickElement element, double[] movement)
     {
         (_mesh, _element, _movement) = (mesh, element, movement);
-        _stressScale = problem.Material.YoungsModulusMPa / problem.Part.SizeMm;
+        (_sizeMm, _warming) = (problem.Part.SizeMm, problem.Warming);
+        _stressScale = problem.Material.YoungsModulusMPa / _sizeMm;
     }
 
     public required string Solver { get; init; }
@@ -55,8 +58,11 @@ public sealed class StressSolution
         Span<double> movement = stackalloc double[BrickElement.Size];
         for (var edge = 0; edge < ElementMesh.Edges; edge++)
             _movement.AsSpan(_mesh.FirstNodes[element * ElementMesh.Edges + edge] * 3, 6).CopyTo(movement[(edge * 6)..]);
+        Span<double> growth = stackalloc double[_warming is null ? 0 : BrickElement.Corners];
+        for (var corner = 0; corner < growth.Length; corner++)
+            growth[corner] = _warming!.Growth(_mesh.FirstNodes[element * ElementMesh.Edges + (corner >> 1)] + (corner & 1)) * _sizeMm;
         Span<double> stress = stackalloc double[6];
-        _element.Stress(movement, x, y, z, stress);
+        _element.Stress(movement, growth, x, y, z, stress);
         return new Stress(
             stress[0] * _stressScale, stress[1] * _stressScale, stress[2] * _stressScale,
             stress[3] * _stressScale, stress[4] * _stressScale, stress[5] * _stressScale);

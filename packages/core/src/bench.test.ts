@@ -210,6 +210,7 @@ describe("Patina's judgement", () => {
     expect(isUnchecked({ outcome: "inconclusive", requirement: { check: "safety_factor" } })).toBe(true);
     // Patina can't pass or fail it yet, whatever the design is like.
     expect(isUnchecked({ outcome: "inconclusive", requirement: { check: "heat_transfer" } })).toBe(true);
+    expect(isUnchecked({ outcome: "inconclusive", requirement: { check: "max_stress", heated: true } })).toBe(true);
     expect(isUnchecked({ outcome: "inconclusive", because: "close", requirement: { check: "safety_factor" } })).toBe(
       false,
     );

@@ -14,6 +14,7 @@ internal sealed class StressRun : ConjugateGradients
     private readonly StressProblem _problem;
     private readonly double[] _stiffness;
     private readonly double _row;
+    private readonly double[] _growthForce;
 
     public StressRun(
         StressProblem problem, ElementMesh mesh, BrickElement element, MultigridPlan? plan, SolverOptions options, CancellationToken cancel)
@@ -23,6 +24,7 @@ internal sealed class StressRun : ConjugateGradients
         var scale = problem.Material.YoungsModulusMPa * problem.Part.SizeMm;
         _stiffness = [.. element.Stiffness.Select(it => it * scale)];
         _row = _stiffness.Take(BrickElement.Size).Sum(Math.Abs);
+        _growthForce = [.. element.GrowthForce.Select(it => it * scale * problem.Part.SizeMm)];
         foreach (var support in problem.Supports)
             Hold(support);
         Holding.Check(mesh, Held, cancel);
@@ -59,6 +61,28 @@ internal sealed class StressRun : ConjugateGradients
             sum[node * 3] += force.XN;
             sum[node * 3 + 1] += force.YN;
             sum[node * 3 + 2] += force.ZN;
+        }
+        if (_problem.Warming is { } warming)
+            AddGrowth(warming, sum);
+    }
+
+    /// <summary>How hard the elements push on their nodes because they want to grow. One after another, so that rounding is always the same.</summary>
+    private void AddGrowth(Warming warming, double[] sum)
+    {
+        Span<double> growth = stackalloc double[BrickElement.Corners];
+        for (var element = 0; element < Mesh.Elements; element++)
+        {
+            var edges = Mesh.FirstNodes.AsSpan(element * ElementMesh.Edges, ElementMesh.Edges);
+            var share = Mesh.Fill[element] / (double)VoxelGrid.Full;
+            for (var corner = 0; corner < growth.Length; corner++)
+                growth[corner] = warming.Growth(edges[corner >> 1] + (corner & 1)) * share;
+            for (var row = 0; row < BrickElement.Size; row++)
+            {
+                var push = 0.0;
+                for (var corner = 0; corner < growth.Length; corner++)
+                    push += _growthForce[row * BrickElement.Corners + corner] * growth[corner];
+                sum[edges[row / 6] * 3 + row % 6] += push;
+            }
         }
     }
 

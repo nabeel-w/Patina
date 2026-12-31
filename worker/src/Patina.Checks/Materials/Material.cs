@@ -11,10 +11,12 @@ public sealed record Material(string Id, string Name)
     public SourcedValue? PoissonsRatio { get; init; }
     public SourcedValue? YieldStrength { get; init; }
     public SourcedValue? ThermalConductivity { get; init; }
+    public SourcedValue? ThermalExpansion { get; init; }
 
     // The same values in the units the checks use.
     public double? DensityKgPerMm3 => Units.Convert(Density, Units.Density);
     public double? YoungsModulusMPa => Units.Convert(YoungsModulus, Units.Stress);
     public double? YieldStrengthMPa => Units.Convert(YieldStrength, Units.Stress);
     public double? ThermalConductivityWPerMmK => Units.Convert(ThermalConductivity, Units.Conductivity);
+    public double? ThermalExpansionPerK => Units.Convert(ThermalExpansion, Units.Expansion);
 }

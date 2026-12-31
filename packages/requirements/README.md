@@ -27,7 +27,7 @@ not_covered:                      # optional
   - The holes are 5 mm from the corners
 ```
 
-- A load has either `force: [x, y, z]` or `pressure: …`, and always a `unit`. A positive pressure pushes into the surface, and a negative one pulls outwards, like suction.
+- A load has either `force: [x, y, z]` or `pressure: …`, with a `unit`. It can also count the [stress from temperature](#stress-from-temperature), or be nothing else. A positive pressure pushes into the surface, and a negative one pulls outwards, like suction.
 - Every limit has a `unit`, except a safety factor, which is a plain number.
 - `source` is optional free text on loads, supports and requirements, saying where a value came from.
 - `not_covered` lists what the part needs that no check looks at, such as where the holes are, one short line each. It never changes a result. `patina check`, `patina save` and the `check` tool repeat it, so that nobody forgets to look. An agent must give it when it proposes a file, as a list or as `[]`.
@@ -78,6 +78,30 @@ requirements:
 - Each region has exactly one of `temperature`, `heat_flow` and `convection`, and is listed once.
 - Something has to set the temperature: at least one region kept at a `temperature` or cooled by `convection`. Otherwise the part could be at any temperature.
 - Changes to the list are described like other changes. Less heat going in, or a colder place or fluid, is looser, and the opposite stricter. A changed heat transfer coefficient is unclear, because it cools the part with a cold fluid and heats it with a hot one. So is an entry added or removed, or one that changes kind, because it can warm one place and cool another.
+
+### Stress from temperature
+
+A load can count how much the part wants to grow or shrink because of the `heat` list. It gives the temperature at which the part has no stress:
+
+```yaml
+material: 316l-lpbf-as-built
+loads:
+  - { name: warm, stress_free: 20, stress_free_unit: degC }   # the temperatures alone. They act on the whole part, so no region
+  - { name: warm and full, region: inlet_wall, pressure: 0.5, unit: MPa, stress_free: 20, stress_free_unit: degC }
+supports:
+  - { region: bolt_holes, fixed: all }
+heat:
+  - { region: hot_side, temperature: 90, unit: degC }
+  - { region: cold_side, temperature: 20, unit: degC }
+requirements:
+  - { check: max_stress, max: 200, unit: MPa, load: warm }
+  - { check: deflection, max: 0.1, unit: mm, load: warm and full }
+```
+
+- Which temperature that is depends on how the part is made and mounted. It is often the one it is mounted at. Patina never fills it in.
+- The file needs a `heat` list, and the material a thermal expansion and a thermal conductivity with a source.
+- `safety_factor`, `max_stress` and `deflection` can use such a load, and are then [always inconclusive for now](../../docs/simulation.md#stress-from-temperature). `stiffness` can't.
+- Every change to such a load is unclear, because a force can work against what the temperatures do. So is a change to the supports or the `heat` list as long as a load counts it: a part that is held less can grow more freely, and has less stress.
 
 ### Fluids
 

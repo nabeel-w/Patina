@@ -48,18 +48,22 @@ public sealed class VoxelHeatSolver
     }
 }
 
-/// <summary>The answer of the heat solver.</summary>
+/// <summary>The answer of the heat solver. It keeps the temperatures and not the run, so that a stress run fits beside it.</summary>
 public sealed class HeatSolution
 {
     private readonly ElementMesh _mesh;
-    private readonly HeatRun _run;
+    private readonly double[] _celsius; // At each node.
     private readonly double _fluxScale;
 
     internal HeatSolution(HeatProblem problem, ElementMesh mesh, HeatRun run)
     {
-        (_mesh, _run) = (mesh, run);
+        (Part, _mesh, _celsius) = (problem.Part, mesh, new double[mesh.Nodes]);
+        for (var node = 0; node < _celsius.Length; node++)
+            _celsius[node] = run.Celsius(node);
         _fluxScale = -problem.Conductivity / (problem.Part.SizeMm / 1000);
     }
+
+    internal VoxelGrid Part { get; }
 
     public required string Solver { get; init; }
 
@@ -89,8 +93,13 @@ public sealed class HeatSolution
     public double? Celsius(Node node)
     {
         var found = _mesh.Find(node);
-        return found < 0 ? null : _run.Celsius(found);
+        return found < 0 ? null : _celsius[found];
     }
+
+    internal double Celsius(int node) => _celsius[node];
+
+    /// <summary>How far the part is from a temperature, where that is most.</summary>
+    public double FurthestFromK(double celsius) => _celsius.Max(it => Math.Abs(it - celsius));
 
     /// <summary>The heat that flows through the middle of an element, in W/m², in each direction.</summary>
     public Triple FluxWPerM2(int element)
@@ -98,7 +107,7 @@ public sealed class HeatSolution
         var (x, y, z) = (0.0, 0.0, 0.0);
         for (var corner = 0; corner < 8; corner++)
         {
-            var celsius = _run.Answer[_mesh.FirstNodes[element * ElementMesh.Edges + (corner >> 1)] + (corner & 1)];
+            var celsius = _celsius[_mesh.FirstNodes[element * ElementMesh.Edges + (corner >> 1)] + (corner & 1)];
             x += (corner & 1) == 0 ? -celsius : celsius;
             y += (corner >> 1 & 1) == 0 ? -celsius : celsius;
             z += corner >> 2 == 0 ? -celsius : celsius;

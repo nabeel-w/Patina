@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Numerics;
 using Patina.Checks;
+using Patina.Checks.Materials;
 using Patina.Geometry;
 using Patina.Protocol;
 using Patina.Solver;
@@ -18,7 +19,13 @@ internal sealed record SimulationLimits(TimeSpan Time, double MemoryMb);
 /// <param name="NotCompared">Why it failed.</param>
 /// <param name="ForceN">The total force of the load. Zero for a pressure that pushes on all sides.</param>
 /// <param name="PushesN">The sizes of all its forces, added up.</param>
-internal sealed record SolvedLoad(StressReader Fine, StressReader? Coarse, string? NotCompared, string Solver, double ForceN, double PushesN);
+/// <param name="Warmth">What the part's temperatures added, or null if the load leaves them out.</param>
+internal sealed record SolvedLoad(StressReader Fine, StressReader? Coarse, string? NotCompared, string Solver, double ForceN, double PushesN, SimulatedWarmth? Warmth);
+
+/// <summary>What a load that counts the temperatures of the heat list needs to know about the material.</summary>
+/// <param name="WattsPerMK">How well it conducts heat.</param>
+/// <param name="ExpansionPerK">How much longer it gets for each kelvin, as a share. The same as <paramref name="Expansion"/>.</param>
+internal sealed record WarmedMaterial(string Name, double WattsPerMK, double ExpansionPerK, SourcedValue Expansion);
 
 /// <summary>The solved heat of requirements.yaml.</summary>
 /// <param name="Fine">On the voxels that the part was built with.</param>
@@ -142,7 +149,8 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
 
     public void Dispose() => _deadline.Dispose();
 
-    public SolvedLoad Solve(Requirements requirements, string loadName, ElasticMaterial material)
+    /// <param name="warmed">For a load that says at which temperature the part has no stress. Null for any other.</param>
+    public SolvedLoad Solve(Requirements requirements, string loadName, ElasticMaterial material, WarmedMaterial? warmed = null)
     {
         if (_last?.Load != loadName)
         {
@@ -151,7 +159,7 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
             _highest = null;
             try
             {
-                _last = (loadName, SolveNew(requirements, loadName, material), null);
+                _last = (loadName, SolveNew(requirements, loadName, material, warmed), null);
             }
             catch (SolverException error)
             {
@@ -167,9 +175,10 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
         return _last.Value.Solved ?? throw _last.Value.Failed!;
     }
 
-    private SolvedLoad SolveNew(Requirements requirements, string loadName, ElasticMaterial material)
+    private SolvedLoad SolveNew(Requirements requirements, string loadName, ElasticMaterial material, WarmedMaterial? warmed)
     {
         Deadline.ThrowIfCancellationRequested();
+        var heat = warmed is null ? null : HeatFor(warmed);
         var (fine, coarse, origin) = _solid ??= FindSolid(Deadline);
         var (reader, problem, solution) = Solve(fine);
         var (rough, notCompared) = (default(StressReader), default(string));
@@ -189,16 +198,40 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
             Steps = solution.Iterations,
             Unbalanced = solution.Unbalanced,
         };
-        Keep(requirements, loadName, reader, rough, notCompared);
+        var warmth = warmed is null ? null : new SimulatedWarmth(
+            StressFree(), warmed.Name, warmed.Expansion, heat!.Solver,
+            material.YoungsModulusMPa * warmed.ExpansionPerK * heat.Fine.Solution.FurthestFromK(StressFree()));
+        Keep(requirements, loadName, reader, rough, notCompared, warmth);
         var total = new Vector3(
             (float)problem.Forces.Sum(it => it.XN), (float)problem.Forces.Sum(it => it.YN), (float)problem.Forces.Sum(it => it.ZN));
         return new SolvedLoad(
             reader, rough, notCompared, $"{Solver.Name} {Solver.Version}", total.Length(),
-            problem.Forces.Sum(it => Math.Sqrt(it.XN * it.XN + it.YN * it.YN + it.ZN * it.ZN)));
+            problem.Forces.Sum(it => Math.Sqrt(it.XN * it.XN + it.YN * it.YN + it.ZN * it.ZN)), warmth);
+
+        double StressFree() => Load(requirements, loadName).StressFreeCelsius
+            ?? throw new SolverException($"The load \"{loadName}\" doesn't say at which temperature the part has no stress.");
+
+        // First, because it is the same for every load, and has to be there at both sizes.
+        SolvedHeat HeatFor(WarmedMaterial it)
+        {
+            try
+            {
+                return SolveHeat(requirements, it.WattsPerMK);
+            }
+            catch (SolverException error)
+            {
+                throw new SolverException($"The part's temperatures have no answer, and this load needs them. {error.Message}");
+            }
+        }
+
+        // On the same voxels as the stress.
+        Warming WarmingOn(VoxelGrid grid) => new(
+            (ReferenceEquals(grid, fine) ? heat!.Fine : heat!.Coarse)?.Solution ?? throw new SolverException($"There are no temperatures for them: {heat.NotCompared}"),
+            warmed!.ExpansionPerK, StressFree());
 
         (StressReader, StressProblem, StressSolution) Solve(VoxelGrid grid)
         {
-            var it = Create(requirements, loadName, material, grid, origin);
+            var it = Create(requirements, loadName, material, grid, origin, warmed is null ? null : WarmingOn(grid));
             var solved = Solver.Solve(it, new SolverOptions(MostBytes: BytesLeft()), cancel: Deadline);
             return (new StressReader(grid, origin, solved), it, solved);
         }
@@ -225,7 +258,7 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
     /// Reads the stress on the whole surface for showing, and where it and the movement are highest. A failure here leaves only
     /// that out.
     /// </summary>
-    private void Keep(Requirements requirements, string loadName, StressReader fine, StressReader? coarse, string? notCompared)
+    private void Keep(Requirements requirements, string loadName, StressReader fine, StressReader? coarse, string? notCompared, SimulatedWarmth? warmth)
     {
         if (IsLate)
             return;
@@ -243,12 +276,13 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
                 : TwoSizes.Compare(moved.Mm, coarse.Movement().Mm, moved.AtMm, [moved.Mm], [coarse.MovementAt(moved.AtMm) ?? double.NaN]);
             var peak = RequirementChecks.Peak(surface, stress, rough, notCompared, sharp);
             // An agent sees these numbers even when no requirement asks for them, so it gets the doubts of the checks too.
-            var on = new SimulatedLoad(loadName, _runs[loadName].VoxelSizeMm, _runs[loadName].Solver);
+            var on = new SimulatedLoad(loadName, _runs[loadName].VoxelSizeMm, _runs[loadName].Solver) { Warmth = warmth };
             var stressDoubt = SimulationChecks.StressDoubt(on, peak, out var hasStress);
             var movementDoubt = SimulationChecks.MovementDoubt(on, movedMm, out var hasMovement);
             string[] doubts = [
                 .. stressDoubt is null ? [] : new[] { $"Highest stress: {stressDoubt}" },
-                .. movementDoubt is null ? [] : new[] { $"Largest movement: {movementDoubt}" }];
+                .. movementDoubt is null ? [] : new[] { $"Largest movement: {movementDoubt}" },
+                .. warmth is null ? [] : new[] { SimulationChecks.WarmthDoubt }];
             _runs[loadName] = _runs[loadName] with
             {
                 StressMpa = hasStress ? Place(peak.MPa.Fine, peak.MPa.PositionMm) : null,
@@ -339,7 +373,7 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
     }
 
     /// <summary>
-    /// Solves the heat of requirements.yaml once, for every requirement that asks about it. Throws <see cref="SolverException"/>
+    /// Solves the heat of requirements.yaml once, for every requirement that asks about it and every load that needs it. Throws <see cref="SolverException"/>
     /// if it has no answer.
     /// </summary>
     /// <param name="conductivity">Of the material, in W/(m K).</param>
@@ -434,7 +468,8 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
             Heat = Heat with
             {
                 HottestCelsius = usable ? Place(hottest.Celsius, hottest.RiseK.PositionMm) : null,
-                Doubts = doubt is null ? null : [$"Highest temperature: {doubt}"],
+                // A load can bring the heat here too, without a max_temperature that says this.
+                Doubts = [.. doubt is null ? [] : new[] { $"Highest temperature: {doubt}" }, .. usable ? new[] { SimulationChecks.HeatDoubt } : []],
             };
         }
         catch (Exception error) when (error is not OperationCanceledException and not OutOfMemoryException)
@@ -443,22 +478,30 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
         }
     }
 
-    /// <summary>The forces and supports of a load, on the part in its own voxels or on a coarser one.</summary>
+    private static Load Load(Requirements requirements, string name) => requirements.Loads?.FirstOrDefault(it => it.Name == name)
+        ?? throw new SolverException($"requirements.yaml has no load called \"{name}\".");
+
+    /// <summary>The forces, supports and temperatures of a load, on the part in its own voxels or on a coarser one.</summary>
+    /// <param name="warming">For a load that counts the temperatures, and only for one.</param>
     public StressProblem Create(
-        Requirements requirements, string loadName, ElasticMaterial material, VoxelGrid? on = null, Vector3 originMm = default)
+        Requirements requirements, string loadName, ElasticMaterial material, VoxelGrid? on = null, Vector3 originMm = default, Warming? warming = null)
     {
-        var load = requirements.Loads?.FirstOrDefault(it => it.Name == loadName)
-            ?? throw new SolverException($"requirements.yaml has no load called \"{loadName}\".");
+        var load = Load(requirements, loadName);
+        // Otherwise the answer would be to another question, and could pass.
+        if (load.StressFreeCelsius is null != warming is null)
+            throw new SolverException($"The load \"{loadName}\" has to be solved {(warming is null ? "with" : "without")} the part's temperatures.");
         var force = load.ForceN is { Count: 3 } it ? new Triple(it[0], it[1], it[2]) : (Triple?)null;
-        if (force is null == load.PressureMpa is null)
-            throw new SolverException($"The load \"{loadName}\" needs either a force in x, y and z, or a pressure.");
+        var isWarmthAlone = warming is not null && load is { Region: null, ForceN: null, PressureMpa: null };
+        if (!isWarmthAlone && (force is null == load.PressureMpa is null || load.Region is null))
+            throw new SolverException($"The load \"{loadName}\" needs a region, and either a force in x, y and z, or a pressure.");
         if (on is null)
             (on, _, originMm) = _solid ??= FindSolid(Deadline);
         return LoadCase.Create(
-            on, originMm, material, load.PressureMpa is null ? Regions : [.. WithWhole(load.Region)],
+            on, originMm, material, load.PressureMpa is null ? Regions : [.. WithWhole(load.Region!)],
             [.. (requirements.Supports ?? []).Select(support => new RegionSupport(
                 support.Region, support.Fixed.Contains(Axis.X), support.Fixed.Contains(Axis.Y), support.Fixed.Contains(Axis.Z)))],
-            new RegionLoad(load.Name, load.Region, force, load.PressureMpa));
+            isWarmthAlone ? null : new RegionLoad(load.Name, load.Region!, force, load.PressureMpa)) with
+        { Warming = warming };
     }
 
     private (VoxelGrid, VoxelGrid, Vector3) FindSolid(CancellationToken cancel)

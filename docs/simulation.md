@@ -1,6 +1,6 @@
 # Simulation-driven design
 
-> **Status: being built, for milestone [M2](roadmap.md#m2-simulation). The [material list](#material-properties), the [stress solver](#the-stress-solver), the [heat solver](#the-heat-solver) and [loads and supports](#boundary-conditions) are built, and `patina check` [shows what the stress solver finds](#reading-stress-and-movement), and the [heat solver's highest temperature](#reading-the-temperature). Stress and movement [can pass or fail](verification.md#when-a-simulation-passes-or-fails). Temperature can't yet.** The rest of this page is a plan. For what works today, see the [README](../README.md#what-works-today).
+> **Status: being built, for milestone [M2](roadmap.md#m2-simulation). The [material list](#material-properties), the [stress solver](#the-stress-solver), the [heat solver](#the-heat-solver) and [loads and supports](#boundary-conditions) are built, and `patina check` [shows what the stress solver finds](#reading-stress-and-movement), and the [heat solver's highest temperature](#reading-the-temperature). A load can also count the [stress from temperature](#stress-from-temperature). Stress and movement [can pass or fail](verification.md#when-a-simulation-passes-or-fails). Temperature, and any load that counts it, can't yet.** The rest of this page is a plan. For what works today, see the [README](../README.md#what-works-today).
 
 Finite Element Analysis (FEA) divides a part into small elements and calculates how it responds to loads. This page plans how Patina will use FEA to improve a design, not only to approve or reject it.
 
@@ -48,7 +48,7 @@ The last rule matters. Without it, an agent could lower the stress by quietly mo
 
 **Built** ([#89](https://github.com/nabeel-w/Patina/issues/89)). A model marks its own regions, so approving a load isn't enough: the place it acts on could still move. The [`regions` list](../packages/requirements/README.md#regions) of `requirements.yaml` gives a region's least area and the box that it has to stay in. The worker measures both in every build that is checked.
 
-- **If a region doesn't keep to its limits, every result that depends on it is inconclusive,** without a number: those of a load on it, of every load if it is a support, of the temperature if heat goes in or out there, and of any check limited to it. The explanation gives what was measured and what was approved, and says to put the region back or ask the user.
+- **If a region doesn't keep to its limits, every result that depends on it is inconclusive,** without a number: those of a load on it, of every load if it is a support, of the temperature and of every load that counts it if heat goes in or out there, and of any check limited to it. The explanation gives what was measured and what was approved, and says to put the region back or ask the user.
 - **The area counts up to the edges of the face.** Marks stay clear of the edges, so the marked area alone gets smaller with larger voxels: 49 mm² at 1 mm voxels and 72 mm² at 0.5 mm, for a face of 100 mm². The same correction as for a [pressure](#boundary-conditions) puts that right, to about 3% on a flat face. Where that says that it gives too much, a region could shrink by as much unnoticed.
 - **The box has a voxel of room on each side,** and marks stay up to 1.5 voxels clear of the edges. So a move of up to about 2.5 voxels, 0.6 mm at 0.25 mm voxels, can go unnoticed.
 - **Without limits, results still count, with a warning** for each region with a load, a support or heat on it and each one that a simulated check is limited to, in `check`, `patina check`, `patina save`, the report and the apps. After a simulation, `check` gives the agent the lines that would hold each region where it is now, with a tenth less area than was measured, to propose to the user.
@@ -67,7 +67,7 @@ The agent is best at changing the design's shape, such as adding a rib. Numerica
 | Deformation | Largest movement, overall or for a named region | M2 |
 | Stiffness | Load ÷ movement at the loaded region | M2 |
 | Maximum temperature | Highest value on the surface, overall or for a named region. **Built**, always inconclusive for now | M2 |
-| Stress from temperature | Combined heat and stress result | M5 |
+| Stress from temperature | Stress and movement of a part that wants to grow as it gets warmer. **[Built](#stress-from-temperature)**, always inconclusive for now | M5 |
 | Buckling, vibration, fatigue | Separate analyses | Backlog |
 
 Mass, wall thickness and printability come from [level 1 checks](verification.md#level-1-geometry-and-printability). Every refinement is judged on all requirements, so fixing stress by doubling the mass still fails.
@@ -185,7 +185,16 @@ Halving the voxel size gives eight times as many elements. Under our own rule of
 | Thick cylinder, highest stress | 64 | +6.4% | 10.4% | 10% |
 | Flat wall, temperature | 4 through the wall | Under 0.0001% | | 1% |
 | Flat wall, temperature | 16 | Under 0.0001% | | 1% |
+| Warm bar that can't get longer, stress | 2 voxels thick | Under 0.0001% | | 0.01% |
+| Warm bar that can't get longer, stress | 8 | Under 0.0001% | | 0.01% |
+| Warm bar that is free, stress | 2 voxels thick | Under 0.0001% | | 0.01% |
+| Warm bar that is free, stress | 8 | Under 0.0001% | | 0.01% |
+| Warm cylinder, highest stress | 8 through the wall | −24.9% | 49.7% | 10% |
+| Warm cylinder, highest stress | 16 | −8.1% | 35.9% | 10% |
+| Warm cylinder, highest stress | 32 | −0.8% | 14.5% | 10% |
+| Warm cylinder, highest stress | 64 | +1.2% | 7.0% | 10% |
 
+- **The highest stress in the warm cylinder is over the limit with 8 voxels through the wall,** 25% too low. The two sizes are then far apart, as for the hole. From 16 voxels it is within the limit, and at 64 the two sizes agree too.
 - **Two sizes** are these voxels and the same part at twice the size, compared [as Patina does it](#when-a-number-cant-be-trusted). Over 10% apart, the stress is inconclusive.
 - **With 16 voxels or fewer across a hole, the stress is over the limit,** 15% or more too low. The two sizes are then far apart, so Patina doesn't trust it. No row is over its limit where they agree, and the smallest voxels are always within it.
 - **Patina is stricter than it needs to be here.** The cylinder is within its limit in every row, but would be inconclusive in all of them.
@@ -199,6 +208,9 @@ What each is compared with:
 - **Plate with a hole:** three times the pull, for a small hole in a large plate (Kirsch, 1898). The plate is cut off at three times the radius, and pushed there as the rest of it would.
 - **Thick cylinder:** Lamé's formulas, with an outer radius twice the inner one.
 - **Flat wall:** a straight line of temperatures.
+- **Warm bar that can't get longer:** Young's modulus × expansion × how much warmer it is. It can get thicker.
+- **Warm bar that is free:** no stress, both when it is evenly warm and when it is warmer at one end. The error is a share of the stress of the bar that is held.
+- **Warm cylinder:** Timoshenko's formula (*Strength of Materials*, part II, page 234), as in case VM32 of the [Ansys verification manual](https://ansyshelp.ansys.com/public/views/secured/corp/v252/en/ans_vm/Hlp_V_VM32.html): 420.42 psi inside a long pipe that is 1 °C colder inside than outside. We worked the formula out again and got the same. The temperatures are those of Patina's own heat solver.
 
 Two more go from a PicoGK model through the whole worker, at 0.5 mm voxels:
 
@@ -280,7 +292,7 @@ How long it takes is under [speed and memory](#speed-and-memory).
 
 ### The heat solver
 
-**Built**, in the same library ([#45](https://github.com/nabeel-w/Patina/issues/45)). It finds the temperatures in a part once they no longer change. `patina check` and `patina save` run it for a `max_temperature` requirement, with the [heat list in requirements.yaml](../packages/requirements/README.md#heat) ([#57](https://github.com/nabeel-w/Patina/issues/57)), always as inconclusive for now.
+**Built**, in the same library ([#45](https://github.com/nabeel-w/Patina/issues/45)). It finds the temperatures in a part once they no longer change. `patina check` and `patina save` run it for a `max_temperature` requirement and for a load that counts the [stress from temperature](#stress-from-temperature), with the [heat list in requirements.yaml](../packages/requirements/README.md#heat) ([#57](https://github.com/nabeel-w/Patina/issues/57)), always as inconclusive for now.
 
 - **It shares the voxels, the steps and the refusals of the stress solver.** Each voxel is a plain eight-node brick, which is enough here.
 - **Three things can happen at a region:** it is kept at a temperature, heat flows into it, or a fluid flows past it (convection). Surfaces that aren't named let no heat through.
@@ -305,6 +317,19 @@ How it compares with the formulas:
 - **Not saved in a VDB file yet,** unlike the stress and the movement.
 - **It can come out a little low.** It is read at the middle of each triangle, so the hottest corner of a voxel, as at the edge of a heated region, may lie between two readings. That is the unsafe side for a maximum, so it has to be dealt with before `max_temperature` may pass.
 - **Heat taken out can cool the part below every given temperature.** The rise then counts from the part's coldest place instead.
+
+### Stress from temperature
+
+**Built** ([#75](https://github.com/nabeel-w/Patina/issues/75)). A part that gets warmer wants to grow. Where something holds it back, or where one side is warmer than the other, that causes stress. A load in `requirements.yaml` counts this when it says [at which temperature the part has no stress](../packages/requirements/README.md#stress-from-temperature).
+
+- **The heat solver runs first,** once for all such loads and at both voxel sizes. The stress solver then takes the temperature of every corner of its voxels, which are the same ones.
+- **Each voxel wants to grow by its expansion × how much warmer it is** than the temperature without stress, equally in every direction. That pushes on its corners, and whatever growth nothing holds back is taken off before the stress is worked out. Less than 0.01% of the stress of a bar that can't get longer counts as none, because the solver can't tell it from none. The [extra bending shapes](#the-stress-solver) of a voxel grow too. Without that, a free bar that is warmer at one end showed up to 31% of the stress of a bar that is held.
+- **It is always inconclusive for now** ([decision 53](decisions.md)), with the number, the place and what was assumed. The same load without the temperatures passes or fails as before.
+- **A material needs a [thermal expansion](#material-properties)** with a source, and a thermal conductivity. So far only 316L has both.
+- **It leaves out** a stiffness, strength or expansion that changes with temperature, stress while the part is still warming up, stress left from printing, and bending for good.
+- **`stiffness` can't use such a load,** because the part also moves without a force.
+
+**Tested** through a real worker on a 316L bar of 60 × 10 × 10 mm at 0.5 mm voxels, 80 K warmer than without stress. Held at both ends, its top has 226.0 MPa, and the exact answer is 226.4. On the whole surface the highest is 1% above that, at the ends, where a pull without any heat is also a little uneven. Free to grow, it has no stress and gets longer by its expansion. A bar that is pulled and warm, but free to grow, has the stress of the pull. How far off the solver is alone is with the [validation cases](#validation-cases). How much longer it takes, and how much more memory, hasn't been measured.
 
 ### Speed and memory
 
@@ -340,7 +365,7 @@ The first three are GitHub's computers, which are slower than most people's and 
 | Poisson's ratio | none | Stress, deformation |
 | Yield strength | MPa | Safety factor |
 | Thermal conductivity | W/(m·K) | Temperature |
-| Thermal expansion | 1/K | Stress from temperature (M5) |
+| Thermal expansion | 10^-6/K | Stress from temperature |
 
 The starter list is **built**, in [materials.yaml](../worker/src/Patina.Checks/Materials/materials.yaml). Users will add their own materials in a separate file with the same format:
 
@@ -367,7 +392,16 @@ The starter list was added in [#26](https://github.com/nabeel-w/Patina/issues/26
 | PETG | Values assumed, calculated, or measured on half-empty prints. One study measured printed PETG with cameras ([doi](https://doi.org/10.1007/s00170-026-19121-2)), but it isn't open access and we haven't read it |
 | Ti-6Al-4V, heat treated | One open-access study measured it ([doi](https://doi.org/10.1007/s40964-026-01545-7)). Its summary gives 0.29 to 0.33 over all its conditions. We couldn't open the full text to read the value for this one |
 
-AlSi10Mg and PLA got theirs in #227. The values for AlSi10Mg are averages over all directions, and fit the source's own stiffness values. The one for PLA was measured within a layer only.
+Only 316L has a thermal expansion, so a load that counts the temperatures has no number for the others yet ([#248](https://github.com/nabeel-w/Patina/issues/248)). It is 15.72 × 10⁻⁶/K from 25 to 100 °C, and its source doesn't say whether the sample was as built. It grows to 17.70 for 25 to 400 °C, so a hot part has up to 13% more stress than Patina says.
+
+| Material | What we found |
+| --- | --- |
+| AlSi10Mg | 20 to 21 × 10⁻⁶/K from 20 to 100 °C for wrought metal, in the data sheet of its stiffness. [Sandia](https://www.osti.gov/servlets/purl/1505439) measured printed samples, 24.3 when stress relieved, but gives one average up to 500 °C |
+| Ti-6Al-4V | A study of printed samples gives it only as [graphs](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC12526433/), and we couldn't open the full text of [another](https://www.sciencedirect.com/science/article/pii/S0264127525002436) |
+| PLA | [Graphs](https://doi.org/10.5755/j02.ms.35076) from a second heating. The first one deformed the printed cubes by 8% to 9% for good |
+| PETG, PA12 | No value measured on printed material |
+
+AlSi10Mg and PLA got their Poisson's ratio in #227. The values for AlSi10Mg are averages over all directions, and fit the source's own stiffness values. The one for PLA was measured within a layer only.
 
 ## Boundary conditions
 
@@ -431,7 +465,7 @@ versions/0005/
 
 - **`results.json` lists each load** under `simulations`: the solver and its version, both voxel sizes, the steps, what was left unbalanced, the highest stress and the largest movement with their places, why either can't be trusted, and the name of its file. A load that couldn't be solved has an `error` instead.
 - **Each VDB file has three fields:** `part`, `von_mises_mpa` and `movement_mm`. PicoGK and other programs that read OpenVDB can open them. The temperature isn't saved in one yet.
-- **`results.json` lists the heat** under `heat`, when a `max_temperature` requirement asked for it, and `temperature.bin` beside the part holds the temperature on each triangle, for the window.
+- **`results.json` lists the heat** under `heat`, when a `max_temperature` requirement or a load that counts the stress from temperature needed it, and `temperature.bin` beside the part holds the temperature on each triangle, for the window.
 - **The stress in the file is rougher than the one in the results.** It is the average of the voxels around each corner, so at the surface it can differ from the [stress that checks use](#reading-stress-and-movement).
 - **They never cost a result.** Only `patina save` writes them, after the checks of that load. Patina leaves the file out if 60% of the simulation's time or 80% of the memory is used.
 - **They are large:** 19 MB for a cube of a million voxels. Git doesn't get them, and only the latest version and those that passed keep them. The numbers stay in `results.json`.

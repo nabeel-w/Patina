@@ -6,7 +6,7 @@
 import { z } from "zod";
 
 /** Both sides must use the same version. `initialize` checks it. */
-export const PROTOCOL_VERSION = 15;
+export const PROTOCOL_VERSION = 16;
 
 /** Checks have no method of their own. They run as part of a build, on the same part that it saves. */
 export const METHODS = {
@@ -99,6 +99,12 @@ export const Requirement = define(
       .optional()
       .describe("Strips held up on two opposite sides pass up to this wide. Only for overhang_angle, which needs it."),
     load: z.string().optional(),
+    heated: z
+      .boolean()
+      .optional()
+      .describe(
+        "True if the load counts what the heat list does, which can't pass or fail yet. Only for showing: the worker reads the load.",
+      ),
     region: z.string().optional(),
     fluid: z.string().optional().describe("The fluid that it is about. Only for pressure_drop, which needs it."),
   }),
@@ -107,12 +113,16 @@ export type Requirement = z.infer<typeof Requirement>;
 
 export const Load = define(
   "Load",
-  "One load on a region. It has either a force or a pressure.",
+  "One load. It has a region with either a force or a pressure, a temperature without stress, or both.",
   z.object({
     name: z.string(),
-    region: z.string(),
+    region: z.string().optional(),
     forceN: z.array(z.number()).optional().describe("The total in x, y and z, shared over the region by area."),
     pressureMpa: z.number().optional().describe("Into the surface. A negative one pulls."),
+    stressFreeCelsius: z
+      .number()
+      .optional()
+      .describe("The temperature at which the part has no stress. With it, the load counts what the heat list does."),
   }),
 );
 export type Load = z.infer<typeof Load>;

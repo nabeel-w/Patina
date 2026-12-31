@@ -64,6 +64,24 @@ requirements:
   });
 });
 
+test("a load that counts the temperatures says so to the worker, and each requirement that uses it", () => {
+  const text = `loads:
+  - { name: warm, stress_free: 293.15, stress_free_unit: K }
+  - { name: both, region: top, force: [0, 0, -1], unit: N, stress_free: 20, stress_free_unit: degC }
+supports: [{ region: back, fixed: all }]
+heat: [{ region: hot, temperature: 90, unit: degC }]
+requirements:
+  - { check: deflection, max: 1, unit: mm, load: warm }
+`;
+  const asked = requirementsFrom(text, "requirements.yaml");
+  expect(asked?.loads).toEqual([
+    { name: "warm", stressFreeCelsius: 20 },
+    { name: "both", region: "top", forceN: [0, 0, -1], stressFreeCelsius: 20 },
+  ]);
+  expect(asked?.list).toEqual([{ check: "deflection", max: [1], load: "warm", heated: true }]);
+  expect(asked?.regions).toEqual(["top", "back", "hot"]);
+});
+
 test("the limits on regions go to the worker, which needs those regions marked", () => {
   const text = `loads: [{ name: a, region: top, force: [0, 0, -1], unit: N }]
 supports: [{ region: back, fixed: all }]

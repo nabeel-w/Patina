@@ -43,6 +43,71 @@ public sealed class SimulationChecksTests
         }
     }
 
+    private static SimulatedLoad Warm() =>
+        On() with { Warmth = new(20, "Easy metal", new SourcedValue(16, "10^-6/K", "our condition", "our example"), "Test heat solver 1", HeldMPa: 250) };
+
+    [Theory]
+    [InlineData(0.1)]
+    [InlineData(50)]
+    [InlineData(5000)]
+    public void Nothing_passes_or_fails_with_the_parts_temperatures_in_the_load(double megapascals)
+    {
+        // Decision 53. The same numbers pass or fail without them.
+        var warm = Warm();
+        var peak = new PeakStress(Same(megapascals), 0);
+        CheckResult[] All(SimulatedLoad on) => [
+            SimulationChecks.MaxStress(on, peak, Whole, 100), SimulationChecks.SafetyFactor(on, peak, Whole, Easy, 2),
+            SimulationChecks.Deflection(on, Same(megapascals / 1000), Whole, 0.1), SimulationChecks.Stiffness(on, 10, 10, Same(megapascals / 1000), Whole, 100)];
+        Assert.Contains(All(On()), it => it.Outcome != Outcome.Inconclusive);
+        Assert.All(All(warm), it =>
+        {
+            Assert.Equal(Outcome.Inconclusive, it.Outcome);
+            Assert.Null(it.Because);
+            Assert.Single(it.Values);
+            Assert.Contains("stress from temperature is still being tested. Don't rely on this number.", it.Explanation);
+            Assert.Contains("no stress at 20 degC. Thermal expansion of Easy metal: 16 × 10^-6/K", it.Method);
+            Assert.Contains("(our condition. our example)", it.Method);
+        });
+    }
+
+    [Fact]
+    public void A_doubtful_number_with_the_parts_temperatures_says_that_settling_the_doubt_is_not_enough()
+    {
+        var corner = new PeakStress(Same(50), 0, CornerMm: new(1, 2, 3));
+        Assert.Contains("Even then the result stays inconclusive for now", SimulationChecks.MaxStress(Warm(), corner, Whole, 100).Explanation);
+        Assert.DoesNotContain("Even then", SimulationChecks.MaxStress(On(), corner, Whole, 100).Explanation);
+    }
+
+    [Fact]
+    public void A_part_that_its_warmth_does_not_stress_has_no_safety_factor()
+    {
+        // What the solver leaves of no stress, which can be very different at the two voxel sizes. At most 0.01% of 250 MPa.
+        PeakStress[] none = [new(Same(0), 0), new(new TwoSizes(0.0001, 0.0009, Vector3.Zero, 8), 0), new(Same(0.025), 0, CornerMm: new(1, 2, 3))];
+        Assert.All(none, it =>
+        {
+            var found = SimulationChecks.SafetyFactor(Warm(), it, Whole, Easy, 2);
+            Assert.Equal(Outcome.Inconclusive, found.Outcome);
+            Assert.Empty(found.Values);
+            Assert.Contains("almost no stress", found.Explanation);
+            // Nothing about the part or the voxels would settle it.
+            Assert.Null(SimulationChecks.StressDoubt(Warm(), it, out var usable));
+            Assert.True(usable);
+        });
+        Assert.Single(SimulationChecks.SafetyFactor(Warm(), new PeakStress(Same(0.026), 0), Whole, Easy, 2).Values);
+        Assert.Contains("depends too much on the voxels", SimulationChecks.StressDoubt(On(), none[1], out _));
+    }
+
+    [Fact]
+    public void A_warm_part_that_moves_far_is_not_left_open_for_the_design_to_settle()
+    {
+        var far = Whole with { MovedMm = Whole.LongestSideMm / 5 };
+        var (warm, other) = (SimulationChecks.MaxStress(Warm(), Peak, far, 100), SimulationChecks.MaxStress(On(), Peak, far, 100));
+        Assert.Equal((Outcome.Inconclusive, null), (warm.Outcome, warm.Because));
+        Assert.Contains("Even then the result stays inconclusive for now", warm.Explanation);
+        Assert.Equal((Outcome.Inconclusive, OpenBecause.Bends), (other.Outcome, other.Because));
+        Assert.DoesNotContain("Even then", other.Explanation);
+    }
+
     private static ThinPlace Wall(double mm, bool isParallel = true) =>
         new(mm, mm, mm, new Vector3(1, 2, 3), Vector3.Zero, Vector3.One, 100, isParallel);
 

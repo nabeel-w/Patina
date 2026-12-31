@@ -23,20 +23,26 @@ export function requirementsFrom(text: string, path: string): Requirements | und
     });
   }
   const { material, requirements, loads, supports, heat, fluids, regions: limited } = parsed.value;
-  const list = requirements.map(({ check, count, min, max, stripMm, bridgeMm, load, region, fluid }): Requirement => {
-    const limit = (it: typeof min) => (it ? [it.working].flat() : undefined);
-    return { check, count, min: limit(min), max: limit(max), stripMm, bridgeMm, load, region, fluid };
-  });
+  const list = requirements.map(
+    ({ check, count, min, max, stripMm, bridgeMm, load, heated, region, fluid }): Requirement => {
+      const limit = (it: typeof min) => (it ? [it.working].flat() : undefined);
+      return { check, count, min: limit(min), max: limit(max), stripMm, bridgeMm, load, heated, region, fluid };
+    },
+  );
   // The build fails if the model doesn't mark one of these, because a load on a place that isn't there means nothing.
   const regions = [...loads, ...supports, ...heat, ...requirements].flatMap((it) => it.region ?? []);
   return {
     material,
     list,
-    loads: loads.map((it) =>
-      it.kind === "force"
-        ? { name: it.name, region: it.region, forceN: it.force.working }
-        : { name: it.name, region: it.region, pressureMpa: it.pressure.working },
-    ),
+    loads: loads.map((it) => ({
+      name: it.name,
+      ...(it.kind === "force"
+        ? { region: it.region, forceN: it.force.working }
+        : it.kind === "pressure"
+          ? { region: it.region, pressureMpa: it.pressure.working }
+          : {}),
+      ...(it.stressFree ? { stressFreeCelsius: it.stressFree.working } : {}),
+    })),
     supports: supports.map(({ region, fixed }) => ({ region, fixed })),
     ...(heat.length
       ? {

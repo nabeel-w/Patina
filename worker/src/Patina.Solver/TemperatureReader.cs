@@ -21,6 +21,9 @@ public sealed class TemperatureReader
     public TemperatureReader(VoxelGrid part, Vector3 originMm, HeatSolution solution) =>
         (_part, _originMm, _solution) = (part, originMm, solution);
 
+    /// <summary>What it reads.</summary>
+    public HeatSolution Solution => _solution;
+
     /// <summary>The temperature on each patch, in °C. It isn't a number where no solid voxel stands for the patch.</summary>
     public double[] Read(IReadOnlyList<SurfacePatch> surface, CancellationToken cancel = default)
     {

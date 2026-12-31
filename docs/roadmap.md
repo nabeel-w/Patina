@@ -55,7 +55,7 @@ Epic: [#7](https://github.com/nabeel-w/Patina/issues/7)
 
 Epic: [#8](https://github.com/nabeel-w/Patina/issues/8)
 
-Fluid regions, channel and fin building blocks, thermal formulas, leak checks, and coupled heat and stress. [Fluid regions](architecture.md#fluids) (#71), the [thermal formulas](verification.md#heat-transfer-and-pressure-drop) (#73), the [leak checks](verification.md#leaks-between-fluids) (#74), and the [channel, fin, manifold and gyroid core blocks](architecture.md#building-blocks) with [their measured sizes](verification.md#measuring-channels) (#72) are built. One [measured exchanger](verification.md#compared-with-measured-heat-exchangers) is matched within its limits, and another isn't (#76). The rest is planned.
+Fluid regions, channel and fin building blocks, thermal formulas, leak checks, and coupled heat and stress. [Fluid regions](architecture.md#fluids) (#71), the [thermal formulas](verification.md#heat-transfer-and-pressure-drop) (#73), the [leak checks](verification.md#leaks-between-fluids) (#74), and the [channel, fin, manifold and gyroid core blocks](architecture.md#building-blocks) with [their measured sizes](verification.md#measuring-channels) (#72) are built. One [measured exchanger](verification.md#compared-with-measured-heat-exchangers) is matched within its limits, and another isn't (#76). [Stress from temperature](simulation.md#stress-from-temperature) (#75) is built, and always inconclusive for now. The rest is planned.
 
 **Done when** a counterflow design matches a published reference case within a stated error.
 

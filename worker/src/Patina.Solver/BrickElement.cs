@@ -8,14 +8,20 @@ namespace Patina.Solver;
 /// Structural Mechanics, 1973. They belong to one element, so they are worked out beforehand and cost nothing in a run. For
 /// cubes they pass the patch test without the correction that distorted bricks need.
 /// </para>
+/// <para>
+/// A brick that gets warmer wants to grow evenly in every direction, and only what it is kept from causes stress. The extra
+/// shapes need that growth too: without them, a free bar that is warmer at one end would show a stress that isn't there.
+/// </para>
 /// </summary>
 internal sealed class BrickElement
 {
     public const int Size = 24;
+    public const int Corners = 8;
     private const int Extra = 9;
 
     private readonly double[,] _elasticity;
     private readonly double[,] _bulge; // The extra shapes that go with a movement of the corners.
+    private readonly double[,] _growthBulge; // Those that go with a growth at the corners.
 
     public BrickElement(double poissonsRatio)
     {
@@ -23,6 +29,7 @@ internal sealed class BrickElement
         var corners = new double[Size, Size];
         var mixed = new double[Extra, Size];
         var extra = new double[Extra, Extra];
+        var (growth, growthExtra) = (new double[Size, Corners], new double[Extra, Corners]);
         var g = 1 / Math.Sqrt(3);
         for (var point = 0; point < 8; point++)
         {
@@ -33,8 +40,21 @@ internal sealed class BrickElement
             AddProduct(corners, strain, strain, weight);
             AddProduct(mixed, bulge, strain, weight);
             AddProduct(extra, bulge, bulge, weight);
+            var grown = GrowthStrain(a, b, c);
+            AddProduct(growth, strain, grown, weight);
+            AddProduct(growthExtra, bulge, grown, weight);
         }
         _bulge = Solve(extra, mixed);
+        _growthBulge = Solve(extra, growthExtra);
+        GrowthForce = new double[Size * Corners];
+        for (var row = 0; row < Size; row++)
+            for (var corner = 0; corner < Corners; corner++)
+            {
+                var sum = growth[row, corner];
+                for (var k = 0; k < Extra; k++)
+                    sum -= mixed[k, row] * _growthBulge[k, corner];
+                GrowthForce[row * Corners + corner] = sum;
+            }
         Stiffness = new double[Size * Size];
         for (var row = 0; row < Size; row++)
             for (var column = 0; column < Size; column++)
@@ -55,10 +75,17 @@ internal sealed class BrickElement
     public double[] Stiffness { get; }
 
     /// <summary>
+    /// 24 × 8: how hard each corner pushes, in x, y and z, for a growth of 1 at each corner. A growth is how much longer a side would
+    /// get if it were free, as a share of it.
+    /// </summary>
+    public double[] GrowthForce { get; }
+
+    /// <summary>
     /// The stress at a point, from the movements of the corners: xx, yy, zz, xy, yz and zx. The point goes from −1 to 1 in each
     /// direction. For a side h and a modulus E, multiply it by E / h.
     /// </summary>
-    public void Stress(ReadOnlySpan<double> movement, double a, double b, double c, Span<double> stress)
+    /// <param name="growth">At each corner, × h. Empty if nothing gets warmer or colder.</param>
+    public void Stress(ReadOnlySpan<double> movement, ReadOnlySpan<double> growth, double a, double b, double c, Span<double> stress)
     {
         Span<double> extra = stackalloc double[Extra];
         for (var k = 0; k < Extra; k++)
@@ -66,9 +93,14 @@ internal sealed class BrickElement
             var sum = 0.0;
             for (var i = 0; i < Size; i++)
                 sum -= _bulge[k, i] * movement[i];
+            for (var corner = 0; corner < growth.Length; corner++)
+                sum += _growthBulge[k, corner] * growth[corner];
             extra[k] = sum;
         }
         var (corners, bulge) = (CornerStrain(a, b, c), BulgeStrain(a, b, c));
+        var free = 0.0;
+        for (var corner = 0; corner < growth.Length; corner++)
+            free += Weight(corner, a, b, c) * growth[corner];
         Span<double> strain = stackalloc double[6];
         for (var row = 0; row < 6; row++)
         {
@@ -77,7 +109,7 @@ internal sealed class BrickElement
                 sum += corners[row, i] * movement[i];
             for (var k = 0; k < Extra; k++)
                 sum += bulge[row, k] * extra[k];
-            strain[row] = sum;
+            strain[row] = row < 3 ? sum - free : sum;
         }
         for (var row = 0; row < 6; row++)
         {
@@ -87,6 +119,10 @@ internal sealed class BrickElement
             stress[row] = sum;
         }
     }
+
+    /// <summary>How much a corner counts at a point.</summary>
+    private static double Weight(int corner, double a, double b, double c) =>
+        (1 + Sign(corner, 0) * a) * (1 + Sign(corner, 1) * b) * (1 + Sign(corner, 2) * c) / 8;
 
     private static double Sign(int corner, int axis) => (corner >> axis & 1) == 0 ? -1 : 1;
 
@@ -120,6 +156,15 @@ internal sealed class BrickElement
             // Side 1 is 2 long in a, b and c, so each slope is doubled: 2 / 8.
             Fill(strain, corner * 3, i * (1 + j * b) * (1 + k * c) / 4, j * (1 + i * a) * (1 + k * c) / 4, k * (1 + i * a) * (1 + j * b) / 4);
         }
+        return strain;
+    }
+
+    /// <summary>The strain of a growth of 1 at each corner: the same in x, y and z, and no shear.</summary>
+    private static double[,] GrowthStrain(double a, double b, double c)
+    {
+        var strain = new double[6, Corners];
+        for (var corner = 0; corner < Corners; corner++)
+            strain[0, corner] = strain[1, corner] = strain[2, corner] = Weight(corner, a, b, c);
         return strain;
     }
 
