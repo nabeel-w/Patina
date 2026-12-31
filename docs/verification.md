@@ -575,9 +575,10 @@ The formulas are **built** ([#73](https://github.com/nabeel-w/Patina/issues/73))
 | Reynolds number | Re = ρ v D / μ | Always |
 | Friction factor, laminar | f = 64 / Re for a round pipe, and from 56.9 / Re for a square channel to 96 / Re for parallel plates | Re below 2,300 |
 | Friction factor, turbulent | f = 1 / (1.82 log₁₀ Re − 1.64)² | Re above 10,000 and up to 5,000,000, smooth walls |
-| Pressure drop | Δp = f (L / D) ρ v² / 2 | As the friction factor, in a straight channel. Laminar: at least 0.5 Re × D long. Turbulent: more than 10 D long |
+| Pressure drop | Δp = f (L / D) ρ v² / 2. For laminar flow, which loses more until it has settled, f Re = √(C² + 13.76² Re D / L), with C from the friction factor above | As the friction factor, in a straight channel more than 10 D long |
 | Laminar heat transfer, round pipe | Nu = 3.657 far along the pipe with a wall at one temperature, or 4.364 with an even heat flux, and more near its start | Re below 2,300. The speed no longer changes along the pipe |
-| Laminar heat transfer, rectangular channel | Nu from 2.976 for a square to 7.541 for parallel plates at one temperature, or 3.608 to 8.235 with an even heat flux | Re below 2,300, and at least 0.34 Re Pr × D long, or 0.43 with an even heat flux |
+| Laminar heat transfer, rectangular channel, walls at one temperature | Nu from 2.976 for a square to 7.541 for parallel plates in a long channel, and more in a short one, from [the formula below](#flow-that-is-still-settling) | Re below 2,300, Pr at least 0.1, and at least 0.005 Re Pr × D and more than 10 D long |
+| The same, with an even heat flux | Nu from 3.608 to 8.235 | Re below 2,300, and at least 0.43 Re Pr × D long |
 | Turbulent heat transfer | Nu = (f / 8)(Re − 1000) Pr / (1 + 12.7 √(f / 8) (Pr^⅔ − 1)) | Re above 10,000 and up to 5,000,000, Pr 0.6 to 2,000, more than 10 D long, smooth walls |
 | Fin efficiency | η = tanh(mL) / (mL), m = √(2h / (k t)), or √(h P / (k A)) for any section | Thin straight fin, insulated tip, h t / (2 k) at most 0.1 |
 | Effectiveness, counterflow | ε = (1 − e^(−NTU(1−Cr))) / (1 − Cr e^(−NTU(1−Cr))) | Cr < 1. For Cr = 1, ε = NTU / (1 + NTU). No heat along the wall |
@@ -586,7 +587,7 @@ The formulas are **built** ([#73](https://github.com/nabeel-w/Patina/issues/73))
 - **Between a Reynolds number of 2,300 and 10,000 every answer is inconclusive,** because the flow can be laminar, turbulent or change between them. Patina still shows the number for turbulent flow, marked as outside the range.
 - **Turbulent heat transfer uses Gnielinski's formula.** This page used to list the older Nu = 0.023 Re⁰·⁸ Prⁿ. Our textbook calls formulas of that kind largely superseded, with errors of +25% to −40%. Gnielinski's gives more than 90% of the measurements for liquids to within 20%, and carries on down to where turbulence starts. The textbook allows it for Pr from 0.6 to 100,000, and Patina stops at 2,000.
 - **The laminar numbers for a rectangular channel are read from published tables,** by the short side over the long side. Between two entries Patina draws a straight line, not over that ratio but over 4a / (1 + a)², which doesn't change when a channel is turned on its side.
-- **Why the lengths.** A laminar flow needs 0.05 Re × D to settle, to within 1.4%. Patina asks for ten times that. A square channel exactly that long still loses about 5% more pressure than the formula says. The same factor of ten is used for the temperatures, which need 0.034 Re Pr × D. We found that length for a round pipe only.
+- **Why the lengths.** 0.005 Re Pr × D is the shortest channel in which the authors of the formula for a [settling flow](#flow-that-is-still-settling) compared its heat. The 10 D come from the textbook's formula for turbulent flow, and we ask for them in laminar flow too, because a hole that is about as long as it is wide has no channel flow in it. The formula for an even heat flux is only for a settled flow. The temperatures then need 0.043 Re Pr × D, and Patina asks for ten times that. The checks don't use it.
 - **Walls are taken to be smooth.** Printed ones aren't, and roughness raises both the pressure drop and the heat transfer of a turbulent flow, by about two times in one example in the textbook.
 - **Water's properties** come from the [IAPWS equations](https://iapws.org/documents/release/LiquidWater) for liquid water at 0.1 MPa, from 0 to 100 °C.
 
@@ -604,6 +605,26 @@ The formulas are compared with worked examples that others published, which have
 | Fin, Lienhard 4.8, worked out from its mL 0.8656 and tip 0.7150 | η 0.8077 | 0.8077 |
 
 Lienhard is Lienhard and Lienhard, [*A Heat Transfer Textbook*](https://ahtt.mit.edu/), 6th edition. The tests also compare the effectiveness and the fins with a numerical solution, the friction in rectangular channels with the exact one (at most 0.11% off), and their Nusselt numbers with a numerical one (at most 0.5% off). **None of this says how close they are to a real part.** For that, see [measured heat exchangers](#compared-with-measured-heat-exchangers).
+
+#### Flow that is still settling
+
+Where a fluid enters a channel, its speed and temperature are still even across it. Until they settle, it loses more pressure and carries more heat. In short, fine channels that can be most of the length. Patina uses the formulas of Muzychka and Yovanovich, 2002: equation 43 of [Part I](http://www.mhtlab.uwaterloo.ca/pdf_papers/mhtl02-11.pdf) for the pressure drop, and equation 51 of [Part II](http://www.mhtlab.uwaterloo.ca/pdf_papers/mhtl02-12.pdf) for the heat:
+
+> Nu = ((N⁵ + (0.6135 (F Gz)^⅓)⁵)^(m/5) + (2 p √Gz)^m)^(1/m)
+
+Gz is Re Pr D / L, N the number for a long channel, and F a quarter of its f Re. p is 0.564 / (1 + (1.664 Pr^⅙)^4.5)^(2/9), and m is 2.27 + 1.65 Pr^⅓. For N and F, Patina uses the exact values from its tables and not the authors' fit to them, so a long channel gives the same number as before.
+
+The authors state 10% for the pressure drop and 15% for the heat, against numerical solutions. We took those as limits before our first result, and compared both formulas with solutions of our own that use neither:
+
+| Channel | Compared with | Limit | Off by at most |
+| --- | --- | --- | --- |
+| Round pipe, pressure drop | Flow followed along the pipe in small steps | 10% | 1.3% |
+| Parallel plates, pressure drop | The same | 10% | 5.6% |
+| Square, pressure drop | Shah and London's formula, from [arXiv 2502.07678](https://arxiv.org/pdf/2502.07678) | 10% | 3.0% |
+| Parallel plates, heat, Pr 1 to 10 | Flow and temperature followed along them | 15% | 8.2% |
+| Square, heat, thick oil | The temperature followed along it, with a settled speed | 15% | 7.2% |
+
+For a round pipe, the heat still uses the textbook's formula, in which only the temperature settles. A short pipe carries a little more than that.
 
 ### Pressure drop and heat transfer of a part
 
@@ -625,35 +646,38 @@ What the numbers leave out:
 
 ### Compared with measured heat exchangers
 
-The formulas were compared with two exchangers that others built and measured ([#76](https://github.com/nabeel-w/Patina/issues/76)). The limits were fixed before the results of the second one. **The first meets them. The second misses them with slow and with fast flow.** Neither was 3D printed: their channels were machined. So this says nothing about the rough walls of a printed part, and the checks stay inconclusive.
+The formulas were compared with two exchangers that others built and measured ([#76](https://github.com/nabeel-w/Patina/issues/76)). The limits were fixed before the results of the second one. **The first meets them. The second still misses them: the pressure drop in 38 of 84 points, and the heat in 12 of 85 cases, all with slow flow.** Neither was 3D printed: their channels were machined. So this says nothing about the rough walls of a printed part, and the checks stay inconclusive.
 
 | Exchanger | What is compared | Limit | Off by |
 | --- | --- | --- | --- |
-| 1. Dang and others, 2012 | Effectiveness, with the plastic side of each channel left out | 10% | **2.0% to 4.1% low** |
-| | Pressure drop of both sides together | 20% | **8.2% to 13.5% high** |
-| 2. García-Hernando and others, 2009, channels of 0.2 mm | Heat, from their overall heat transfer coefficient | 15% | **26.1% low to 28.1% high.** 26 of 46 cases miss |
-| | Pressure drop in the channels | 20% | **56.0% low to 15.6% high.** 23 of 32 points miss |
-| 2. The same, channels of 0.1 mm | Heat, in the same way | 15% | **13.1% low to 21.4% high.** 8 of 39 cases miss |
-| | Pressure drop in the channels | 20% | **47.0% low to 31.2% high.** 36 of 52 points miss |
+| 1. Dang and others, 2012 | Effectiveness, with the plastic side of each channel left out | 10% | **2.0% low to 0.2% high** |
+| | Pressure drop of both sides together | 20% | **10.6% to 16.4% high** |
+| 2. García-Hernando and others, 2009, channels of 0.2 mm | Heat, from their overall heat transfer coefficient | 15% | **5.7% low to 28.7% high.** 2 of 46 cases miss |
+| | Pressure drop in the channels | 20% | **31.8% low to 32.5% high.** 11 of 32 points miss |
+| 2. The same, channels of 0.1 mm | Heat, in the same way | 15% | **1.3% low to 21.4% high.** 10 of 39 cases miss |
+| | Pressure drop in the channels | 20% | **38.3% low to 31.8% high.** 27 of 52 points miss |
+
+**The formulas changed after the first comparison.** That one used formulas for a settled flow. They missed the heat of the second exchanger in 34 cases, and its pressure drop in 59 points, by up to 56%. So we added those for a [flow that is still settling](#flow-that-is-still-settling). For them this is no longer a blind test: we chose them knowing what had gone wrong, though from the literature, and fitted nothing to the measurements. The limits stayed the same.
 
 **1. Dang and others** ([open access](https://cdn.intechopen.com/pdfs/30769/InTech-Single_phase_heat_transfer_and_fluid_flow_phenomena_of_microchannel_heat_exchangers.pdf), chapter 11 of *Heat Exchangers - Basics Design Applications*) put 10 channels of 0.5 × 0.3 × 32 mm on each side of an aluminium sheet of 1.2 mm. Water flowed through at 0.2321 g/s, entering at 45 to 70 °C, and came back at 0.2043 g/s from 22.5 °C.
 
 - **Patina built the part** at 0.05 mm voxels, from [the example](../examples/heat-exchanger), and measured its channels and the wall itself. They are 6 voxels deep, so in a real check the result would warn that this is too few.
-- **Plastic closed their channels,** which lets hardly any heat through. Patina's part is all metal, so the comparison leaves that side of each channel out. With it, as `patina check` counts it, the effectiveness is 13% to 16% higher than they measured, which would miss the limit.
-- **The two sides differ.** The hot side is 5.5% low to 0.3% high, and the cold side 17.2% to 29.5% high. The cold side alone would miss the limit.
-- **We chose the limits after a first calculation with these measurements,** so this proves less than the second exchanger does.
+- **Plastic closed their channels,** which lets hardly any heat through. Patina's part is all metal, so the comparison leaves that side of each channel out. With it, as `patina check` counts it, the effectiveness is 15% to 18% higher than they measured, which would miss the limit.
+- **The two sides differ.** The hot side is 1.7% low to 3.5% high, and the cold side 19.0% to 31.6% high. The cold side alone would miss the limit.
+- **We chose the limits after a first calculation with these measurements,** so this proves less than the second exchanger does. With the formulas for a settled flow, the effectiveness was 2.0% to 4.1% low, and the pressure drop 8.2% to 13.5% high, which is a little closer.
 - They state 0.9% for the uncertainty of the effectiveness, and none for the pressure drop. We read the values from their figures 17 and 18, within about 0.002 for the effectiveness and 10 Pa.
 
 **2. García-Hernando and others** ([*International Journal of Heat and Mass Transfer* 52, 5433](https://e-archivo.uc3m.es/bitstream/10016/13303/1/experimental_garciahernando_IJHMT_2009_ps.pdf)) cut square channels of 16 mm into both faces of a steel plate of 4 mm: 50 of 0.2 mm, or 100 of 0.1 mm. These are too fine for voxels, so only the formulas are compared, at the published sizes.
 
-- **With fast flow, the numbers are too low.** The formulas are for a flow that has settled, and such short channels leave it no room to. The result warns of that in every one of these cases.
-- **With slow flow, they give too much heat.** Some heat runs back along the thick plate, which the formulas leave out and the result warns of. But that can't explain most of it, and we don't know the rest. In 19 cases with fairly slow flow, two of them misses, the result also warned that the channel is too short, which only makes a number too low. This one was too high.
-- **One side lost more pressure than the formulas say at any flow, mostly without a warning.** That is one side of the plate with channels of 0.1 mm, with hot water: our numbers are 17% to 47% too low there. In all, 18 points miss without a warning. Seventeen are on this side, and one is the slowest flow, where the marker in the figure can't be read well.
+- **With fast flow, the heat now fits.** Above a Reynolds number of 350 on the cold side, every case is within 7%. Without the settling it was up to 26% too low.
+- **With slow flow, they give too much heat.** All 12 misses are below a Reynolds number of 120 on the cold side. Some heat runs back along the thick plate, which the formulas leave out and the result warns of in each of them. A numerical solution with that heat in it, which isn't in Patina, would leave 6 misses, at up to 23% too high. We don't know the rest.
+- **One side lost more pressure than the formulas say at any flow.** That is one side of the plate with channels of 0.1 mm, with hot water: our numbers are 16% to 38% too low there, and 22 of its 25 points miss.
+- **No miss in the pressure drop comes with a warning.** The formulas cover all of these flows, so nothing in the result says that it could be this far off. That is one reason why the check stays inconclusive.
 - **No formula could meet 20% everywhere.** The four measurements in channels of 0.2 mm differ from each other by almost 60% at the same flow, so a number within 20% of the highest can't be within 20% of the lowest. The width varied along the channels, by up to 8% at 0.2 mm and 22% at 0.1 mm.
-- **What the paper doesn't give, we worked out from its figures.** The steel's conductivity, 26.6 W/(m K), follows from the resistance of the plate in figure 17. The temperatures at the inlets, about 54 and 33 °C, follow from the flows and Reynolds numbers in figures 9 and 11. They nearly cancel, because both the measured and the calculated heat use them. **The heat that the paper plots itself differs from this,** in the channels of 0.2 mm: it is about half with the slowest flow, and up to a fifth more with fast flow. Against that, our heat would be from about 36% low to 130% high. For 0.1 mm the two mostly agree within 10%.
+- **What the paper doesn't give, we worked out from its figures.** The steel's conductivity, 26.6 W/(m K), follows from the resistance of the plate in figure 17. The temperatures at the inlets, about 54 and 33 °C, follow from the flows and Reynolds numbers in figures 9 and 11. They nearly cancel, because both the measured and the calculated heat use them. **The heat that the paper plots itself differs from this,** in the channels of 0.2 mm: it is about half with the slowest flow, and up to a fifth more with fast flow. Against that, our heat would be from roughly 20% low to 130% high. For 0.1 mm the two mostly agree within 10%.
 - They state 0.1 °C for the thermocouples, 1% for the flow and 1% of full scale for the pressure. The heat on the two sides differed by up to 15%. They call their heat transfer coefficients qualitative. They took the losses outside the channels off the measured pressure drop with formulas of their own. We read 85 cases for the heat, and a sample of 84 points for the pressure drop, within about 20 W/(m² K) and 2%. Markers that cover each other are left out. For the pressure drop, those are all the ones with slow flow in channels of 0.2 mm, and many in channels of 0.1 mm.
 
-The next step would be formulas for a flow that is still settling. In a quick trial with Shah's correlation of 1978 for the pressure drop, which isn't in Patina, the channels of 0.2 mm came out about 32% low to 31% high, and those of 0.1 mm 39% low to 32% high. So it helps with fast flow, and still misses the limit.
+Shah's correlation of 1978, another formula for the pressure drop of a settling flow, does no better: about 32% low to 31% high at 0.2 mm, and 39% low to 32% high at 0.1 mm. The next step for the heat would be to count what runs along the wall.
 
 ### Measuring channels
 

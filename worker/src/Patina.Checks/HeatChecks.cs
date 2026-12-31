@@ -41,7 +41,7 @@ public static class HeatChecks
             check, "Pa", flow.PressureDropPa, [channels.Kind], Join(channels.Doubt, Narrow(channels), flow.FlowDoubt),
             $"The formulas give a pressure drop of {Number(flow.PressureDropPa)} Pa for \"{stream.Name}\", through {Channels(channels)}. " +
             $"At most {Number(maxPa)} Pa is asked for. Bends, openings and headers come on top of it{Elsewhere(channels)}.",
-            $"Friction in straight, smooth channels. Reynolds number {Number(flow.Reynolds)}, at {Number(meanCelsius)} degC, for {stream.Fluid.Description}.");
+            $"Friction in straight, smooth channels{(flow.Reynolds < HeatFormulas.MostLaminar ? ", with what the flow loses on top until it has settled" : "")}. Reynolds number {Number(flow.Reynolds)}, at {Number(meanCelsius)} degC, for {stream.Fluid.Description}.");
     }
 
     /// <summary>The heat that goes from one fluid to the other, for the whole part.</summary>

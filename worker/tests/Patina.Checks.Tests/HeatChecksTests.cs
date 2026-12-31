@@ -56,8 +56,9 @@ public class HeatChecksTests(ITestOutputHelper output)
         Assert.Equal((80 + found.Second.OutletCelsius) / 2, found.Second.MeanCelsius, 1e-5);
         // 130 W/(m K) × 0.06 m² × 1 mm ÷ (0.5 m)² ÷ 80 W/K.
         Assert.Equal(130 * 0.06 * 0.001 / 0.25 / 80, found.AxialConduction, 12);
-        // Re = 637 and 1273 have settled after 0.05 Re D, but the longer one needs ten times that: 1273 mm.
-        Assert.Contains("too short", found.First.FlowDoubt);
+        // Re = 637 and 1273 are still settling for much of the 500 mm, which the formulas cover.
+        Assert.Null(found.First.FlowDoubt);
+        Assert.Contains("until it has settled", HeatChecks.PressureDrop(cold, found.First.MeanCelsius, 1000).Method);
         Assert.Null(found.First.HeatDoubt);
         Assert.Null(found.Doubt);
     }

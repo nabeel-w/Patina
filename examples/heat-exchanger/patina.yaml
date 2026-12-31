@@ -1,0 +1,2 @@
+# The channels are only 0.3 mm deep, so checks have to start at the finest voxels.
+voxel_mm: 0.05

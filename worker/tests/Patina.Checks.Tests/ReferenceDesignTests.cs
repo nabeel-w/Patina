@@ -7,7 +7,8 @@ namespace Patina.Checks.Tests;
 /// <summary>
 /// The exchangers of García-Hernando and others against the formulas (#76), at their published sizes, because their channels are too
 /// fine to build from voxels here. The maintainer approved both limits on 2026-12-30, before anything was calculated. Never raise
-/// them: a miss is published in docs/verification.md. The first reference design is in ReferenceDesignTests of Patina.Worker.Tests.
+/// them: a miss is published in docs/verification.md. The formulas for a flow that is still settling came later, because the first ones
+/// missed most of these, so for them this is no blind test. They have no number that was fitted to it. The first reference design is in ReferenceDesignTests of Patina.Worker.Tests.
 /// </summary>
 /// <remarks>
 /// J. I. García-Hernando, A. Acosta-Iborra, U. Ruiz-Rivas and M. Izquierdo, "Experimental investigation of fluid flow and heat transfer
@@ -107,8 +108,8 @@ public sealed class ReferenceDesignTests
     // These numbers are a record of what came out, as docs/verification.md gives it, and not limits. If a change moves them, look at
     // why, and correct both.
     [Theory]
-    [InlineData(false, -26.1, 28.1, 26, 46)]
-    [InlineData(true, -13.1, 21.4, 8, 39)]
+    [InlineData(false, -5.7, 28.7, 2, 46)]
+    [InlineData(true, -1.3, 21.4, 10, 39)]
     public void The_heat_is_off_by_what_the_documentation_says(bool fine, double lowest, double highest, int missed, int cases)
     {
         var all = (fine ? FineCases : WideCases).Select(it => Heat(fine ? Fine : Wide, it)).ToList();
@@ -116,24 +117,22 @@ public sealed class ReferenceDesignTests
         Assert.Equal((lowest, highest), (Percent(all.Min(it => it.Error)), Percent(all.Max(it => it.Error))));
         var misses = all.Where(it => Math.Abs(it.Error) > MostOffHeat).ToList();
         Assert.Equal((missed, cases), (misses.Count, all.Count));
-        // Patina warns in each of these cases, though not always of what went wrong. With fast flow it says too little heat, because
-        // the flow has no room to settle. With slow flow it says too much, and heat that runs along the plate is only part of that.
-        Assert.All(misses, it => Assert.True(it.Error > 0 ? it.Found.AxialConduction >= HeatFormulas.SmallAxialConduction : it.Found.Doubt is not null));
+        // All of them are too much heat, with slow flow, and Patina warns in each that heat runs along the plate. That is only part of it.
+        Assert.All(misses, it => Assert.True(it.Error > 0 && it.Found.AxialConduction >= HeatFormulas.SmallAxialConduction));
     }
 
     [Theory]
-    [InlineData(0.2, -56.0, 15.6, 23, 32, 0)]
-    [InlineData(0.1, -47.0, 31.2, 36, 52, 18)]
-    public void The_pressure_drop_is_off_by_what_the_documentation_says(double sideMm, double lowest, double highest, int missed, int points, int unwarned)
+    [InlineData(0.2, -31.8, 32.5, 11, 32)]
+    [InlineData(0.1, -38.3, 31.8, 27, 52)]
+    public void The_pressure_drop_is_off_by_what_the_documentation_says(double sideMm, double lowest, double highest, int missed, int points)
     {
         var all = Friction.Where(it => it.SideMm == sideMm).SelectMany(it => it.Points).Select(it => PressureDrop(sideMm, it)).ToList();
 
         Assert.Equal((lowest, highest), (Percent(all.Min(it => it.Error)), Percent(all.Max(it => it.Error))));
         var misses = all.Where(it => Math.Abs(it.Error) > MostOffPressureDrop).ToList();
         Assert.Equal((missed, points), (misses.Count, all.Count));
-        // With fast flow Patina says that the channel is too short. It has no warning for the rest: at Re = 28 on side A, where 3 in
-        // the Reynolds number is 11%, and nearly everywhere on side B with hot water, which loses more than the others.
-        Assert.Equal(unwarned, misses.Count(it => !it.Doubted));
+        // The formula covers all of these flows, so Patina has no warning for a miss. That is one reason why the check stays inconclusive.
+        Assert.DoesNotContain(all, it => it.Doubted);
     }
 
     private static double Percent(double share) => Math.Round(100 * share, 1);

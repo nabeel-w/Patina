@@ -4,12 +4,13 @@ using PicoGK;
 
 /// <summary>
 /// The water to water exchanger T1 of Dang and others (2012): 10 channels of 0.5 × 0.3 mm on each side of a sheet, joined by
-/// manifolds of 3 mm. Theirs has plastic covers and square ports, and this one is a single metal part with round ports.
+/// manifolds. Theirs has manifolds of 3 mm, plastic covers and square ports. This one has manifolds of 2 mm, and is a single metal part
+/// with round ports.
 /// </summary>
 [MaxSize(46, 26.5, 5)]
 public sealed class WaterToWater : IDesign
 {
-    [Param("Channels for each fluid", Min = 2, Max = 12)] public int Count = 10;
+    [Param("Channels for each fluid", Min = 4, Max = 12)] public int Count = 10;
     [Param("Channel width", Unit = "mm", Min = 0.4, Max = 1)] public float Width = 0.5f;
     [Param("Channel depth", Unit = "mm", Min = 0.2, Max = 0.5)] public float Depth = 0.3f;
     [Param("Wall between channels", Unit = "mm", Min = 0.3, Max = 1)] public float Wall = 0.5f;

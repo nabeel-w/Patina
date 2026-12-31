@@ -78,10 +78,10 @@ public sealed class ReferenceDesignTests : IDisposable
         Assert.All(errors, it => Assert.InRange(it.Effectiveness, -MostOffEffectiveness, MostOffEffectiveness));
         Assert.All(errors, it => Assert.InRange(it.Total, -MostOffTotalPressureDrop, MostOffTotalPressureDrop));
         // A record of what came out, as docs/verification.md gives it, and not a limit. The cold side alone would miss 20%.
-        Near((-0.041, -0.020), errors.Select(it => it.Effectiveness));
-        Near((-0.055, 0.003), errors.Select(it => it.Hot));
-        Near((0.172, 0.295), errors.Select(it => it.Cold));
-        Near((0.082, 0.135), errors.Select(it => it.Total));
+        Near((-0.020, 0.002), errors.Select(it => it.Effectiveness));
+        Near((-0.017, 0.035), errors.Select(it => it.Hot));
+        Near((0.190, 0.316), errors.Select(it => it.Cold));
+        Near((0.106, 0.164), errors.Select(it => it.Total));
     }
 
     /// <summary>Systems can differ a little in the voxels.</summary>

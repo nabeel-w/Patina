@@ -25,13 +25,14 @@ public static class HeatFormulas
     private const double MostPrandtl = 2000;
     private const double LeastDiameters = 10;
 
-    // A laminar flow needs 0.05 Re D to settle, to within 1.4%. A channel ten times as long hides what happens before that.
-    private const double SettlingLength = 0.05;
-    private const double LeastSettlingLengths = 10;
+    // The shortest channel, in Re Pr D, in which the authors of the formula for a settling flow compared its heat. For the pressure drop
+    // they went down to 0.001 Re D, which a laminar flow never gets to within LeastDiameters.
+    private const double ShortestForHeat = 0.005;
+    private const double LeastPrandtlLaminar = 0.1;
 
-    // The temperatures need 0.034 Re Pr D with a wall at one temperature, and 0.043 Re Pr D with an even heat flux.
-    private const double ThermalLengthWallTemperature = 0.034;
+    // With an even heat flux the temperatures need 0.043 Re Pr D to settle. A channel ten times as long hides what happens before that.
     private const double ThermalLengthHeatFlux = 0.043;
+    private const double LeastSettlingLengths = 10;
 
     private const double MostFinBiot = 0.1;
 
@@ -42,11 +43,12 @@ public static class HeatFormulas
 
     private const string Regimes = "Reynolds number below 2,300, or above 10,000 and up to 5,000,000. In between, the number is the turbulent one and the result is inconclusive";
 
-    private const string Settled = "for laminar flow, a length of at least 0.5 Re × diameter";
+    private const string SettlingSource =
+        "Laminar flow that is still settling: Muzychka and Yovanovich, Laminar Flow Friction and Heat Transfer in Non-Circular Ducts and " +
+        "Channels, Part I, 2002, equation 43, with the exact f Re of a long channel. Within about 10% of numerical solutions";
 
-    private const string SettledSource =
-        "Length in which laminar flow settles: section 7.2, page 357. Patina asks for ten times that. A square channel exactly that long has " +
-        "about 5% more pressure drop than this says, from the entrance loss of 1.43 in arXiv 2502.07678";
+    private const string SettlingAssumption =
+        "The flow enters with the same speed everywhere, and what it takes to speed up the middle is counted";
 
     private const string SmoothWalls =
         "The walls are smooth. Printed walls are rough, which raises both the pressure drop and the heat transfer once the flow is turbulent.";
@@ -112,19 +114,19 @@ public static class HeatFormulas
 
     public static readonly Formula PressureDropRoundFormula = new(
         "Pressure drop, round pipe",
-        "Δp = f (L / D) ρ v² / 2",
+        "Δp = f (L / D) ρ v² / 2, with f Re = √(C² + 13.76² Re D / L) for laminar flow, and C from the friction factor of a long pipe",
         "Pa",
-        $"{Regimes}. Also {Settled}, and for turbulent flow one of more than 10 diameters",
-        $"One straight pipe. Bends, entrances, exits and headers come on top. The viscosity is the same across the pipe. {SmoothWalls}",
-        $"{Textbook}, equation 7.33. {SettledSource}");
+        $"{Regimes}. Also a length of more than 10 diameters",
+        $"One straight pipe. Bends, exits, headers and the edge of the inlet come on top. {SettlingAssumption}. The viscosity is the same across the pipe. {SmoothWalls}",
+        $"{Textbook}, equation 7.33. {SettlingSource}");
 
     public static readonly Formula PressureDropRectangularFormula = new(
         "Pressure drop, rectangular channel",
-        "Δp = f (L / D) ρ v² / 2",
+        "Δp = f (L / D) ρ v² / 2, with f Re = √(C² + 13.76² Re D / L) for laminar flow, and C from the friction factor of a long channel",
         "Pa",
-        $"{Regimes}. Also {Settled}, and for turbulent flow one of more than 10 diameters",
-        $"One straight channel. Bends, entrances, exits and headers come on top. The viscosity is the same across the channel. {SmoothWalls}",
-        $"{Textbook}, equation 7.33. {TableSource}. {SettledSource}");
+        $"{Regimes}. Also a length of more than 10 diameters",
+        $"One straight channel. Bends, exits, headers and the edge of the inlet come on top. {SettlingAssumption}. The viscosity is the same across the channel. {SmoothWalls}",
+        $"{Textbook}, equation 7.33. {TableSource}. {SettlingSource}");
 
     public static readonly Formula NusseltRoundFormula = new(
         "Nusselt number, round pipe, average along it",
@@ -152,14 +154,16 @@ public static class HeatFormulas
         $"{Textbook}, equations 7.30 and 7.41");
 
     public static readonly Formula NusseltRectangularFormula = new(
-        "Nusselt number, rectangular channel",
-        "Nu from 2.976 for a square to 7.541 for parallel plates, or Gnielinski's formula when turbulent",
+        "Nusselt number, rectangular channel, average along it",
+        "Nu = ((N⁵ + (0.6135 (F Gz)^(1/3))⁵)^(m/5) + (2 p √Gz)^m)^(1/m), with Gz = Re Pr D / L, N from 2.976 for a square to 7.541 for parallel plates, " +
+        "F from 14.23 to 24, p = 0.564 / (1 + (1.664 Pr^(1/6))^4.5)^(2/9) and m = 2.27 + 1.65 Pr^(1/3), or Gnielinski's formula when turbulent",
         "",
-        $"{Regimes}. For laminar flow, also a length of at least 0.34 Re Pr × hydraulic diameter. When turbulent, also a Prandtl number from 0.6 to 2,000 " +
-        "and a length of more than 10 hydraulic diameters",
-        "The walls have one temperature, all round. A shorter laminar channel transfers more heat than this. Turbulent flow uses the round " +
-        $"pipe's formula with the hydraulic diameter, which is usually within 20%. {SmoothWalls}",
-        $"{Textbook}, table 7.4, equations 7.24 (for a round pipe, times ten) and 7.41, and section 7.5");
+        $"{Regimes}. For laminar flow, also a Prandtl number of at least 0.1 and a length of at least 0.005 Re Pr × hydraulic diameter. When turbulent, " +
+        "also a Prandtl number from 0.6 to 2,000. Always a length of more than 10 hydraulic diameters",
+        "The walls have one temperature, all round. The speed and the temperature both start even across the channel, and settle along it. A long channel " +
+        $"gives N. Turbulent flow uses the round pipe's formula with the hydraulic diameter, which is usually within 20%. {SmoothWalls}",
+        "Muzychka and Yovanovich, Laminar Flow Friction and Heat Transfer in Non-Circular Ducts and Channels, Part II, 2002, equations 51 and 52 and table 2, " +
+        $"within about 15% of numerical solutions. N: {Textbook}, table 7.4, instead of their fit to it. F: Part I, table 1. Turbulent: {Textbook}, equation 7.41 and section 7.5");
 
     public static readonly Formula NusseltRectangularHeatFluxFormula = new(
         "Nusselt number, rectangular channel with an even heat flux",
@@ -354,7 +358,12 @@ public static class HeatFormulas
             ? Estimate.Inconclusive(NusseltRectangularFormula, problem)
             : Nusselt(
                 NusseltRectangularFormula, reynoldsNumber, prandtlNumber, lengthMm, hydraulicDiameterMm,
-                _ => At(NusseltAtWallTemperature, aspectRatio), ThermalLengthWallTemperature);
+                gz => SettlingNusselt(At(NusseltAtWallTemperature, aspectRatio), At(FanningTimesReynolds, aspectRatio), gz, prandtlNumber),
+                gz => prandtlNumber < LeastPrandtlLaminar
+                    ? Invariant($"The Prandtl number is {prandtlNumber:G4}. For laminar flow this formula covers {LeastPrandtlLaminar} and above, which leaves out liquid metals.")
+                    : gz * ShortestForHeat > 1
+                        ? Invariant($"The channel is too short for this formula. It must be at least {Plain(gz * ShortestForHeat * lengthMm)} mm long at this speed, and is {Plain(lengthMm)} mm.")
+                        : ShortProblem(lengthMm, hydraulicDiameterMm));
 
     /// <inheritdoc cref="NusseltRectangular"/>
     public static Estimate NusseltRectangularHeatFlux(
@@ -363,7 +372,10 @@ public static class HeatFormulas
             ? Estimate.Inconclusive(NusseltRectangularHeatFluxFormula, problem)
             : Nusselt(
                 NusseltRectangularHeatFluxFormula, reynoldsNumber, prandtlNumber, lengthMm, hydraulicDiameterMm,
-                _ => At(NusseltAtHeatFlux, aspectRatio), ThermalLengthHeatFlux);
+                _ => At(NusseltAtHeatFlux, aspectRatio),
+                gz => gz * LeastSettlingLengths * ThermalLengthHeatFlux > 1
+                    ? Invariant($"The channel is too short for this formula. It must be at least {Plain(gz * LeastSettlingLengths * ThermalLengthHeatFlux * lengthMm)} mm long for the temperatures to settle, and is {Plain(lengthMm)} mm. That alone makes the number too low, by more the faster it flows.")
+                    : null);
 
     /// <param name="reynoldsNumber">Re, with the hydraulic diameter.</param>
     /// <param name="prandtlNumber">Pr of the fluid.</param>
@@ -489,21 +501,35 @@ public static class HeatFormulas
         var factor = friction(reynolds);
         if ((factor.Value ?? factor.OutsideRange) is not { } f)
             return Estimate.Inconclusive(formula, factor.InconclusiveReason!);
+        // A laminar flow loses more where it is still settling. Muzychka and Yovanovich use the square root of the section as the
+        // size, which drops out of both this and SettlingNusselt.
+        if (reynolds < MostLaminar)
+            f = Math.Sqrt((f * f) + (Math.Pow(4 * 3.44 / reynolds, 2) * reynolds * diameterMm / lengthMm));
         var drop = f * (lengthMm / diameterMm) * density * velocity * velocity / 2;
-        var settled = LeastSettlingLengths * SettlingLength * reynolds * diameterMm;
-        var reason = factor.InconclusiveReason
-            ?? (reynolds >= MostLaminar
-                ? ShortProblem(lengthMm, diameterMm)
-                : lengthMm < settled
-                    ? Invariant($"The channel is too short for this formula. The flow needs about {Plain(settled / LeastSettlingLengths)} mm to settle, and the channel must be at least {Plain(settled)} mm long for that not to matter. It is {Plain(lengthMm)} mm, so the real pressure drop is higher.")
-                    : null);
+        var reason = factor.InconclusiveReason ?? ShortProblem(lengthMm, diameterMm);
         return reason is null ? Estimate.Of(formula, drop) : Estimate.Outside(formula, drop, reason);
     }
 
+    /// <summary>The average along a channel in which the speed and the temperature both settle, with walls at one temperature.</summary>
+    /// <param name="settled">Nu of a long channel.</param>
+    /// <param name="friction">Its Fanning friction factor × Reynolds number.</param>
+    private static double SettlingNusselt(double settled, double friction, double graetz, double prandtl)
+    {
+        // Three answers joined smoothly: far along, where only the temperature still settles, and where both do, as on a flat plate.
+        var blend = 2.27 + (1.65 * Math.Cbrt(prandtl));
+        var temperature = 1.5 * 0.409 * Math.Cbrt(friction * graetz);
+        var plate = 2 * 0.564 / Math.Pow(1 + Math.Pow(1.664 * Math.Pow(prandtl, 1.0 / 6), 4.5), 2.0 / 9) * Math.Sqrt(graetz);
+        var both = Math.Pow(Math.Pow(settled, 5) + Math.Pow(temperature, 5), 0.2);
+        // The larger one comes out of the power first, because a thick oil has a blend too large for either.
+        var (most, least) = (Math.Max(both, plate), Math.Min(both, plate));
+        return most * Math.Pow(1 + Math.Pow(least / most, blend), 1 / blend);
+    }
+
     /// <param name="laminar">Nu of a laminar flow from its Graetz number, or null if the formula has none.</param>
-    /// <param name="settlingLength">How long, in Re Pr D, a laminar flow takes to reach that Nu, or null if it already covers that.</param>
+    /// <param name="laminarProblem">Why that can't be trusted at this Graetz number, or null if it always can.</param>
     private static Estimate Nusselt(
-        Formula formula, double reynolds, double prandtl, double lengthMm, double diameterMm, Func<double, double>? laminar, double? settlingLength = null)
+        Formula formula, double reynolds, double prandtl, double lengthMm, double diameterMm, Func<double, double>? laminar,
+        Func<double, string?>? laminarProblem = null)
     {
         if (Problem(
             Size("Reynolds number", reynolds), Size("Prandtl number", prandtl), Size("length", lengthMm), Size("diameter", diameterMm)
@@ -516,12 +542,9 @@ public static class HeatFormulas
                 return Estimate.Inconclusive(formula, Invariant(
                     $"The Reynolds number is {reynolds:G4}, so the flow is laminar. Use a formula for the shape of the channel, such as NusseltRound."));
             }
-            var value = laminar(reynolds * prandtl * diameterMm / lengthMm);
-            var needed = settlingLength * LeastSettlingLengths * reynolds * prandtl * diameterMm;
-            return lengthMm < needed
-                ? Estimate.Outside(formula, value, Invariant(
-                    $"The channel is too short for this formula. It must be at least {Plain(needed.Value)} mm long for the temperatures to settle, and is {Plain(lengthMm)} mm. That alone makes the number too low, by more the faster it flows."))
-                : Estimate.Of(formula, value);
+            var graetz = reynolds * prandtl * diameterMm / lengthMm;
+            var value = laminar(graetz);
+            return laminarProblem?.Invoke(graetz) is { } unsure ? Estimate.Outside(formula, value, unsure) : Estimate.Of(formula, value);
         }
 
         var f = Filonenko(reynolds);

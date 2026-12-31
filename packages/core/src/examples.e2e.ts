@@ -22,7 +22,8 @@ const EXPECTED: Record<string, Record<string, string>> = {
     single_body: "pass",
     separate_fluids: "pass",
     min_fluid_wall: "pass",
-    pressure_drop: "inconclusive",
+    "pressure_drop hot": "inconclusive",
+    "pressure_drop cold": "inconclusive",
     heat_transfer: "inconclusive",
   },
   "light-block": { mass: "pass", size: "pass", single_body: "pass", min_wall: "pass", trapped_powder: "pass" },
@@ -68,7 +69,10 @@ test.each(Object.keys(EXPECTED))(
     const saved = await patina(project, "save", "--voxel", String(VOXEL_MM[name] ?? FINE_VOXEL_MM));
     expect(saved.errors).not.toContain("error CS");
     const { results } = await new ProjectVersions(project).read(1);
-    const outcomes = results.checks.map((it) => [it.requirement.check, it.outcome]);
+    const outcomes = results.checks.map(({ requirement: { check, fluid }, outcome }) => [
+      fluid ? `${check} ${fluid}` : check,
+      outcome,
+    ]);
     expect(Object.fromEntries(outcomes)).toEqual(EXPECTED[name] as Record<string, string>);
 
     if (name === "test-strip") {
@@ -87,9 +91,9 @@ test.each(Object.keys(EXPECTED))(
       // Systems can differ a little in the voxels.
       const near = (value: unknown, expected: number) =>
         expect(Math.abs((value as number) / expected - 1)).toBeLessThan(0.005);
-      near(drops[0], 588);
-      near(drops[1], 681);
-      near(found("heat_transfer")?.values[0], 20.3);
+      near(drops[0], 609);
+      near(drops[1], 692);
+      near(found("heat_transfer")?.values[0], 20.6);
     }
     if (name === "bracket") expect(found("safety_factor")?.explanation).toContain("less than 3 voxels");
 
