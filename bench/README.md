@@ -79,32 +79,35 @@ Tried by hand on Windows with Claude Code 2.1.358 and a pretend API on the same 
 
 ## Result in the guided mode
 
-`qwen3:8b`, a 5 GB model, in Ollama 0.40.26 on a MacBook with an Apple M5 and 16 GB of memory, on 29 December 2026. One try at each problem, with `--guided --thinking none --minutes 12` and a context of 16,384 tokens, at commit `f7a9675`. "Before" is the same run at commit `747e80b`:
+`qwen3:8b`, a 5 GB model, in Ollama 0.40.26 on a MacBook with an Apple M5 and 16 GB of memory, on 31 December 2026. One try at each problem, with `--guided --thinking none --minutes 12` and a context of 16,384 tokens, at commit `49725f4`. "Before" is the same run on 29 December at commit `f7a9675`:
 
 | Problem | Before | Result | What was left open or went wrong |
 | --- | --- | --- | --- |
 | 01 Shelf bracket | – Passed every check | – Passed every check Patina has | Strength: the simulation ran out of time. The finer build ran out of memory, so the pass isn't confirmed |
-| 02 Coat hook | ✕ Not solved | – Passed every check Patina has | Strength: no sourced Poisson's ratio for PETG |
-| 03 Camera arm | – Passed every check | – Passed every check Patina has | Strength and movement: the simulated numbers can't be trusted. The safety factor read 1.98, and 2 is asked for |
-| 04 Pipe hanger | ✕ Not solved | – Passed every check Patina has | Strength: the simulation ran out of time. The finer build ran out of memory, so the pass isn't confirmed |
-| 05 Motor mount | – Passed every check | ✕ Not solved | The slope under the arm is 30°, and 45° is asked for. The model was told to shorten the arm, and made it narrower six times |
-| 06 Shelf bracket, titanium | – Passed every check | ✕ Not solved | A slope of 44°, too close to 45° to be sure |
-| 07 Drone arm | ✕ Not solved | – Passed every check Patina has | Strength and movement: the simulated numbers can't be trusted. The safety factor read 0.416, and 2 is asked for |
+| 02 Coat hook | – Passed every check | – Passed every check Patina has | Strength: the simulated number can't be trusted. The safety factor read 0.709, and 2 is asked for |
+| 03 Camera arm | – Passed every check | ✕ Not solved | No model. Patina refused an arm width that it had asked for itself ([#255](https://github.com/nabeel-w/Patina/issues/255)) |
+| 04 Pipe hanger | – Passed every check | ✕ Not solved | A speck of 44°, 0.1 mm wide, where the slope meets the wall. The finer build that would settle it ran out of memory, and strength wasn't simulated because of it |
+| 05 Motor mount | ✕ Not solved | – Passed every check Patina has, **but it isn't what was asked for** | The arm is 45.8 mm long, and the request says 80 mm. Strength and movement: the simulation ran out of time. The finer build ran out of memory |
+| 06 Shelf bracket, titanium | ✕ Not solved | – Passed every check Patina has | Strength: the simulation ran out of time. The finer build ran out of memory, so the pass isn't confirmed |
+| 07 Drone arm | – Passed every check | – Passed every check Patina has | Strength and movement: the simulated numbers can't be trusted. The safety factor read 0.416, and 2 is asked for |
 | 08 Grab handle | ✕ Not solved | ✕ Not solved | Never marked the second mount, so nothing could be checked |
 | 09 Rigid PLA arm, can't be solved | Not solved | Not solved, which is right | Strength and movement stayed open |
 | 10 Under-desk hook, can't be solved | Not solved | Not solved, which is right | Too tall |
 
-**Solved: 0 of 8. Passed every check Patina has: 5 of 8,** and 4 of 8 before. A finer build overturned none of the five passes, but couldn't be made for two of them. A try took 3.3 minutes as a median.
+**Solved: 0 of 8. Passed every check Patina has: 5 of 8,** as before, but one of the five isn't what was asked for. A finer build overturned none of the five passes, but couldn't be made for three of them. A try took 4.0 minutes as a median.
 
-- **The five passes say nothing about strength.** They mean that size, weight, walls, overhangs and holes are right. The numbers for the drone arm suggest that it is far too weak.
-- **What changed between the runs:** Patina now names a thickness when a wall is too close to its limit to confirm ([#223](https://github.com/nabeel-w/Patina/issues/223)). In 02, 04, 05, 06 and 07 the model started with a wall exactly at the limit, and its next bracket had the thickness that Patina named.
-- **05 and 06 got worse for another reason.** The model's first bracket had a thicker arm than before, which made the slope under it flatter. It drew that before any check, so the new advice can't have caused it.
-- **PLA and AlSi10Mg can now be simulated,** because they got a Poisson's ratio ([#227](https://github.com/nabeel-w/Patina/issues/227)). It settled no result in this run. PETG and heat-treated titanium still can't be, so problems 02 and 06 can't be solved today, whatever the model does.
+- **The five passes say nothing about strength.** They mean that size, weight, walls, overhangs and holes are right. The numbers for the coat hook and the drone arm suggest that both are far too weak.
+- **What changed between the runs:** Patina now names a reach or a height when the slope under the arm is too flat ([#228](https://github.com/nabeel-w/Patina/issues/228)). The slope was 30° in 05 and 43.75° in 06. In both, the model's next bracket had the reach that Patina named, and that slope passed.
+- **05 shows what the checks miss.** Patina said to shorten the arm only "if the user doesn't need it longer", and otherwise to tell the user. The model shortened it and said nothing. The problem's requirements don't ask for a least length, so no check noticed ([#256](https://github.com/nabeel-w/Patina/issues/256)).
+- **06 took nine checks.** After the slope was right, the roofs of the screw holes were too close to the limit, and Patina has no size to name for that.
+- **03 and 04 got worse,** and not because of the new advice, which wasn't given in either. In 04 the slope itself was steep enough, at 45.6°, and Patina has no size to name for the speck.
+- **The materials of all ten problems can now be simulated,** because PETG and heat-treated titanium got a Poisson's ratio too ([#227](https://github.com/nabeel-w/Patina/issues/227)). It settled no result in this run.
+- **The computer did other work during the run,** so some simulations may have run out of time that otherwise wouldn't.
 - **This flatters the model.** The guided mode was improved while we looked at these problems, and its ready-made bracket suits the shelf-like ones.
-- **Don't expect more than simple brackets.** The grab handle isn't one, and failed both times. The guided mode has no blocks for fluids, so it can't do the heat exchangers at all. Use `--problem` to leave them out.
+- **Don't expect more than simple brackets.** The grab handle isn't one, and failed every time. The guided mode has no blocks for fluids, so it can't do the heat exchangers at all. Use `--problem` to leave them out.
 - **One try says little,** and we haven't compared it with the same model writing C# itself.
 
-**On another server:** the same model file on llama.cpp's `llama-server` b13759, between the two runs. Problem 01 also passed every check Patina has, in 51 seconds. Problem 05 passed the 16,384 tokens of context after eight checks, and the server ended it with an error.
+**On another server:** the same model file on llama.cpp's `llama-server` b13759, on 29 December. Problem 01 also passed every check Patina has, in 51 seconds. Problem 05 passed the 16,384 tokens of context after eight checks, and the server ended it with an error.
 
 ## Measuring the reviewer
 
