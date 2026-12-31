@@ -100,8 +100,8 @@ const curve =
 const LINE = [size(1, 10, 0.01)];
 const fewer = { trials: 120, seed: 1 };
 
-test("keeps two shapes that are each better somewhere, and shows where", async () => {
-  // The first is lighter, and the second is stiffer above a mass of 6: 6 / x = 3 / (x - 3).
+test("keeps two shapes that are each better somewhere, and covers what both can do together to 5%", async () => {
+  // The first is better up to 6, and the second from there: 6 / x = 3 / (x - 3).
   const shapes = [curve(0, 6), curve(3, 3)];
   const { tried, beaten } = await explore(
     [LINE, LINE],
@@ -109,14 +109,27 @@ test("keeps two shapes that are each better somewhere, and shows where", async (
     fewer,
   );
   expect(beaten).toEqual([false, false]);
-  const [a, b] = tried.map(pairs) as [Pair[], Pair[]];
-  const best = frontOf(tried.flat());
-  for (const it of best) {
-    const isFirst = a.some(([x, y]) => x === it.objective && y === it.other);
-    expect(isFirst).toBe(it.objective < 6.2 && (it.objective < 5.8 || isFirst));
-  }
+  const both: Problem = {
+    space: [],
+    measure: beam,
+    exact: (t) => [1 + 12 * t, 1 + 12 * t < 6 ? 6 / (1 + 12 * t) : 3 / (12 * t - 2)],
+  };
+  expect(shareOf(both, pairs(tried.flat()))).toBeGreaterThan(0.95);
+  // Neither can do that alone.
+  for (const alone of tried) expect(shareOf(both, pairs(alone))).toBeLessThan(shareOf(both, pairs(tried.flat())));
   expect(Math.abs((tried[0]?.length ?? 0) - (tried[1]?.length ?? 0))).toBeLessThanOrEqual(12);
-  expect(b.length).toBeGreaterThan(5);
+});
+
+test("light designs get their share although others are a hundred times stiffer", async () => {
+  // Without going by ratio, almost every design would be a heavy one.
+  const { tried } = await explore(
+    [[size(1, 10, 0.01)]],
+    async (_, [x = 0]) => ({ objective: x, other: 1 / x ** 3, margins: [] }),
+    { trials: 60, seed: 1 },
+  );
+  const xs = pairs(tried[0] ?? []).map(([x]) => x);
+  expect(xs.filter((x) => x < 3).length).toBeGreaterThan(xs.length / 4);
+  expect(xs.filter((x) => x > 5).length).toBeGreaterThan(3);
 });
 
 test("a shape that is beaten everywhere gets no more designs, and the others get them", async () => {

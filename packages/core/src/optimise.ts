@@ -4,7 +4,6 @@
 // docs/decisions.md). The journal sits in the project, where anything could write it, so it only saves builds: what is proposed is
 // always built again in the same run.
 import { existsSync } from "node:fs";
-import { appendFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { passesFinely, shortfallOf } from "@patina/agent";
@@ -14,7 +13,7 @@ import { FINE_VOXEL_MM, isNeverDecided, isSimulated, SIMULATION_SPARE } from "@p
 import { z } from "zod";
 import { sayingWork } from "./agent-work.ts";
 import { explain, interruptible, parseNumber, printable, runBuild, UsageError } from "./build.ts";
-import { refuseLink } from "./last-build.ts";
+import { Journal } from "./journal.ts";
 import { readLimits, readStartVoxel } from "./project.ts";
 import { describeLimit, describeResults } from "./requirements.ts";
 import { approvalOf, ProjectVersions, type RunBuild } from "./versions.ts";
@@ -28,8 +27,7 @@ export const OPTIMISE_USAGE = `       patina optimise [--trials <n>] [--minutes 
   and the same command goes on from there. --limit is for a parameter that has no limits in the model, or narrower ones
   for this run, and Hole=4.5..4.5 holds one still. --again forgets the designs that were tried before`;
 
-const FOLDER = join(".patina", "optimise");
-export const JOURNAL = join(FOLDER, "journal.jsonl");
+export const JOURNAL = join(".patina", "optimise", "journal.jsonl");
 
 /** Row 56: how many designs are built again with fine voxels, and how often it searches on if none of them holds. */
 export const MOST_CONFIRMED = 3;
@@ -41,10 +39,10 @@ const WORTH_IT = 1e-3;
 /** For a check that passed or needs smaller voxels, and gives no number to say how much room there is. */
 const ROOM_UNKNOWN = -0.05;
 /** No size of the voxels would give an answer for this design. Worse than most answers. */
-const NO_ANSWER = 2;
+export const NO_ANSWER = 2;
 const MOST_TRIALS = 10_000;
 /** After this many designs without an answer to the same requirement, trying more would only cost time. */
-const MOST_UNANSWERED = 20;
+export const MOST_UNANSWERED = 20;
 /** How much more room a search leaves at most, after fine voxels showed that the larger ones flatter the design. */
 const MOST_BIAS = 0.2;
 
@@ -111,7 +109,7 @@ export const holds = (checks: RequirementResult[]) =>
           (overLimit(it) ?? 1) <= 0)),
   );
 
-const nameOf = ({ requirement: { check, load, repeats, region, fluid } }: RequirementResult) =>
+export const nameOf = ({ requirement: { check, load, repeats, region, fluid } }: RequirementResult) =>
   [
     check,
     load && `for "${load}"${repeats ? `, ${repeats} each time` : ""}`,
@@ -180,77 +178,25 @@ export function spaceOf(
   return { names, space, fixed };
 }
 
-const Header = z.object({ format: z.literal(1), key: z.string() });
 const Entry = z.object({
   values: z.array(z.number()),
   objective: z.number().positive().nullable(),
   margins: z.array(z.number()),
 });
 
-/** The designs that were tried, one line each, so that a run that was stopped can go on. */
-class Journal {
-  readonly known = new Map<string, Trial>();
-  readonly #path: string;
-
-  private constructor(path: string) {
-    this.#path = path;
-  }
-
-  /** @param key What the designs depend on. If any of it changed, those tried before say nothing any more. */
-  static async open(project: string, key: string, again: boolean): Promise<{ journal: Journal; changed: boolean }> {
-    for (const part of [".patina", FOLDER, JOURNAL]) await refuseLink(join(project, part));
-    await mkdir(join(project, FOLDER), { recursive: true });
-    const journal = new Journal(join(project, JOURNAL));
-    const lines = again
-      ? []
-      : (await readFile(journal.#path, "utf8").catch(() => "")).split("\n").filter((it) => it.trim() !== "");
-    const parse = <T>(type: z.ZodType<T>, line: string | undefined): T | undefined => {
-      try {
-        return type.safeParse(JSON.parse(line ?? "")).data;
-      } catch {
-        return undefined;
-      }
-    };
-    if (parse(Header, lines[0])?.key !== key) {
-      await rm(journal.#path, { force: true });
-      await writeFile(journal.#path, `${JSON.stringify({ format: 1, key })}\n`);
-      return { journal, changed: lines.length > 1 };
-    }
-    for (const line of lines.slice(1)) {
-      // One that was cut off is tried again.
-      const entry = parse(Entry, line);
-      if (entry)
-        journal.known.set(keyOf(entry.values), { objective: entry.objective ?? undefined, margins: entry.margins });
-    }
-    // The next line must not be added to half of one.
-    await appendFile(journal.#path, "\n");
-    return { journal, changed: false };
-  }
-
-  async add(point: Point, trial: Trial): Promise<void> {
-    this.known.set(keyOf(point), trial);
-    const entry: z.infer<typeof Entry> = {
-      values: [...point],
-      objective: trial.objective ?? null,
-      margins: [...trial.margins],
-    };
-    await appendFile(this.#path, `${JSON.stringify(entry)}\n`);
-  }
-}
-
 /** What a build gives, or why the design's sizes kept it from giving anything. Any other error goes on. */
-const unlessSizes = <T>(built: Promise<T>): Promise<T | PatinaError> =>
+export const unlessSizes = <T>(built: Promise<T>): Promise<T | PatinaError> =>
   built.catch((error) => {
     const kind = error instanceof PatinaError ? error.details?.kind : undefined;
     if (!kind || !OF_THE_SIZES.includes(kind)) throw error;
     return error as PatinaError;
   });
 
-const howToGoOn = (again: boolean) =>
+export const howToGoOn = (again: boolean) =>
   again ? "The same command without --again goes on from here." : "The same command goes on from here.";
 
 /** The person stopped it. */
-class Interrupted extends Error {}
+export class Interrupted extends Error {}
 
 export interface OptimiseOptions {
   trials: number;
@@ -371,12 +317,15 @@ export async function optimise(
       limits: readLimits(join(project.folder, "model")),
       versions: [present.workerVersion, present.picogkVersion],
     });
-    const { journal, changed } = await Journal.open(project.folder, key, options.again);
+    const { journal, changed } = await Journal.open(project.folder, JOURNAL, key, Entry, options.again);
+    const known = new Map<string, Trial>(
+      journal.entries.map((it) => [keyOf(it.values), { objective: it.objective ?? undefined, margins: it.margins }]),
+    );
     if (changed)
       say(
         "The model, the requirements or the settings changed since the last search, so it starts from the beginning.",
       );
-    if (journal.known.size) say(`Going on from the ${journal.known.size} designs that were tried before.`);
+    if (known.size) say(`Going on from the ${known.size} designs that were tried before.`);
 
     const trialOf = (it: { volumeMm3: number; checks: RequirementResult[] }): Trial => ({
       objective: it.volumeMm3,
@@ -389,7 +338,7 @@ export async function optimise(
     );
     const presentTrial = trialOf(present);
     // Built in this very run, so it counts more than what the journal says.
-    if (isPresent) journal.known.set(keyOf(start), presentTrial);
+    if (isPresent) known.set(keyOf(start), presentTrial);
     const count = present.checks.length;
     /** What fine voxels said of a design, which counts more than what the search saw. */
     const corrected = new Map<string, Trial>();
@@ -438,7 +387,7 @@ export async function optimise(
           shortOf.add(nameOf(it));
         }
       // Its neighbours would be flattered as much, so the next search leaves that much more room.
-      const coarse = journal.known.get(keyOf(point))?.margins ?? [];
+      const coarse = known.get(keyOf(point))?.margins ?? [];
       corrected.set(keyOf(point), { objective: result.volumeMm3, margins: fine });
       fine.forEach((margin, index) => {
         const before = coarse[index] ?? 0;
@@ -495,11 +444,12 @@ export async function optimise(
     const isHopeless = () => measured.size >= MOST_UNANSWERED && !!unanswered?.size;
     const evaluate = async (point: Point): Promise<Trial> => {
       const id = keyOf(point);
-      let trial = corrected.get(id) ?? journal.known.get(id);
+      let trial = corrected.get(id) ?? known.get(id);
       // A line that somebody else wrote could have any number of margins.
       if (!trial || (trial.objective !== undefined && trial.margins.length !== count)) {
         trial = await measure(point);
-        await journal.add(point, trial);
+        known.set(id, trial);
+        await journal.add({ values: [...point], objective: trial.objective ?? null, margins: [...trial.margins] });
         say(`${String(++shown).padStart(4)}  ${describe(trial, point)}`);
       }
       if (trial.objective !== undefined) {

@@ -51,6 +51,9 @@ const AFTER_NOTHING = 0.25;
 /** A search may walk over designs that are known already, which cost nothing. This only stops one that never ends. */
 const MOST_STEPS = 5_000;
 
+/** Numbers that can be this many times larger go by their ratio, so that the small ones get as many designs as the large ones. */
+const BY_RATIO = 10;
+
 type Good = Weighed & { objective: number; other: number };
 const isGood = (it: Weighed): it is Good =>
   it.violation === 0 && it.objective !== undefined && it.other !== undefined && Number.isFinite(it.other);
@@ -66,6 +69,14 @@ export function frontOf(tried: readonly Weighed[]): Good[] {
 /** Whether for each of these there is one of the others that is at least as good in both. */
 const isBeaten = (front: Good[], others: Good[]) =>
   front.every((it) => others.some((other) => other.objective <= it.objective && other.other <= it.other));
+
+/** How far a number is along a range that begins and ends with these. */
+function scaleOf(from: number, to: number): (value: number) => number {
+  const [least, most] = [Math.min(from, to), Math.max(from, to)];
+  return least > 0 && most / least >= BY_RATIO
+    ? (it) => (it > 0 ? Math.log(it) : Number.NEGATIVE_INFINITY)
+    : (it) => it;
+}
 
 /** One shape: what is known about it, and which search comes next. */
 class Shape {
@@ -144,29 +155,29 @@ class Shape {
 
   /** Looks for the least of the first in the middle of the largest gap, from the design at its far side, which is known to be inside. */
   async #between(front: Good[], isOver: () => boolean) {
+    const [first, last] = [front[0] as Good, front.at(-1) as Good];
+    const [x, y] = [scaleOf(first.objective, last.objective), scaleOf(first.other, last.other)];
+    const areaOf = (left: Good, right: Good) =>
+      (x(right.objective) - x(left.objective)) * (y(left.other) - y(right.other));
     const gaps = front.slice(1).map((right, index) => {
       const left = front[index] as Good;
       const key = `${keyOf(left.point)}|${keyOf(right.point)}`;
-      const size = (right.objective - left.objective) * (left.other - right.other);
-      return { left, right, key, size, worth: size * AFTER_NOTHING ** (this.#gaps.get(key) ?? 0) };
+      return { left, right, key, worth: areaOf(left, right) * AFTER_NOTHING ** (this.#gaps.get(key) ?? 0) };
     });
-    const whole =
-      ((front.at(-1) as Good).objective - (front[0] as Good).objective) *
-      ((front[0] as Good).other - (front.at(-1) as Good).other);
     const gap = gaps.reduce((a, b) => (b.worth > a.worth ? b : a));
     // All that could still be found there is too little to see.
-    if (gap.worth < whole * 1e-5) {
+    if (gap.worth < areaOf(first, last) * 1e-5) {
       this.done = true;
       return;
     }
     const again = this.#gaps.get(gap.key) ?? 0;
     // Another place in the gap each time.
     const share = [0.5, 0.25, 0.75][again % 3] as number;
-    const level = gap.right.other + (gap.left.other - gap.right.other) * share;
-    const range = Math.abs((front[0] as Good).other - (front.at(-1) as Good).other);
+    const level = y(gap.right.other) + (y(gap.left.other) - y(gap.right.other)) * share;
+    const range = y(first.other) - y(last.other);
     await this.#search(gap.right.point, isOver, ({ objective, other, margins }) => ({
       objective,
-      margins: [...margins, ((other as number) - level) / range],
+      margins: [...margins, (y(other as number) - level) / range],
     }));
     this.#gaps.set(gap.key, again + 1);
   }

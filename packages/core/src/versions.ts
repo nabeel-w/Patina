@@ -344,6 +344,7 @@ export class ProjectVersions {
    * simulated check open without running it, so nothing can pass by it.
    * `isTrial` also leaves the last check as it was, because an optimiser tries many designs that nobody asked to see.
    * Without `refine` it simulates each one, even if another check needs smaller voxels.
+   * `design` is checked in place of the project's own model and params.json, against the project's requirements (#79).
    * `requirementsSha256` is of the text that was checked, so a caller can tell whether that text was approved.
    */
   async check(
@@ -355,6 +356,7 @@ export class ProjectVersions {
       keep?: (result: BuildResult, model: Buffer) => Promise<void>;
       withoutSimulation?: boolean;
       isTrial?: boolean;
+      design?: { file: string; text: Buffer; parameters: Parameters };
     },
     build: RunBuild,
   ): Promise<
@@ -370,8 +372,8 @@ export class ProjectVersions {
     }
   > {
     await this.#refuseLinks();
-    const model = await this.currentModel();
-    const saved = await this.currentParameters();
+    const model = options.design ?? (await this.currentModel());
+    const saved = options.design?.parameters ?? (await this.currentParameters());
     const chosen = { ...saved, ...options.parameters };
     const requirements = await this.#requirements();
     const toCheck = requirements?.toCheck;
@@ -396,7 +398,7 @@ export class ProjectVersions {
             .filter(([name, value]) => saved[name] !== value)
             .map(([name, value]) => [name, { value, ...(saved[name] === undefined ? {} : { saved: saved[name] }) }]),
         );
-        if (!options.signal?.aborted && !options.isTrial)
+        if (!options.signal?.aborted && !options.isTrial && !options.design)
           await this.#keepLastCheck({ ...result, checks }, model.text, requirements.text, tried);
         const { stlPath: _, vdbPath: __, ...rest } = result;
         return {
@@ -761,20 +763,27 @@ export class ProjectVersions {
       throw failed(
         "The best design so far was found for other requirements, so it may not be the best one now. Check the current design first.",
       );
+    return { best, ...(await this.putDesign({ ...best, model: Buffer.from(best.model) })) };
+  }
+
+  /**
+   * Makes a design that was kept the current model and parameters. What it replaces goes to a new folder in .patina/replaced, which
+   * `replacedIn` names. It is undefined when the project has this design already. It never touches requirements.yaml.
+   */
+  async putDesign(design: {
+    modelFile: string;
+    model: Buffer;
+    parameters: BestDesign["parameters"];
+  }): Promise<{ replacedIn?: string }> {
+    await this.#refuseLinks();
+    const { modelFile, model, parameters } = design;
     const current = await this.currentModel().catch(() => undefined);
     const saved = await this.currentParameters().catch(() => undefined);
-    const model = Buffer.from(best.model);
-    if (
-      current?.file === best.modelFile &&
-      current.text.equals(model) &&
-      saved &&
-      !valuesDiffer(best.parameters, saved)
-    )
-      return { best };
+    if (current?.file === modelFile && current.text.equals(model) && saved && !valuesDiffer(parameters, saved))
+      return {};
     const replacedIn = await this.#setAside();
-    const values = Object.fromEntries(best.parameters.map((it) => [it.name, it.value]));
-    await this.#putBack(best.modelFile, model, values, best.parameters);
-    return { best, replacedIn };
+    await this.#putBack(modelFile, model, Object.fromEntries(parameters.map((it) => [it.name, it.value])), parameters);
+    return { replacedIn };
   }
 
   /** Copies the model and its parameters to a folder of their own, never over an earlier copy. Returns its path here. */
