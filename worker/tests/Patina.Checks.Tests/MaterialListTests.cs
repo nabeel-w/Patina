@@ -48,8 +48,18 @@ public class MaterialListTests
         Assert.Null(MaterialList.Starter.Find("petg-fdm")!.PoissonsRatio);
         Assert.Null(MaterialList.Starter.Find("ti-6al-4v-lpbf-heat-treated")!.PoissonsRatio);
         // docs/simulation.md says what was found for the others.
-        Assert.Equal(["316l-lpbf-as-built"], MaterialList.Starter.Materials.Where(it => it.ThermalExpansion is not null).Select(it => it.Id));
+        Assert.Equal(["petg-fdm", "pa12-sls"], MaterialList.Starter.Materials.Where(it => it.ThermalExpansion is null).Select(it => it.Id));
     }
+
+    [Theory]
+    [InlineData("alsi10mg-lpbf-as-built", 20)]
+    [InlineData("alsi10mg-lpbf-stress-relieved", 20)]
+    [InlineData("316l-lpbf-as-built", 15.72)]
+    [InlineData("ti-6al-4v-lpbf-as-built", 8.7)]
+    [InlineData("ti-6al-4v-lpbf-heat-treated", 9.0)]
+    [InlineData("pla-fdm", 96)]
+    public void Thermal_expansions_are_the_measured_ones(string id, double perMillionK) =>
+        Assert.Equal(perMillionK * 1e-6, MaterialList.Starter.Find(id)!.ThermalExpansionPerK!.Value, 1e-12);
 
     [Theory]
     [InlineData("alsi10mg-lpbf-as-built", 0.337)]

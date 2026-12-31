@@ -325,7 +325,7 @@ How it compares with the formulas:
 - **The heat solver runs first,** once for all such loads and at both voxel sizes. The stress solver then takes the temperature of every corner of its voxels, which are the same ones.
 - **Each voxel wants to grow by its expansion × how much warmer it is** than the temperature without stress, equally in every direction. That pushes on its corners, and whatever growth nothing holds back is taken off before the stress is worked out. Less than 0.01% of the stress of a bar that can't get longer counts as none, because the solver can't tell it from none. The [extra bending shapes](#the-stress-solver) of a voxel grow too. Without that, a free bar that is warmer at one end showed up to 31% of the stress of a bar that is held.
 - **It is always inconclusive for now** ([decision 53](decisions.md)), with the number, the place and what was assumed. The same load without the temperatures passes or fails as before.
-- **A material needs a [thermal expansion](#material-properties)** with a source, and a thermal conductivity. So far only 316L has both.
+- **A material needs a [thermal expansion](#material-properties)** with a source, and a thermal conductivity. 316L, AlSi10Mg, as-built Ti-6Al-4V and PLA have both.
 - **It leaves out** a stiffness, strength or expansion that changes with temperature, stress while the part is still warming up, stress left from printing, and bending for good.
 - **`stiffness` can't use such a load,** because the part also moves without a force.
 
@@ -392,14 +392,16 @@ The starter list was added in [#26](https://github.com/nabeel-w/Patina/issues/26
 | PETG | Values assumed, calculated, or measured on half-empty prints. One study measured printed PETG with cameras ([doi](https://doi.org/10.1007/s00170-026-19121-2)), but it isn't open access and we haven't read it |
 | Ti-6Al-4V, heat treated | One open-access study measured it ([doi](https://doi.org/10.1007/s40964-026-01545-7)). Its summary gives 0.29 to 0.33 over all its conditions. We couldn't open the full text to read the value for this one |
 
-Only 316L has a thermal expansion, so a load that counts the temperatures has no number for the others yet ([#248](https://github.com/nabeel-w/Patina/issues/248)). It is 15.72 × 10⁻⁶/K from 25 to 100 °C, and its source doesn't say whether the sample was as built. It grows to 17.70 for 25 to 400 °C, so a hot part has up to 13% more stress than Patina says.
+Six of the eight have a thermal expansion measured on printed material near room temperature ([#248](https://github.com/nabeel-w/Patina/issues/248)). For 316L, AlSi10Mg and heat-treated Ti-6Al-4V the source doesn't say whether its sample was heat treated. Expansion grows with temperature, and Patina uses one value, so a hot part has more stress than it says: up to 13% for 316L at 400 °C, and up to 35% for AlSi10Mg at 300 °C, by the same data sheets. Heat-treated Ti-6Al-4V still has no number, because it has no Poisson's ratio and no thermal conductivity.
+
+These two have none, so a load that counts the temperatures has no number for them. This is what we tried:
 
 | Material | What we found |
 | --- | --- |
-| AlSi10Mg | 20 to 21 × 10⁻⁶/K from 20 to 100 °C for wrought metal, in the data sheet of its stiffness. [Sandia](https://www.osti.gov/servlets/purl/1505439) measured printed samples, 24.3 when stress relieved, but gives one average up to 500 °C |
-| Ti-6Al-4V | A study of printed samples gives it only as [graphs](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC12526433/), and we couldn't open the full text of [another](https://www.sciencedirect.com/science/article/pii/S0264127525002436) |
-| PLA | [Graphs](https://doi.org/10.5755/j02.ms.35076) from a second heating. The first one deformed the printed cubes by 8% to 9% for good |
-| PETG, PA12 | No value measured on printed material |
+| PETG | About 60 × 10⁻⁶/K from 25 to 80 °C, but for [pressed plates](https://doi.org/10.3390/app10093062). [Printed samples](https://doi.org/10.3390/ma15082764) were measured only with glass fibre in them, and without it only pressed. A [2022 paper](https://www.researchgate.net/publication/362431789_Thermal_Expansion_of_Plastics_Used_for_3D_Printing) seems to have a value for printed PETG, and so may [another](https://doi.org/10.1007/s00170-022-10657-7), but we couldn't open either |
+| PA12 | Data sheets disagree by more than a factor of 2. 3D Systems gives [62.3](https://pantur.es/wp-content/uploads/2017/08/SLS-PA12.pdf) for sintered parts from 0 to 50 °C, exactly half of its next value. EOS gives [109](https://www.sculpteo.com/media/imagecontent/PA2200_Product_information_03-10_en.pdf) without a temperature, apart from its values for sintered parts. Stratasys gives [160](https://www.stratasys.com/contentassets/09b8f05c09914d40a96127cc609978cd/mds_saf_pa12_0724a.pdf) for another process |
+
+We also left these out: 23.5 for as-built AlSi10Mg, because it is [one average up to 350 °C](https://doi.org/10.1557/jmr.2018.405), 24.3 for the stress-relieved one, which is [one average up to 500 °C](https://www.osti.gov/servlets/purl/1505439), and 9.16 for as-built Ti-6Al-4V, which is [one average up to 1000 °C](https://www.mdpi.com/1996-1944/19/24/5388). A [study of all three metals](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC12526433/) has only graphs. For PLA, the first heating can also [deform a print](https://doi.org/10.5755/j02.ms.35076) for good, by 8% to 9% in one study, which Patina leaves out.
 
 AlSi10Mg and PLA got their Poisson's ratio in #227. The values for AlSi10Mg are averages over all directions, and fit the source's own stiffness values. The one for PLA was measured within a layer only.
 

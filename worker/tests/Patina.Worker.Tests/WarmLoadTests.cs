@@ -110,7 +110,7 @@ public sealed class WarmLoadTests
             return found.Explanation;
         }
         var asked = Asked(held: true, Need("max_stress", max: 100));
-        Assert.Contains("has no thermal expansion with a source", await Why(asked with { Material = "alsi10mg-lpbf-as-built" }));
+        Assert.Contains("has no thermal expansion with a source", await Why(asked with { Material = "pa12-sls" }));
         // Two temperatures for one place.
         Assert.Contains("The part's temperatures have no answer, and this load needs them.", await Why(asked with
         {
