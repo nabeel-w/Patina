@@ -475,7 +475,7 @@ An ordinary container doesn't allow a sandbox inside it, so there Patina refuses
 
 PicoGK 2.4.1 counts the memory of every shape each 10 seconds, on another thread, and tells .NET, which then frees shapes that nobody uses. It also counts a shape that is being changed at that moment, and that can end the process. In CI, 6 of 186 repeated builds of one part ended like that, on macOS and Windows ([#230](https://github.com/nabeel-w/Patina/issues/230)). With the timer set to every 10 ms or less, all 12 tries of a test program on a Mac ended like that, and without it none of 6 did.
 
-So `KernelLibrary.cs` turns that timer off, for the models and for the worker. Every 2 seconds it tells .NET about the memory of the whole process instead, without touching a shape. In a test that made shapes for 30 seconds and kept none, the most memory in use was 1,251 MB, against 1,582 MB with PicoGK's timer and 1,653 MB with neither. That was one run each.
+So `KernelLibrary.cs` turns that timer off, for the models and for the worker. Every 2 seconds it tells .NET about the memory of the whole process instead, without touching a shape. In a test that made shapes for 30 seconds and kept none, the most memory in use was 1,251 MB, against 1,582 MB with PicoGK's timer and 1,653 MB with neither. That was one run each. With `KernelLibrary.cs`, the same repeats in CI made 127 builds, and none ended early.
 
 ## Depending on PicoGK
 
