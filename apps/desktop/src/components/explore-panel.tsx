@@ -273,7 +273,7 @@ export function ExplorePanel({
                           {names.get(id) ?? `Shape ${id}`}
                           <span className="text-ash">
                             , {mine.length} tried
-                            {about?.beaten ? ", others beat it everywhere" : ""}
+                            {about?.beaten ? ", others beat all of them" : ""}
                             {about && !mine.some((it) => it.good) ? ", none good enough" : ""}
                           </span>
                         </span>

@@ -198,7 +198,7 @@ test("finds where each shape is better, and changes nothing in the project", asy
   expect(best.at(-1)).toMatchObject({ shape: PRESENT, values: { Thickness: 16, Width: 18 } });
   expect(new Set(best.map((it) => it.shape))).toEqual(new Set([0, 1]));
   const text = describeExplored(found);
-  expect(text).toContain("others beat it everywhere");
+  expect(text).toContain("others beat all of them");
   expect(text).toContain("estimates with 0.5 mm voxels, not results");
   expect(text).not.toMatch(/\bpass(ed|es)?\b/i);
   expect(text).toMatch(/\d g {2,}/);

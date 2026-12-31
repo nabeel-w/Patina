@@ -547,11 +547,11 @@ export function describeExplored(it: Explored, again = false): string {
     "",
     ...it.shapes.map(
       (shape) =>
-        `${shape.name}: ${shape.problem ? `left out, because it couldn't be built. ${shape.problem}` : `${shape.tried} designs tried${shape.beaten ? ", and others beat it everywhere" : shape.tried && !it.tried.some((one) => one.shape === shape.id && one.good) ? ", and none is good enough" : ""}.`}`,
+        `${shape.name}: ${shape.problem ? `left out, because it couldn't be built. ${shape.problem}` : `${shape.tried} designs tried${shape.beaten ? ", and others beat all of them" : shape.tried && !it.tried.some((one) => one.shape === shape.id && one.good) ? ", and none is good enough" : ""}.`}`,
     ),
     "",
     ended,
-    `These are estimates with ${it.voxelSizeMm} mm voxels, not results. Look at one and use it in Patina's desktop app, under "Compare shapes". Then check it, and save a version.`,
+    `These are estimates with ${it.voxelSizeMm} mm voxels, not results. Look at one and use it in Patina's desktop app, under "Shapes". Then check it, and save a version.`,
   ].join("\n");
 }
 

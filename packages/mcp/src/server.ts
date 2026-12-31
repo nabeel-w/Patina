@@ -828,7 +828,7 @@ export function createServer({ project, core, guided = false }: ServerOptions): 
         return reply([
           `"${name}" is kept${replaced ? ", in place of the one with that name" : ""}. The shapes so far: ${names.join(", ")}.`,
           "Next: write another shape that works in a different way, if the user asked for more. If not, tell the user to " +
-            `start the comparison in Patina's desktop app, under "Compare shapes", or with "${command} explore". Only they can.`,
+            `start the comparison in Patina's desktop app, under "Shapes", or with "${command} explore". Only they can.`,
         ]);
       }),
   );
