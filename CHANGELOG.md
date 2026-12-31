@@ -29,9 +29,11 @@ Use only the headings you need, in this order:
 - The volume of a part with a sealed void no longer counts the void as solid. A 10 mm radius sphere with a 6 mm radius void measured 27% too high (#101).
 - Volume is now measured on the exported surface, so other parts measure slightly lower, by 0.1% to 0.6% for a sphere, cube or 2 mm plate at 0.5 mm voxels, and by up to about 4% for parts or walls only a few voxels thick. `patina rebuild` says so for versions saved earlier (#101).
 
+- `safety_factor`, `max_stress`, `deflection` and `stiffness` now have an answer for heat-treated Ti-6Al-4V. Before, they were always inconclusive for it, because the list had no Poisson's ratio: it is now 0.30, measured on printed and annealed samples. Of the materials in the list, only PETG still [has none](docs/simulation.md#material-properties) (#227).
+
 ### Added
 
-- AlSi10Mg, Ti-6Al-4V and PLA have a thermal expansion measured on printed material, so a load can count the stress from temperature for AlSi10Mg, as-built Ti-6Al-4V and PLA too. Heat-treated Ti-6Al-4V still lacks other values, and for PETG and PA12 we [found none](docs/simulation.md#material-properties) that we could trust (#248).
+- AlSi10Mg, Ti-6Al-4V and PLA have a thermal expansion measured on printed material, so a load can count the stress from temperature for AlSi10Mg, as-built Ti-6Al-4V and PLA too. Heat-treated Ti-6Al-4V still lacks a thermal conductivity, and for PETG and PA12 we [found none](docs/simulation.md#material-properties) that we could trust (#248).
 - Agents now see whether a design comes closer to a limit for heat, pressure drop and temperature, although those results stay inconclusive. Before, Patina's own agent stopped after three checks, however much better its design got. A number that Patina has a doubt about doesn't count, and no result changes (#251).
 - `patina bench` has seven heat exchanger problems beside the ten brackets, and a run without `--problem` now does all seventeen. Six of the new ones ask for heat or a pressure drop, which Patina can't pass or fail yet, so they can't count as solved, and the report names them. The guided mode can't do heat exchangers (#77).
 - A load in `requirements.yaml` can count the [stress from temperature](docs/simulation.md#stress-from-temperature): a part that gets warmer wants to grow, and gets stress where it can't. It needs the `heat` list and the temperature at which the part has no stress. `safety_factor`, `max_stress` and `deflection` then show a number, and are always inconclusive for now. Only 316L has a thermal expansion with a source so far (#75).
@@ -142,6 +144,7 @@ Use only the headings you need, in this order:
 
 ### Changed
 
+- In the guided mode, Patina now says how far an arm may reach, how thin it may be or how high the wall plate must be when the slope under it is too flat or too close to its limit. Before, it only said to make the reach smaller (#228).
 - The desktop app shows when an agent is building or checking the part, whichever tab is open (#240).
 - After a check that passed, agents point to **Save a version** in the desktop app before the command for a terminal (#240).
 - The desktop app is easier to read: requirements in plain words with rounded values, which open for the exact number and how it was found, versions as pictures, a review that takes the whole window, and settings that start from what you have (#235).

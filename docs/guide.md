@@ -142,7 +142,7 @@ These come from a simulation of the forces that you listed. They need a load, a 
 
 Ask for a larger safety factor to leave room for these.
 
-**Two materials can't be simulated yet:** PETG (`petg-fdm`) and heat-treated titanium (`ti-6al-4v-lpbf-heat-treated`). For them we found no measured Poisson's ratio that we could check, and Patina doesn't guess one. The strength of those parts stays inconclusive whatever their shape. For PLA that value was measured only within a layer, not across the layers, so leave more room there.
+**One material can't be simulated yet:** PETG (`petg-fdm`). We found no Poisson's ratio measured on filament prints that we could check, and Patina doesn't guess one. The strength of those parts stays inconclusive whatever their shape. For PLA that value was measured only within a layer, not across the layers, so leave more room there.
 
 ### Does it get too hot?
 

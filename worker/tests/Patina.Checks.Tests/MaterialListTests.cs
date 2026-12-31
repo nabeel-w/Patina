@@ -45,9 +45,8 @@ public class MaterialListTests
     [Fact]
     public void Properties_without_a_trustworthy_source_are_missing_not_guessed()
     {
-        Assert.Null(MaterialList.Starter.Find("petg-fdm")!.PoissonsRatio);
-        Assert.Null(MaterialList.Starter.Find("ti-6al-4v-lpbf-heat-treated")!.PoissonsRatio);
-        // docs/simulation.md says what was found for the others.
+        // docs/simulation.md says what was found for these.
+        Assert.Equal(["petg-fdm"], MaterialList.Starter.Materials.Where(it => it.PoissonsRatio is null).Select(it => it.Id));
         Assert.Equal(["petg-fdm", "pa12-sls"], MaterialList.Starter.Materials.Where(it => it.ThermalExpansion is null).Select(it => it.Id));
     }
 
@@ -64,6 +63,7 @@ public class MaterialListTests
     [Theory]
     [InlineData("alsi10mg-lpbf-as-built", 0.337)]
     [InlineData("alsi10mg-lpbf-stress-relieved", 0.340)]
+    [InlineData("ti-6al-4v-lpbf-heat-treated", 0.30)]
     [InlineData("pla-fdm", 0.3289)]
     public void Poissons_ratios_are_the_measured_ones(string id, double ratio) =>
         Assert.Equal(ratio, MaterialList.Starter.Find(id)!.PoissonsRatio!.Value);

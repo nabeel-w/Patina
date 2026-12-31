@@ -416,6 +416,57 @@ export const BRACKET = {
   }),
 };
 export type Bracket = z.infer<typeof BRACKET.input>;
+/**
+ * How far down a slope goes for each mm out, to be sure of an overhang limit. Right at the limit, a check can't be: 44° was too close to
+ * 45°, and this gives 45.6°.
+ */
+const downFor = (degrees: number) => Math.tan((degrees * Math.PI) / 180) * 1.02;
+const degreesOf = (down: number, out: number) => (Math.atan2(down, out) * 180) / Math.PI;
+/** Down to a tenth, so that what is named still fits. */
+const roundedDown = (mm: number) => Math.floor(Number((mm * 10).toFixed(6))) / 10;
+
+/**
+ * What to change when the slope under a bracket's arm is flatter than an overhang limit, worked out from the pieces. Undefined if the slope
+ * is steep enough, so that something else must be too flat, or if the pieces are no longer a bracket. Advice only: the check decides.
+ *
+ * @param leastArmMm An arm thinner than this wouldn't pass the check of the walls.
+ */
+export function steeperSlope(pieces: Piece[], limitDegrees: number, leastArmMm = 1): string | undefined {
+  const plate = (name: string) =>
+    pieces.find((it) => it.name === name && it.block === "plate") as Extract<Piece, { block: "plate" }> | undefined;
+  const [wall, arm, slope] = [plate("wall"), plate("arm"), pieces.find((it) => it.name === "slope")];
+  if (!wall || !arm || !(limitDegrees > 0 && limitDegrees < 90)) return undefined;
+  const [from, reach, bottom, top] = [wall.to[0], arm.to[0], arm.from[2], arm.to[2]];
+  const [out, room] = [reach - from, bottom - wall.from[2]];
+  if (out <= 0 || room <= 0) return undefined;
+  if (slope && !(slope.block === "rib" && slope.first === "+x" && slope.second === "-z")) return undefined;
+  const degrees = slope?.block === "rib" ? degreesOf(slope.secondLength, slope.firstLength) : 0;
+  if (degrees >= limitDegrees) return undefined;
+
+  const now = slope ? `the slope under the arm is only ${tidy(degrees)}°` : "the arm has no slope under it";
+  const need = downFor(limitDegrees);
+  if (out * need <= room)
+    return slope
+      ? `${now}. Put the piece "slope" again with secondLength ${tidy(Math.ceil(out * need * 10) / 10)}.`
+      : `${now}. Put the bracket again, with its slope.`;
+  const shorter = roundedDown(from + room / need);
+  const thinner = roundedDown(top - wall.from[2] - out * need);
+  const ways = [
+    ...(shorter > from + (top - bottom)
+      ? [`with reach at most ${tidy(shorter)}, if the user doesn't need it longer`]
+      : []),
+    ...(thinner >= leastArmMm
+      ? [`with armThickness at most ${tidy(thinner)}, which is weaker but reaches as far`]
+      : []),
+  ];
+  const higher = `a wall plate at least ${tidy(Math.ceil((out * need + top - bottom) * 10) / 10)} high makes room for the slope too, if the size limit allows it`;
+  return `${now}, and there is no room for ${tidy(limitDegrees)}°. Put the bracket again ${ways.length ? `${ways.join(", or ")}. Otherwise ${higher}` : `with other sizes: ${higher}`}.${
+    thinner >= leastArmMm
+      ? ""
+      : ` If it has to reach ${tidy(reach)} and can't be higher, tell the user that this bracket can't do it.`
+  }`;
+}
+
 const BRACKET_NAMES = ["wall", "arm", "slope", "screw_1", "screw_2", "screw_3", "screw_4"];
 
 /** The bracket's pieces, and what the model should know about them. */
@@ -444,7 +495,7 @@ export function bracketPieces(it: Bracket): { pieces: Piece[]; notes: string[] }
   const notes: string[] = [];
   // As steep as the wall plate has room for, and 45° or a little more if it can be.
   const out = reach - wall;
-  const down = it.slope === false ? 0 : Math.min(out * 1.02, top - arm);
+  const down = it.slope === false ? 0 : Math.min(out * downFor(45), top - arm);
   if (down > 0) {
     pieces.push({
       block: "rib",
@@ -456,10 +507,10 @@ export function bracketPieces(it: Bracket): { pieces: Piece[]; notes: string[] }
       secondLength: down,
       thickness: armWidth,
     });
-    const degrees = (Math.atan2(down, out) * 180) / Math.PI;
+    const degrees = degreesOf(down, out);
     if (degrees < 45)
       notes.push(
-        `The slope under the arm is only ${tidy(degrees)}° to the ground. An overhang limit of 45° needs reach at most ${tidy(top - arm + wall - 1)} with this height.`,
+        `The slope under the arm is only ${tidy(degrees)}° to the ground. An overhang limit of 45° needs reach at most ${tidy(roundedDown(wall + (top - arm) / downFor(45)))} with this height.`,
       );
   } else notes.push("Without a slope, the arm hangs in the air when it is printed. It fails an overhang limit.");
 

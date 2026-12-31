@@ -33,9 +33,19 @@ test.each(mine.map((it) => [it.id]))(
     await cp(join(problems, id, "design.cs"), join(project, "model", "Design.cs"));
     await cp(join(problems, id, "requirements.yaml"), join(project, "requirements.yaml"));
     const signal = AbortSignal.timeout(280_000);
-    const { checks } = await new ProjectVersions(project).check(
-      { voxelSizeMm: FINE_VOXEL_MM, signal, refine: () => {} },
+    const started = performance.now();
+    // Why a finer build stopped is said nowhere else, so a failure here needs it (#230).
+    const said: string[] = [];
+    const { checks, voxelSizeMm } = await new ProjectVersions(project).check(
+      {
+        voxelSizeMm: FINE_VOXEL_MM,
+        signal,
+        refine: (message) => said.push(`After ${Math.round((performance.now() - started) / 1000)} s: ${message}`),
+      },
       (params) => runBuild(params, signal, () => {}),
+    );
+    said.push(
+      `After ${Math.round((performance.now() - started) / 1000)} s: these results are for ${voxelSizeMm} mm voxels.`,
     );
     const notPassed = checks.filter((it) => it.outcome !== "pass");
     // Patina never decides these yet (row 48 in docs/decisions.md), so that they are inconclusive says nothing. Their numbers do.
@@ -56,6 +66,7 @@ test.each(mine.map((it) => [it.id]))(
     const unexpected = notPassed.filter(
       (it) => !byFormula.includes(it) && (it.outcome !== "inconclusive" || !byHand.includes(it.requirement.check)),
     );
+    if (unexpected.length) console.log([`${id}, its builds:`, ...said].join("\n"));
     expect(unexpected.map((it) => `${it.requirement.check}: ${it.outcome}. ${it.explanation}`)).toEqual([]);
     expect(checks.length).toBeGreaterThan(notPassed.length);
   },

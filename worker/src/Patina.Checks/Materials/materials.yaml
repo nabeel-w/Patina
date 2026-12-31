@@ -185,6 +185,12 @@ materials:
         condition: "800 °C for 4 h in argon, along Z, typical, ±15 GPa, ISO 6892-1, room temperature"
         source: "EOS Titanium Ti64 400W material data sheet, 07.2022, page 4"
         url: https://www.eos.info/05-datasheet-images/Assets_MDS_Metal/EOS_Titanium_Ti64/Material_DataSheet_EOS_Titanium_Ti64_EOSM290_EOSM300-4_EOSM400_EOSM400-4_en.pdf
+      poissons_ratio:
+        value: 0.30
+        unit: none
+        condition: "800 °C for 2 h, cooled in the furnace, room temperature, laser ultrasound, direction not stated. Read from a graph: 0.293 to 0.304 over 27 sets of printing parameters"
+        source: "Applied Sciences 16 (2026) 4652, \"The Influence of SLM Process Parameters on Young's Modulus, Poisson's Ratio, and Impact Toughness of Ti6Al4V\", Figure 12 and section 2.1"
+        url: https://doi.org/10.3390/app16104652
       yield_strength:
         value: 860
         unit: MPa
