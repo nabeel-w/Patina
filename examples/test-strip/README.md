@@ -12,4 +12,4 @@ A strip of 100 × 10 × 5 mm in titanium, held at one end and pressed at the oth
 
 Things to try: halve the force in `requirements.yaml`, and the movement halves. Make the strip thinner with `--param Thickness=4`, and it moves almost twice as far, because the thickness counts three times over. At 1.14 mm that is over the limit, but Patina calls it inconclusive, because it moves so far that the simulation is no longer sure.
 
-[The user guide](../../docs/guide.md#three-examples-to-look-at) says how to run it. The load and limits are made up for the example.
+[The user guide](../../docs/guide.md#examples-to-look-at) says how to run it. The load and limits are made up for the example.

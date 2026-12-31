@@ -321,12 +321,13 @@ public class HeatFormulasTests(ITestOutputHelper output)
         Assert.Equal(sum / cells, Value(FinEfficiencyAnySection(coefficient, conductivity, 200, 100 * thicknessMm, lengthMm)), 6);
     }
 
-    // Poiseuille's law, Δp = 32 μ L v / D², is the same thing worked out from the speed across the pipe (equation 7.14 in Lienhard).
+    // Poiseuille's law, Δp = 32 μ L v / D², is the same thing worked out from the speed across the pipe (equation 7.14 in Lienhard). It is
+    // for a pipe so long that its start doesn't matter, here 1 km. SettlingFlowTests has the short ones.
     [Fact]
-    public void Laminar_pressure_drop_matches_Poiseuille()
+    public void Laminar_pressure_drop_of_a_long_channel_matches_Poiseuille()
     {
-        Assert.Equal(32 * 1e-3 * 1 * 0.1 / (0.002 * 0.002), Value(PressureDropRound(1000, 1e-3, 0.1, 1000, 2)), 9);
-        Assert.Equal(56.92 / 200 * 500 * 1000 * 0.01 / 2, Value(PressureDropRectangular(1000, 1e-3, 0.1, 1000, 2, 1)), 9);
+        Assert.Equal(1, Value(PressureDropRound(1000, 1e-3, 0.1, 1e6, 2)) / (32 * 1e-3 * 1000 * 0.1 / (0.002 * 0.002)), 1e-4);
+        Assert.Equal(1, Value(PressureDropRectangular(1000, 1e-3, 0.1, 1e6, 2, 1)) / (56.92 / 200 * 500_000 * 1000 * 0.01 / 2), 1e-4);
         // Turbulent, with the friction factor of example 7.7.
         Assert.Equal(1, Value(PressureDropRectangular(1.217, 1.217 * 1.578e-5, 1, 15_000, 300, 1)) / (0.02646 * 50 * 1.217 / 2), 0.01);
     }
@@ -364,12 +365,7 @@ public class HeatFormulasTests(ITestOutputHelper output)
         Outside(NusseltTurbulent(20_000, 2001, 1000, 10), "covers 0.6 to 2000");
         Outside(NusseltTurbulent(20_000, 5, 100, 10), "must be more than 10");
         Outside(PressureDropRound(1000, 1e-3, 10, 20, 2), "must be more than 10");
-        // Re = 200 in a 2 mm pipe: 20 mm to settle, so it has to be 200 mm long.
-        Outside(PressureDropRound(1000, 1e-3, 0.1, 199, 2), "must be at least 200 mm long");
-        Assert.False(PressureDropRound(1000, 1e-3, 0.1, 201, 2).IsInconclusive);
-        // 10 × 0.034 × 200 × 5 × 2 mm.
-        Outside(NusseltRectangular(200, 5, 679, 2, 1), "must be at least 680 mm long");
-        Assert.False(NusseltRectangular(200, 5, 681, 2, 1).IsInconclusive);
+        // 10 × 0.043 × 200 × 5 × 2 mm. SettlingFlowTests has the formulas that cover a flow that is still settling.
         Outside(NusseltRectangularHeatFlux(200, 5, 859, 2, 1), "must be at least 860 mm long");
         Outside(FinEfficiency(3000, 1, 0.1, 5), "too thick");
         None(NusseltTurbulent(1000, 5, 1000, 10), "laminar");

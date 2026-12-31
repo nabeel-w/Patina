@@ -48,16 +48,20 @@ public class HeatChecksTests(ITestOutputHelper output)
         var effectiveness = direction == FlowDirection.Counterflow
             ? (1 - Math.Exp(-units / 2)) / (1 - Math.Exp(-units / 2) / 2)
             : (1 - Math.Exp(-units * 1.5)) / 1.5;
+        // 130 W/(m K) × 0.06 m² × 1 mm ÷ (0.5 m)² ÷ 80 W/K, so little that it hardly counts. WallConductionTests has larger ones.
+        const double along = 130 * 0.06 * 0.001 / 0.25 / 80;
+        Assert.Equal(along, found.AxialConduction, 12);
+        Assert.InRange(Math.Abs(found.LostAlongWall), 1e-9, along);
+        effectiveness *= 1 - found.LostAlongWall;
         Assert.Equal(effectiveness, found.Effectiveness, 12);
         Assert.Equal(effectiveness * 80 * 60, found.Watts, 8);
         // What one loses the other gains.
         Assert.Equal(80 - found.Watts / 80, found.Second.OutletCelsius, 9);
         Assert.Equal(20 + found.Watts / 160, found.First.OutletCelsius, 9);
         Assert.Equal((80 + found.Second.OutletCelsius) / 2, found.Second.MeanCelsius, 1e-5);
-        // 130 W/(m K) × 0.06 m² × 1 mm ÷ (0.5 m)² ÷ 80 W/K.
-        Assert.Equal(130 * 0.06 * 0.001 / 0.25 / 80, found.AxialConduction, 12);
-        // Re = 637 and 1273 have settled after 0.05 Re D, but the longer one needs ten times that: 1273 mm.
-        Assert.Contains("too short", found.First.FlowDoubt);
+        // Re = 637 and 1273 are still settling for much of the 500 mm, which the formulas cover.
+        Assert.Null(found.First.FlowDoubt);
+        Assert.Contains("until it has settled", HeatChecks.PressureDrop(cold, found.First.MeanCelsius, 1000).Method);
         Assert.Null(found.First.HeatDoubt);
         Assert.Null(found.Doubt);
     }
@@ -177,6 +181,13 @@ public class HeatChecksTests(ITestOutputHelper output)
         // A thick wall of copper, and hardly any water: heat along the wall matters.
         var copper = HeatChecks.HeatTransfer(Water("hot", 0.002, 80), Water("cold", 0.002, 20), new(5, 60_000, 400), FlowDirection.Counterflow, 100);
         Assert.Contains("k A / (L C) is 0.057", copper.Explanation);
+        Assert.Matches(@"The [\d.]+% that it costs is already taken off", copper.Explanation);
+        // Side by side, the wall is equally warm from end to end, so there is nothing to take off.
+        var beside = HeatChecks.HeatTransfer(Water("hot", 0.002, 80), Water("cold", 0.002, 20), new(5, 60_000, 400), FlowDirection.Parallel, 100);
+        Assert.Contains("k A / (L C) is 0.057", beside.Explanation);
+        Assert.DoesNotContain("that it costs", beside.Explanation);
+        Assert.DoesNotContain("-", beside.Explanation[beside.Explanation.IndexOf("k A /", StringComparison.Ordinal)..]);
+        Assert.All(new[] { copper, beside, heat }, it => Assert.Contains("along covers and ribs", it.Explanation));
         Assert.DoesNotContain("k A / (L C)", heat.Explanation);
         Assert.DoesNotContain("NaN", copper.Explanation + heat.Explanation + copper.Method + heat.Method);
     }

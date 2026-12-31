@@ -90,8 +90,10 @@ public sealed class FluidFlowTests
 
         FluidStream Stream(Fluid it, FlowChannels channels) => new(it.Name, FlowingFluids.Of(it)!, FlowingFluids.MassFlowKgPerS(it), it.InletCelsius!.Value, channels);
         var conductivity = MaterialList.Starter.Find("alsi10mg-lpbf-as-built")!.ThermalConductivityWPerMmK!.Value * 1000;
-        // Half of the round channel faces the flat side, with 6 to 9 mm of metal between them, which hardly holds any heat back.
-        var expected = HeatExchanger.Solve(Stream(Hot, Round), Stream(Cold, Square), new(7, 120, conductivity), FlowDirection.Counterflow);
+        // Patina looks straight through the metal from both sides, and averages. The flat side sees all 6 mm of the round channel, 6 to 9 mm
+        // away. Of the round side, only what is within atan(3 / 9) of the middle looks at the flat one: 1.93 mm, 6 to 6.5 mm away.
+        // That is (120 + 38.6) / 2 mm², and the one thickness that lets as much heat through is 6.47 mm.
+        var expected = HeatExchanger.Solve(Stream(Hot, Round), Stream(Cold, Square), new(6.47, 79.3, conductivity), FlowDirection.Counterflow);
         Assert.InRange(Assert.Single(drop.Values), expected.First.PressureDropPa * 0.97, expected.First.PressureDropPa * 1.03);
         Assert.InRange(Assert.Single(heat.Values), expected.Watts * 0.97, expected.Watts * 1.03);
     }

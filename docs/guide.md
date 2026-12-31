@@ -172,11 +172,11 @@ For the same kind of part. A pressure drop needs its fluid in `requirements.yaml
 | **Pressure drop** (`pressure_drop`) | How much pressure does a fluid lose on its way through? | The pump has to push at least that hard. Narrow and long channels lose more |
 | **Heat transfer** (`heat_transfer`) | How much heat goes from the warmer fluid to the colder one? | In watts, for the whole part |
 
-**Both show a number, and are always inconclusive for now.** Patina measures the channels on the finished part and puts them into formulas that we tested against textbook examples. We haven't compared the numbers with printed parts yet, so don't rely on them. The heat transferred can come out twice too high.
+**Both show a number, and are always inconclusive for now.** Patina measures the channels on the finished part and puts them into formulas that we tested against textbook examples. We haven't compared the numbers with printed parts yet, so don't rely on them. Against [two exchangers that others measured](verification.md#compared-with-measured-heat-exchangers), the pressure drop came out between 38% too low and 33% too high, and the heat up to 23% too high. The second one has a thick plate, for which Patina's own measurement of the wall would give up to 43% too little heat. With thin walls and fast flow the heat can come out twice too high.
 
 The result lists what was measured: how many channels, how long, and how large. Compare that with what you wanted. Straight, equal, round or rectangular channels at least 8 voxels across work best. For a gyroid or any other shape the number is only a rough guide. There is no number if the fluids leak, and none for the heat if they flow across each other or the file names no material.
 
-## Three examples to look at
+## Examples to look at
 
 Each is a project of its own. Patina's tests build them and check that they still give the same results.
 
@@ -184,6 +184,7 @@ Each is a project of its own. Patina's tests build them and check that they stil
 | --- | --- |
 | [Bracket](../examples/bracket) | A shelf bracket with a light web. Sliders, regions, and a safety factor that stays inconclusive because the lattice is too fine for the voxels |
 | [Light block](../examples/light-block) | A block with a lattice inside, 37% lighter than a solid one: thinnest wall and trapped powder |
+| [Heat exchanger](../examples/heat-exchanger) | Fine channels for two streams of water, like one that was measured. Leaks, the wall between the two, and a pressure drop and heat that stay inconclusive. It needs voxels of 0.05 mm |
 | [Test strip](../examples/test-strip) | A strip held at one end, simple enough to work out by hand. Patina's movement is within 1% of the formula, and the safety factor stays inconclusive at the held end |
 
 To try one, copy its folder first, so that the original stays as it is. For the bracket, use `patina example <folder>` instead.
