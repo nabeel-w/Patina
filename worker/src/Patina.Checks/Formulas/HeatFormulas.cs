@@ -520,7 +520,7 @@ public static class HeatFormulas
             var needed = settlingLength * LeastSettlingLengths * reynolds * prandtl * diameterMm;
             return lengthMm < needed
                 ? Estimate.Outside(formula, value, Invariant(
-                    $"The channel is too short for this formula. It must be at least {Plain(needed.Value)} mm long for the temperatures to settle, and is {Plain(lengthMm)} mm. More heat goes through the wall than this says."))
+                    $"The channel is too short for this formula. It must be at least {Plain(needed.Value)} mm long for the temperatures to settle, and is {Plain(lengthMm)} mm. That alone makes the number too low, by more the faster it flows."))
                 : Estimate.Of(formula, value);
         }
 

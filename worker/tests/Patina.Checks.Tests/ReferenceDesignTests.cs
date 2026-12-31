@@ -77,23 +77,26 @@ public sealed class ReferenceDesignTests
     }
 
     // Figure 7: the apparent friction factor of each side of the plate, once with hot and once with cold water, from the middle of
-    // markers in an enlarged picture. Within about 3 in the Reynolds number and 2% in the factor. The markers cover each other below
-    // about Re = 300 for the wide channels, and on the cold sides of the fine ones, so those are missing here.
+    // markers in an enlarged picture. Within about 5 in the Reynolds number and 2% in the factor. This is a sample over the whole
+    // range where markers stand apart, which they don't below about Re = 300 for the wide channels and on the cold sides of the fine
+    // ones. The authors took their estimate of the losses outside the channels off what they measured.
     private static readonly (string Side, double SideMm, (double Reynolds, double Friction)[] Points)[] Friction =
     [
         ("A, hot", 0.2, [(698, 0.091), (876, 0.0787), (1036, 0.071), (1281, 0.063), (1425, 0.0592), (1750, 0.0553), (1901, 0.0531)]),
         ("A, cold", 0.2, [(372, 0.189), (567, 0.1446), (736, 0.122), (927, 0.1074), (1159, 0.0921), (1353, 0.0836), (1585, 0.0727), (1706, 0.0698), (1924, 0.0673)]),
         ("B, hot", 0.2, [(414, 0.148), (609, 0.1102), (831, 0.0892), (1083, 0.0779), (1327, 0.0696), (1575, 0.0648), (1810, 0.0597), (1934, 0.0582)]),
-        ("B, cold", 0.2, [(314, 0.151), (475, 0.105), (724, 0.077), (980, 0.0655), (1289, 0.0556), (1498, 0.0515), (1793, 0.0468), (1961, 0.0454)]),
+        ("B, cold", 0.2, [(324, 0.152), (475, 0.105), (724, 0.077), (980, 0.0655), (1289, 0.0556), (1498, 0.0515), (1793, 0.0468), (1961, 0.0454)]),
         ("A, hot", 0.1, [(28, 1.55), (47, 1.13), (78, 0.682), (111, 0.491), (160, 0.327), (197, 0.275), (386, 0.153), (480, 0.13), (540, 0.121), (592, 0.113), (648, 0.1058), (754, 0.0958), (850, 0.0882), (959, 0.0824)]),
         ("A, cold", 0.1, [(259, 0.265), (288, 0.24), (320, 0.218), (390, 0.1825), (718, 0.1153), (880, 0.101)]),
-        ("B, hot", 0.1, [(49, 1.46), (85, 0.853), (101, 0.685), (200, 0.3975), (395, 0.217), (492, 0.1837), (582, 0.16), (683, 0.1397), (780, 0.127), (878, 0.1186), (972, 0.1104)]),
+        ("B, hot", 0.1, [(47, 1.458), (58, 1.236), (72, 1.008), (86, 0.854), (104, 0.688), (122, 0.607), (137, 0.566), (154, 0.488), (169, 0.455), (187, 0.415), (202, 0.397), (220, 0.361), (234, 0.341), (252, 0.325), (264, 0.32), (281, 0.298), (299, 0.278), (315, 0.263), (395, 0.217), (492, 0.1837), (582, 0.16), (683, 0.1397), (780, 0.127), (878, 0.1186), (972, 0.1104)]),
+        ("B, cold", 0.1, [(288, 0.226), (367, 0.193), (431, 0.167), (513, 0.1446), (580, 0.133), (754, 0.1136), (843, 0.1049)]),
     ];
 
     /// <summary>How far the pressure drop is off, and whether Patina says itself that the number can't be trusted.</summary>
     private static (double Error, bool Doubted) PressureDrop(double sideMm, (double Reynolds, double Friction) it)
     {
-        // At the same speed, the pressure drop is off as much as the friction factor is. The speed that gives this Reynolds number.
+        // The water and its speed cancel out: the pressure drop is off as much as the friction factor. This goes through the pressure
+        // drop to test the formula that the checks use, with its warning.
         var water = LiquidWater.At(40);
         var speed = it.Reynolds * water.ViscosityPaS / (water.DensityKgPerM3 * sideMm / 1000);
         var found = HeatFormulas.PressureDropRectangular(water.DensityKgPerM3, water.ViscosityPaS, speed, LengthMm, sideMm, 1);
@@ -113,14 +116,14 @@ public sealed class ReferenceDesignTests
         Assert.Equal((lowest, highest), (Percent(all.Min(it => it.Error)), Percent(all.Max(it => it.Error))));
         var misses = all.Where(it => Math.Abs(it.Error) > MostOffHeat).ToList();
         Assert.Equal((missed, cases), (misses.Count, all.Count));
-        // Too much heat with slow flow, where some runs back along the thick plate, and too little with fast flow, which has no
-        // room to settle. Patina says one or the other in each of these cases.
+        // Patina warns in each of these cases, though not always of what went wrong. With fast flow it says too little heat, because
+        // the flow has no room to settle. With slow flow it says too much, and heat that runs along the plate is only part of that.
         Assert.All(misses, it => Assert.True(it.Error > 0 ? it.Found.AxialConduction >= HeatFormulas.SmallAxialConduction : it.Found.Doubt is not null));
     }
 
     [Theory]
-    [InlineData(0.2, -56.0, 20.0, 24, 32, 0)]
-    [InlineData(0.1, -47.0, 31.2, 17, 31, 4)]
+    [InlineData(0.2, -56.0, 15.6, 23, 32, 0)]
+    [InlineData(0.1, -47.0, 31.2, 36, 52, 18)]
     public void The_pressure_drop_is_off_by_what_the_documentation_says(double sideMm, double lowest, double highest, int missed, int points, int unwarned)
     {
         var all = Friction.Where(it => it.SideMm == sideMm).SelectMany(it => it.Points).Select(it => PressureDrop(sideMm, it)).ToList();
@@ -129,7 +132,7 @@ public sealed class ReferenceDesignTests
         var misses = all.Where(it => Math.Abs(it.Error) > MostOffPressureDrop).ToList();
         Assert.Equal((missed, points), (misses.Count, all.Count));
         // With fast flow Patina says that the channel is too short. It has no warning for the rest: at Re = 28 on side A, where 3 in
-        // the Reynolds number is 11%, and three times on side B with hot water, which loses more than the other three at any flow.
+        // the Reynolds number is 11%, and nearly everywhere on side B with hot water, which loses more than the others.
         Assert.Equal(unwarned, misses.Count(it => !it.Doubted));
     }
 

@@ -79,13 +79,17 @@ test.each(Object.keys(EXPECTED))(
       expect(Math.abs(moved / byHand - 1)).toBeLessThan(0.01);
     }
 
-    // The numbers and the reason that the pages of the other two give.
+    // The numbers and the reason that the pages of the others give.
     const found = (check: string) => results.checks.find((it) => it.requirement.check === check);
     if (name === "light-block") expect((found("mass")?.values[0] as number) * 1000).toBeCloseTo(61.5, 0);
     if (name === "heat-exchanger") {
       const drops = results.checks.filter((it) => it.requirement.check === "pressure_drop").map((it) => it.values[0]);
-      expect(drops.map((it) => Math.round(it as number))).toEqual([588, 681]);
-      expect(found("heat_transfer")?.values[0]).toBeCloseTo(20.3, 1);
+      // Systems can differ a little in the voxels.
+      const near = (value: unknown, expected: number) =>
+        expect(Math.abs((value as number) / expected - 1)).toBeLessThan(0.005);
+      near(drops[0], 588);
+      near(drops[1], 681);
+      near(found("heat_transfer")?.values[0], 20.3);
     }
     if (name === "bracket") expect(found("safety_factor")?.explanation).toContain("less than 3 voxels");
 

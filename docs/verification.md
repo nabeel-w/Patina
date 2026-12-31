@@ -629,31 +629,31 @@ The formulas were compared with two exchangers that others built and measured ([
 
 | Exchanger | What is compared | Limit | Off by |
 | --- | --- | --- | --- |
-| 1. Dang and others, 2012 | Effectiveness | 10% | **2.0% to 4.1% low** |
+| 1. Dang and others, 2012 | Effectiveness, with the plastic side of each channel left out | 10% | **2.0% to 4.1% low** |
 | | Pressure drop of both sides together | 20% | **8.2% to 13.5% high** |
-| 2. García-Hernando and others, 2009, channels of 0.2 mm | Heat | 15% | **26.1% low to 28.1% high.** 26 of 46 cases miss |
-| | Pressure drop | 20% | **56.0% low to 20.0% high.** 24 of 32 points miss |
-| 2. The same, channels of 0.1 mm | Heat | 15% | **13.1% low to 21.4% high.** 8 of 39 cases miss |
-| | Pressure drop | 20% | **47.0% low to 31.2% high.** 17 of 31 points miss |
+| 2. García-Hernando and others, 2009, channels of 0.2 mm | Heat, from their overall heat transfer coefficient | 15% | **26.1% low to 28.1% high.** 26 of 46 cases miss |
+| | Pressure drop in the channels | 20% | **56.0% low to 15.6% high.** 23 of 32 points miss |
+| 2. The same, channels of 0.1 mm | Heat, in the same way | 15% | **13.1% low to 21.4% high.** 8 of 39 cases miss |
+| | Pressure drop in the channels | 20% | **47.0% low to 31.2% high.** 36 of 52 points miss |
 
 **1. Dang and others** ([open access](https://cdn.intechopen.com/pdfs/30769/InTech-Single_phase_heat_transfer_and_fluid_flow_phenomena_of_microchannel_heat_exchangers.pdf), chapter 11 of *Heat Exchangers - Basics Design Applications*) put 10 channels of 0.5 × 0.3 × 32 mm on each side of an aluminium sheet of 1.2 mm. Water flowed through at 0.2321 g/s, entering at 45 to 70 °C, and came back at 0.2043 g/s from 22.5 °C.
 
 - **Patina built the part** at 0.05 mm voxels, from [the example](../examples/heat-exchanger), and measured its channels and the wall itself. They are 6 voxels deep, so in a real check the result would warn that this is too few.
-- **Plastic closed their channels,** which lets hardly any heat through. Patina's part is all metal, so the comparison leaves that side of each channel out. With it, the effectiveness is 13% to 16% higher than they measured.
+- **Plastic closed their channels,** which lets hardly any heat through. Patina's part is all metal, so the comparison leaves that side of each channel out. With it, as `patina check` counts it, the effectiveness is 13% to 16% higher than they measured, which would miss the limit.
 - **The two sides differ.** The hot side is 5.5% low to 0.3% high, and the cold side 17.2% to 29.5% high. The cold side alone would miss the limit.
 - **We chose the limits after a first calculation with these measurements,** so this proves less than the second exchanger does.
 - They state 0.9% for the uncertainty of the effectiveness, and none for the pressure drop. We read the values from their figures 17 and 18, within about 0.002 for the effectiveness and 10 Pa.
 
 **2. García-Hernando and others** ([*International Journal of Heat and Mass Transfer* 52, 5433](https://e-archivo.uc3m.es/bitstream/10016/13303/1/experimental_garciahernando_IJHMT_2009_ps.pdf)) cut square channels of 16 mm into both faces of a steel plate of 4 mm: 50 of 0.2 mm, or 100 of 0.1 mm. These are too fine for voxels, so only the formulas are compared, at the published sizes.
 
-- **With fast flow, Patina says too little.** The formulas are for a flow that has settled, and such short channels leave it no room to. The result says so in every one of these cases: the real pressure drop is higher, and more heat goes through.
-- **With slow flow, it says too much heat.** Some runs back along the thick plate, which the formulas leave out. The result warns of that too.
-- **Four of the misses in the pressure drop come without a warning.** One is the slowest flow, where the marker in the figure can't be read well. Three are on one side of the plate, with hot water, which lost more pressure than the others at any flow.
-- **No formula could meet 20% everywhere.** The four measurements in channels of 0.2 mm differ from each other by almost 60% at the same flow, so a number within 20% of the highest can't be within 20% of the lowest. The authors measured channels up to 8% wider or narrower than drawn at 0.2 mm, and 22% at 0.1 mm.
-- **What the paper doesn't give, we worked out from its figures.** The steel's conductivity, 26.6 W/(m K), follows from the resistance of the plate in figure 17. The temperatures at the inlets, about 54 and 33 °C, follow from the flows and Reynolds numbers in figures 9 and 11. They matter little here, because both the measured and the calculated heat use them. With slow flow the paper's own heat is lower than they give, so the hot water was probably cooler there.
-- They state 0.1 °C for the thermocouples, 1% for the flow and 1% of full scale for the pressure. The heat on the two sides differed by up to 15%. They call their heat transfer coefficients qualitative. We read 85 cases and 63 points from the figures, within about 20 W/(m² K) and 2%, and left out markers that cover each other.
+- **With fast flow, the numbers are too low.** The formulas are for a flow that has settled, and such short channels leave it no room to. The result warns of that in every one of these cases.
+- **With slow flow, they give too much heat.** Some heat runs back along the thick plate, which the formulas leave out and the result warns of. But that can't explain most of it, and we don't know the rest. In 19 cases with fairly slow flow, two of them misses, the result also warned that the channel is too short, which only makes a number too low. This one was too high.
+- **One side lost more pressure than the formulas say at any flow, mostly without a warning.** That is one side of the plate with channels of 0.1 mm, with hot water: our numbers are 17% to 47% too low there. In all, 18 points miss without a warning. Seventeen are on this side, and one is the slowest flow, where the marker in the figure can't be read well.
+- **No formula could meet 20% everywhere.** The four measurements in channels of 0.2 mm differ from each other by almost 60% at the same flow, so a number within 20% of the highest can't be within 20% of the lowest. The width varied along the channels, by up to 8% at 0.2 mm and 22% at 0.1 mm.
+- **What the paper doesn't give, we worked out from its figures.** The steel's conductivity, 26.6 W/(m K), follows from the resistance of the plate in figure 17. The temperatures at the inlets, about 54 and 33 °C, follow from the flows and Reynolds numbers in figures 9 and 11. They nearly cancel, because both the measured and the calculated heat use them. **The heat that the paper plots itself differs from this,** in the channels of 0.2 mm: it is about half with the slowest flow, and up to a fifth more with fast flow. Against that, our heat would be from about 36% low to 130% high. For 0.1 mm the two mostly agree within 10%.
+- They state 0.1 °C for the thermocouples, 1% for the flow and 1% of full scale for the pressure. The heat on the two sides differed by up to 15%. They call their heat transfer coefficients qualitative. They took the losses outside the channels off the measured pressure drop with formulas of their own. We read 85 cases for the heat, and a sample of 84 points for the pressure drop, within about 20 W/(m² K) and 2%. Markers that cover each other are left out. For the pressure drop, those are all the ones with slow flow in channels of 0.2 mm, and many in channels of 0.1 mm.
 
-The next step would be formulas for a flow that is still settling. In a quick trial with Shah's correlation of 1978 for the pressure drop, which isn't in Patina, the channels of 0.2 mm came out from 32% low to 32% high. So it helps with fast flow, and still misses the limit.
+The next step would be formulas for a flow that is still settling. In a quick trial with Shah's correlation of 1978 for the pressure drop, which isn't in Patina, the channels of 0.2 mm came out about 32% low to 31% high, and those of 0.1 mm 39% low to 32% high. So it helps with fast flow, and still misses the limit.
 
 ### Measuring channels
 
