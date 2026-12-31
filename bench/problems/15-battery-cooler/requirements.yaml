@@ -1,0 +1,24 @@
+# Battery cooler in AlSi10Mg. Where every number comes from is in notes.md.
+material: alsi10mg-lpbf-as-built
+fluids:
+  - name: water
+    inlet: water_in
+    outlet: water_out
+    fluid: water
+    flow: 2
+    flow_unit: l/min
+    inlet_temperature: 20
+    inlet_temperature_unit: degC
+    source: "The pump, from the request"
+requirements:
+  - { check: separate_fluids, source: "It must not leak, and every channel must be open, from the request" }
+  - { check: pressure_drop, max: 1.5, unit: kPa, fluid: water, source: "From the request" }
+  - { check: size, max: [70, 95, 15], unit: mm, source: "From the request" }
+  - { check: mass, max: 180, unit: g, source: "From the request" }
+  - { check: min_wall, min: 1, unit: mm, source: "The user's printing service, from the request" }
+  - { check: single_body, source: "One printed part" }
+not_covered:
+  - That about the same water flows through every channel
+  - That both hoses are at the same narrow side
+  - The connections for the hoses
+  - A leak test of the printed part

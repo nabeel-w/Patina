@@ -23,6 +23,7 @@ export {
   runReviewer,
 } from "./reviewer.ts";
 export {
+  ABOUT_FLUIDS,
   type BenchAgent,
   type EndedEarly,
   INSTRUCTIONS,

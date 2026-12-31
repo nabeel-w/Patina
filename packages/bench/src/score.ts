@@ -103,6 +103,19 @@ export function uncheckedIn(tries: Try[]): string[] {
   return [...new Set(names.map((it) => it.requirement.check))].sort();
 }
 
+/** The problems with a requirement that Patina can't pass for any design yet, and those requirements. */
+export function neverSolvedIn(tries: Try[]): { problems: string[]; checks: string[] } {
+  const never = tries.flatMap(({ problem, judged }) =>
+    judged?.kind === "built"
+      ? judged.checks
+          .filter((it) => isNeverDecided(it.requirement))
+          .map((it) => ({ problem, check: it.requirement.check }))
+      : [],
+  );
+  const each = (values: string[]) => [...new Set(values)].sort();
+  return { problems: each(never.map((it) => it.problem)), checks: each(never.map((it) => it.check)) };
+}
+
 const CONFIRMATIONS = {
   confirmed: "A finer build confirms it",
   false_pass: "✕ False pass: a finer build overturned it",

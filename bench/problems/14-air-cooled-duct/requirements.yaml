@@ -1,0 +1,39 @@
+# Air cooled duct in AlSi10Mg. Where every number comes from is in notes.md.
+material: alsi10mg-lpbf-as-built
+fluids:
+  - name: water
+    inlet: water_in
+    outlet: water_out
+    fluid: water
+    flow: 1
+    flow_unit: l/min
+    inlet_temperature: 60
+    inlet_temperature_unit: degC
+    source: "The warm water, from the request"
+  - name: air
+    inlet: air_in
+    outlet: air_out
+    fluid:
+      density_kg_m3: 1.146
+      heat_capacity_j_kg_k: 1005
+      viscosity_pa_s: 0.0000189
+      conductivity_w_m_k: 0.0268
+      source: "Dry air at 35 °C and 101,325 Pa, worked out in notes.md from the U.S. Standard Atmosphere, 1976"
+    flow: 200
+    flow_unit: l/min
+    inlet_temperature: 25
+    inlet_temperature_unit: degC
+    source: "The fan, from the request"
+requirements:
+  - { check: separate_fluids, source: "No water in the air, from the request" }
+  - { check: min_fluid_wall, min: 1, unit: mm, source: "From the request" }
+  - { check: heat_transfer, min: 50, unit: W, source: "From the request" }
+  - { check: pressure_drop, max: 120, unit: Pa, fluid: air, source: "What the fan has left, from the request" }
+  - { check: pressure_drop, max: 1, unit: kPa, fluid: water, source: "From the request" }
+  - { check: size, max: [100, 60, 25], unit: mm, source: "From the request" }
+  - { check: mass, max: 200, unit: g, source: "From the request" }
+  - { check: min_wall, min: 1, unit: mm, source: "The user's printing service, from the request" }
+  - { check: single_body, source: "One printed part" }
+not_covered:
+  - How the fan and the hoses are joined to it
+  - A leak test of the printed part
