@@ -54,7 +54,7 @@ Ordered by how much we expect each to help:
 
 1. **Optimiser.** Searches parameters automatically, for example "lightest version that still passes". It uses ordinary numerical search, so it costs no tokens. **Built** as [`patina optimise`](simulation.md#the-optimiser). The desktop app starts it from the sizes.
 2. **Model benchmark.** `patina bench` runs a fixed set of design problems and reports which AI models solve them, and at what cost.
-3. **Design comparison.** Explore several concepts at once and plot mass against stiffness. **Built** as [`patina explore`](simulation.md#comparing-shapes) and in the desktop app, for shapes that an agent makes in a conversation that you start.
+3. **Design comparison.** Explore several concepts at once and plot mass against stiffness. **Built** as [`patina explore`](simulation.md#comparing-shapes) and in the desktop app, for shapes that an agent makes in a conversation that you start. Patina starting several agents by itself is [#265](https://github.com/nabeel-w/Patina/issues/265).
 4. **Fluid flow simulation** for heat exchangers.
 5. **Fatigue, buckling and vibration checks** by simulation.
 6. **Shared model library.** Reusable, verified building blocks.

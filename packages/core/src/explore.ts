@@ -11,7 +11,7 @@ import { checks as CHECKS, FINE_VOXEL_MM, isSimulated, plainName } from "@patina
 import { z } from "zod";
 import { sayingWork } from "./agent-work.ts";
 import { interruptible, parseNumber, printable, runBuild, UsageError } from "./build.ts";
-import { listConcepts } from "./concepts.ts";
+import { type Concept, listConcepts } from "./concepts.ts";
 import { Journal } from "./journal.ts";
 import { sha256 } from "./last-build.ts";
 import { requirementsProblem } from "./mcp.ts";
@@ -199,7 +199,7 @@ export async function exploreShapes(
     const found = new Map<number, Built | PatinaError>();
     for (const shape of options.shapes) {
       onStep(`Building "${shape.name}" as it is, with ${voxelSizeMm} mm voxels…`);
-      found.set(shape.id, await unlessSizes(check(shape, voxelSizeMm, {})));
+      found.set(shape.id, await unlessSizes(check(shape, voxelSizeMm, {}), ["compile", "invalid_parameter"]));
     }
     return found;
   };
@@ -447,15 +447,20 @@ export async function shapesOf(project: ProjectVersions, parameters: Parameters 
           },
         ]
       : []),
-    ...kept.map((it) => ({
-      id: it.id,
-      name: it.name,
-      idea: it.idea,
-      design: { file: it.modelFile, text: Buffer.from(it.model) },
-      parameters: Object.fromEntries(it.parameters.map(({ name, value }) => [name, value])),
-    })),
+    ...kept.map(asShape),
   ];
 }
+
+/** Only those that were kept, which can be read whatever is wrong with the present design. */
+export const keptShapes = async (folder: string): Promise<Shape[]> => (await listConcepts(folder)).map(asShape);
+
+const asShape = (it: Concept): Shape => ({
+  id: it.id,
+  name: it.name,
+  idea: it.idea,
+  design: { file: it.modelFile, text: Buffer.from(it.model) },
+  parameters: Object.fromEntries(it.parameters.map(({ name, value }) => [name, value])),
+});
 
 const parse = (args: string[]) =>
   parseArgs({
@@ -542,7 +547,7 @@ export function describeExplored(it: Explored, again = false): string {
     "",
     ...it.shapes.map(
       (shape) =>
-        `${shape.name}: ${shape.problem ? `left out, because it couldn't be built. ${shape.problem}` : `${shape.tried} designs tried${shape.beaten ? ", and others beat it everywhere" : ""}.`}`,
+        `${shape.name}: ${shape.problem ? `left out, because it couldn't be built. ${shape.problem}` : `${shape.tried} designs tried${shape.beaten ? ", and others beat it everywhere" : shape.tried && !it.tried.some((one) => one.shape === shape.id && one.good) ? ", and none is good enough" : ""}.`}`,
     ),
     "",
     ended,

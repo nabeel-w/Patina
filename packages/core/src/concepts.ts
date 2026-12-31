@@ -52,14 +52,10 @@ export async function listConcepts(project: string): Promise<Concept[]> {
       return [];
     }
   };
-  return (
-    await Promise.all(
-      ids
-        .sort((a, b) => a - b)
-        .slice(0, MOST_CONCEPTS)
-        .map(read),
-    )
-  ).flat();
+  const found: Concept[] = [];
+  // One that can't be read takes nobody's place.
+  for (const id of ids.sort((a, b) => a - b)) if (found.length < MOST_CONCEPTS) found.push(...(await read(id)));
+  return found;
 }
 
 /** Keeps the project's present model and sizes as a shape to compare. One with the same name takes the place of the one before. */

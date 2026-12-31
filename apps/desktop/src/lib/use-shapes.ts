@@ -97,7 +97,7 @@ export function useShapes(api: ShapesApi, changed: string, core: number) {
   const outdated = explored !== undefined && read !== undefined && explored.about !== read.about;
   return {
     shapes: read?.shapes,
-    problem,
+    problem: problem ?? read?.problem,
     ticked,
     tick,
     remove,

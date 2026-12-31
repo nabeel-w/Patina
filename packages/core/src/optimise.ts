@@ -185,10 +185,10 @@ const Entry = z.object({
 });
 
 /** What a build gives, or why the design's sizes kept it from giving anything. Any other error goes on. */
-export const unlessSizes = <T>(built: Promise<T>): Promise<T | PatinaError> =>
+export const unlessSizes = <T>(built: Promise<T>, others: FailureKind[] = []): Promise<T | PatinaError> =>
   built.catch((error) => {
     const kind = error instanceof PatinaError ? error.details?.kind : undefined;
-    if (!kind || !OF_THE_SIZES.includes(kind)) throw error;
+    if (!kind || ![...OF_THE_SIZES, ...others].includes(kind)) throw error;
     return error as PatinaError;
   });
 

@@ -34,18 +34,18 @@ export interface FrontOptions {
 export interface Explored {
   /** Every design that was tried, for each shape, in order. */
   tried: Weighed[][];
-  /** For each shape, whether it got no more designs because others beat it everywhere. */
+  /** For each shape, whether it got no more designs because others beat it everywhere. Never for one without a good design. */
   beaten: boolean[];
   /** Whether it ended by itself, because there was nothing left worth trying. */
   settled: boolean;
 }
 
-/** About how many searches each shape gets. More of them give more places on the trade-off, each found less well. */
-const TURNS = 10;
-/** Fewer designs than this say nothing about a search. */
-const LEAST_IN_TURN = 5;
+/** The new designs in one turn. It doesn't depend on how many there may be in all, so that a longer run begins with a shorter one. */
+const IN_A_TURN = 7;
 /** How many turns every shape gets before one can be left out: both ends, and two places between them. */
 const FAIR_TURNS = 4;
+/** How many it gets if none of its designs keeps to the limits, while another shape has one that does. */
+const TURNS_WITHOUT_GOOD = 8;
 /** What a gap counts for after a search in it brought nothing, as a share of its size. */
 const AFTER_NOTHING = 0.25;
 /** A search may walk over designs that are known already, which cost nothing. This only stops one that never ends. */
@@ -84,7 +84,8 @@ class Shape {
   readonly #gaps = new Map<string, number>();
   turns = 0;
   done = false;
-  beaten = false;
+  /** It gets no more designs, because another shape does better. */
+  isLeft = false;
 
   constructor(
     readonly space: readonly Dimension[],
@@ -193,27 +194,26 @@ export async function explore(
   { trials, seed, stopped = () => false }: FrontOptions,
 ): Promise<Explored> {
   const shapes = spaces.map((space, index) => new Shape(space, (point) => evaluate(index, point), seed + index * 1000));
-  const each = Math.max(LEAST_IN_TURN, Math.round(trials / Math.max(1, shapes.length) / TURNS));
   let used = 0;
   while (used < trials && !stopped()) {
-    const going = shapes.filter((it) => !it.done && !it.beaten);
+    const going = shapes.filter((it) => !it.done && !it.isLeft);
     if (!going.length) break;
     for (const shape of going) {
       if (used >= trials || stopped()) break;
-      used += await shape.turn(Math.min(each, trials - used), stopped);
+      used += await shape.turn(Math.min(IN_A_TURN, trials - used), stopped);
     }
     // Only after a whole round, so that all have had as many turns.
     const fronts = shapes.map((it) => frontOf(it.tried));
     if (fronts.some((it) => it.length))
       for (const [index, shape] of shapes.entries())
-        if (!shape.beaten && shape.turns >= FAIR_TURNS) {
-          const others = fronts.filter((_, other) => other !== index && !shapes[other]?.beaten).flat();
-          shape.beaten = others.length > 0 && isBeaten(fronts[index] as Good[], others);
+        if (!shape.isLeft && shape.turns >= (fronts[index]?.length ? FAIR_TURNS : TURNS_WITHOUT_GOOD)) {
+          const others = fronts.filter((_, other) => other !== index && !shapes[other]?.isLeft).flat();
+          shape.isLeft = others.length > 0 && isBeaten(fronts[index] as Good[], others);
         }
   }
   return {
     tried: shapes.map((it) => it.tried),
-    beaten: shapes.map((it) => it.beaten),
-    settled: shapes.every((it) => it.done || it.beaten),
+    beaten: shapes.map((it) => it.isLeft && frontOf(it.tried).length > 0),
+    settled: shapes.every((it) => it.done || it.isLeft),
   };
 }

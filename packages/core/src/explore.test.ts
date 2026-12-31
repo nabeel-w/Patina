@@ -271,6 +271,12 @@ test("leaves out a shape that can't be built, and goes round sizes that can't", 
   await expect(run(bars({ fails: () => "model_error" }).build)).rejects.toThrow(
     "None of the shapes could be built. No part.",
   );
+  // One that doesn't compile, as while an agent is writing it, or whose sizes don't fit, is no reason to leave the others.
+  for (const kind of ["compile", "invalid_parameter"] as FailureKind[]) {
+    const others = await run(bars({ fails: (shape) => (shape === "heavy" ? kind : undefined) }).build);
+    expect(others.best.length).toBeGreaterThan(3);
+    expect(describeExplored(others)).toContain("heavy: left out");
+  }
   // Anything else is a real problem, not one of the sizes.
   await expect(run(bars({ fails: () => "sandbox" as FailureKind }).build)).rejects.toThrow("No part.");
 });
@@ -458,6 +464,26 @@ test("in the window, a design is shown first, and only using it changes the proj
   const old = points.find((it) => it.shape === 0);
   await done(work.start("use", {}, { point: old?.number as number }));
   expect(readFileSync(join(folder, "model/Bar.cs"), "utf8")).toBe("// solid\n");
+});
+
+test("in the window, the kept shapes stay when the present design can't be read", async () => {
+  await keep("hollow");
+  await writeFile(join(folder, "model/Bar.cs"), "// solid\n");
+  await writeFile(join(folder, "params.json"), "{ half");
+  await approve();
+  const read = await readShapes(folder);
+  expect(read.shapes.map((it) => it.id)).toEqual([1]);
+  expect(read.problem).toContain("Your own design can't be compared.");
+  const { work, done } = inWindow(bars().build);
+  const explore = { shapes: [1], trials: 10, minutes: 10 };
+  expect(await done(work.start("explore", {}, { explore }))).toMatchObject({ ok: true });
+});
+
+test("a file that can't be read takes no other shape's place", async () => {
+  for (const name of ["a", "b", "c", "d", "e", "f", "g", "h"]) await keep("hollow", name);
+  await writeFile(join(folder, ".patina/concepts/2.json"), "{ half");
+  await keep("hollow", "ninth");
+  expect((await readShapes(folder)).shapes.map((it) => it.name)).toContain("ninth");
 });
 
 test("in the window, other voxels are only tried once for the same shapes", async () => {

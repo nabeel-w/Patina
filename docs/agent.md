@@ -19,7 +19,7 @@ Patina keeps the design that came closest so far, so an agent can go back to it 
 
 The loop stops when everything passes, when it reaches your attempt or cost limit, or when three attempts in a row bring no improvement. A number that comes closer to its limit is an improvement, also for a check that Patina can't pass or fail yet, unless there is a doubt about the number. In the last two cases it explains what is blocking it and offers choices, such as a thicker plate or a different material.
 
-If you ask for several shapes to compare ([#79](https://github.com/nabeel-w/Patina/issues/79)), under **Shapes** in the desktop app, the built-in agent goes on after a pass until it has kept as many as you asked for. It leaves a shape out when its checks bring it no closer. Only your request sets that number. The limits on checks start again with each shape, and those on tokens and cost hold for the whole conversation. In `patina chat` a pass ends each run, so ask for one shape at a time there.
+If you ask for several shapes to compare ([#79](https://github.com/nabeel-w/Patina/issues/79)), under **Shapes** in the desktop app, the built-in agent goes on after a pass until it has kept as many as you asked for. A shape that uses up its checks can still be kept as it is, or left out. Only your request sets that number. The limits on checks start again with each shape, and those on tokens and cost hold for the whole conversation. In `patina chat` a pass ends each run, so ask for one shape at a time there.
 
 For the built-in agent this is **built** as a library, [packages/agent](../packages/agent/README.md), and [tried on Windows with a small local model](#patinas-own-agent). Code decides when to stop, from the worker's results. `patina chat` uses it.
 

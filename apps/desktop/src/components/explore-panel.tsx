@@ -265,14 +265,16 @@ export function ExplorePanel({
                   .sort((a, b) => a - b)
                   .map((id) => {
                     const about = explored?.shapes.find((it) => it.id === id);
+                    const mine = points.filter((it) => it.shape === id);
                     return (
                       <li key={id} className="flex items-baseline gap-1.5">
                         <Marker shape={id} />
                         <span className="min-w-0 break-words">
                           {names.get(id) ?? `Shape ${id}`}
                           <span className="text-ash">
-                            , {points.filter((it) => it.shape === id).length} tried
+                            , {mine.length} tried
                             {about?.beaten ? ", others beat it everywhere" : ""}
+                            {about && !mine.some((it) => it.good) ? ", none good enough" : ""}
                           </span>
                         </span>
                       </li>

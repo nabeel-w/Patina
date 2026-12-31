@@ -223,13 +223,46 @@ describe("the loop", () => {
 
     test("gives each shape its own share of checks, and leaves one that brings nothing", async () => {
       const checks = () => reply("", [check(), check()]);
-      const model = scripted([checks(), checks(), keep("Weak"), checks(), checks(), keep("Weaker")]);
+      const model = scripted([checks(), checks(), keep("Weak"), checks(), checks(), reply("Neither is enough.")]);
       const { agent } = await start(model, fakeCore([150]), { withoutImprovement: 3 });
       const stop = await agent.send("Make two shapes", live(), { shapes: 2 });
       expect(notes(agent)[0]).toContain("This shape had its share of checks.");
       // Kept late, so it is the first of the two and not another one.
       expect(notes(agent)[1]).toContain("1 is kept");
       expect(stop).toMatchObject({ kind: "shapes", message: expect.stringContaining("1 of the 2 shapes is kept") });
+      await agent.close();
+    });
+
+    test("counts a shape that is kept late once, also when the same reply begins the next one", async () => {
+      const both = reply("", [
+        call("keep_concept", { name: "A", idea: "Late" }),
+        call("write_model", { model: "// another\n", ifRevision: "0" }),
+      ]);
+      const checks = () => reply("", [check(), check(), check(), check()]);
+      const model = scripted([checks(), both, checks(), keep("B"), checks(), keep("C")]);
+      const { agent } = await start(model, fakeCore([150]), { withoutImprovement: 3 });
+      expect(await agent.send("Make three", live(), { shapes: 3 })).toMatchObject({
+        kind: "shapes",
+        message: expect.stringContaining("3 shapes are kept."),
+      });
+      await agent.close();
+    });
+
+    test("lets the last shape be kept too when its checks are used up", async () => {
+      const checks = () => reply("", [check(), check(), check(), check()]);
+      const model = scripted([checks(), keep("A"), checks(), keep("B")]);
+      const { agent } = await start(model, fakeCore([150]), { withoutImprovement: 3 });
+      const stop = await agent.send("Make two", live(), { shapes: 2 });
+      expect(notes(agent).some((it) => it.includes("It is the last one"))).toBe(true);
+      expect(stop).toMatchObject({ kind: "shapes", message: expect.stringContaining("2 shapes are kept.") });
+      await agent.close();
+    });
+
+    test("a shape that passes but is never kept uses up its checks as any other", async () => {
+      const model = scripted(Array.from({ length: 60 }, () => reply("", [check()])));
+      const { agent } = await start(model, fakeCore([90]), { withoutImprovement: 3 });
+      expect(await agent.send("Make two", live(), { shapes: 2 })).toMatchObject({ kind: "no_improvement" });
+      expect(model.requests.length).toBeLessThan(15);
       await agent.close();
     });
 

@@ -145,11 +145,15 @@ test("a shape that is beaten everywhere gets no more designs, and the others get
   expect(tried.flat().length).toBeLessThanOrEqual(150);
 });
 
-test("a shape with no good design is left out only once another has one", async () => {
+test("a shape with no good design gets more time, and is never said to be beaten", async () => {
   const bad = ([x = 0]: Point): Measured => ({ objective: x, other: 1 / x, margins: [1 + x] });
   const run = (first: typeof bad) =>
-    explore([LINE, LINE], async (shape, point) => (shape ? bad : first)(point), { trials: 100, seed: 1 });
-  expect((await run(curve(0, 6))).beaten).toEqual([false, true]);
+    explore([LINE, LINE], async (shape, point) => (shape ? bad : first)(point), { trials: 160, seed: 1 });
+  const one = await run(curve(0, 6));
+  expect(one.beaten).toEqual([false, false]);
+  // More than one that is beaten gets, but not all that is left.
+  expect(one.tried[1]?.length).toBeGreaterThan(30);
+  expect(one.tried[1]?.length).toBeLessThan(one.tried[0]?.length as number);
   const none = await run(bad);
   expect(none.beaten).toEqual([false, false]);
   expect(none.tried.flatMap((it) => frontOf(it))).toEqual([]);
@@ -157,7 +161,7 @@ test("a shape with no good design is left out only once another has one", async 
 
 test("the same seed tries the same designs, so that a run that was stopped can go on", async () => {
   const { space, measure } = PROBLEMS.cantilever as Problem;
-  const run = async (most = Number.POSITIVE_INFINITY) => {
+  const run = async (most = Number.POSITIVE_INFINITY, trials = 90) => {
     const order: string[] = [];
     await explore(
       [space, space],
@@ -165,7 +169,7 @@ test("the same seed tries the same designs, so that a run that was stopped can g
         order.push(`${shape} ${keyOf(point)}`);
         return measure(point);
       },
-      { trials: 90, seed: 3, stopped: () => order.length >= most },
+      { trials, seed: 3, stopped: () => order.length >= most },
     );
     return order;
   };
@@ -174,6 +178,8 @@ test("the same seed tries the same designs, so that a run that was stopped can g
   expect(new Set(whole).size).toBe(90);
   expect(await run()).toEqual(whole);
   expect(await run(40)).toEqual(whole.slice(0, 40));
+  // One with more designs begins with those of a shorter one, so none of them is lost.
+  expect((await run(undefined, 200)).slice(0, 90)).toEqual(whole);
 });
 
 test("a shape without sizes is measured once, and one that can't be measured is never good", async () => {

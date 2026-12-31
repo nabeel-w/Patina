@@ -22,7 +22,16 @@ import type { Parameter, Stage } from "@patina/protocol";
 import { FINE_VOXEL_MM, hashText } from "@patina/requirements";
 import { printable, runBuild, UsageError } from "./build.ts";
 import { listConcepts } from "./concepts.ts";
-import { type Explored, exploreShapes, mostMissed, NothingToCompare, type Shape, shapesOf } from "./explore.ts";
+import {
+  type Explored,
+  exploreShapes,
+  keptShapes,
+  mostMissed,
+  NothingToCompare,
+  PRESENT,
+  type Shape,
+  shapesOf,
+} from "./explore.ts";
 import { keepLastBuild, readLastBuild, refuseLink } from "./last-build.ts";
 import { projectCore, requirementsProblem, UNAPPROVED } from "./mcp.ts";
 import { type Ended, NothingToSearch, namesOpen, optimise } from "./optimise.ts";
@@ -96,14 +105,20 @@ async function stateOf(project: string): Promise<string> {
 }
 
 /** The shapes that can be compared, and one short text for all that a comparison of them is about. */
-export async function readShapes(project: string): Promise<{ shapes: ShapeShown[]; about: string }> {
-  const shapes = await shapesOf(new ProjectVersions(project)).catch(() => []);
+export async function readShapes(project: string): Promise<{ shapes: ShapeShown[]; about: string; problem?: string }> {
+  let problem: string | undefined;
+  // Something wrong with the present design is no reason to hide the others.
+  const shapes = await shapesOf(new ProjectVersions(project)).catch((error) => {
+    problem = `Your own design can't be compared. ${error instanceof Error ? error.message : String(error)}`;
+    return keptShapes(project).catch(() => []);
+  });
   const requirements = await readFile(join(project, "requirements.yaml"), "utf8").catch(() => "");
   // Not the present design: using another one changes it, and the comparison holds it as it was.
   const kept = (await listConcepts(project).catch(() => [])).map((it) => [it.id, it.name, it.model, it.parameters]);
   return {
     shapes: shapes.map(({ id, name, idea }) => ({ id, name, ...(idea ? { idea } : {}) })),
     about: hashText(JSON.stringify([requirements, kept])),
+    ...(problem ? { problem } : {}),
   };
 }
 
@@ -222,7 +237,9 @@ export function workFor(
     const isKnown = before !== undefined && explore.shapes.every((id) => before.shapes.some((it) => it.id === id));
     compared = undefined;
     let described = new Map<number, Parameter[]>();
-    const shapes = (await shapesOf(versions, values)).filter((it) => explore.shapes.includes(it.id));
+    const shapes = (
+      explore.shapes.includes(PRESENT) ? await shapesOf(versions, values) : await keptShapes(project)
+    ).filter((it) => explore.shapes.includes(it.id));
     if (shapes.length !== new Set(explore.shapes).size)
       return { ok: false, problem: "One of these shapes isn't there any more. Choose them again." };
     const found = await exploreShapes(

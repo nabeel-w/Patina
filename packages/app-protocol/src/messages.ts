@@ -709,6 +709,8 @@ export const REQUESTS = {
       shapes: z.array(Shape).max(9),
       /** Changes with the requirements and the shapes that were kept. */
       about: z.string(),
+      /** Why the present design isn't among them. */
+      problem: z.string().optional(),
     }),
   },
   /** Takes away a shape that was kept. */
