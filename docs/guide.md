@@ -94,6 +94,28 @@ An agent's own tools, such as its shell, run outside Patina's sandbox. **Read wh
 - **"Voxels" are the small cubes that a part is made of here.** Smaller ones are more exact and slower. If a check needs smaller ones, Patina builds again by itself.
 - **If you get stuck on "Inconclusive"** for the strength, that is common. Real screws hold a part more gently than the simulation does, so the highest stress is often at the edge of a screw hole, where the number means little.
 
+## Make it lighter, without any AI
+
+If the part keeps to its limits, Patina can look for sizes that make it lighter. It tries other values for the model's sliders, so the shape itself stays. It uses no subscription.
+
+1. Check the part once, open **Sizes** and press **Make it lighter…**.
+2. Untick every size that has to stay, and say how small and how large the others may get.
+3. Press **Start looking**. The panel shows what it tried so far. **Stop** ends it, and starting it again with the same limits goes on from there.
+4. Look at the sizes that it found. **Use these sizes** puts them on the sliders and checks the part. Nothing is kept until you save a version.
+
+In a terminal it is one command, and goes on from what the window tried, and the other way round:
+
+```sh
+patina optimise --project ~/my-bracket
+```
+
+It tries 100 designs, or as many as fit in an hour, and ends with the sizes, how much lighter the part gets, and a command that saves it. Nothing in the project changes until you use that. Ctrl+C stops it.
+
+- **Look at every size that it changed.** It knows only your requirements. It may make a screw hole larger to save weight, unless a requirement holds it, or you do, by unticking it or with `--limit Hole=4.5..4.5`.
+- **"Confirmed" isn't a pass yet.** Save the design, and the version says whether it passed.
+- **"Only a candidate"** means that Patina can't pass one of your requirements for any part yet, such as a temperature.
+- **If it finds nothing,** it says which requirements the designs missed. A safety factor that stays inconclusive at a screw hole often stays so at every size.
+
 ## What each check tells you
 
 "Limits" here means where the check stops being useful. [Verification](verification.md) has the methods and how each was tested. **No printed part has been measured against any of them yet.**

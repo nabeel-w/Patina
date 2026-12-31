@@ -1,6 +1,6 @@
-// Says in the project that an agent is building or checking (#240). The agent's tools run in another process than the
-// desktop window's core, so without this nothing outside the agent's own terminal would show it. Only for showing: the
-// file sits in the project, so anything could write it, and nothing may be decided or stopped by it.
+// Says in the project that an agent is building or checking (#240), or that the optimiser is at work (#78). They run in
+// another process than the desktop window's core, so without this nothing outside their own terminal would show it. Only
+// for showing: the file sits in the project, so anything could write it, and nothing may be decided or stopped by it.
 import { randomUUID } from "node:crypto";
 import { lstat, mkdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -20,7 +20,7 @@ const MOST_BYTES = 10_000;
 const AgentWork = z.object({
   format: z.literal(1),
   id: z.string(),
-  kind: z.enum(["build", "check"]),
+  kind: z.enum(["build", "check", "optimise"]),
   voxelSizeMm: z.number().positive(),
   at: z.iso.datetime(),
 });
@@ -42,49 +42,56 @@ async function read(project: string): Promise<AgentWork | undefined> {
 export async function agentWork(project: string, now = Date.now()): Promise<string | undefined> {
   const work = await read(project);
   if (!work || Math.abs(now - Date.parse(work.at)) > GONE_MS) return undefined;
+  if (work.kind === "optimise") return `The optimiser is trying designs, with ${work.voxelSizeMm} mm voxels…`;
   return `An agent is ${work.kind === "check" ? "checking" : "building"} the part, with ${work.voxelSizeMm} mm voxels…`;
 }
 
-/** The same tools, which say in the project when they build or check. A failure to say so never stops the work. */
-export function showingWork(core: Core, project: string, beatMs = BEAT_MS): Core {
-  const during = async <T>(
-    kind: AgentWork["kind"],
-    asked: number,
-    work: (size: (voxelSizeMm: number) => void) => Promise<T>,
-  ): Promise<T> => {
-    const id = randomUUID();
-    let voxelSizeMm = asked;
-    let written: number | undefined;
-    let writing = Promise.resolve();
-    const say = (again = false) => {
-      writing = writing
-        .then(async () => {
-          // The write before this one may have said it already, and one too many could hide another agent's.
-          if (!again && written === voxelSizeMm) return;
-          written = voxelSizeMm;
-          await refuseLink(join(project, ".patina"));
-          await mkdir(join(project, ".patina"), { recursive: true });
-          const record: AgentWork = { format: 1, id, kind, voxelSizeMm, at: new Date().toISOString() };
-          await replaceFile(join(project, AGENT_WORK), `${JSON.stringify(record)}\n`);
-        })
-        .catch(() => undefined);
-    };
-    say();
-    const beat = setInterval(() => say(true), beatMs);
-    try {
-      return await work((it) => {
-        if (it === voxelSizeMm) return;
-        voxelSizeMm = it;
-        say();
-      });
-    } finally {
-      clearInterval(beat);
-      await writing;
-      // Another agent may have started meanwhile, and then the file is about its work.
-      if ((await read(project))?.id === id)
-        await pastLocks(() => rm(join(project, AGENT_WORK), { force: true })).catch(() => undefined);
-    }
+/** Does some work, and says in the project what it is until it ends. A failure to say so never stops the work. */
+export async function sayingWork<T>(
+  project: string,
+  kind: AgentWork["kind"],
+  asked: number,
+  work: (size: (voxelSizeMm: number) => void) => Promise<T>,
+  beatMs = BEAT_MS,
+): Promise<T> {
+  const id = randomUUID();
+  let voxelSizeMm = asked;
+  let written: number | undefined;
+  let writing = Promise.resolve();
+  const say = (again = false) => {
+    writing = writing
+      .then(async () => {
+        // The write before this one may have said it already, and one too many could hide another agent's.
+        if (!again && written === voxelSizeMm) return;
+        written = voxelSizeMm;
+        await refuseLink(join(project, ".patina"));
+        await mkdir(join(project, ".patina"), { recursive: true });
+        const record: AgentWork = { format: 1, id, kind, voxelSizeMm, at: new Date().toISOString() };
+        await replaceFile(join(project, AGENT_WORK), `${JSON.stringify(record)}\n`);
+      })
+      .catch(() => undefined);
   };
+  say();
+  const beat = setInterval(() => say(true), beatMs);
+  try {
+    return await work((it) => {
+      if (it === voxelSizeMm) return;
+      voxelSizeMm = it;
+      say();
+    });
+  } finally {
+    clearInterval(beat);
+    await writing;
+    // Another agent may have started meanwhile, and then the file is about its work.
+    if ((await read(project))?.id === id)
+      await pastLocks(() => rm(join(project, AGENT_WORK), { force: true })).catch(() => undefined);
+  }
+}
+
+/** The same tools, which say in the project when they build or check. */
+export function showingWork(core: Core, project: string, beatMs = BEAT_MS): Core {
+  const during = <T>(kind: AgentWork["kind"], asked: number, work: Parameters<typeof sayingWork<T>>[3]) =>
+    sayingWork(project, kind, asked, work, beatMs);
   return {
     ...(core.command === undefined ? {} : { command: core.command }),
     build: (request, onStage, signal) =>

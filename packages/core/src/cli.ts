@@ -9,6 +9,7 @@ import { EXAMPLE_USAGE, runExample } from "./example.ts";
 import { versions } from "./index.ts";
 import { isKeysCommand, KEYS_USAGE, runKeys } from "./keys.ts";
 import { MCP_USAGE, serveMcp } from "./mcp.ts";
+import { OPTIMISE_USAGE, runOptimise } from "./optimise.ts";
 import { REVIEW_USAGE, runApprovalPlan, runReview } from "./review.ts";
 import { runServe, SERVE_USAGE } from "./serve.ts";
 import { isVersionCommand, runVersionCommand, VERSION_USAGE } from "./version-commands.ts";
@@ -17,6 +18,8 @@ import { runWatch, WATCH_USAGE } from "./watch.ts";
 const USAGE = `${BUILD_USAGE}
 
 ${VERSION_USAGE}
+
+${OPTIMISE_USAGE}
 
 ${REVIEW_USAGE}
 
@@ -56,6 +59,7 @@ export async function run([command, ...rest]: string[]): Promise<number> {
     if (command === "bench") return await runBenchCommand(rest);
     if (isChatGptCommand(command)) return await runChatGpt(rest);
     if (command === "review") return await runReview(rest);
+    if (command === "optimise") return await runOptimise(rest);
     if (command === "watch") return await runWatch(rest);
     if (command === "mcp") return await serveMcp(rest);
     if (command === "serve") return await runServe(rest);

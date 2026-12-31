@@ -2,13 +2,23 @@
 // Each answers at once with an id, and says when it is done with "work.done", so that the window can still ask other
 // things meanwhile. Starting new work stops the work before it, so only the latest values are ever built.
 
-import { notificationLine, type Slider, type WorkKind } from "@patina/app-protocol";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import {
+  notificationLine,
+  type Proposal,
+  type SearchAsked,
+  type Slider,
+  type Trial,
+  type WorkKind,
+} from "@patina/app-protocol";
 import { readParameters } from "@patina/mcp";
 import type { Stage } from "@patina/protocol";
-import { FINE_VOXEL_MM } from "@patina/requirements";
-import { printable, runBuild } from "./build.ts";
+import { FINE_VOXEL_MM, hashText } from "@patina/requirements";
+import { printable, runBuild, UsageError } from "./build.ts";
 import { readLastBuild } from "./last-build.ts";
-import { projectCore, UNAPPROVED } from "./mcp.ts";
+import { projectCore, requirementsProblem, UNAPPROVED } from "./mcp.ts";
+import { type Ended, NothingToSearch, namesOpen, optimise } from "./optimise.ts";
 import { readStartVoxel } from "./project.ts";
 import { summarise } from "./requirements.ts";
 import { partToShow } from "./shown-part.ts";
@@ -35,7 +45,7 @@ const STAGES: Record<Stage, string> = { compile: "Compiling the model", build: "
 export async function readSliders(
   project: string,
 ): Promise<
-  | { sliders: Slider[]; voxelSizeMm: number; startVoxelMm: number; fineVoxelMm: number }
+  | { sliders: Slider[]; about: string; voxelSizeMm: number; startVoxelMm: number; fineVoxelMm: number }
   | { problem: string; startVoxelMm: number; fineVoxelMm: number }
 > {
   const record = await partToShow(project);
@@ -59,17 +69,53 @@ export async function readSliders(
   }));
   return {
     sliders,
+    about: await stateOf(project),
     voxelSizeMm: record.voxelSizeMm,
     ...voxels,
   };
 }
 
+/** One short text for everything that a search's proposal is about. */
+async function stateOf(project: string): Promise<string> {
+  const model = await new ProjectVersions(project).currentModel().then(
+    ({ text }) => text.toString("utf8"),
+    () => "",
+  );
+  const texts = await Promise.all(
+    ["requirements.yaml", "params.json"].map((name) => readFile(join(project, name), "utf8").catch(() => "")),
+  );
+  return hashText(JSON.stringify([model, ...texts]));
+}
+
 type Build = typeof runBuild;
-type Done = { ok: true; text: string } | { ok: false; problem: string; finerHelps?: true };
+type Done = { ok: true; text: string; proposal?: Proposal } | { ok: false; problem: string; finerHelps?: true };
 
 const NO_MODEL = "There is no model to build yet. Ask the agent for one, in Chat or in Claude Code.";
 const NOT_APPROVED_BY_YOU =
   "Nothing was checked, because requirements.yaml isn't approved as it is now. Read it over and approve it, then check the part.";
+
+const names = (requirements: string[]) =>
+  requirements.slice(0, 3).join(", ") + (requirements.length > 3 ? " and others" : "");
+
+/** Why a search found nothing, for somebody at the window. Exported for its test. */
+export function whyNothing({ why, requirements, problem, timeUp, mayGoOn }: Ended, tried: number): string {
+  const reason = {
+    unanswered: `None of them had an answer for ${names(requirements)}, so no size seems to help. Change the shape, or think that requirement over.`,
+    not_lighter: "Those that are good enough aren't lighter than the design as it is now.",
+    fell_short: requirements.length
+      ? `Those that looked good didn't hold with fine voxels, because of ${names(requirements)}.`
+      : `Those that looked good couldn't be built with fine voxels. ${problem ?? ""}`.trim(),
+    none_good: requirements.length
+      ? `None was good enough. Most often it was because of ${names(requirements)}.`
+      : "None of them could be built.",
+  }[why];
+  const more = !mayGoOn
+    ? ""
+    : timeUp
+      ? " The time was over. Start it again with the same limits, and it goes on from there."
+      : " Start it again with the same limits and more designs, and it goes on from there.";
+  return `Nothing lighter found among ${tried} designs. ${reason}${more}`;
+}
 
 /**
  * Runs one piece of work at a time for one project, and tells the window about it with `notify`. `shown` shows the
@@ -99,6 +145,91 @@ export function workFor(
   let running: { id: number; controller: AbortController } | undefined;
   let tail = Promise.resolve();
 
+  /** Looks for lighter sizes, as "patina optimise" does, and says how it goes in the window's words. It changes nothing. */
+  const look = async (
+    values: Record<string, number>,
+    search: SearchAsked | undefined,
+    signal: AbortSignal,
+    say: (text: string, trial?: Trial) => void,
+  ): Promise<Done> => {
+    if (!search) return { ok: false, problem: "Choose which sizes may change first." };
+    const refused = await requirementsProblem(project);
+    if (refused)
+      return typeof refused === "string" ? failed(refused, "requirements") : failed(refused.message, refused.kind);
+    const about = await stateOf(project);
+    let phase = "";
+    let count = 0;
+    const found = await optimise(
+      versions,
+      {
+        ...search,
+        voxelSizeMm: readStartVoxel(project),
+        exactVoxelSize: false,
+        again: false,
+        onlyNamed: true,
+        parameters: values,
+      },
+      (params) => {
+        if (!signal.aborted)
+          say(
+            phase === "search"
+              ? `Trying design ${count + 1}, with ${params.voxelSizeMm} mm voxels…`
+              : `${phase === "present" ? "Checking the design as it is now" : "Building the best again"}, with ${params.voxelSizeMm} mm voxels…`,
+          );
+        return build(params, signal, () => {});
+      },
+      () => {},
+      signal,
+      {
+        onPhase: (it) => {
+          phase = it;
+        },
+        onTrial: ({ values: tried, volumeMm3, missing }) => {
+          count++;
+          say(`Tried ${count} ${count === 1 ? "design" : "designs"}…`, {
+            number: count,
+            sizes: Object.entries(tried)
+              .filter(([name]) => Object.hasOwn(search.limits, name))
+              .slice(0, MOST_SLIDERS)
+              .map(([name, value]) => ({ name, value })),
+            ...(volumeMm3 === undefined ? {} : { volumeMm3 }),
+            good: volumeMm3 !== undefined && !missing.length,
+            text:
+              volumeMm3 === undefined
+                ? "It couldn't be built."
+                : missing.length
+                  ? printable(`Not good enough: ${missing.join(", ")}`)
+                  : "Looks good",
+          });
+        },
+      },
+    ).catch((error) => {
+      if (error instanceof UsageError || error instanceof NothingToSearch)
+        return "These limits leave nothing to try, or don't fit the model any more. Choose them again.";
+      throw error;
+    });
+    if (typeof found === "string") return { ok: false, problem: found };
+    const { present = {}, volumeMm3, checks = [], voxelSizeMm } = found;
+    if (found.ended) return { ok: true, text: printable(whyNothing(found.ended, found.tried)) };
+    if (!found.values || !volumeMm3 || !voxelSizeMm) return { ok: false, problem: "Stopped." };
+    const change = (volumeMm3.to / volumeMm3.from - 1) * 100;
+    return {
+      ok: true,
+      text: `Found sizes that make the part ${Math.abs(change).toFixed(1)}% ${change < 0 ? "lighter" : "heavier"}. They are under Sizes, and nothing has changed yet.`,
+      proposal: {
+        confirmed: found.kind === "confirmed",
+        open: namesOpen(checks).map(printable),
+        sizes: Object.entries(found.values)
+          .filter(([name, value]) => present[name] !== value)
+          .map(([name, value]) => ({ name, was: present[name] ?? value, value })),
+        volumeMm3: { was: volumeMm3.from, value: volumeMm3.to },
+        ...(found.presentHolds === undefined ? {} : { presentHolds: found.presentHolds }),
+        voxelSizeMm,
+        about,
+      },
+    };
+  };
+
   const run = async (
     kind: WorkKind,
     parameters: Record<string, number>,
@@ -106,10 +237,13 @@ export function workFor(
     fine: boolean,
     signal: AbortSignal,
     stage: (stage: Stage, voxelSizeMm: number) => void,
+    search: SearchAsked | undefined,
+    say: (text: string, trial?: Trial) => void,
   ): Promise<Done> => {
     const values = { ...(await readParameters(project).catch(() => ({}))), ...parameters };
     // Stopped before it began, so nothing is built for values that are already old.
     if (signal.aborted) return { ok: false, problem: String(signal.reason) };
+    if (kind === "optimise") return look(values, search, signal, say);
     if (kind === "preview") {
       const voxelSizeMm = coarseVoxelMm((await readLastBuild(project))?.sizeMm);
       const result = await core.build({ voxelSizeMm, parameters: values }, (it) => stage(it, voxelSizeMm), signal);
@@ -155,15 +289,22 @@ export function workFor(
 
   return {
     /** Stops whatever runs, and starts this instead. */
-    start(kind: WorkKind, parameters: Record<string, number>, note?: string, fine = false): number {
+    start(
+      kind: WorkKind,
+      parameters: Record<string, number>,
+      note?: string,
+      fine = false,
+      search?: SearchAsked,
+    ): number {
       running?.controller.abort("Stopped, because newer work started.");
       const id = ++count;
       const controller = new AbortController();
       running = { id, controller };
-      const stage = (it: Stage, voxelSizeMm: number) => {
+      const say = (text: string, trial?: Trial) => {
         if (!controller.signal.aborted)
-          notify(notificationLine("work.stage", { id, kind, text: `${STAGES[it]}, with ${voxelSizeMm} mm voxels…` }));
+          notify(notificationLine("work.stage", { id, kind, text, ...(trial ? { trial } : {}) }));
       };
+      const stage = (it: Stage, voxelSizeMm: number) => say(`${STAGES[it]}, with ${voxelSizeMm} mm voxels…`);
       // One piece of work at a time: this starts only once the work it stopped has ended, so that two builds never
       // keep their parts in the project at the same time.
       const before = tail;
@@ -171,12 +312,15 @@ export function workFor(
         await before;
         let done: Done;
         try {
-          done = await run(kind, parameters, note, fine, controller.signal, stage);
+          done = await run(kind, parameters, note, fine, controller.signal, stage, search, say);
         } catch (error) {
           done = await failed(error instanceof Error ? error.message : String(error));
         }
         // Work that finished is reported as it is, even when it was stopped as it ended: a version that was saved was.
-        if (!done.ok && controller.signal.aborted) done = { ok: false, problem: String(controller.signal.reason) };
+        if (!done.ok && controller.signal.aborted) {
+          const goesOn = kind === "optimise" ? " Start it again with the same limits, and it goes on from there." : "";
+          done = { ok: false, problem: `${controller.signal.reason}${goesOn}` };
+        }
         if (running?.id === id) running = undefined;
         if (done.ok || !controller.signal.aborted) await shown();
         notify(notificationLine("work.done", { id, kind, ...done }));

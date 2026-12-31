@@ -52,7 +52,7 @@ PicoGK is good at shapes that conventional CAD struggles with, such as lattices,
 
 Ordered by how much we expect each to help:
 
-1. **Optimiser.** Searches parameters automatically, for example "lightest version that still passes". It uses ordinary numerical search, so it costs no tokens.
+1. **Optimiser.** Searches parameters automatically, for example "lightest version that still passes". It uses ordinary numerical search, so it costs no tokens. **Built** as [`patina optimise`](simulation.md#the-optimiser). The desktop app starts it from the sizes.
 2. **Model benchmark.** `patina bench` runs a fixed set of design problems and reports which AI models solve them, and at what cost.
 3. **Design comparison.** Explore several concepts at once and plot mass against stiffness.
 4. **Fluid flow simulation** for heat exchangers.

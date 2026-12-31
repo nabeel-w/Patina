@@ -161,12 +161,13 @@ function Project({
     };
     const design: DesignApi = {
       read: () => ask("parameters.read", {}),
-      start: (kind, values, note, fine) =>
+      start: (kind, values, note, fine, search) =>
         ask("work.start", {
           kind,
           parameters: values,
           ...(note === undefined ? {} : { note }),
           ...(fine === undefined ? {} : { fine }),
+          ...(search === undefined ? {} : { search }),
         }),
       stop: () => ask("work.stop", {}),
       onWork: session.onWork,
@@ -345,7 +346,7 @@ function Project({
     { label: "Save a version", run: act.save },
     { label: "Read what waits for approval", detail: `${view.waiting} waiting`, run: act.review },
     { label: "Edit the limits", run: () => setOver({ what: "limits" }) },
-    { label: "Change sizes", run: act.sizes },
+    { label: "Change sizes", detail: "Or let Patina look for lighter ones", run: act.sizes },
     { label: "Talk to Patina's agent", run: act.describe },
     { label: "Go to Claude Code", run: () => toAgent("claude") },
     { label: "Export or report", detail: "3MF, STL, VDB, PDF or Markdown", run: act.share },

@@ -168,6 +168,22 @@ public sealed class SimulatedCheckTests
     }
 
     [Fact]
+    public async Task A_part_that_will_not_be_built_again_is_simulated_anyway_and_nothing_else_changes()
+    {
+        var asked = Asked(Need("deflection", max: 1), new() { Check = "min_wall", Min = [9.9] });
+        var alone = await Check(asked with { List = [asked.List[0]] }, 1);
+        await using var worker = await WorkerProcess.Start();
+        worker.Requirements = asked;
+        worker.AlwaysSimulate = true;
+        var checks = (await worker.Build(Bar, 1)).Checks;
+        Assert.NotEmpty(checks[0].Values);
+        Assert.Equal((alone[0].Outcome, alone[0].Explanation), (checks[0].Outcome, checks[0].Explanation));
+        Assert.Equal(alone[0].Values, checks[0].Values);
+        Assert.Equal(Outcome.Inconclusive, checks[1].Outcome);
+        Assert.NotNull(checks[1].FinerVoxelSizeMm);
+    }
+
+    [Fact]
     public void A_simulation_stays_within_its_time_and_memory_and_a_failed_one_is_not_repeated()
     {
         var part = new Cube();

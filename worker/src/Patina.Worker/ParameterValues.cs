@@ -44,6 +44,7 @@ internal static class ParameterValues
             Max = double.IsFinite(parameter.Max) ? parameter.Max : null,
             Default = parameter.Default,
             Value = value,
+            Whole = parameter.Type == SpecialType.System_Int32 ? true : null,
         };
     }
 

@@ -125,6 +125,19 @@ public sealed class SimulationChecksTests
     }
 
     [Fact]
+    public void Only_a_number_that_smaller_voxels_could_settle_says_that_it_depends_on_them()
+    {
+        TwoSizes differs = new(50, 40, Vector3.Zero, 0.2), alone = new(50, null, Vector3.Zero, 0, "No.");
+        CheckResult Stress(TwoSizes mpa, Vector3? corner = null, Vector3? support = null) =>
+            SimulationChecks.MaxStress(On(), new PeakStress(mpa, 0, CornerMm: corner, SupportMm: support), Whole, 100);
+        Assert.All([Stress(differs), Stress(alone), SimulationChecks.Deflection(On(), differs, Whole, 100)], it =>
+            Assert.Equal((Outcome.Inconclusive, null, true), (it.Outcome, it.Because, it.DependsOnVoxels)));
+        // Beside a corner or a support the stress would only grow, and the others have no such doubt.
+        Assert.All([Stress(differs, corner: Vector3.One), Stress(differs, support: Vector3.One), Stress(Same(50)), Stress(Same(95)), Stress(Same(200))], it =>
+            Assert.False(it.DependsOnVoxels));
+    }
+
+    [Fact]
     public void A_warm_part_that_moves_far_is_not_left_open_for_the_design_to_settle()
     {
         var far = Whole with { MovedMm = Whole.LongestSideMm / 5 };

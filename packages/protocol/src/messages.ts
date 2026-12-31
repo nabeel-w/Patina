@@ -283,6 +283,12 @@ export const RequirementResult = define(
     because: OpenBecause.optional().describe(
       "Only for an inconclusive result whose number can be trusted. Missing if there is a doubt about it. It never changes the outcome.",
     ),
+    dependsOnVoxels: z
+      .boolean()
+      .optional()
+      .describe(
+        "True if the only doubt about a simulated number is that it depends too much on the voxels. It never changes the outcome.",
+      ),
     places: z
       .array(ResultPlace)
       .optional()
@@ -307,6 +313,12 @@ export const BuildParams = define(
       .boolean()
       .optional()
       .describe("Whether to write each simulated load's stress and movement to a VDB file. It takes time and memory."),
+    alwaysSimulate: z
+      .boolean()
+      .optional()
+      .describe(
+        "Simulates even if another check needs smaller voxels first, for a caller that won't build again. It takes time.",
+      ),
   }),
 );
 export type BuildParams = z.infer<typeof BuildParams>;
@@ -325,6 +337,7 @@ export const Parameter = define(
     max: z.number().optional(),
     default: z.number(),
     value: z.number(),
+    whole: z.boolean().optional().describe("True if it takes only whole numbers."),
   }),
 );
 export type Parameter = z.infer<typeof Parameter>;

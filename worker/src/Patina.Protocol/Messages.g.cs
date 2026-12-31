@@ -418,6 +418,10 @@ public sealed record RequirementResult
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public OpenBecause? Because { get; init; }
 
+    [JsonPropertyName("dependsOnVoxels")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? DependsOnVoxels { get; init; }
+
     [JsonPropertyName("places")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<ResultPlace>? Places { get; init; }
@@ -448,6 +452,10 @@ public sealed record BuildParams
     [JsonPropertyName("keepFields")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? KeepFields { get; init; }
+
+    [JsonPropertyName("alwaysSimulate")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? AlwaysSimulate { get; init; }
 }
 
 /// <summary>The box around a part, in mm.</summary>
@@ -486,6 +494,10 @@ public sealed record Parameter
 
     [JsonPropertyName("value")]
     public required double Value { get; init; }
+
+    [JsonPropertyName("whole")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Whole { get; init; }
 }
 
 /// <summary>How long each stage took, in seconds.</summary>

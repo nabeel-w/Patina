@@ -261,7 +261,9 @@ export function handlersFor(
       }
     },
     "parameters.read": async () => readSliders(project),
-    "work.start": async ({ kind, parameters, note, fine }) => ({ id: work.start(kind, parameters, note, fine) }),
+    "work.start": async ({ kind, parameters, note, fine, search }) => ({
+      id: work.start(kind, parameters, note, fine, search),
+    }),
     "work.stop": async () => {
       work.stop();
       return {};

@@ -4,7 +4,7 @@
 import { z } from "zod";
 
 /** Raise it whenever a message changes. The first message carries it, and a mismatch is refused. */
-export const APP_PROTOCOL_VERSION = 5;
+export const APP_PROTOCOL_VERSION = 6;
 
 /** Which colour a label gets. The label itself always says the same in words, with an icon. */
 export const Mark = z.enum(["pass", "fail", "doubt", "none"]);
@@ -308,17 +308,64 @@ export const Slider = z.object({
 });
 export type Slider = z.infer<typeof Slider>;
 
-/** Slow work the window can start: a rough build while a slider moves, a check, or saving a version. */
-export const WorkKind = z.enum(["preview", "check", "save"]);
+/** Slow work the window can start: a rough build while a slider moves, a check, saving a version, or looking for lighter sizes. */
+export const WorkKind = z.enum(["preview", "check", "save", "optimise"]);
 export type WorkKind = z.infer<typeof WorkKind>;
 
-/** What slow work is doing now. */
-export const WorkStage = z.object({ id: z.number().int().positive(), kind: WorkKind, text: z.string() });
+/** What a search for lighter sizes may try (#259). The sizes that it doesn't name stay as they are. */
+export const SearchAsked = z.object({
+  limits: z.record(z.string().max(200), z.object({ min: z.number().finite(), max: z.number().finite() })),
+  trials: z.number().int().min(2).max(10_000),
+  minutes: z.number().positive().max(10_080),
+});
+export type SearchAsked = z.infer<typeof SearchAsked>;
+
+/** One design that a search tried. "Good" says only that it is worth building again with fine voxels, never that it passed. */
+export const Trial = z.object({
+  number: z.number().int().positive(),
+  sizes: z.array(z.object({ name: z.string(), value: z.number() })).max(500),
+  /** Missing if the design couldn't be built. */
+  volumeMm3: z.number().optional(),
+  good: z.boolean(),
+  /** In words, with what it misses. */
+  text: z.string(),
+});
+export type Trial = z.infer<typeof Trial>;
+
+/** The sizes that a search proposes. It is never a result: only saving a version gives one (row 56 in docs/decisions.md). */
+export const Proposal = z.object({
+  /** Whether every requirement passed in its last build. Otherwise some can't pass for any part yet, and `open` names them. */
+  confirmed: z.boolean(),
+  open: z.array(z.string()).max(500),
+  /** Those that change. */
+  sizes: z.array(z.object({ name: z.string(), was: z.number(), value: z.number() })).max(500),
+  volumeMm3: z.object({ was: z.number().positive(), value: z.number().positive() }),
+  /** False if the present design isn't good enough itself, so that this one may be heavier. Missing if it couldn't be judged. */
+  presentHolds: z.boolean().optional(),
+  voxelSizeMm: z.number().positive(),
+  /** The state of the project that it is for, as "parameters.read" gives it. With any other, it says nothing any more. */
+  about: z.string(),
+});
+export type Proposal = z.infer<typeof Proposal>;
+
+/** What slow work is doing now, and the design that a search has just tried. */
+export const WorkStage = z.object({
+  id: z.number().int().positive(),
+  kind: WorkKind,
+  text: z.string(),
+  trial: Trial.optional(),
+});
 export type WorkStage = z.infer<typeof WorkStage>;
 
 /** How slow work ended: what it came to, or why it didn't finish, and whether smaller voxels could help with that. */
 export const WorkDone = z.union([
-  z.object({ id: z.number().int().positive(), kind: WorkKind, ok: z.literal(true), text: z.string() }),
+  z.object({
+    id: z.number().int().positive(),
+    kind: WorkKind,
+    ok: z.literal(true),
+    text: z.string(),
+    proposal: Proposal.optional(),
+  }),
   z.object({
     id: z.number().int().positive(),
     kind: WorkKind,
@@ -516,6 +563,8 @@ export const REQUESTS = {
     result: z.union([
       z.object({
         sliders: z.array(Slider).max(500),
+        /** Changes with the model, the requirements and params.json. */
+        about: z.string(),
         /** The last build's voxel size. */
         voxelSizeMm: z.number(),
         /** The voxel size that checks and saves start from, from the project's patina.yaml or Patina's own. */
@@ -541,6 +590,8 @@ export const REQUESTS = {
       note: z.string().max(2_000).optional(),
       /** Starts a check or a save with voxels small enough for a version to pass, as "--voxel 0.25" would, or smaller. */
       fine: z.boolean().optional(),
+      /** For "optimise", which needs it. */
+      search: SearchAsked.optional(),
     }),
     result: z.object({ id: z.number().int().positive() }),
   },

@@ -303,7 +303,7 @@ public static class SimulationChecks
         return Decided(on, check, "", factor, min, isMost: false, whole, Reason(on, peak),
             $"Under the load \"{on.Load}\", the simulation gives a safety factor of {Number(factor)}, with a stress of {Number(peak.MPa.Fine)} MPa at " +
             $"{At(peak.MPa.PositionMm)}. At least {Number(min)} is asked for.", method) with
-        { Places = PlacesOf(on, peak) };
+        { Places = PlacesOf(on, peak), DependsOnVoxels = OnlyVoxels(on, peak) };
     }
 
     public static CheckResult MaxStress(SimulatedLoad on, PeakStress peak, WholePart whole, double maxMPa)
@@ -315,7 +315,7 @@ public static class SimulationChecks
         return Decided(on, check, "MPa", peak.MPa.Fine, maxMPa, isMost: true, whole, Reason(on, peak),
             $"Under the load \"{on.Load}\", the simulation gives a stress of {Number(peak.MPa.Fine)} MPa at {At(peak.MPa.PositionMm)}. " +
             $"At most {Number(maxMPa)} MPa is asked for.", method) with
-        { Places = PlacesOf(on, peak) };
+        { Places = PlacesOf(on, peak), DependsOnVoxels = OnlyVoxels(on, peak) };
     }
 
     /// <param name="movedMm">The largest movement of what the requirement asks about.</param>
@@ -328,7 +328,7 @@ public static class SimulationChecks
         return Decided(on, check, "mm", movedMm.Fine, maxMm, isMost: true, whole, Reason(on, movedMm, "mm"),
             $"Under the load \"{on.Load}\", the simulation gives a movement of {Number(movedMm.Fine)} mm at {At(movedMm.PositionMm)}. At most " +
             $"{Number(maxMm)} mm is asked for.", method) with
-        { Places = PlacesOf(on, movedMm.PositionMm) };
+        { Places = PlacesOf(on, movedMm.PositionMm), DependsOnVoxels = Differs(movedMm) };
     }
 
     /// <param name="forceN">The total force of the load.</param>
@@ -347,7 +347,7 @@ public static class SimulationChecks
         return Decided(on, check, "N/mm", stiffness, minNPerMm, isMost: false, whole, Reason(on, movedMm, "mm"),
             $"Under the load \"{on.Load}\", the simulation gives a stiffness of {Number(stiffness)} N/mm: {Number(forceN)} N moves the loaded region " +
             $"by {Number(movedMm.Fine)} mm. At least {Number(minNPerMm)} N/mm is asked for.", method) with
-        { Places = PlacesOf(on, movedMm.PositionMm) };
+        { Places = PlacesOf(on, movedMm.PositionMm), DependsOnVoxels = Differs(movedMm) };
     }
 
     /// <summary>The only place where a simulated number becomes a pass or a fail.</summary>
@@ -446,6 +446,7 @@ public static class SimulationChecks
         {
             Places = CheckResult.Listed([new CheckPlace(hottest.RiseK.PositionMm, PlaceVoxels * on.VoxelSizeMm)], on.VoxelSizeMm),
             Because = Reason(on, hottest) is null ? OpenBecause.Undecided : null,
+            DependsOnVoxels = Reason(on, hottest) is not null,
         };
     }
 
@@ -524,6 +525,12 @@ public static class SimulationChecks
                 ? $"The stress can't be trusted: at {At(support)} it is at the edge of what a support holds. There it keeps growing as voxels get smaller, " +
                     $"which a real screw or clamp wouldn't cause. Make the part stronger there, so that its highest stress is somewhere else."
                 : Reason(on, peak.MPa, "MPa");
+
+    /// <summary>Beside a corner or a support, smaller voxels wouldn't settle a stress.</summary>
+    private static bool OnlyVoxels(SimulatedLoad on, PeakStress peak) =>
+        !HasNoStress(on, peak.MPa) && peak.CornerMm is null && peak.SupportMm is null && Differs(peak.MPa);
+
+    private static bool Differs(TwoSizes found) => found.Coarse is null || !(found.Difference <= MostDifference);
 
     private static string? Reason(SimulatedLoad on, TwoSizes found, string unit) =>
         found.Coarse is not { } coarse

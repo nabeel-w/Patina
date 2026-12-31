@@ -83,7 +83,7 @@ export const UNAPPROVED =
   "requirements.yaml has changed since the user last approved it in Patina, or was never approved, so nothing was " +
   "checked. A check against requirements that nobody approved could pass a part that doesn't meet them.";
 
-async function requirementsProblem(
+export async function requirementsProblem(
   project: string,
 ): Promise<string | { message: string; kind: "unapproved" } | undefined> {
   const path = join(project, "requirements.yaml");

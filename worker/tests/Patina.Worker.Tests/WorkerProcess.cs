@@ -29,6 +29,8 @@ public sealed class WorkerProcess : IAsyncDisposable
     /// <summary>Asks for each load's stress and movement in a file, as saving a version does.</summary>
     public bool KeepFields { get; set; }
 
+    public bool AlwaysSimulate { get; set; }
+
     public string OutputFolder { get; set; }
 
     public int Id => _process.Id;
@@ -124,6 +126,7 @@ public sealed class WorkerProcess : IAsyncDisposable
             Limits = Limits,
             Requirements = Requirements,
             KeepFields = KeepFields ? true : null,
+            AlwaysSimulate = AlwaysSimulate ? true : null,
         };
     }
 

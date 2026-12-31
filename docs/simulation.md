@@ -56,7 +56,39 @@ The last rule matters. Without it, an agent could lower the stress by quietly mo
 
 ### Agent or optimiser
 
-The agent is best at changing the design's shape, such as adding a rib. Numerical search is better at tuning known parameters, and uses no tokens. M2 includes the agent loop only. The [optimiser](https://github.com/nabeel-w/Patina/issues/78) comes later and will use the same results.
+The agent is best at changing the design's shape, such as adding a rib. Numerical search is better at tuning known parameters, and uses no tokens. M2 included the agent loop only.
+
+#### The optimiser
+
+**Built** ([#78](https://github.com/nabeel-w/Patina/issues/78)), as `patina optimise` and as "Make it lighter…" in the desktop app ([#259](https://github.com/nabeel-w/Patina/issues/259)). It looks for the lightest sizes that keep to `requirements.yaml`, by trying other values of the model's parameters. It makes no AI calls.
+
+1. **It searches with larger voxels,** 0.5 mm unless the project says otherwise. If the present design has requirements without an answer there, and 0.25 mm gives one to more of them, it searches with those instead. That is slower, and usual for thin walls.
+2. **It builds the 3 lightest designs again with 0.25 mm voxels,** or smaller where a check asks for it, until one holds. If none does, it leaves more room and searches on, at most 3 rounds in all.
+3. **It gives you the command that saves the design.** It writes no result, no version and no parameters itself, so [only a save gives a verdict](decisions.md) (row 56).
+
+| It ends with | When |
+| --- | --- |
+| Confirmed | Every requirement passed in that last build |
+| A candidate, not confirmed | Nothing failed, but a requirement can't pass for any part yet, such as a temperature. Its number meets the limit without a doubt |
+| Nothing lighter found | No design held, or none was lighter |
+
+- **Parameters without limits stay as they are.** `--limit Width=10..40` gives limits for one run, and `--limit Hole=4.5..4.5` holds a size still.
+- **It knows only the requirements.** If nothing in `requirements.yaml` asks for a hole of 4.5 mm, it may make that hole larger to save weight.
+- **It can be stopped, with Ctrl+C or Stop, and goes on with the same command or limits.** The designs that it tried are in `.patina/optimise/journal.jsonl`. That file is in the project, where anything could change it, so it only saves builds: whatever is proposed was built and checked again in the same run.
+- **If the present design can't be built with fine voxels,** such as for lack of memory, it proposes only something lighter, and says that nobody knows whether the present one is good enough.
+- **It isn't sure to find the very lightest.** It tries 100 designs unless you say otherwise.
+
+The search is a mesh adaptive direct search ([Audet and Dennis, 2006](https://doi.org/10.1137/040603371)). Before each round it tries the designs that look best in a model made from those it already knows ([Regis, 2014](https://doi.org/10.1080/0305215X.2013.765000)). The model only chooses what to build next. Tested against three design problems whose best answers are published, for 5 seeds with 1,000 trials each, all within 1%, against a limit of 5% that was set beforehand:
+
+| Problem | Best published | Worst found |
+| --- | --- | --- |
+| Welded beam | 1.7249 | 1.7264, 0.1% above |
+| Pressure vessel | 6059.71 | 6064.79, 0.1% above |
+| Spring | 0.012665 | 0.012708, 0.3% above |
+
+With real builds, it was compared with trying every step of the test strip's two sizes, at 25 designs, and found the same lightest one. It hasn't been compared with that for a part with more sizes, because there are too many to try.
+
+On the benchmark's camera arm it found an arm 21.7% lighter in 5 minutes, but only without its safety factor. With it, the search stops after 20 designs, because the highest stress stays at the edge of a screw hole, where Patina doesn't trust it at any size. That is common for parts that are screwed on.
 
 ## What gets evaluated
 
@@ -78,7 +110,7 @@ There is no number at all if:
 
 - the material has no Young's modulus, Poisson's ratio or, for a safety factor, yield strength with a source
 - a wall is thinner than four voxels, with a quarter of a voxel allowed because the surface measures a little thin, or a gap or hole narrower than three. The two sides of a narrower gap could stick together, which makes the part look stronger than it is
-- another check needs smaller voxels first, because the part is then built again
+- another check needs smaller voxels first, because the part is then built again. The trials of the [optimiser](#the-optimiser) are simulated anyway
 - a load pushes against itself, as a pressure all around does, and a stiffness is asked for
 - the solver stops with an error, needs too much memory, or takes more than 80% of the time that is left. The other checks keep their results
 
