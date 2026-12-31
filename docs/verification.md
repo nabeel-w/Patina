@@ -647,7 +647,7 @@ The limit was fixed before the first result: **within 3%** of cases with an exac
 | --- | --- |
 | Flat walls, by Fourier's law | below 0.001% |
 | A pipe inside another, in the middle and off it (Incropera and others, *Fundamentals of Heat and Mass Transfer*, table 4.1, case 7) | 0.1% |
-| Strips on both faces of a plate, from thin to thick, by elliptic functions ([DLMF 22.18](https://dlmf.nist.gov/22.18)) | 1.5% too low |
+| Strips on both faces of a plate, from thin to thick, by elliptic functions ([DLMF 22.18](https://dlmf.nist.gov/22.18)) | 2.4% too low |
 
 The strips are the hardest case, because all heat squeezes round their edges. The error halves whenever the samples lie twice as close. With 10 of them across the narrowest strip and plate it was 3.2%, which misses the limit, so Patina wants at least 12 across the thinnest wall and the narrowest channel. They are a quarter of a voxel apart, or more in a large part.
 
