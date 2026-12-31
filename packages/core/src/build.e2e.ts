@@ -1,5 +1,5 @@
 // Runs the real command against the real worker, so it needs "bun run build" first. See "test" in scripts/dev.ts.
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, readdirSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -10,11 +10,16 @@ const root = join(import.meta.dir, "../../..");
 const bracket = join(root, "examples/bracket/model/Bracket.cs");
 const ENDLESS =
   "[MaxSize(9, 9, 9)] public class Endless : IDesign { public Voxels Build(Library lib) { while (true) { } } }";
+// Bun's own 5 s is too short for a slow Windows machine, where the first build has taken that long (#250).
+setDefaultTimeout(60_000);
+
+// A new one for each test, so that one that is stopped halfway can't leave anything behind for the next.
 let folder: string;
-beforeAll(async () => {
+beforeEach(async () => {
   folder = await mkdtemp(join(tmpdir(), "patina-e2e-"));
 });
-afterAll(() => rm(folder, { recursive: true, force: true }));
+// Windows keeps a folder while a program that was stopped halfway still runs in it.
+afterEach(() => rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => {}));
 
 function start(...args: string[]) {
   // Its own temporary folder, so we can see that nothing is left in it.
