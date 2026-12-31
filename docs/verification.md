@@ -637,6 +637,12 @@ The limit of 0.1% was fixed before the first result:
 | Equal flows, by Kroeger's formula, from equations 6 and 7 of [arXiv 2504.03372](https://arxiv.org/pdf/2504.03372) | 0.004% |
 | Any two flows, and a wall that conducts perfectly | 0.014% |
 
+### Heat through the metal between channels
+
+A thick wall also spreads heat sideways, into the metal between neighbouring channels ([#247](https://github.com/nabeel-w/Patina/issues/247)). Patina is to work out how much, from the conduction of heat in cuts across the channels.
+
+The limit was fixed before the first result: **within 3%** of cases with an exact answer, as for the [sizes of channels](#measuring-channels).
+
 ### Pressure drop and heat transfer of a part
 
 `requirements.yaml` can ask for `pressure_drop`, at most, of one fluid, and `heat_transfer`, at least, between two. See [how to give the flow](../packages/requirements/README.md#fluids).
