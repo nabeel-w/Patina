@@ -427,6 +427,7 @@ test("in the window, a design is shown first, and only using it changes the proj
   for (const text of [found.text, ...stages.map((it) => it.text), ...points.map((it) => it.text)])
     expect(text).not.toMatch(/\bpass/i);
 
+  expect(points[0]?.sizes[1]).toMatchObject({ name: "Width", label: "Width", unit: "mm" });
   const point = points.find((it) => it.shape === 1 && found.explored?.best.includes(it.number));
   if (!point) throw new Error("No hollow bar is among the best.");
   const before = files().map((it) => [it, readFileSync(it, "utf8")]);
@@ -457,6 +458,31 @@ test("in the window, a design is shown first, and only using it changes the proj
   const old = points.find((it) => it.shape === 0);
   await done(work.start("use", {}, { point: old?.number as number }));
   expect(readFileSync(join(folder, "model/Bar.cs"), "utf8")).toBe("// solid\n");
+});
+
+test("in the window, other voxels are only tried once for the same shapes", async () => {
+  await keep("hollow");
+  await approve();
+  const { build, built } = bars();
+  const { work, done } = inWindow(async (params) => {
+    const it = await build(params);
+    // Never answered, whatever the voxels.
+    for (const check of it.result.checks)
+      if (check.requirement.check === "max_stress") Object.assign(check, { outcome: "inconclusive" });
+    return it;
+  });
+  const fine = () => built.filter((it) => it.voxelSizeMm === 0.25).length;
+  const explore = { shapes: [1], trials: 5, minutes: 10 };
+  await done(work.start("explore", {}, { explore }));
+  expect(fine()).toBe(1);
+  const goal = { check: "max_stress", index: 1 };
+  expect(await done(work.start("explore", {}, { explore: { ...explore, goal } }))).toMatchObject({ ok: true });
+  expect(fine()).toBe(1);
+  // Another limit is another comparison.
+  await writeFile(join(folder, "requirements.yaml"), REQUIREMENTS.replace("min: 100", "min: 200"));
+  await approve();
+  await done(work.start("explore", {}, { explore }));
+  expect(fine()).toBe(2);
 });
 
 test("in the window, nothing is compared, shown or used that the project no longer stands for", async () => {

@@ -6,7 +6,7 @@ import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { explore, frontOf, keyOf, type Point, snap, type Weighed } from "@patina/optimiser";
-import type { MaterialUsed, Requirement, RequirementResult } from "@patina/protocol";
+import type { MaterialUsed, Parameter, Requirement, RequirementResult } from "@patina/protocol";
 import { checks as CHECKS, FINE_VOXEL_MM, isSimulated, plainName } from "@patina/requirements";
 import { z } from "zod";
 import { sayingWork } from "./agent-work.ts";
@@ -138,7 +138,11 @@ export interface ExploreOptions {
 export interface Watching {
   /** What it is about to build, in words that say nothing about a result. */
   onStep?: (text: string) => void;
-  onGoal?: (about: Pick<Explored, "goal" | "goals" | "gramsPerMm3" | "voxelSizeMm">) => void;
+  onGoal?: (
+    about: Pick<Explored, "goal" | "goals" | "gramsPerMm3" | "voxelSizeMm">,
+    /** Each shape's sizes, as its model describes them. */
+    sizes: Map<number, Parameter[]>,
+  ) => void;
   onTried?: (tried: Tried) => void;
   now?: () => number;
 }
@@ -246,7 +250,10 @@ export async function exploreShapes(
         : "The requirements ask for no number that mass could be compared with. Add one, such as the least stiffness or the largest movement under a load, and approve it.",
     });
   const grams = gramsPerMm3(first.material);
-  onGoal({ goal, goals, voxelSizeMm, ...(grams === undefined ? {} : { gramsPerMm3: grams }) });
+  onGoal(
+    { goal, goals, voxelSizeMm, ...(grams === undefined ? {} : { gramsPerMm3: grams }) },
+    new Map([...started].flatMap(([id, it]) => (isBuilt(it) ? [[id, it.parameters] as const] : []))),
+  );
 
   const { journal } = await Journal.open(
     project.folder,

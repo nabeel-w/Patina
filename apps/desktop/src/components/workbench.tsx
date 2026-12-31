@@ -552,7 +552,10 @@ function Project({
                 compareBy={(goal) => {
                   const { current } = shapes.last;
                   if (!current) return;
-                  const explore = { ...current, goal };
+                  // The design at the start may have made way for another one since.
+                  const still = current.shapes.filter((id) => shapes.shapes?.some((it) => it.id === id));
+                  if (!still.length) return;
+                  const explore = { ...current, shapes: still, goal };
                   shapes.begin(explore);
                   void design.start("explore", undefined, undefined, undefined, { explore });
                 }}
@@ -609,6 +612,7 @@ function Project({
               className={cn("flex-1", !narrow && "max-h-52")}
               versions={view.versions}
               folded={(comparing !== undefined || exploring) && !narrow}
+              others={exploring ? "Versions" : "Compare others"}
               pictures={pictures}
               shown={caption?.version}
               open={(number) => setOver({ what: "version", number })}

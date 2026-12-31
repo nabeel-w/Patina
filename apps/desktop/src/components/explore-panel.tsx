@@ -295,8 +295,11 @@ export function ExplorePanel({
                     <dl className="grid grid-cols-[1fr_auto] gap-x-3 text-xs">
                       {point.sizes.map((it) => (
                         <div key={it.name} className="contents">
-                          <dt className="truncate text-ash">{it.name}</dt>
-                          <dd className="text-right font-mono">{it.value}</dd>
+                          <dt className="truncate text-ash">{it.label ?? it.name}</dt>
+                          <dd className="text-right font-mono">
+                            {it.value}
+                            {it.unit ? ` ${it.unit}` : ""}
+                          </dd>
                         </div>
                       ))}
                     </dl>
@@ -308,7 +311,6 @@ export function ExplorePanel({
                           </Button>
                         )}
                         <Button
-                          variant="primary"
                           disabled={off}
                           onClick={() =>
                             void design.start("use", undefined, undefined, undefined, { point: point.number })

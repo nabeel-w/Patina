@@ -152,3 +152,11 @@ test("a panel that is taller than wide still shows the whole part from side to s
   expect(fieldOfViewFor(1.6)).toBe(35);
   expect(across(0.5)).toBeCloseTo(across(1), 6);
 });
+
+test("a caption over a short panel leaves room for the whole part above it", () => {
+  // How much of the panel's height the part takes, which has to fit in the share that is free.
+  const taken = (share: number) =>
+    Math.tan((35 * Math.PI) / 360) / Math.tan((fieldOfViewFor(2.8, share) * Math.PI) / 360);
+  expect(taken(1)).toBeCloseTo(1, 6);
+  expect(taken(0.8)).toBeCloseTo(0.8, 6);
+});

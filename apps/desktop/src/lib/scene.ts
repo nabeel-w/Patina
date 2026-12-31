@@ -56,6 +56,8 @@ export class PartScene {
   readonly #lamp: Three.DirectionalLight;
   readonly #ground: Three.Mesh<Three.PlaneGeometry, Three.ShadowMaterial>;
   readonly #resize: ResizeObserver;
+  /** The size of the panel that the picture was last made for. */
+  #fitted: [number, number] = [0, 0];
   #turning = 0;
   #spreading = 0;
 
@@ -298,15 +300,21 @@ export class PartScene {
   #fit() {
     const { clientWidth, clientHeight } = this.host;
     if (!clientWidth || !clientHeight) return;
+    this.#fitted = [clientWidth, clientHeight];
     this.#renderer.setSize(clientWidth, clientHeight);
     this.#camera.aspect = clientWidth / clientHeight;
-    this.#camera.fov = fieldOfViewFor(this.#camera.aspect);
+    // Never less than half, or a very short panel would show a speck.
+    this.#camera.fov = fieldOfViewFor(this.#camera.aspect, Math.max(0.5, 1 - this.captionPx / clientHeight));
     this.#camera.setViewOffset(clientWidth, clientHeight, 0, this.captionPx / 2, clientWidth, clientHeight);
     this.#camera.updateProjectionMatrix();
     this.#draw();
   }
 
   #draw() {
+    // A new panel may have had no height until now. Drawn for another size, the part would look stretched.
+    const { clientWidth, clientHeight } = this.host;
+    const [width, height] = this.#fitted;
+    if (clientWidth && clientHeight && (clientWidth !== width || clientHeight !== height)) return this.#fit();
     this.#renderer.render(this.#scene, this.#camera);
     const right = new this.three.Vector3().setFromMatrixColumn(this.#camera.matrixWorld, 0);
     const up = new this.three.Vector3().setFromMatrixColumn(this.#camera.matrixWorld, 1);

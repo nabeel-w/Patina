@@ -219,7 +219,7 @@ export function ShapesPanel({
               ? {problem}
             </p>
           ) : null}
-          <Button className="self-start" variant="primary" disabled={!ready || running} onClick={start}>
+          <Button className="self-start" disabled={!ready || running} onClick={start}>
             Compare shapes
           </Button>
         </>

@@ -18,7 +18,7 @@ import {
   type WorkKind,
 } from "@patina/app-protocol";
 import { readParameters } from "@patina/mcp";
-import type { Stage } from "@patina/protocol";
+import type { Parameter, Stage } from "@patina/protocol";
 import { FINE_VOXEL_MM, hashText } from "@patina/requirements";
 import { printable, runBuild, UsageError } from "./build.ts";
 import { listConcepts } from "./concepts.ts";
@@ -45,6 +45,9 @@ export function coarseVoxelMm(sizeMm: readonly number[] | undefined): number {
 
 const STAGES: Record<Stage, string> = { compile: "Compiling the model", build: "Building", measure: "Measuring" };
 
+/** Words from the model, which may say anything, so they are made printable and kept to what can be shown. */
+const words = (text: string, most: number) => printable(text).replace(/\s+/g, " ").trim().slice(0, most);
+
 /**
  * The sliders: each [Param] field of the part on screen. `value` is what that part has, and `saved` what the next build
  * would use, from params.json.
@@ -59,8 +62,6 @@ export async function readSliders(
   const voxels = { startVoxelMm: readStartVoxel(project), fineVoxelMm: FINE_VOXEL_MM };
   if (!record) return { problem: "Check the part once, and its sizes show here, to change with a slider.", ...voxels };
   const saved = await readParameters(project).catch(() => ({}) as Record<string, number>);
-  // Words from the model, which may say anything, so they are made printable and kept to what a slider can show.
-  const words = (text: string, most: number) => printable(text).replace(/\s+/g, " ").trim().slice(0, most);
   const trying = (await new ProjectVersions(project).lastCheck().catch(() => undefined))?.trying ?? {};
   const usable = record.parameters.filter((it) => it.name.length <= 200).slice(0, MOST_SLIDERS);
   const sliders = usable.map(({ name, label, unit, min, max, value, default: fallback }) => ({
@@ -201,7 +202,7 @@ export function workFor(
   let running: { id: number; controller: AbortController } | undefined;
   let tail = Promise.resolve();
   /** The last comparison, with its shapes as they were. It is only here, so the window can name a design but never bring one. */
-  let compared: { found: Explored; shapes: Shape[]; about: string } | undefined;
+  let compared: { found: Explored; shapes: Shape[]; about: string; startVoxelMm: number } | undefined;
 
   /** Compares shapes, as "patina explore" does. It changes nothing in the project. */
   const compare = async (
@@ -214,8 +215,13 @@ export function workFor(
     const refused = await requirementsProblem(project);
     if (refused)
       return typeof refused === "string" ? failed(refused, "requirements") : failed(refused.message, refused.kind);
-    compared = undefined;
     const { about } = await readShapes(project);
+    // Which voxels these shapes need was found out already, and trying that again takes minutes.
+    const startVoxelMm = readStartVoxel(project);
+    const before = compared?.about === about && compared.startVoxelMm === startVoxelMm ? compared.found : undefined;
+    const isKnown = before !== undefined && explore.shapes.every((id) => before.shapes.some((it) => it.id === id));
+    compared = undefined;
+    let described = new Map<number, Parameter[]>();
     const shapes = (await shapesOf(versions, values)).filter((it) => explore.shapes.includes(it.id));
     if (shapes.length !== new Set(explore.shapes).size)
       return { ok: false, problem: "One of these shapes isn't there any more. Choose them again." };
@@ -226,15 +232,18 @@ export function workFor(
         trials: explore.trials,
         minutes: explore.minutes,
         ...(explore.goal ? { goal: explore.goal } : {}),
-        voxelSizeMm: readStartVoxel(project),
-        exactVoxelSize: false,
+        voxelSizeMm: isKnown ? before.voxelSizeMm : startVoxelMm,
+        exactVoxelSize: isKnown,
         again: false,
       },
       (params) => build(params, signal, () => {}),
       signal,
       {
         onStep: (text) => say(printable(text)),
-        onGoal: (plot) => say("Comparing the shapes…", { plot }),
+        onGoal: (plot, sizes) => {
+          described = sizes;
+          say("Comparing the shapes…", { plot });
+        },
         onTried: ({ number, shape, values: tried, volumeMm3, goal, good, missing }) =>
           say(`Tried ${number} ${number === 1 ? "design" : "designs"}…`, {
             point: {
@@ -242,7 +251,15 @@ export function workFor(
               shape,
               sizes: Object.entries(tried)
                 .slice(0, MOST_SLIDERS)
-                .map(([name, value]) => ({ name, value })),
+                .map(([name, value]) => {
+                  const it = described.get(shape)?.find((one) => one.name === name);
+                  return {
+                    name,
+                    ...(it?.label ? { label: words(it.label, 500) } : {}),
+                    ...(it?.unit ? { unit: words(it.unit, 50) } : {}),
+                    value,
+                  };
+                }),
               ...(volumeMm3 === undefined ? {} : { volumeMm3 }),
               ...(goal === undefined ? {} : { goal }),
               good,
@@ -263,7 +280,7 @@ export function workFor(
       throw error;
     });
     if (typeof found === "string") return { ok: false, problem: printable(found) };
-    compared = { found, shapes, about };
+    compared = { found, shapes, about, startVoxelMm };
     return {
       ok: true,
       text: printable(whatCompared(found)),

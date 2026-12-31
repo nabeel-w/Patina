@@ -377,7 +377,9 @@ export type ExploreAsked = z.infer<typeof ExploreAsked>;
 export const Point = z.object({
   number: z.number().int().positive(),
   shape: z.number().int().nonnegative(),
-  sizes: z.array(z.object({ name: z.string(), value: z.number() })).max(500),
+  sizes: z
+    .array(z.object({ name: z.string(), label: z.string().optional(), unit: z.string().optional(), value: z.number() }))
+    .max(500),
   /** Missing if it couldn't be built. */
   volumeMm3: z.number().optional(),
   goal: z.number().optional(),

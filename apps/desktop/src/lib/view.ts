@@ -40,9 +40,14 @@ export function cameraFor(view: ViewName, target: Vec3, radius: number, fovDeg =
   ];
 }
 
-/** The vertical field of view that still shows that whole sphere when the panel is taller than it is wide. */
-export const fieldOfViewFor = (aspect: number, fovDeg = 35) =>
-  aspect >= 1 ? fovDeg : (Math.atan(Math.tan(((fovDeg / 2) * Math.PI) / 180) / aspect) * 360) / Math.PI;
+/**
+ * The vertical field of view that still shows that whole sphere when the panel is taller than it is wide, or when only
+ * this `share` of its height is free, because a caption covers the rest.
+ */
+export function fieldOfViewFor(aspect: number, share = 1, fovDeg = 35) {
+  const room = Math.min(1, aspect, share);
+  return room === 1 ? fovDeg : (Math.atan(Math.tan(((fovDeg / 2) * Math.PI) / 180) / room) * 360) / Math.PI;
+}
 
 export type Axis = "x" | "y" | "z";
 const AXES: Record<Axis, 0 | 1 | 2> = { x: 0, y: 1, z: 2 };
