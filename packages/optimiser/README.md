@@ -1,13 +1,14 @@
 # @patina/optimiser
 
-Looks for the design with the lowest objective that keeps to its limits, by trying designs ([#78](https://github.com/nabeel-w/Patina/issues/78)). [docs/simulation.md](../../docs/simulation.md#the-optimiser) describes what it does for a user, and how close it gets.
+Looks for the design with the lowest objective that keeps to its limits, or for the best trade-offs between two objectives over several shapes, by trying designs ([#78](https://github.com/nabeel-w/Patina/issues/78)). [docs/simulation.md](../../docs/simulation.md#the-optimiser) describes what it does for a user, and how close it gets.
 
-**Status:** built, and used by `patina optimise` in [packages/core](../core/src/optimise.ts).
+**Status:** built, and used by `patina optimise` ([optimise.ts](../core/src/optimise.ts)) and `patina explore` ([explore.ts](../core/src/explore.ts)). How close the second gets is under [comparing shapes](../../docs/simulation.md#comparing-shapes).
 
 | File | What it does |
 | --- | --- |
 | `space.ts` | The sizes, their limits, and the grid of values that may be tried |
 | `search.ts` | The search: rounds of moves around the best design, shorter each time, then again from somewhere else |
+| `front.ts` | Two objectives: runs the search for the best of each and for limits in between, with the shapes taking turns |
 | `guess.ts` | Guesses from the designs that were tried which one is worth trying next |
 
 - **It knows nothing about parts, files or results.** It gets a function that measures a design, and gives back what it tried.

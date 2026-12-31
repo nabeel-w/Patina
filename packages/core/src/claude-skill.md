@@ -18,6 +18,16 @@ Patina turns a C# model that uses PicoGK into a part, and checks it against the 
 
 Stop and explain what is in the way when three attempts in a row bring no improvement. Offer choices, such as a thicker wall, another material or a different limit, and let the user decide.
 
+## Several shapes
+
+When the user asks for several shapes to compare, get the requirements approved first, with a number to compare besides mass, such as `stiffness` or `deflection`. Then, for each shape:
+
+1. Write a model with a really different idea, such as ribs, a closed box or a lattice, not the same one with other sizes. Mark the same regions, and give the same features.
+2. Give its size parameters a wide `Min` and `Max`, because Patina tries other sizes itself.
+3. Check it, and improve it until it passes or nothing helps. Then call `keep_concept`, with a short name and one line about the idea.
+
+Then stop, and tell the user to open **Shapes** in Patina's window, or to run `patina explore`. You can't start the comparison, choose a design or use one. Its numbers are estimates, so never call a compared design passed.
+
 ## Requirements
 
 ```yaml

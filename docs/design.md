@@ -68,7 +68,7 @@ Decided in [decision 46](decisions.md). Animation shows that something is runnin
 - **Top:** the project, the four steps (describe, approve, check, save), and one line with what comes next and the button for it
 - **Left:** conversation, with tool steps collapsed to one line each, and Claude Code in a second tab
 - **Centre:** the part, with section cut, overlays and view controls, and a caption that says which part it is
-- **Right:** requirements in plain words with rounded values, which open for the method, the source and the exact number. A second tab has the sizes, and "Make it lighter…", which shows what it tries and what it proposes above the sliders
+- **Right:** requirements in plain words with rounded values, which open for the method, the source and the exact number. A second tab has the sizes, and "Make it lighter…", which shows what it tries and what it proposes above the sliders. A third has the shapes to compare. Their plot stands under the part, with a marker shape as well as a colour for each, and the same designs in a table
 - **Bottom:** version history, as pictures
 - `Ctrl+K` or `Cmd+K` finds everything the window can do
 

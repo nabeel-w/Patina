@@ -1,6 +1,6 @@
 # Agent
 
-> **Status:** mostly planned. The [PicoGK reference](#helping-models-write-picogk-code) and the [list of what a model can use](#what-a-model-can-use) are built, [other agents](#connecting-other-agents) can connect over ACP, and all ten [tools](#tools) are offered over MCP by `patina mcp` ([packages/mcp](../packages/mcp/README.md)). You can [connect your own Claude Code](#connecting-your-own-claude-code) with one command. The rest is not. See [what works today](../README.md#what-works-today).
+> **Status:** mostly planned. The [PicoGK reference](#helping-models-write-picogk-code) and the [list of what a model can use](#what-a-model-can-use) are built, [other agents](#connecting-other-agents) can connect over ACP, and all twelve [tools](#tools) are offered over MCP by `patina mcp` ([packages/mcp](../packages/mcp/README.md)). You can [connect your own Claude Code](#connecting-your-own-claude-code) with one command. The rest is not. See [what works today](../README.md#what-works-today).
 
 ## The loop
 
@@ -18,6 +18,8 @@ Simulated results are part of the checks. [Simulation-driven design](simulation.
 Patina keeps the design that came closest so far, so an agent can go back to it with `restore_best` after a change that made the part worse.
 
 The loop stops when everything passes, when it reaches your attempt or cost limit, or when three attempts in a row bring no improvement. A number that comes closer to its limit is an improvement, also for a check that Patina can't pass or fail yet, unless there is a doubt about the number. In the last two cases it explains what is blocking it and offers choices, such as a thicker plate or a different material.
+
+If you ask for several shapes to compare ([#79](https://github.com/nabeel-w/Patina/issues/79)), under **Shapes** in the desktop app, the built-in agent goes on after a pass until it has kept as many as you asked for. It leaves a shape out when its checks bring it no closer. Only your request sets that number. The limits on checks start again with each shape, and those on tokens and cost hold for the whole conversation. In `patina chat` a pass ends each run, so ask for one shape at a time there.
 
 For the built-in agent this is **built** as a library, [packages/agent](../packages/agent/README.md), and [tried on Windows with a small local model](#patinas-own-agent). Code decides when to stop, from the worker's results. `patina chat` uses it.
 
@@ -60,6 +62,7 @@ Other agents, such as your own Claude Code, have no `/concerns`, because Patina 
 | `check` | Runs the checks for every approved requirement and returns each outcome with its values. Locations on the part are planned |
 | `set_params` | Changes parameters without editing code |
 | `restore_best` | Goes back to the best design so far. What it replaces is kept |
+| `keep_concept` | Keeps the current model as one of the shapes that you will [compare](simulation.md#comparing-shapes). It can't choose or use one, or start the comparison |
 | `compare` | Reports differences between versions |
 
 The same tools are offered over MCP, which is how Claude Code uses them.
@@ -233,7 +236,7 @@ Tried on macOS on Apple Silicon in December 2026, on copies of the example brack
 - **What the two brackets passed:** mass, size, single body, minimum wall, through holes and overhang, at 0.0625 mm voxels. Patina checked both again afterwards, with the same results. The safety factor was not confirmed for either, so neither meets every requirement.
 - **A second Ctrl-C** ended the conversation while OpenCode 1.19.6 was running a command, and closing the terminal window left nothing behind. No agent refused to stop, so that case is covered only by a test with a stand-in.
 - **After `kill`,** OpenCode was once left running. Patina now ends the agent when it is ended from outside or its window is closed, and forces it after 2 seconds ([#189](https://github.com/nabeel-w/Patina/issues/189)). That is tested with a stand-in that ignores the first request. `kill -9` gives Patina no chance to do it.
-- **OpenCode 2** reaches Patina's tools through its own `execute` tool. It connected to all ten, but no model has used them that way yet.
+- **OpenCode 2** reaches Patina's tools through its own `execute` tool. It connected to all ten that there were then, but no model has used them that way yet.
 - **Copilot** also uses a GitHub CLI login if there is one, without `/login`. If your plan or organisation doesn't allow Copilot CLI, Patina shows only "not authorized to use this Copilot feature".
 - **The sign-in commands** that Patina names exist in each program. Nobody signed in with them during the trial.
 
