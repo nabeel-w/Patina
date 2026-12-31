@@ -34,6 +34,18 @@ const falsePasses = ({ passedChecked, falsePasses: wrong, notConfirmed }: Counts
 
 const solvableIn = (run: Run) => run.problems.filter((it) => it.solvable).map((it) => it.id);
 const unsolvableIn = (run: Run) => run.problems.filter((it) => !it.solvable).map((it) => it.id);
+
+/** Said from what the problems ask for, so that it is there before and without any result. */
+function neverSolved(problems: Run["problems"]): string[] {
+  const never = problems.filter((it) => it.undecided?.length);
+  const checks = [...new Set(never.flatMap((it) => it.undecided ?? []))].sort();
+  return never.length
+    ? [
+        `Patina can't pass ${checks.join(" or ")} for any design yet, so these can't count as solved, whatever the model does: ${never.map((it) => it.id).join(", ")}.`,
+      ]
+    : [];
+}
+
 const triesOf = (count: number) => (count === 1 ? "1 try" : `${count} tries`);
 
 export function report(run: Run, tries: Try[]): string {
@@ -110,6 +122,7 @@ export function report(run: Run, tries: Try[]): string {
       ...(again ? [`${triesOf(again)} cut short and done again, counted only in the tokens and the cost.`] : []),
     ].join("\n"),
     table(summary),
+    ...neverSolved(run.problems),
     table(each),
     "The finer build uses the same checks, so it isn't an independent analysis. It can miss a mistake in a check itself.",
     ...(planned && run.repeats < 3
@@ -252,6 +265,7 @@ export function compareRuns(a: RunWithTries, b: RunWithTries): string {
               ),
             ]),
           ]),
+          ...neverSolved(a.run.problems.filter((it) => shared.includes(it.id))),
           "For each problem: solved, then passed every check Patina has.",
           table([
             ["Problem", ...names],

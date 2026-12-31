@@ -643,6 +643,10 @@ describe("a whole run", () => {
     expect(JSON.parse(await readFile(join(out, "reviewer.json"), "utf8")).results).toHaveLength(4);
     expect(await runBenchCommand(args, with01)).toBe(1);
     expect(() => parseBench(["reviewer", "--agent", "codex"])).toThrow("takes no --agent");
+    asked.length = 0;
+    const exchanger = ["reviewer", "--model", "x", "--problem", "01", "--problem", "11", "--out", join(folder, "none")];
+    expect(await runBenchCommand(exchanger, with01)).toBe(1);
+    expect(asked).toHaveLength(0);
     expect(() => parseBench(["reviewer", "--provider", "chatgpt", "--model", "x"])).toThrow();
     expect(() => parseBench(["reviewer", "--provider", "anthropic", "--model", "claude-sonnet-5-6"])).toThrow(
       "Give the most that this run may spend",

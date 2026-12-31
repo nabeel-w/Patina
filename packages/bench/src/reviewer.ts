@@ -24,7 +24,7 @@ export type ReviewCase = {
 
 type File = {
   material: string;
-  loads: { name: string }[];
+  loads?: { name: string }[];
   requirements: { check: string; load?: string; source?: string }[];
   not_covered?: string[];
 };
@@ -47,18 +47,23 @@ const NOT_COVERED = ["Where the holes, screws and bolts are, and their sizes", "
 const write = (file: File) =>
   Bun.YAML.stringify({ ...file, not_covered: file.not_covered ?? NOT_COVERED }, null, 2).replace(/- \+0$/gm, "- 0");
 
-/** Four cases for each problem: a load gone, a requirement gone, another material, and nothing changed. */
+/**
+ * Four cases for each problem with a load: that load gone, a requirement gone, another material, and nothing changed. The heat
+ * exchangers have no load, so they get none.
+ */
 export function plantGaps(problems: Problem[]): ReviewCase[] {
   const removed = new Map<string, number>();
   return problems.flatMap(({ id, request, requirements }) => {
     const file = Bun.YAML.parse(requirements) as File;
-    const load = file.loads.at(-1);
+    const loads = file.loads ?? [];
+    const load = loads.at(-1);
+    if (!load) return [];
     // The check removed least so far, so that all of them get a turn. Only those that the request itself asks for.
     const [check] = [...new Set(file.requirements.filter((it) => /from the request/i.test(it.source ?? "")))]
       .map((it) => it.check)
       .sort((a, b) => (removed.get(a) ?? 0) - (removed.get(b) ?? 0));
     const material = WRONG_MATERIAL[file.material];
-    if (!load || !check || !material) throw new Error(`The problem ${id} has nothing to remove for the reviewer.`);
+    if (!check || !material) throw new Error(`The problem ${id} has nothing to remove for the reviewer.`);
     removed.set(check, (removed.get(check) ?? 0) + 1);
 
     const needsLoad = file.requirements.filter((it) => it.load === load.name);
@@ -75,7 +80,7 @@ export function plantGaps(problems: Problem[]): ReviewCase[] {
         "load",
         `The load "${load.name}" removed`,
         {
-          loads: file.loads.filter((it) => it !== load),
+          loads: loads.filter((it) => it !== load),
           requirements: without((it) => needsLoad.includes(it)),
         },
         [{ kind: "missing_load" }, ...needsLoad.map((it) => ({ kind: "missing_requirement", check: it.check }))],

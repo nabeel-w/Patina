@@ -1,0 +1,35 @@
+# Counterflow plate in AlSi10Mg. Where every number comes from is in notes.md.
+material: alsi10mg-lpbf-stress-relieved
+fluids:
+  - name: hot
+    inlet: hot_in
+    outlet: hot_out
+    fluid: water
+    flow: 1
+    flow_unit: l/min
+    inlet_temperature: 60
+    inlet_temperature_unit: degC
+    source: "The warm water, from the request"
+  - name: cold
+    inlet: cold_in
+    outlet: cold_out
+    fluid: water
+    flow: 1
+    flow_unit: l/min
+    inlet_temperature: 15
+    inlet_temperature_unit: degC
+    source: "The cold water, from the request"
+requirements:
+  - { check: separate_fluids, source: "The two waters must not mix, from the request" }
+  - { check: min_fluid_wall, min: 1, unit: mm, source: "From the request" }
+  - { check: heat_transfer, min: 240, unit: W, source: "From the request" }
+  - { check: pressure_drop, max: 500, unit: Pa, fluid: hot, source: "From the request" }
+  - { check: pressure_drop, max: 500, unit: Pa, fluid: cold, source: "From the request" }
+  - { check: size, max: [100, 40, 12], unit: mm, source: "From the request" }
+  - { check: mass, max: 80, unit: g, source: "From the request" }
+  - { check: min_wall, min: 1, unit: mm, source: "The user's printing service, from the request" }
+  - { check: single_body, source: "One printed part" }
+not_covered:
+  - That the two waters flow in opposite directions
+  - The connections for the hoses
+  - A leak test of the printed part

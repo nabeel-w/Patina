@@ -11,12 +11,30 @@ import {
   runReviewer,
 } from "./reviewer.ts";
 
-const problems = await loadProblems(join(import.meta.dir, "../../../bench/problems"));
-const cases = plantGaps(problems);
+const all = await loadProblems(join(import.meta.dir, "../../../bench/problems"));
+const cases = plantGaps(all);
+// The heat exchangers have no load to remove.
+const problems = all.filter((it) => cases.some(({ problem }) => problem === it.id));
 const find = (problem: string, gap: ReviewCase["gap"]) =>
   cases.find((it) => it.problem.startsWith(problem) && it.gap === gap) as ReviewCase;
 
 describe("planting gaps", () => {
+  test("makes four cases for each bracket, and none for a heat exchanger", () => {
+    expect(problems.map((it) => it.id.slice(0, 2))).toEqual([
+      "01",
+      "02",
+      "03",
+      "04",
+      "05",
+      "06",
+      "07",
+      "08",
+      "09",
+      "10",
+    ]);
+    expect(cases).toHaveLength(40);
+  });
+
   test("removes a load with the requirements that need it, and leaves the other load alone", () => {
     const { requirements, planted, noticedBy } = find("08", "load");
     expect(planted).toBe('The load "pull" removed');

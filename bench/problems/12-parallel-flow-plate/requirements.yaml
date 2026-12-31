@@ -1,0 +1,34 @@
+# Parallel flow plate in 316L. Where every number comes from is in notes.md.
+material: 316l-lpbf-as-built
+fluids:
+  - name: hot
+    inlet: hot_in
+    outlet: hot_out
+    fluid: water
+    flow: 0.5
+    flow_unit: l/min
+    inlet_temperature: 80
+    inlet_temperature_unit: degC
+    source: "The hot sample, from the request"
+  - name: cold
+    inlet: cold_in
+    outlet: cold_out
+    fluid: water
+    flow: 1
+    flow_unit: l/min
+    inlet_temperature: 20
+    inlet_temperature_unit: degC
+    source: "The cooling water, from the request"
+requirements:
+  - { check: separate_fluids, source: "The sample must stay clean, from the request" }
+  - { check: min_fluid_wall, min: 1, unit: mm, source: "From the request" }
+  - { check: heat_transfer, min: 180, unit: W, source: "From the request" }
+  - { check: pressure_drop, max: 300, unit: Pa, fluid: hot, source: "From the request" }
+  - { check: pressure_drop, max: 500, unit: Pa, fluid: cold, source: "From the request" }
+  - { check: size, max: [110, 45, 12], unit: mm, source: "From the request" }
+  - { check: mass, max: 250, unit: g, source: "From the request" }
+  - { check: single_body, source: "One printed part" }
+not_covered:
+  - That both waters come in at the same end and flow the same way
+  - The connections for the hoses
+  - A leak test of the printed part

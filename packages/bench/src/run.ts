@@ -2,7 +2,7 @@
 import { copyFile, lstat, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { approvedFile, hashText, RequirementsStore } from "@patina/requirements";
+import { approvedFile, checks, hashText, RequirementsStore } from "@patina/requirements";
 import type { Problem } from "./problems.ts";
 import {
   countedTries,
@@ -65,8 +65,18 @@ The request:
 
 `;
 
+/** Only for a problem that asks for one of these, so that the others keep the prompt they were measured with. */
+export const ABOUT_FLUIDS =
+  '- pressure_drop and heat_transfer come from formulas, and stay "Inconclusive" for now whatever the part is like. Keep changing the model while a number misses its limit. Once it is clearly within, being inconclusive is no reason to change anything.\n';
+
+/** Whether the agent is told {@link ABOUT_FLUIDS} for this problem. */
+export const asksAboutFluids = ({ undecided }: Problem) => undecided.some((it) => checks[it]?.flow !== undefined);
+
 export const promptFor = (problem: Problem, withoutSimulation = false) => {
-  const instructions = withoutSimulation ? INSTRUCTIONS.replace(ABOUT_SIMULATION, () => NO_SIMULATION) : INSTRUCTIONS;
+  const base = withoutSimulation ? INSTRUCTIONS.replace(ABOUT_SIMULATION, () => NO_SIMULATION) : INSTRUCTIONS;
+  const instructions = asksAboutFluids(problem)
+    ? base.replace("- Patina judges the model", () => `${ABOUT_FLUIDS}- Patina judges the model`)
+    : base;
   return `${instructions}${problem.request.trim()}\n`;
 };
 

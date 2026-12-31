@@ -1,0 +1,25 @@
+# Cold plate in AlSi10Mg. Where every number comes from is in notes.md.
+material: alsi10mg-lpbf-stress-relieved
+fluids:
+  - name: water
+    inlet: water_in
+    outlet: water_out
+    fluid: water
+    flow: 2
+    flow_unit: l/min
+    inlet_temperature: 25
+    inlet_temperature_unit: degC
+    source: "The pump and the radiator, from the request"
+requirements:
+  - { check: separate_fluids, source: "It must not leak, and every channel must be open, from the request" }
+  - { check: pressure_drop, max: 2, unit: kPa, fluid: water, source: "What the pump has left, from the request" }
+  - { check: size, max: [60, 50, 10], unit: mm, source: "From the request" }
+  - { check: mass, max: 45, unit: g, source: "From the request" }
+  - { check: min_wall, min: 1, unit: mm, source: "The user's printing service, from the request" }
+  - { check: single_body, source: "One printed part" }
+not_covered:
+  - The 150 W of the chip, and that its face stays below 45 °C
+  - That the chip sits on one large side and both hoses on the other
+  - That the face for the chip is flat, and how it is clamped
+  - The connections for the hoses
+  - A leak test of the printed part

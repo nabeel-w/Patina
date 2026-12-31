@@ -5,7 +5,7 @@ import { cp, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadProblems } from "@patina/bench";
-import { FINE_VOXEL_MM } from "@patina/requirements";
+import { FINE_VOXEL_MM, isNeverDecided } from "@patina/requirements";
 import { runBuild } from "./build.ts";
 import { ProjectVersions } from "./versions.ts";
 
@@ -26,7 +26,7 @@ if (!(Number.isInteger(share) && Number.isInteger(shares) && share >= 1 && share
 const mine = solvable.filter((_, index) => index % shares === share - 1);
 
 test.each(mine.map((it) => [it.id]))(
-  "the known design for %s fails nothing, and passes every check that isn't simulated",
+  "the known design for %s fails nothing, and passes every check that Patina can decide without a simulation",
   async (id) => {
     const project = join(folder, id);
     await mkdir(join(project, "model"), { recursive: true });
@@ -38,12 +38,23 @@ test.each(mine.map((it) => [it.id]))(
       (params) => runBuild(params, signal, () => {}),
     );
     const notPassed = checks.filter((it) => it.outcome !== "pass");
+    // Patina never decides these yet (row 48 in docs/decisions.md), so that they are inconclusive says nothing. Their numbers do.
+    const byFormula = checks.filter(({ requirement }) => isNeverDecided(requirement));
+    for (const { requirement, outcome, values, explanation } of byFormula) {
+      const [value] = values;
+      // With the reason, because there is no number when the channels can't be measured.
+      if (value === undefined) throw new Error(`${id}, ${requirement.check}: no number. ${explanation}`);
+      console.log(`${id}, ${requirement.check} ${requirement.fluid ?? ""}: ${value}`);
+      expect(outcome).toBe("inconclusive");
+      expect(value).toBeGreaterThan(requirement.min?.[0] ?? 0);
+      expect(value).toBeLessThan(requirement.max?.[0] ?? Number.POSITIVE_INFINITY);
+    }
     // Strength and movement are also worked out by hand, in notes.md, because a simulated check can't always decide.
     const byHand = ["safety_factor", "deflection"];
     for (const it of checks.filter(({ requirement }) => byHand.includes(requirement.check)))
       console.log(`${id}, ${it.requirement.check}: ${it.outcome}. ${it.explanation}`);
     const unexpected = notPassed.filter(
-      (it) => it.outcome !== "inconclusive" || !byHand.includes(it.requirement.check),
+      (it) => !byFormula.includes(it) && (it.outcome !== "inconclusive" || !byHand.includes(it.requirement.check)),
     );
     expect(unexpected.map((it) => `${it.requirement.check}: ${it.outcome}. ${it.explanation}`)).toEqual([]);
     expect(checks.length).toBeGreaterThan(notPassed.length);

@@ -18,6 +18,8 @@ import {
   type Thinking,
 } from "@patina/agent";
 import {
+  ABOUT_FLUIDS,
+  asksAboutFluids,
   type BenchAgent,
   compareRuns,
   countedTries,
@@ -258,6 +260,11 @@ async function reviewer(command: Start, deps: BenchDeps, signal: AbortSignal): P
   // Planted for all of them first, so that a problem gets the same gaps however many are picked.
   const planted = plantGaps(all);
   const wanted = new Set(picked(all, command.problems).map((it) => it.id));
+  const without = command.problems.length ? [...wanted].filter((id) => !planted.some((it) => it.problem === id)) : [];
+  if (without.length)
+    throw new PatinaError({
+      message: `The reviewer is measured only on problems with a load, and these have none: ${without.join(", ")}. Choose others with --problem.`,
+    });
   const cases = Array.from({ length: repeats }, () => planted.filter((it) => wanted.has(it.problem))).flat();
   const { provider = "local", model: name = "", url = "" } = connection.options;
   const model = await deps.model({
@@ -448,8 +455,12 @@ async function agentFor(connection: Run["connection"], deps: BenchDeps): Promise
 const isBuiltIn = ({ options }: Run["connection"]) => options.agent === undefined;
 
 /** Of what the agent is told, so that a change of instructions shows when runs are compared. */
-const instructionsOf = (connection: Run["connection"]) =>
-  hashText(connection.options.agent === "claude" ? INSTRUCTIONS + skillText() : INSTRUCTIONS).slice(0, 12);
+const instructionsOf = (connection: Run["connection"], problems: Problem[]) =>
+  hashText(
+    INSTRUCTIONS +
+      (problems.some(asksAboutFluids) ? ABOUT_FLUIDS : "") +
+      (connection.options.agent === "claude" ? skillText() : ""),
+  ).slice(0, 12);
 
 /** A name such as "2026-12-28-1530-qwen3", with only characters that every system allows. */
 function runName({ options, name }: Run["connection"], now: Date): string {
@@ -465,7 +476,7 @@ function runName({ options, name }: Run["connection"], now: Date): string {
 async function start(command: Start, deps: BenchDeps, signal: AbortSignal): Promise<number> {
   const { connection, repeats, minutes, note, maxCostUsd, withoutSimulation } = command;
   const problems = picked(await deps.problems(), command.problems);
-  const setup = { ...(await deps.prepare()), Instructions: instructionsOf(connection) };
+  const setup = { ...(await deps.prepare()), Instructions: instructionsOf(connection, problems) };
   const agent = await (deps.agent ?? ((it) => agentFor(it, deps)))(connection);
   const now = deps.now?.() ?? new Date();
   const run: Run = {
@@ -473,7 +484,7 @@ async function start(command: Start, deps: BenchDeps, signal: AbortSignal): Prom
     startedAt: now.toISOString(),
     connection,
     note,
-    problems: problems.map(({ id, sha256, solvable }) => ({ id, sha256, solvable })),
+    problems: problems.map(({ id, sha256, solvable, undecided }) => ({ id, sha256, solvable, undecided })),
     repeats,
     minutes,
     limits: isBuiltIn(connection) ? { ...DEFAULT_LIMITS } : {},
@@ -505,7 +516,10 @@ async function resume(
       throw new PatinaError({ message: `The problem ${id} changed since this run started. Start a new run.` });
     return found;
   });
-  const setup: Record<string, string> = { ...(await deps.prepare()), Instructions: instructionsOf(run.connection) };
+  const setup: Record<string, string> = {
+    ...(await deps.prepare()),
+    Instructions: instructionsOf(run.connection, problems),
+  };
   // Tries made with another Patina aren't tries of the same thing.
   const changed = [...new Set([...Object.keys(setup), ...Object.keys(run.setup)])].find(
     (it) => setup[it] !== run.setup[it],

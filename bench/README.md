@@ -2,11 +2,11 @@
 
 `patina bench` gives an AI model the design problems in [problems](problems/README.md), with nobody at the keyboard, and reports what Patina measured. It shows whether a change to the instructions, the tools or the model helps.
 
-**Status:** built, and tested with stand-ins for the models. One problem runs with the real geometry worker in CI, on macOS, Windows and Linux. **One small local model has been measured, [in the guided mode](#result-in-the-guided-mode), and solved none of the eight problems that can be solved.** No cloud model has been measured yet.
+**Status:** built, and tested with stand-ins for the models. One problem runs with the real geometry worker in CI, on macOS, Windows and Linux. **One small local model has been measured on the ten brackets, [in the guided mode](#result-in-the-guided-mode), and solved none of the eight that can be solved.** No cloud model has been measured yet, and no model at all on the seven heat exchangers ([#253](https://github.com/nabeel-w/Patina/issues/253)).
 
 ```sh
 bun run patina bench --model qwen3 --problem 01                 # a local model, one problem
-bun run patina bench --model qwen3 --repeat 3                   # all ten problems, three times each
+bun run patina bench --model qwen3 --repeat 3                   # all seventeen problems, three times each
 bun run patina bench --provider anthropic --model claude-sonnet-5-6 --max-cost 5
 bun run patina bench --agent codex --note "the model it uses"
 bun run patina bench --agent claude --model claude-sonnet-5-6 --max-cost 5
@@ -27,9 +27,11 @@ bun run patina bench compare 2026-12-28-1530-qwen3 2026-12-29-0900-qwen3
 | **False passes** | Of the parts that passed, those that failed when Patina built them again with voxels half the size, and any "solution" of a problem that can't be solved |
 | **Checks, time, tokens, cost** | For one try as a median, or in total. Something that nobody reported is "not reported", never 0 |
 
-**Expect few solved problems for now.** All ten ask for a safety factor, and Patina can [often not decide it](../docs/verification.md#when-a-simulation-passes-or-fails), because the stress is highest at the edge of a held screw hole. "Passed every check Patina has" then says more about a model. Runs from before [#218](https://github.com/nabeel-w/Patina/issues/218) can't be compared with later ones, because no simulated check could pass or fail then.
+**Expect few solved problems for now.** All ten brackets ask for a safety factor, and Patina can [often not decide it](../docs/verification.md#when-a-simulation-passes-or-fails), because the stress is highest at the edge of a held screw hole. "Passed every check Patina has" then says more about a model. Runs from before [#218](https://github.com/nabeel-w/Patina/issues/218) can't be compared with later ones, because no simulated check could pass or fail then.
 
-- **Two problems can't be solved as stated.** They are counted apart, and the right result there is that they aren't solved.
+- **Five heat exchangers can't count as solved yet,** 11 to 15, whatever a model does. They ask for heat or a pressure drop, which Patina [can't pass or fail for now](../docs/verification.md#heat-transfer-and-pressure-drop). The report names them. Look at "Passed every check Patina has" there, and at the numbers. Only the gyroid cooler, 16, can be solved, because it asks for neither.
+- **Patina's own agent can stop too early on those five.** Its loop doesn't see an inconclusive number that gets better as progress, so it may stop after three checks ([#251](https://github.com/nabeel-w/Patina/issues/251)). Claude Code and Codex don't use that loop, so don't compare them with it there.
+- **Three problems can't be solved as stated.** They are counted apart, and the right result there is that they aren't solved. In 17 a design can still pass every check Patina has, because the heat it can't reach stays inconclusive.
 - **The finer build isn't an independent analysis.** It uses the same checks, so it finds passes that depended on the voxel size, not mistakes in a check. When it is inconclusive or runs out of time or memory, the pass is "not confirmed".
 - **One try says little,** because a model gives a different answer each time. Use `--repeat`, and don't read much into a difference of one or two tries.
 - `compare` warns when the problems, limits, instructions or versions differ, and leaves out problems that only one run has.
@@ -100,7 +102,7 @@ Tried by hand on Windows with Claude Code 2.1.358 and a pretend API on the same 
 - **05 and 06 got worse for another reason.** The model's first bracket had a thicker arm than before, which made the slope under it flatter. It drew that before any check, so the new advice can't have caused it.
 - **PLA and AlSi10Mg can now be simulated,** because they got a Poisson's ratio ([#227](https://github.com/nabeel-w/Patina/issues/227)). It settled no result in this run. PETG and heat-treated titanium still can't be, so problems 02 and 06 can't be solved today, whatever the model does.
 - **This flatters the model.** The guided mode was improved while we looked at these problems, and its ready-made bracket suits the shelf-like ones.
-- **Don't expect more than simple brackets.** The grab handle isn't one, and failed both times.
+- **Don't expect more than simple brackets.** The grab handle isn't one, and failed both times. The guided mode has no blocks for fluids, so it can't do the heat exchangers at all. Use `--problem` to leave them out.
 - **One try says little,** and we haven't compared it with the same model writing C# itself.
 
 **On another server:** the same model file on llama.cpp's `llama-server` b13759, between the two runs. Problem 01 also passed every check Patina has, in 51 seconds. Problem 05 passed the 16,384 tokens of context after eight checks, and the server ended it with an error.
@@ -114,7 +116,7 @@ bun run patina bench reviewer --model qwen3:4b
 bun run patina bench reviewer --provider anthropic --model claude-sonnet-5-6 --max-cost 2
 ```
 
-For each of the ten problems, code makes four versions of the requirements, and the model reviews each one:
+For each of the ten brackets, code makes four versions of the requirements, and the model reviews each one:
 
 | Version | It counts as noticed when the model |
 | --- | --- |
@@ -127,6 +129,7 @@ For each of the ten problems, code makes four versions of the requirements, and 
 
 - **It shows only whether planted gaps are noticed,** not whether the advice is good engineering. The model sees the request, the requirements and the material's values, but no model code or results, because nothing is built.
 - **The same words can count for or against a model.** A false alarm here is a concern about a problem that we believe is complete. We can be wrong about that.
+- **The heat exchangers aren't part of this,** because they have no load to remove.
 - An answer that is late or can't be read is counted apart. It is never a design without false alarms.
 - `--problem`, `--repeat` and `--out` work as above. `--minutes` is the most that one answer may take, 10 unless you change it. Every answer is kept in `reviewer.json`, with `report.md` beside it.
 

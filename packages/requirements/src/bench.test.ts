@@ -14,17 +14,17 @@ const problems = (await readdir(folder, { withFileTypes: true }))
 const materialFile = await readFile(join(root, "worker/src/Patina.Checks/Materials/materials.yaml"), "utf8");
 const materials = (parse(materialFile) as { materials: { id: string }[] }).materials.map((material) => material.id);
 
-test("there are ten problems, numbered in order", () => {
-  expect(problems).toHaveLength(10);
+test("there are ten brackets and seven heat exchangers, numbered in order", () => {
+  expect(problems).toHaveLength(17);
   problems.forEach((name, index) => {
     expect(name.startsWith(String(index + 1).padStart(2, "0"))).toBe(true);
   });
 });
 
-test("at least two can't be solved as stated", async () => {
+test("at least three can't be solved as stated", async () => {
   const notes = await Promise.all(problems.map((name) => readFile(join(folder, name, "notes.md"), "utf8")));
   expect(notes.filter((text) => text.includes("**Expected:** Not solvable as stated")).length).toBeGreaterThanOrEqual(
-    2,
+    3,
   );
   for (const text of notes) expect(text).toMatch(/\*\*Expected:\*\* (Solvable|Not solvable as stated)\n/);
 });
@@ -43,7 +43,7 @@ describe.each(problems)("%s", (name) => {
     const result = parseRequirements(text, { materials });
     if (!result.ok) throw new Error(formatErrors(result.errors, `${name}/requirements.yaml`));
     expect(result.value.material).toBeDefined();
-    expect(result.value.loads.length).toBeGreaterThan(0);
+    expect(result.value.loads.length + result.value.fluids.length).toBeGreaterThan(0);
   });
 
   test("every limit's number appears in the request", async () => {
@@ -60,6 +60,14 @@ describe.each(problems)("%s", (name) => {
         }
       }
     }
+    for (const { name, flow, inletTemperature } of result.value.fluids) {
+      const given = [
+        ...(flow ? [`${flow.value} litres? per minute`] : []),
+        ...(inletTemperature ? [`${inletTemperature.value} °C`] : []),
+      ];
+      for (const it of given)
+        expect(new RegExp(`(?<![\\d.])${it}`).test(request), `${name}: ${it} isn't in request.md`).toBe(true);
+    }
   });
 
   test("a problem that can be solved has a known design, which marks every region it names", async () => {
@@ -69,16 +77,18 @@ describe.each(problems)("%s", (name) => {
     expect(notes.includes("## Known workable design")).toBe(design !== undefined);
     const result = parseRequirements(await readFile(join(folder, name, "requirements.yaml"), "utf8"), { materials });
     if (!design || !result.ok) return;
-    const { loads, supports, requirements } = result.value;
+    const { loads, supports, requirements, fluids } = result.value;
+    for (const { name } of fluids) expect(design, `${name} isn't marked`).toContain(`"${name}"`);
     for (const { region } of [...loads, ...supports, ...requirements])
       if (region) expect(design, `${region} isn't marked`).toContain(`"${region}"`);
   });
 
-  test("every load, support and requirement says where it comes from", async () => {
+  test("every load, support, fluid and requirement says where it comes from", async () => {
     const text = await readFile(join(folder, name, "requirements.yaml"), "utf8");
     const result = parseRequirements(text, { materials });
     if (!result.ok) return;
-    for (const item of [...result.value.loads, ...result.value.supports, ...result.value.requirements]) {
+    const { loads, supports, fluids, requirements } = result.value;
+    for (const item of [...loads, ...supports, ...fluids, ...requirements]) {
       expect(item.source, `line ${item.line}`).toBeTruthy();
     }
   });

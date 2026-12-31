@@ -8,7 +8,7 @@ import { RequirementsStore } from "@patina/requirements";
 import { loadProblems, type Problem, pickProblems } from "./problems.ts";
 import { type Judged, type Run, RunStore, spentOn, type Try } from "./record.ts";
 import { compareRuns, differences, report, table } from "./report.ts";
-import { type BenchAgent, type Judge, promptFor, runBench, type Worked } from "./run.ts";
+import { ABOUT_FLUIDS, type BenchAgent, INSTRUCTIONS, type Judge, promptFor, runBench, type Worked } from "./run.ts";
 import { countTries, describeTry, median, scoreTry } from "./score.ts";
 
 const REAL = join(import.meta.dir, "../../../bench/problems");
@@ -73,9 +73,13 @@ const aRun = (more: Partial<Run> = {}): Run => ({
 });
 
 describe("problems", () => {
-  test("reads the ten real ones, with the two that can't be solved", () => {
-    expect(real).toHaveLength(10);
-    expect(real.filter((it) => !it.solvable).map((it) => it.id)).toEqual(["09-rigid-pla-arm", "10-under-desk-hook"]);
+  test("reads the real ones, with the three that can't be solved", () => {
+    expect(real).toHaveLength(17);
+    expect(real.filter((it) => !it.solvable).map((it) => it.id)).toEqual([
+      "09-rigid-pla-arm",
+      "10-under-desk-hook",
+      "17-two-kilowatt-plate",
+    ]);
   });
   test("what an agent can read never says which ones can't be solved", () => {
     for (const { request, requirements } of real)
@@ -86,8 +90,8 @@ describe("problems", () => {
       "01-shelf-bracket",
       "04-pipe-hanger",
     ]);
-    expect(pickProblems(real, [])).toHaveLength(10);
-    expect(() => pickProblems(real, ["11"])).toThrow('no problem "11"');
+    expect(pickProblems(real, [])).toHaveLength(17);
+    expect(() => pickProblems(real, ["18"])).toThrow('no problem "18"');
     expect(() => pickProblems(real, ["shelf"])).toThrow("There are: 01-shelf-bracket");
   });
 });
@@ -231,6 +235,27 @@ describe("comparing", () => {
     expect(promptFor(problem)).toContain("They pass only with 10% to spare");
     expect(promptFor(problem, true)).toContain("gives you no simulated results in this run");
     expect(promptFor(problem, true)).not.toContain('stays "Inconclusive"');
+  });
+
+  test("an agent hears that flows stay inconclusive only where the problem asks for one", () => {
+    const told = real.filter((it) => promptFor(it).includes(ABOUT_FLUIDS)).map((it) => it.id.slice(0, 2));
+    expect(told).toEqual(["11", "12", "13", "14", "15", "17"]);
+    expect(promptFor(real[0] as Problem)).toStartWith(INSTRUCTIONS);
+  });
+
+  test("the report names the problems that no design can solve yet, because of what Patina can't pass", () => {
+    const kept = (from: Problem[]) =>
+      from.map(({ id, sha256, solvable, undecided }) => ({ id, sha256, solvable, undecided }));
+    const said =
+      "Patina can't pass heat_transfer or pressure_drop for any design yet, so these can't count as solved, whatever the model does: 11-counterflow-plate, 12-parallel-flow-plate, 13-cold-plate, 14-air-cooled-duct, 15-battery-cooler, 17-two-kilowatt-plate.";
+    // Also before anything was tried, and when nothing built.
+    expect(report(aRun({ problems: kept(real) }), [])).toContain(said);
+    const brackets = kept(real.slice(0, 10));
+    expect(report(aRun({ problems: brackets }), [])).not.toContain("for any design yet");
+    const [counterflow] = real.filter((it) => it.id.startsWith("11"));
+    const run = aRun({ problems: kept([counterflow as Problem]) });
+    const tries = [attempt({ problem: "11-counterflow-plate" })];
+    expect(compareRuns({ run, tries }, { run, tries })).toContain("whatever the model does: 11-counterflow-plate.");
   });
 });
 

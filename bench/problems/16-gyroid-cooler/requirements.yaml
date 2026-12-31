@@ -1,0 +1,17 @@
+# Gyroid cooler in AlSi10Mg. Where every number comes from is in notes.md.
+material: alsi10mg-lpbf-as-built
+fluids:
+  - { name: oil, inlet: oil_in, outlet: oil_out, source: "From the request" }
+  - { name: water, inlet: water_in, outlet: water_out, source: "From the request" }
+requirements:
+  - { check: separate_fluids, source: "Oil and water must not mix, from the request" }
+  - { check: min_fluid_wall, min: 0.8, unit: mm, source: "From the request" }
+  - { check: size, max: [60, 25, 35], unit: mm, source: "From the request" }
+  - { check: mass, max: 80, unit: g, source: "From the request" }
+  - { check: single_body, source: "One printed part" }
+not_covered:
+  - That the inside is a gyroid
+  - That the oil and the water flow in opposite directions
+  - How much heat it carries, and the pressure that the oil and the water lose
+  - The connections for the hoses
+  - A leak test of the printed part
