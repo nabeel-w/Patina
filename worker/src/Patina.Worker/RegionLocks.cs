@@ -19,8 +19,9 @@ internal static class RegionLocks
 
     /// <summary>Why this requirement can't be answered, or null if every region it depends on keeps to its limits.</summary>
     /// <param name="usesHeat">Whether its check depends on where heat goes in and out.</param>
+    /// <param name="shakes">Whether its check is about how the held part shakes, with what it carries.</param>
     /// <param name="wholeAreaMm2">The area of a region up to the edges of its faces, or null if it couldn't be measured.</param>
-    public static string? Problem(Requirement asked, Requirements requirements, bool usesHeat, IReadOnlyList<PartRegion> marked, Func<string, double?> wholeAreaMm2, float voxelSizeMm)
+    public static string? Problem(Requirement asked, Requirements requirements, bool usesHeat, bool shakes, IReadOnlyList<PartRegion> marked, Func<string, double?> wholeAreaMm2, float voxelSizeMm)
     {
         if (requirements.Locks is not { Count: > 0 } locks)
             return null;
@@ -31,6 +32,8 @@ internal static class RegionLocks
             used.UnionWith((requirements.Loads ?? []).Where(it => it.Name == asked.Load).Select(it => it.Region));
             used.UnionWith((requirements.Supports ?? []).Select(it => it.Region));
         }
+        if (shakes)
+            used.UnionWith((requirements.Supports ?? []).Select(it => it.Region).Concat((requirements.Carries ?? []).Select(it => it.Region)));
         // What the heat does to a load that counts it depends on where it goes in and out.
         if (usesHeat || (asked.Load is not null && (requirements.Loads ?? []).Any(it => it.Name == asked.Load && it.StressFreeCelsius is not null)))
             used.UnionWith((requirements.Heat ?? []).Select(it => it.Region));
@@ -40,10 +43,11 @@ internal static class RegionLocks
               "Put the region back where it was, or ask the user to approve other limits for it.";
     }
 
-    /// <summary>The regions with a load, a support or heat on them, and those that a requirement is limited to.</summary>
+    /// <summary>The regions with a load, a support, a carried mass or heat on them, and those that a requirement is limited to.</summary>
     public static IEnumerable<string> Carrying(Requirements requirements) =>
         (requirements.Loads ?? []).Select(it => it.Region).OfType<string>()
             .Concat((requirements.Supports ?? []).Select(it => it.Region))
+            .Concat((requirements.Carries ?? []).Select(it => it.Region))
             .Concat((requirements.Heat ?? []).Select(it => it.Region))
             .Concat(requirements.List.Select(it => it.Region).OfType<string>()).Distinct();
 

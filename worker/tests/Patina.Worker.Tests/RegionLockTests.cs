@@ -115,7 +115,7 @@ public sealed class RegionLockTests
             Heat = [new HeatEntry { Region = "hot", Watts = 5 }],
         };
         string? Problem(string check, string? load = null, string? region = null, bool heat = false) =>
-            RegionLocks.Problem(new Requirement { Check = check, Load = load, Region = region }, asked, heat, [.. new[] { "tip", "root", "web", "hot" }.Select(name => new PartRegion(name, 50, new(1), new(1)))], _ => 50, 0.5f);
+            RegionLocks.Problem(new Requirement { Check = check, Load = load, Region = region }, asked, heat, check == "min_frequency", [.. new[] { "tip", "root", "web", "hot" }.Select(name => new PartRegion(name, 50, new(1), new(1)))], _ => 50, 0.5f);
         Assert.Null(Problem("mass"));
         Assert.Null(Problem("deflection", "pull"));
         Assert.Contains("\"tip\"", Problem("deflection", "push"));
@@ -125,21 +125,27 @@ public sealed class RegionLockTests
         Assert.Contains("\"hot\"", Problem("max_temperature", heat: true));
         Assert.Contains("\"hot\"", Problem("max_stress", "warm"));
         Assert.DoesNotContain("\"tip\"", Problem("max_stress", "warm"));
+
+        // How the part shakes depends on what holds it and on what it carries, and on no load.
+        Assert.Null(Problem("min_frequency"));
+        asked = asked with { Carries = [new CarriedMass { Region = "web", Kg = 1, OffsetMm = new() { X = 0, Y = 0, Z = 0 } }] };
+        Assert.Contains("\"web\"", Problem("min_frequency"));
+        Assert.Null(Problem("deflection", "pull"));
     }
 
     [Fact]
     public void An_edge_can_be_up_to_a_voxel_out_but_an_area_cannot_be_smaller()
     {
         string? Problem(double area, float x, float voxel = 0.5f) =>
-            RegionLocks.Problem(new Requirement { Check = "deflection", Load = "push" }, Asked(Lock("tip", 100, (0, 0, 5), (10, 10, 5))), false, [new PartRegion("tip", area, new(0, 0, 5), new(x, 10, 5))], _ => area, voxel);
+            RegionLocks.Problem(new Requirement { Check = "deflection", Load = "push" }, Asked(Lock("tip", 100, (0, 0, 5), (10, 10, 5))), false, false, [new PartRegion("tip", area, new(0, 0, 5), new(x, 10, 5))], _ => area, voxel);
         Assert.Null(Problem(100, 10));
         Assert.Null(Problem(100, 10.5f));
         Assert.NotNull(Problem(100, 10.6f));
         Assert.Null(Problem(100, 10.6f, voxel: 1));
         Assert.NotNull(Problem(99.9, 10));
         // Not marked at all, or without any of the surface, is never "kept".
-        Assert.NotNull(RegionLocks.Problem(new Requirement { Check = "deflection", Load = "push" }, Asked(Tip), false, [], _ => 200, 0.5f));
+        Assert.NotNull(RegionLocks.Problem(new Requirement { Check = "deflection", Load = "push" }, Asked(Tip), false, false, [], _ => 200, 0.5f));
         Assert.Contains("no time left", RegionLocks.Problem(
-            new Requirement { Check = "deflection", Load = "push" }, Asked(Tip), false, [new PartRegion("tip", 200, new(40, 0, 10), new(60, 10, 10))], _ => null, 0.5f));
+            new Requirement { Check = "deflection", Load = "push" }, Asked(Tip), false, false, [new PartRegion("tip", 200, new(40, 0, 10), new(60, 10, 10))], _ => null, 0.5f));
     }
 }

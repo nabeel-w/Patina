@@ -64,6 +64,27 @@ internal sealed record Part(
         return (solver.Estimate(problem), (options, progress, cancel) => solver.Solve(problem, options, progress, cancel).Iterations);
     }
 
+    /// <summary>The lowest frequency, without anything on the part. Returns how many steps it took.</summary>
+    public (SolverEstimate, Func<SolverOptions, IProgress<SolverProgress>, CancellationToken, int>) Vibration(VoxelGrid grid)
+    {
+        var problem = new VibrationProblem(
+            grid, new ElasticMaterial(110_000, 0.3), 4.43e-6, [.. Nodes(grid, IsHeld).Select(it => new NodeSupport(it, 0, 0, 0))], []);
+        var solver = new VoxelVibrationSolver();
+        return (solver.Estimate(problem), (options, progress, cancel) => solver.Solve(problem, options, progress, cancel).Iterations);
+    }
+
+    /// <summary>The load at which the part buckles. Its stress is solved first, and isn't counted. Returns how many steps it took.</summary>
+    public (SolverEstimate, Func<SolverOptions, IProgress<SolverProgress>, CancellationToken, int>) Buckling(VoxelGrid grid)
+    {
+        var loaded = Nodes(grid, IsLoaded);
+        var problem = new StressProblem(
+            grid, new ElasticMaterial(110_000, 0.3), [.. Nodes(grid, IsHeld).Select(it => new NodeSupport(it, 0, 0, 0))],
+            [.. loaded.Select(it => new NodeForce(it, 0, 0, -100.0 / loaded.Count))]);
+        var stress = new VoxelStressSolver().Solve(problem);
+        var solver = new VoxelBucklingSolver();
+        return (solver.Estimate(problem), (options, progress, cancel) => solver.Solve(problem, stress, options, progress, cancel).Iterations);
+    }
+
     /// <summary>Returns how many steps it took.</summary>
     public (SolverEstimate, Func<SolverOptions, IProgress<SolverProgress>, CancellationToken, int>) Heat(VoxelGrid grid)
     {

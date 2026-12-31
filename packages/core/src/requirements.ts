@@ -22,9 +22,9 @@ export function requirementsFrom(text: string, path: string): Requirements | und
       message: `The requirements have a mistake, so nothing was checked. Correct it and try again.\n${formatErrors(parsed.errors, path)}`,
     });
   }
-  const { material, requirements, loads, supports, heat, fluids, regions: limited } = parsed.value;
+  const { material, requirements, loads, supports, carries, fatigue, heat, fluids, regions: limited } = parsed.value;
   const list = requirements.map(
-    ({ check, count, min, max, stripMm, bridgeMm, load, heated, region, from, along, fluid }): Requirement => {
+    ({ check, count, min, max, stripMm, bridgeMm, load, heated, repeats, region, from, along, fluid }): Requirement => {
       const limit = (it: typeof min) => (it ? [it.working].flat() : undefined);
       return {
         check,
@@ -35,6 +35,7 @@ export function requirementsFrom(text: string, path: string): Requirements | und
         bridgeMm,
         load,
         heated,
+        repeats,
         region,
         from,
         along,
@@ -44,7 +45,7 @@ export function requirementsFrom(text: string, path: string): Requirements | und
   );
   // The build fails if the model doesn't mark one of these, because a load on a place that isn't there means nothing.
   const regions = [
-    ...[...loads, ...supports, ...heat, ...requirements].flatMap((it) => it.region ?? []),
+    ...[...loads, ...supports, ...(carries ?? []), ...heat, ...requirements].flatMap((it) => it.region ?? []),
     ...requirements.flatMap((it) => it.from ?? []),
   ];
   return {
@@ -60,6 +61,19 @@ export function requirementsFrom(text: string, path: string): Requirements | und
       ...(it.stressFree ? { stressFreeCelsius: it.stressFree.working } : {}),
     })),
     supports: supports.map(({ region, fixed }) => ({ region, fixed })),
+    // An empty list says that the part carries nothing, which is not the same as not saying it.
+    ...(carries
+      ? {
+          carries: carries.map(({ region, mass, offsetMm: [x, y, z] }) => ({
+            region,
+            kg: mass.working,
+            offsetMm: { x, y, z },
+          })),
+        }
+      : {}),
+    ...(fatigue
+      ? { fatigue: { strengthMpa: fatigue.strength.working, cycles: fatigue.cycles, source: fatigue.source } }
+      : {}),
     ...(heat.length
       ? {
           heat: heat.map((it) =>
@@ -204,7 +218,7 @@ const plain = (value: number) => Number(value.toPrecision(6)).toString();
 
 /** What a requirement asks for, without its name. Empty for a check without a limit, such as single_body. */
 export function describeLimit(asked: Requirement): string {
-  const { check, count, min, max, stripMm, bridgeMm, load, region, from, along, fluid } = asked;
+  const { check, count, min, max, stripMm, bridgeMm, load, repeats, region, from, along, fluid } = asked;
   const dimension = checks[check]?.dimension;
   const grams = dimension === "mass";
   const unit = grams ? "g" : dimension ? workingUnits[dimension] : "";
@@ -220,7 +234,7 @@ export function describeLimit(asked: Requirement): string {
     ...limits,
     allowed("flat strips", stripMm),
     allowed("bridges", bridgeMm),
-    load && `under "${load}"`,
+    load && `under "${load}"${repeats ? `, ${repeats} each time` : ""}`,
     region && (from ? `from ${from} to ${region} along ${along}` : `in ${region}`),
     fluid && `for "${fluid}"`,
   ];

@@ -317,8 +317,13 @@ describe("read_docs", () => {
       /- min_gap: .*region \(optional\)\. With a region, only the gaps directly in front of its surface count\./,
     );
     expect(text).toMatch(/- max_stress: .* load, region \(optional\)\./);
-    const [decided = "", never = ""] = text.split("Patina simulates this one too");
+    const [decided = "", never = ""] = text.split("Patina simulates these too");
     expect(decided).toContain("- safety_factor:");
+    expect(decided).toMatch(/- min_frequency: .* Takes min, unit \(Hz, kHz, rpm\), a supports list, and carries/);
+    expect(never).toMatch(/- buckling_factor: .* Takes min, no unit, load\./);
+    expect(never).toMatch(
+      /- fatigue_factor: .* Takes min, no unit, load, repeats \(released or reversed\), a fatigue entry/,
+    );
     expect(never).toContain("- max_temperature:");
     expect(never).not.toContain("- safety_factor:");
     // Neither can pass yet, and the reason isn't the simulation.
@@ -339,6 +344,24 @@ describe("read_docs", () => {
     const cold = entry.replaceAll("hot", "cold").replace("water", own).replace("60", "15");
     const file = `fluids:\n  - ${entry.replace(/\n\s*/g, " ")}\n  - ${cold.replace(/\n\s*/g, " ")}\nrequirements:\n  - { check: heat_transfer, min: 5, unit: W }\n  - { check: pressure_drop, max: 5, unit: kPa, fluid: hot }\n`;
     const proposed = await call("propose_requirements", { text: `${file}not_covered: []\n`, reason: "Example" });
+    expect(proposed.isError).toBe(false);
+  });
+
+  test("asking about how a part shakes, buckles or tires gives the requirements guide, or points to it", async () => {
+    const words = ["vibration", "carries", "buckling", "fatigue"];
+    for (const query of ["min_frequency", "fatigue_factor", "buckling_factor", ...words])
+      expect((await call("read_docs", { query })).text).toMatch(
+        /How to write requirements\.yaml|ask for "requirements"/,
+      );
+  });
+
+  test("the guide's examples of what a part carries and of a fatigue strength are accepted", async () => {
+    const { text } = await call("read_docs", { query: "requirements" });
+    const carries = /carries: \[[^\n]*?\}\]/.exec(text)?.[0] ?? "";
+    const fatigue = /fatigue: \{[^}]*\}/.exec(text)?.[0].replace(/\n\s*/g, " ") ?? "";
+    expect([carries, fatigue].every(Boolean)).toBe(true);
+    const file = `loads: [{ name: a, region: top, force: [0, 0, -1], unit: N }]\nsupports: [{ region: holes, fixed: all }]\n${carries}\n${fatigue}\nrequirements:\n  - { check: min_frequency, min: 60, unit: Hz }\n  - { check: fatigue_factor, load: a, repeats: released, min: 2 }\nnot_covered: []\n`;
+    const proposed = await call("propose_requirements", { text: file, reason: "Example" });
     expect(proposed.isError).toBe(false);
   });
 
@@ -1529,6 +1552,26 @@ describe("check", () => {
     for (const other of [heat(250, "undecided"), heat(150)])
       expect(await said(other)).toContain("Don't change the model or the voxel size only to settle this");
     expect(await said(heat(150, "undecided"), ["fail"])).toContain("But the number for heat_transfer misses its limit");
+  });
+
+  test("a buckling factor just below its limit is worth changing too, although it is too close to fail", async () => {
+    const said = async (check: string, value: number) => {
+      const result = {
+        requirement: { check, load: "shelf", min: [3] },
+        outcome: "inconclusive" as const,
+        values: [value],
+        voxelSizeMm: 0.25,
+        because: "close" as const,
+      };
+      core.checkResult = async () => ({
+        ...CHECKED,
+        outcomes: ["inconclusive"],
+        unconfirmed: [check],
+        results: [result],
+      });
+      return (await call("check")).text;
+    };
+    expect(await said("buckling_factor", 2.9)).toContain("the number for buckling_factor misses its limit");
   });
 
   test("a simulated check that couldn't decide says when to stop trying", async () => {

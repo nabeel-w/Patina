@@ -213,7 +213,7 @@ public enum OpenBecause
 }
 
 /// <summary>
-/// The checks that need a simulation. A number passes or fails only where it can be trusted, and only with
+/// The checks that need a simulation. <see cref="MinFrequency"/> follows decision 57, <see cref="Buckling"/> 58 and <see cref="Fatigue"/> 59. For the others, a number passes or fails only where it can be trusted, and only with
 /// <see cref="Spare"/>: see decision 40. A temperature, and any stress or movement that it causes, is always inconclusive for now:
 /// see decision 53. docs/simulation.md shows how far off they
 /// can be.
@@ -225,6 +225,15 @@ public static class SimulationChecks
 
     /// <summary>With fewer voxels through a wall, its stress can't be trusted. From docs/verification.md.</summary>
     public const double LeastVoxelsAcross = 4;
+
+    /// <summary>
+    /// With fewer voxels through a wall that lies between them, a frequency can be more than 5% too high (decision 57). In
+    /// docs/simulation.md it was 9% with 4 voxels, and 5% at most with 6.
+    /// </summary>
+    public const double LeastVoxelsToShake = 6;
+
+    /// <summary>The same for when a part buckles (decision 58). It was up to 19% too high with 4 voxels, and 3% with 10.</summary>
+    public const double LeastVoxelsToBuckle = 10;
 
     /// <summary>
     /// Two sides of a gap with fewer voxels between them could share a node, or be read together: a fit for the stress reaches 2.5
@@ -284,7 +293,8 @@ public static class SimulationChecks
     /// <summary>For a highest temperature that is shown without a requirement.</summary>
     public const string HeatDoubt = "How Patina simulates temperatures is still being tested, so don't rely on this number.";
 
-    public static double WallsToFind(double voxelSizeMm) => (LeastVoxelsAcross - WallErrorVoxels) * voxelSizeMm;
+    /// <param name="across">How many voxels a wall needs.</param>
+    public static double WallsToFind(double voxelSizeMm, double across = LeastVoxelsAcross) => (across - WallErrorVoxels) * voxelSizeMm;
 
     public static double GapsToFind(double voxelSizeMm) => LeastVoxelsApart * voxelSizeMm;
 
@@ -350,7 +360,136 @@ public static class SimulationChecks
         { Places = PlacesOf(on, movedMm.PositionMm), DependsOnVoxels = Differs(movedMm) };
     }
 
-    /// <summary>The only place where a simulated number becomes a pass or a fail.</summary>
+    /// <summary>The lowest frequency at which the held part shakes by itself.</summary>
+    /// <param name="hz">With the position where the part moves most.</param>
+    /// <param name="carries">What the part carries, in words, or null if requirements.yaml doesn't say.</param>
+    /// <param name="walls">Every wall thinner than <see cref="WallsToFind"/> with <see cref="LeastVoxelsToShake"/>.</param>
+    public static CheckResult MinFrequency(double voxelSizeMm, string solver, Material material, TwoSizes hz, string? carries, IReadOnlyList<ThinPlace> walls, double minHz)
+    {
+        const string check = "min_frequency";
+        var method = $"Lowest frequency at which the held part shakes by itself, on voxels of {Number(voxelSizeMm)} mm, compared with {Number(voxelSizeMm * 2)} mm ({solver}). " +
+            $"{(carries is null ? "What the part carries isn't known, so it was left out." : $"The part carries {carries}.")}" +
+            $"{(material.Density is { } density ? $" Density of {material.Name}: {Number(density.Value)} {density.Unit} ({density.Source})." : "")}{Stiffness(material)}";
+        if (Doubt(hz) is not null || !(hz.Fine > 0))
+            return Inconclusive(check, "Hz", "The simulation gave no usable number. Build the part again.", method);
+        var found = $"The simulation gives a lowest frequency of {Number(hz.Fine)} Hz. The part then moves most at {At(hz.PositionMm)}. At least {Number(minHz)} Hz is asked for.";
+        var onlyVoxels = false;
+        var (outcome, why, because) = Decide();
+        return new(check, outcome, [hz.Fine], "Hz", $"{found} {why}", method)
+        {
+            Because = because,
+            Places = CheckResult.Listed([new CheckPlace(hz.PositionMm, PlaceVoxels * voxelSizeMm)], voxelSizeMm),
+            DependsOnVoxels = onlyVoxels,
+        };
+
+        // The only place where a frequency becomes a pass or a fail (decision 57).
+        (Outcome, string, OpenBecause?) Decide()
+        {
+            const string rigid = " This takes what holds the part as rigid. Screws and a wall that give a little make the real frequency lower, and so does a load that presses on the part.";
+            if (carries is null)
+                return (Outcome.Inconclusive,
+                    "But requirements.yaml doesn't say what the part carries, and anything heavy on it, such as a motor, makes it lower. Add \"carries\" with the mass and where its middle is, or \"carries: none\". Only the user knows which.", null);
+            if (walls.Any(it => !double.IsFinite(it.TypicalMm + it.AreaMm2)))
+                return (Outcome.Inconclusive, "But a wall of the part could not be measured, so this number can't be trusted. Build the part again.", null);
+            onlyVoxels = Finest(walls) is not null || Differs(hz);
+            if (Finest(walls) is { } wall)
+                return (Outcome.Inconclusive,
+                    $"But the part has a wall about {Number(wall.TypicalMm)} mm thick at {At(wall.PositionMm)}, which is less than {Number(LeastVoxelsToShake)} voxels, so the real frequency can be lower. " +
+                    $"It needs voxels of {Number(wall.TypicalMm / LeastVoxelsToShake)} mm or less, or a thicker wall.", null);
+            if (Reason(voxelSizeMm, hz, "Hz") is { } reason)
+                return (Outcome.Inconclusive, $"{reason} Don't rely on this number.", null);
+            // Written so that a number that isn't one never passes or fails.
+            if (hz.Fine >= minHz * Spare)
+                return (Outcome.Pass, $"It meets that with over {Number((Spare - 1) * 100)}% to spare, which Patina asks for because the simulation can be off.{rigid}", null);
+            return hz.Fine * Spare <= minHz
+                ? (Outcome.Fail, $"It misses that by more than the {Number((Spare - 1) * 100)}% that Patina allows for the simulation being off.{rigid}", null)
+                : (Outcome.Inconclusive, $"That is too close to call: the simulation can be off, so Patina wants {Number((Spare - 1) * 100)}% to spare. Change the part so that it clearly meets the limit.", OpenBecause.Close);
+        }
+    }
+
+    /// <summary>The most times that a load can grow that is looked for. The solver uses the same number.</summary>
+    public const double MostTimes = 1000;
+
+    /// <summary>How many times a load can grow before the part bends away sideways. For now it can fail and never pass.</summary>
+    /// <param name="times">With the position where the part moves most. At most <see cref="MostTimes"/>.</param>
+    /// <param name="walls">Every wall thinner than <see cref="WallsToFind"/> with <see cref="LeastVoxelsToBuckle"/>.</param>
+    /// <param name="movedMm">The largest movement anywhere under the load itself.</param>
+    public static CheckResult Buckling(SimulatedLoad on, TwoSizes times, IReadOnlyList<ThinPlace> walls, double movedMm, double longestSideMm, double min)
+    {
+        const string check = "buckling_factor";
+        var method = $"How many times the load can grow before the part has a way to bend that nothing holds back. {Method(on)}";
+        if (Doubt(times) is not null || !(times.Fine > 0))
+            return Inconclusive(check, "", "The simulation gave no usable number. Build the part again.", method);
+        var isMost = times.Fine >= MostTimes;
+        var found = isMost
+            ? $"Under the load \"{on.Load}\", the simulation finds no buckling before {Number(MostTimes)} times the load."
+            : $"Under the load \"{on.Load}\", the simulation gives a buckling factor of {Number(times.Fine)}. The part then moves most at {At(times.PositionMm)}.";
+        var thin = walls.Any(it => !double.IsFinite(it.TypicalMm + it.AreaMm2))
+            ? " A wall of the part could not be measured, so the number can be too high."
+            : Finest(walls) is { } wall
+                ? $" The number can be up to a fifth too high, because the part has a wall about {Number(wall.TypicalMm)} mm thick at {At(wall.PositionMm)}, which is less than {Number(LeastVoxelsToBuckle)} voxels."
+                : "";
+        var (outcome, why, because) = Decide();
+        return new(check, outcome, [Math.Min(times.Fine, MostTimes)], "", $"{found} At least {Number(min)} is asked for. {why}{thin}", method)
+        {
+            Because = because,
+            Places = isMost ? [] : PlacesOf(on, times.PositionMm),
+            DependsOnVoxels = Differs(times) || (outcome == Outcome.Inconclusive && because is null && thin.Length > 0),
+        };
+
+        // The only place where it becomes a fail (decision 58). It never becomes a pass.
+        (Outcome, string, OpenBecause?) Decide()
+        {
+            // It may be any number above that, so it can't miss a limit there either.
+            if (isMost && min > MostTimes)
+                return (Outcome.Inconclusive, $"Patina doesn't look further than {Number(MostTimes)} times the load, so it can't tell. Ask for less.", null);
+            if (Reason(on.VoxelSizeMm, times, "") is { } reason)
+                return (Outcome.Inconclusive, $"{reason} Don't rely on this number.", null);
+            if (!(movedMm <= longestSideMm * MostMovement))
+                return (Outcome.Inconclusive,
+                    $"But under the load itself the part already moves by {Number(movedMm)} mm, more than {Number(MostMovement * 100)}% of its longest side. The simulation assumes small movements, so this number can't be trusted. Make the part stiffer.", OpenBecause.Bends);
+            if (times.Fine * Spare <= min)
+                return (Outcome.Fail, "It misses that by more than the 10% that Patina allows for the simulation being off. A real part is never perfectly straight, so it gives way even earlier. Make the part thicker or shorter where it bends.", null);
+            if (times.Fine < min)
+                return (Outcome.Inconclusive, "That is too low, and only too close to call a fail. Make the part thicker or shorter where it bends.", OpenBecause.Close);
+            const string open = "Patina can't pass this check yet, because it takes the part as perfectly straight. A real part buckles earlier, and thin shells and lattices much earlier.";
+            return thin.Length > 0 ? (Outcome.Inconclusive, open, null) : (Outcome.Inconclusive, open, OpenBecause.Undecided);
+        }
+    }
+
+    /// <summary>How far a load that comes and goes is from the fatigue strength of requirements.yaml. Always inconclusive for now (decision 59).</summary>
+    /// <param name="reverses">Whether it goes as far the other way too, or only back to nothing.</param>
+    /// <param name="strengthMPa">What the material takes again and again, as far one way as the other.</param>
+    /// <param name="strength">Where that comes from, in words.</param>
+    public static CheckResult Fatigue(SimulatedLoad on, PeakStress peak, Material material, bool reverses, double strengthMPa, string strength, double min)
+    {
+        const string check = "fatigue_factor";
+        var method = $"Highest von Mises stress on the surface, {(reverses ? "all of it going up and down around 0" : "half of it going up and down, around the other half")}, held against the " +
+            $"fatigue strength of {Number(strengthMPa)} MPa ({strength}) and the yield strength together, by Soderberg's line. {Method(on)}";
+        if (material.YieldStrength is not { } source || material.YieldStrengthMPa is not { } yield)
+            return Inconclusive(check, "", $"{material.Name} has no yield strength with a source. Add one to a material file.", method);
+        method += $" Yield strength of {material.Name}: {Number(source.Value)} {source.Unit} ({source.Source}).";
+        if (Doubt(on, peak) is { } doubt)
+            return Inconclusive(check, "", doubt, method);
+        var stress = peak.MPa.Fine;
+        var factor = reverses
+            ? Formulas.FatigueFormulas.Factor(stress, 0, strengthMPa, yield)
+            : Formulas.FatigueFormulas.Factor(stress / 2, stress / 2, strengthMPa, yield);
+        if (!double.IsFinite(factor))
+            return Inconclusive(check, "", $"Under the load \"{on.Load}\", the simulation gives no stress, so there is no factor. Check the load in requirements.yaml.", method);
+        var reason = Reason(on, peak);
+        return new(check, Outcome.Inconclusive, [factor], "",
+            $"If the load \"{on.Load}\" {(reverses ? "goes as far one way as the other" : "comes and goes")}, the simulation gives a factor of {Number(factor)} to the fatigue strength, with a stress of {Number(stress)} MPa at " +
+            $"{At(peak.MPa.PositionMm)}. At least {Number(min)} is asked for. {(reason is null ? "" : $"{reason} ")}Patina can't pass or fail this check yet, because printed metal varies too much with its surface and heat treatment. " +
+            "The number says nothing about how long the part lasts.", method)
+        {
+            Because = reason is null ? OpenBecause.Undecided : null,
+            Places = PlacesOf(on, peak),
+            DependsOnVoxels = OnlyVoxels(on, peak),
+        };
+    }
+
+    /// <summary>The only place where the stress or the movement of a load becomes a pass or a fail.</summary>
     /// <param name="isMost">True if the limit is the most allowed, false if it is the least.</param>
     /// <param name="doubt">Why the number can't be trusted, or null.</param>
     /// <param name="found">What was found and what is asked for, in words.</param>
@@ -532,13 +671,15 @@ public static class SimulationChecks
 
     private static bool Differs(TwoSizes found) => found.Coarse is null || !(found.Difference <= MostDifference);
 
-    private static string? Reason(SimulatedLoad on, TwoSizes found, string unit) =>
+    private static string? Reason(SimulatedLoad on, TwoSizes found, string unit) => Reason(on.VoxelSizeMm, found, unit);
+
+    private static string? Reason(double voxelSizeMm, TwoSizes found, string unit) =>
         found.Coarse is not { } coarse
-            ? $"It couldn't be compared with {Number(on.VoxelSizeMm * 2)} mm voxels, to see how much it depends on them: {found.NotCompared} Use {Number(on.VoxelSizeMm / 2)} mm voxels or smaller, so that the comparison uses these."
+            ? $"It couldn't be compared with {Number(voxelSizeMm * 2)} mm voxels, to see how much it depends on them: {found.NotCompared} Use {Number(voxelSizeMm / 2)} mm voxels or smaller, so that the comparison uses these."
             : found.Difference <= MostDifference
                 ? null
-                : $"It depends too much on the voxels: with {Number(on.VoxelSizeMm * 2)} mm voxels it is {Number(coarse)} {unit}, and they differ by up to " +
-                    $"{Number(found.Difference * 100)}%. At most {Number(MostDifference * 100)}% is allowed. Use {Number(on.VoxelSizeMm / 2)} mm voxels or smaller.";
+                : $"It depends too much on the voxels: with {Number(voxelSizeMm * 2)} mm voxels it is {Number(coarse)}{(unit.Length == 0 ? "" : $" {unit}")}, and they differ by up to " +
+                    $"{Number(found.Difference * 100)}%. At most {Number(MostDifference * 100)}% is allowed. Use {Number(voxelSizeMm / 2)} mm voxels or smaller.";
 
     /// <summary>
     /// Why the voxels are too large to simulate a part, or null if they aren't. Ask this first: a simulation can take minutes.

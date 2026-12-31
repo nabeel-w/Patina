@@ -325,10 +325,11 @@ const ABOUT_BLOCKS =
 const MAYBE_ABOUT_BLOCKS = /\b(lattices?|gyroids?|holes?|box(es)?|cubes?|cylinders?|corners?)\b/i;
 
 /** A query about requirements.yaml. Names with an underscore, such as "min_wall", are ours and never PicoGK's. */
-const ABOUT_REQUIREMENTS = /\b(requirements?|not_covered|[a-z]+_(body|wall|gap|angle|powder|factor|stress))\b/i;
+const ABOUT_REQUIREMENTS =
+  /\b(requirements?|not_covered|[a-z]+_(body|wall|gap|angle|powder|factor|stress|frequency))\b/i;
 /** Words that also fit PicoGK, so they get only a pointer when PicoGK has answers. */
 const MAYBE_ABOUT_REQUIREMENTS =
-  /\b(checks?|limits?|materials?|loads?|supports?|mass|safety|stress|deflection|stiffness|walls?|gaps?|overhangs?|powder|single body)\b/i;
+  /\b(checks?|limits?|materials?|loads?|supports?|mass|safety|stress|deflection|stiffness|buckling|fatigue|vibrations?|frequency|frequencies|carries|walls?|gaps?|overhangs?|powder|single body)\b/i;
 
 type Material = { id?: unknown; name?: string; properties?: Record<string, { value: number; unit: string }> };
 // Imported, not read from disk, so that the core compiled for the desktop app (#50) carries the list with it.
@@ -1090,12 +1091,19 @@ function isTooCloseToLimit({ requirement, outcome, values, voxelSizeMm, finerVox
  * Whether the number of a check that Patina can't pass or fail yet is on the wrong side of its limit, with no doubt about the number.
  * Then changing the model does help, although the result stays inconclusive. Advice only (decision 54).
  */
-const missesUndecided = ({ requirement: { min, max }, outcome, values, because }: CheckResult): boolean =>
-  outcome === "inconclusive" &&
-  because === "undecided" &&
-  values.some(
-    (value, index) => value > (max?.[index] ?? max?.[0] ?? Infinity) || value < (min?.[index] ?? min?.[0] ?? -Infinity),
+const missesUndecided = ({ requirement, outcome, values, because }: CheckResult): boolean => {
+  const { min, max } = requirement;
+  // A buckling factor just below its limit is too close to call a fail, but it is on the wrong side.
+  const isSure = because === "undecided" || (because === "close" && isNeverDecided(requirement));
+  return (
+    outcome === "inconclusive" &&
+    isSure &&
+    values.some(
+      (value, index) =>
+        value > (max?.[index] ?? max?.[0] ?? Infinity) || value < (min?.[index] ?? min?.[0] ?? -Infinity),
+    )
   );
+};
 
 /** Sizes for a bracket whose slope is what an overhang check is about. Undefined if the slope isn't too flat. */
 function slopeFor({ requirement, outcome }: CheckResult, results: CheckResult[], pieces: Piece[]): string | undefined {
@@ -1156,6 +1164,12 @@ function whatToChange(results: CheckResult[], pieces: Piece[]): string[] {
     }
     if (["safety_factor", "max_stress", "deflection", "stiffness"].includes(check))
       return [`${check}: make armThickness and armWidth larger, and wallThickness too.`];
+    if (check === "min_frequency")
+      return [
+        "min_frequency: make reach shorter if the user's sizes allow it, or armThickness and wallThickness larger.",
+      ];
+    if (check === "buckling_factor")
+      return ["buckling_factor: make the thinnest piece that the load presses on thicker, or shorter."];
     if (check === "size") return ["size: make reach, width or height fit the limit exactly."];
     if (check === "distance") return [distanceAdvice(result, pieces)];
     if (check === "overhang_angle")
@@ -1355,8 +1369,10 @@ async function regionsNeeded(store: RequirementsStore): Promise<string[]> {
   const text = await store.readApproved().catch(() => "");
   const parsed = parseRequirements(text, store.options);
   if (!parsed.ok) return [];
-  const { loads, supports, heat, requirements } = parsed.value;
-  const named = [...loads, ...supports, ...(heat ?? []), ...requirements].flatMap((it) => it.region ?? []);
+  const { loads, supports, carries, heat, requirements } = parsed.value;
+  const named = [...loads, ...supports, ...(carries ?? []), ...(heat ?? []), ...requirements].flatMap(
+    (it) => it.region ?? [],
+  );
   return [...new Set([...named, ...requirements.flatMap((it) => it.from ?? [])])];
 }
 

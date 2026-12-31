@@ -305,3 +305,24 @@ test("a file that doesn't say what no check covers gets a reminder, and an empty
   expect(requirementsFrom(`${list}not_covered: [Two holes]\n`, "a")).toEqual(requirementsFrom(list, "a"));
   expect(describeNotCovered(notCoveredBy(`${list}not_covered: [Two holes]\n`))).toEndWith("\n  - Two holes");
 });
+
+test("what the part carries and its fatigue strength go to the worker in kg and MPa", () => {
+  const text = `loads: [{ name: a, region: top, force: [0, 0, -1], unit: N }]
+supports: [{ region: back, fixed: all }]
+carries: [{ region: motor_face, mass: 500, unit: g, offset: [0, 0, 25], source: Ann }]
+fatigue: { strength: 0.2, unit: GPa, cycles: 1000000, source: The data sheet }
+requirements:
+  - { check: min_frequency, min: 3000, unit: rpm }
+  - { check: fatigue_factor, min: 2, load: a, repeats: reversed }
+`;
+  const asked = requirementsFrom(text, "requirements.yaml");
+  expect(asked?.carries).toEqual([{ region: "motor_face", kg: 0.5, offsetMm: { x: 0, y: 0, z: 25 } }]);
+  expect(asked?.fatigue).toEqual({ strengthMpa: 200, cycles: 1e6, source: "The data sheet" });
+  expect(asked?.list[0]?.min?.[0]).toBeCloseTo(50, 12);
+  expect(asked?.list[1]).toEqual({ check: "fatigue_factor", min: [2], load: "a", repeats: "reversed" });
+  expect(asked?.regions).toEqual(["top", "back", "motor_face"]);
+  // Nothing is not the same as not saying.
+  const none = text.replace(/carries: .*/, "carries: none");
+  expect(requirementsFrom(none, "requirements.yaml")?.carries).toEqual([]);
+  expect(requirementsFrom(text.replace(/carries: .*\n/, ""), "requirements.yaml")).not.toHaveProperty("carries");
+});

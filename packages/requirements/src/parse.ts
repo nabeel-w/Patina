@@ -77,6 +77,29 @@ export interface Support extends Sourced {
   fixed: Axis[];
 }
 
+/** Something heavy on the part, such as a motor on a face. It counts for how the part shakes, and never as a load. */
+export interface CarriedMass extends Sourced {
+  region: string;
+  /** In kg once converted. */
+  mass: Quantity;
+  /** From the middle of the region to the middle of the mass, in mm. A mass that sticks out shakes the part more slowly. */
+  offsetMm: Vector;
+}
+
+/** Whether a load that repeats goes from nothing to all of it and back, or from all of it one way to all of it the other way. */
+export type Repeats = "released" | "reversed";
+
+/** The stress that the material takes again and again, going as far one way as the other. */
+export interface FatigueStrength {
+  /** In MPa once converted. */
+  strength: Quantity;
+  /** How many times it takes that. */
+  cycles: number;
+  /** Always there, because Patina has no such values of its own. */
+  source: string;
+  line: number;
+}
+
 /** The region is kept at one temperature, in °C once converted. */
 export interface FixedTemperature extends Sourced {
   region: string;
@@ -144,6 +167,8 @@ export interface Requirement extends Sourced {
   load?: string;
   /** Whether that load counts what the `heat` list does. Never written in the file itself. */
   heated?: true;
+  /** How that load comes and goes. Only for a check of that. */
+  repeats?: Repeats;
   region?: string;
   /** The region that a distance is measured from. */
   from?: string;
@@ -170,6 +195,10 @@ export interface Requirements {
   material?: string;
   loads: Load[];
   supports: Support[];
+  /** What the part carries. Undefined when the file doesn't say, which is different from "none", an empty list. */
+  carries?: CarriedMass[];
+  /** What the material takes again and again. Undefined when the file doesn't say. */
+  fatigue?: FatigueStrength;
   /** Where heat goes in and out, all at once, for the temperature checks. Empty when the file doesn't say. */
   heat: Heat[];
   /** The fluids that flow through the part. Empty when the file names none. */
@@ -193,9 +222,22 @@ export interface ParseOptions {
 
 export type ParseResult = { ok: true; value: Requirements } | { ok: false; errors: RequirementsError[] };
 
-const topLevelKeys = ["material", "loads", "supports", "heat", "fluids", "regions", "requirements", "not_covered"];
+const topLevelKeys = [
+  "material",
+  "loads",
+  "supports",
+  "carries",
+  "fatigue",
+  "heat",
+  "fluids",
+  "regions",
+  "requirements",
+  "not_covered",
+];
 const loadKeys = ["name", "region", "force", "pressure", "unit", "stress_free", "stress_free_unit", "source"];
 const supportKeys = ["region", "fixed", "source"];
+const carriedKeys = ["region", "mass", "unit", "offset", "source"];
+const fatigueKeys = ["strength", "unit", "cycles", "source"];
 const heatKeys = ["region", "temperature", "heat_flow", "convection", "unit", "fluid", "fluid_unit", "source"];
 const fluidKeys = [
   "name",
@@ -225,6 +267,7 @@ const requirementKeys = [
   "strip_mm",
   "bridge_mm",
   "load",
+  "repeats",
   "region",
   "from",
   "along",
@@ -235,6 +278,10 @@ const axes: Axis[] = ["x", "y", "z"];
 // The same as in Patina.Sdk and Patina.Geometry, so that a model can mark every region, fluid and opening a file names.
 const regionPattern = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 
+// More than anything that a printed part could carry, so that a slip of the unit is noticed.
+const HEAVIEST_KG = 10_000;
+const FURTHEST_MM = 10_000;
+const MOST_CYCLES = 1e12;
 // More than a part could sensibly need, so that a slip of the keyboard is noticed.
 const MOST_COUNTED = 1000;
 const WIDEST_STRIP_MM = 100;
@@ -315,7 +362,7 @@ class Reader {
         node,
         parent,
         path,
-        `"${path}" must be a list of ${what.endsWith("y") ? `${what.slice(0, -1)}ies` : `${what}s`}.`,
+        `"${path}" must be a list of ${what.endsWith("y") ? `${what.slice(0, -1)}ies` : what.endsWith("s") ? `${what}es` : `${what}s`}.`,
         `Start each ${what} on a new line with "- ".`,
       );
       return undefined;
@@ -433,6 +480,10 @@ function hint(what: string): string {
       return "{ name: shelf load, region: load_face, force: [0, 0, -500], unit: N }";
     case "support":
       return "{ region: bolt_holes, fixed: all }";
+    case "carried mass":
+      return "{ region: motor_face, mass: 1.2, unit: kg, offset: [0, 0, 25] }";
+    case "fatigue entry":
+      return "{ strength: 200, unit: MPa, cycles: 10000000, source: the data sheet }";
     case "heat entry":
       return "{ region: heater, heat_flow: 15, unit: W }";
     case "fluid":
@@ -518,6 +569,12 @@ export function parseRequirements(text: string, options: ParseOptions = {}): Par
     );
   }
 
+  if (top.has("carries")) result.carries = readCarries(reader, top.get("carries"), root, regions);
+  if (top.has("fatigue")) {
+    const fatigue = readFatigue(reader, top.get("fatigue"), root);
+    if (fatigue) result.fatigue = fatigue;
+  }
+
   result.heat = readHeat(reader, heatNode, root, regions);
 
   const errorsBeforeFluids = reader.errors.length;
@@ -540,7 +597,7 @@ export function parseRequirements(text: string, options: ParseOptions = {}): Par
       root,
       result.loads,
       declaredLoads,
-      heatWritten,
+      { heat: heatWritten, supports: supportsWritten, fatigue: top.has("fatigue") },
       fluids,
       regions,
     );
@@ -553,6 +610,95 @@ export function parseRequirements(text: string, options: ParseOptions = {}): Par
   }
 
   return reader.errors.length > 0 ? { ok: false, errors: sorted(reader.errors) } : { ok: true, value: result };
+}
+
+/** What the part carries. "none" says that it is nothing, so that a blank key can't pass for an answer. */
+function readCarries(
+  reader: Reader,
+  node: Node | null | undefined,
+  root: Node,
+  regions: Set<string> | undefined,
+): CarriedMass[] {
+  if (isScalar(node) && node.value === "none") return [];
+  if (node == null || isScalar(node) || (isSeq(node) && node.items.length === 0)) {
+    const fix = `Write "carries: none" if the part carries nothing, or a list with entries such as ${hint("carried mass")}.`;
+    reader.error(node, root, "carries", '"carries" doesn\'t say what the part carries.', fix);
+    return [];
+  }
+  const carried: CarriedMass[] = [];
+  reader.list(node, root, "carries", "carried mass")?.forEach((item, index) => {
+    const path = `carries[${index}]`;
+    const before = reader.errors.length;
+    const fields = reader.entries(item, path, carriedKeys, "carried mass");
+    // After an unknown key, the rest of this entry would only give confusing follow-on errors.
+    if (!fields || reader.errors.length > before) return;
+    const region = reader.name(fields.get("region"), item, `${path}.region`, "region", regions);
+    const source = optionalText(reader, fields, item, path);
+    if (region !== undefined && carried.some((it) => it.region === region)) {
+      const problem = `The region "${region}" carries two things.`;
+      const fix = "Give their mass together, and the middle of both.";
+      reader.error(fields.get("region"), item, `${path}.region`, problem, fix);
+      return;
+    }
+    const value = reader.number(fields.get("mass"), item, `${path}.mass`);
+    const unit = readUnit(reader, fields, item, path, "mass", "The value");
+    const working = (value ?? 0) * (unit?.factor ?? 1);
+    if (value !== undefined && unit !== undefined && !(working > 0 && working <= HEAVIEST_KG)) {
+      const problem = `The part can't carry ${value} ${unit.unit}.`;
+      reader.error(fields.get("mass"), item, `${path}.mass`, problem, 'Correct it, or write "carries: none".');
+    }
+    let offsetMm: Vector | undefined;
+    if (!fields.has("offset")) {
+      const fix =
+        'Add "offset: [x, y, z]" in mm, from the middle of the region to the middle of the mass. For a motor that is about half its length out from the face.';
+      const problem =
+        "This doesn't say where the middle of the mass is, and one that sticks out shakes the part more slowly.";
+      reader.error(item, undefined, path, problem, fix);
+    } else {
+      offsetMm = reader.vector(fields.get("offset"), item, `${path}.offset`);
+      if (offsetMm?.some((it) => Math.abs(it) > FURTHEST_MM)) {
+        const fix = "Give it in mm, from the middle of the region.";
+        reader.error(fields.get("offset"), item, `${path}.offset`, "The middle of the mass is too far away.", fix);
+      }
+    }
+    if (reader.errors.length > before || region === undefined || value === undefined || !unit || !offsetMm) return;
+    const line = reader.lines.linePos(item.range?.[0] ?? 0).line;
+    carried.push({ region, mass: { value, unit: unit.unit, working }, offsetMm, ...withSource(source), line });
+  });
+  return carried;
+}
+
+function readFatigue(reader: Reader, node: Node | null | undefined, root: Node): FatigueStrength | undefined {
+  const path = "fatigue";
+  const before = reader.errors.length;
+  const fields = node == null ? undefined : reader.entries(node, path, fatigueKeys, "fatigue entry");
+  if (node == null) {
+    const fix = `Write it like this: fatigue: ${hint("fatigue entry")}`;
+    reader.error(node, root, path, '"fatigue" is blank.', fix);
+  }
+  if (node == null || !fields || reader.errors.length > before) return undefined;
+  const strength = reader.number(fields.get("strength"), node, `${path}.strength`);
+  const unit = readUnit(reader, fields, node, path, "stress", "The value");
+  const working = (strength ?? 0) * (unit?.factor ?? 1);
+  if (strength !== undefined && unit !== undefined && !(working > 0 && Number.isFinite(working))) {
+    const fix = "Give the stress that the material takes when it goes as far one way as the other, over zero.";
+    reader.error(fields.get("strength"), node, `${path}.strength`, `The strength can't be ${strength}.`, fix);
+  }
+  const cycles = reader.number(fields.get("cycles"), node, `${path}.cycles`);
+  if (cycles !== undefined && !(Number.isInteger(cycles) && cycles >= 1 && cycles <= MOST_CYCLES)) {
+    const fix = "Give a whole number, such as 10000000, for how many times the material takes that stress.";
+    reader.error(fields.get("cycles"), node, `${path}.cycles`, `The number of times can't be ${cycles}.`, fix);
+  }
+  const source = optionalText(reader, fields, node, path);
+  if (!fields.has("source")) {
+    const fix =
+      'Add "source", with the surface and the heat treatment it was measured for. Patina has no fatigue values of its own.';
+    reader.error(node, undefined, `${path}.source`, "The fatigue strength needs a source.", fix);
+  }
+  if (reader.errors.length > before || strength === undefined || !unit || cycles === undefined || !source)
+    return undefined;
+  const line = reader.lines.linePos(node.range?.[0] ?? 0).line;
+  return { strength: { value: strength, unit: unit.unit, working }, cycles, source, line };
 }
 
 /** Each need once, in order. Says "[]" outright when there are none, so that a blank key can't pass for an answer. */
@@ -1096,7 +1242,9 @@ function readRegions(
   const items = reader.list(node, root, "regions", "region entry");
   if (!items) return [];
   const names = new Set([
-    ...[...used.loads, ...used.supports, ...used.heat, ...used.requirements].flatMap((it) => it.region ?? []),
+    ...[...used.loads, ...used.supports, ...(used.carries ?? []), ...used.heat, ...used.requirements].flatMap(
+      (it) => it.region ?? [],
+    ),
     ...used.requirements.flatMap((it) => it.from ?? []),
   ]);
   const locks: RegionLock[] = [];
@@ -1125,7 +1273,7 @@ function readRegions(
         fields.get("region"),
         item,
         `${path}.region`,
-        `No load, support, heat entry or requirement is on "${region}", so limiting it would do nothing.`,
+        `No load, support, carried mass, heat entry or requirement is on "${region}", so limiting it would do nothing.`,
         didYouMean(region, names) || "Correct the name, or remove the entry.",
       );
       return;
@@ -1223,7 +1371,7 @@ function readRequirements(
   root: Node,
   loads: Load[],
   declaredLoads: Set<string>,
-  heatWritten: boolean,
+  written: Written,
   fluids: Fluid[] | undefined,
   regions: Set<string> | undefined,
 ): Requirement[] {
@@ -1275,7 +1423,7 @@ function readRequirements(
       loadNames,
       heatedLoads,
       declaredLoads,
-      heatWritten,
+      written,
       fluids,
       regions,
     );
@@ -1316,6 +1464,13 @@ function readRequirements(
   return result;
 }
 
+/** Which other lists the file has, with or without mistakes of their own. */
+interface Written {
+  heat: boolean;
+  supports: boolean;
+  fatigue: boolean;
+}
+
 function readRequirement(
   reader: Reader,
   fields: Map<string, Node | null>,
@@ -1326,7 +1481,7 @@ function readRequirement(
   loadNames: string[],
   heatedLoads: Set<string>,
   declaredLoads: Set<string>,
-  heatWritten: boolean,
+  written: Written,
   fluids: Fluid[] | undefined,
   regions: Set<string> | undefined,
 ): Requirement | undefined {
@@ -1378,6 +1533,15 @@ function readRequirement(
               'Use "deflection", or a load without "stress_free".',
             );
             valid = false;
+          } else if (definition.neverPasses) {
+            reader.error(
+              fields.get("load"),
+              item,
+              `${path}.load`,
+              `The load "${load}" counts the part's temperatures, and the "${check}" check can't take those into account yet.`,
+              'Use a load without "stress_free".',
+            );
+            valid = false;
           }
         }
       }
@@ -1393,8 +1557,43 @@ function readRequirement(
     valid = false;
   }
 
+  // How the load comes and goes.
+  if (definition.repeated) {
+    const repeats = fields.has("repeats") ? reader.text(fields.get("repeats"), item, `${path}.repeats`, "word") : "";
+    if (repeats === "released" || repeats === "reversed") requirement.repeats = repeats;
+    else {
+      if (repeats !== undefined) {
+        const problem = repeats
+          ? `"${repeats}" isn't a way for a load to repeat.`
+          : `The "${check}" check doesn't say how the load comes and goes.`;
+        const fix =
+          'Add "repeats: released" if it goes from nothing to all of it and back, or "repeats: reversed" if it also goes as far the other way.';
+        reader.error(fields.get("repeats"), item, repeats ? `${path}.repeats` : path, problem, fix);
+      }
+      valid = false;
+    }
+    if (!written.fatigue) {
+      const problem = `The "${check}" check needs the stress that the material takes again and again.`;
+      const fix = `Add it to the file, with its source: fatigue: ${hint("fatigue entry")}. Patina has no such values of its own.`;
+      reader.error(item, undefined, path, problem, fix);
+      valid = false;
+    }
+  } else if (fields.has("repeats")) {
+    const problem = `The "${check}" check takes a load as if it came once.`;
+    reader.error(fields.get("repeats"), item, `${path}.repeats`, problem, 'Remove "repeats".');
+    valid = false;
+  }
+
+  // What holds the part, for a check without a load.
+  if (definition.supports && !written.supports) {
+    const problem = `The "${check}" check needs to know what holds the part.`;
+    const fix = 'Add a "supports" list naming the regions that are held, such as { region: bolt_holes, fixed: all }.';
+    reader.error(item, undefined, path, problem, fix);
+    valid = false;
+  }
+
   // Heat.
-  if (definition.heat && !heatWritten) {
+  if (definition.heat && !written.heat) {
     reader.error(
       item,
       undefined,
@@ -1906,12 +2105,12 @@ export function couldCountTheSame(a: Requirement, b: Requirement): boolean {
 
 /** Identifies a requirement: one check per load case, region, pair of regions and fluid. Not enough for a check that counts. */
 export function requirementKey(
-  it: Pick<Requirement, "check" | "load" | "region" | "from" | "along" | "fluid">,
+  it: Pick<Requirement, "check" | "load" | "region" | "from" | "along" | "fluid" | "repeats">,
 ): string {
   const places = [it.region ?? "", it.from ?? ""];
   // The distance from a to b is the one from b to a.
   if (it.from) places.sort();
-  return [it.check, it.load ?? "", ...places, it.along ?? "", it.fluid ?? ""].join("\u0000");
+  return [it.check, it.load ?? "", ...places, it.along ?? "", it.fluid ?? "", it.repeats ?? ""].join("\u0000");
 }
 
 function firstLine(message: string): string {

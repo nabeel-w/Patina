@@ -30,6 +30,26 @@ public sealed class MemoryTests
         Assert.Contains("and 0.001 GB is allowed", error.Message);
     }
 
+    [Fact]
+    public void Memory_for_shaking_and_buckling_is_estimated_before_starting()
+    {
+        var part = Part(60, 50, 40, 1, (x, y, z) => x < 20 || (z + y) % 5 != 0);
+        var problem = new StressProblem(part, Steel, [.. Nodes(part).Where(it => it.X == 0).Select(Fixed)], [new(new Node(20, 25, 20), -1000, 0, -10)]);
+        var loaded = new VoxelStressSolver().Solve(problem, cancel: TestContext.Current.CancellationToken);
+        var shaking = new VibrationProblem(part, Steel, 7.85e-6, problem.Supports, []);
+        var options = new SolverOptions(Threads: 1);
+
+        var before = GC.GetTotalAllocatedBytes(true);
+        new VoxelVibrationSolver().Solve(shaking, options, cancel: TestContext.Current.CancellationToken);
+        var middle = GC.GetTotalAllocatedBytes(true);
+        new VoxelBucklingSolver().Solve(problem, loaded, options, cancel: TestContext.Current.CancellationToken);
+        var after = GC.GetTotalAllocatedBytes(true);
+
+        // What each step uses for a moment counts here too, although it is given back.
+        Assert.InRange(middle - before, new VoxelVibrationSolver().Estimate(shaking).Bytes * 0.95, new VoxelVibrationSolver().Estimate(shaking).Bytes * 1.5);
+        Assert.InRange(after - middle, new VoxelBucklingSolver().Estimate(problem).Bytes * 0.9, new VoxelBucklingSolver().Estimate(problem).Bytes * 1.5);
+    }
+
     private static int Around(VoxelGrid part, Node node) =>
         Places(2, 2, 2).Count(it => part[node.X - it.X, node.Y - it.Y, node.Z - it.Z]);
 }

@@ -22,6 +22,10 @@ internal sealed record SimulationLimits(TimeSpan Time, double MemoryMb);
 /// <param name="Warmth">What the part's temperatures added, or null if the load leaves them out.</param>
 internal sealed record SolvedLoad(StressReader Fine, StressReader? Coarse, string? NotCompared, string Solver, double ForceN, double PushesN, SimulatedWarmth? Warmth);
 
+/// <summary>The shape in which a part shakes or buckles first.</summary>
+/// <param name="Found">Its frequency in Hz, or how many times the load can grow, with the place where the part moves most.</param>
+internal sealed record SolvedShape(TwoSizes Found, string Solver);
+
 /// <summary>What a load that counts the temperatures of the heat list needs to know about the material.</summary>
 /// <param name="WattsPerMK">How well it conducts heat.</param>
 /// <param name="ExpansionPerK">How much longer it gets for each kelvin, as a share. The same as <paramref name="Expansion"/>.</param>
@@ -50,6 +54,8 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
 
     private static readonly VoxelStressSolver Solver = new();
     private static readonly VoxelHeatSolver HeatSolver = new();
+    private static readonly VoxelVibrationSolver VibrationSolver = new();
+    private static readonly VoxelBucklingSolver BucklingSolver = new();
 
     private readonly CancellationTokenSource _deadline = limits is null ? new() : new(limits.Time > TimeSpan.Zero ? limits.Time : TimeSpan.Zero);
     private (string Load, SolvedLoad? Solved, SolverException? Failed)? _last;
@@ -83,6 +89,9 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
 
     /// <summary>How each load was solved, or why it wasn't, by name. The paths are file names in the folder given.</summary>
     public IReadOnlyCollection<SimulationRun> Runs => _runs.Values;
+
+    /// <summary>Whether it looked for how the held part shakes.</summary>
+    public bool HasShaken { get; private set; }
 
     /// <summary>Everything here stops with an <see cref="OperationCanceledException"/> when this does.</summary>
     public CancellationToken Deadline => _deadline.Token;
@@ -164,11 +173,11 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
             catch (SolverException error)
             {
                 _last = (loadName, null, error);
-                _runs[loadName] = Run(loadName) with { Error = error.Message };
+                _runs.TryAdd(loadName, Run(loadName) with { Error = error.Message });
             }
             catch (OperationCanceledException) when (Deadline.IsCancellationRequested)
             {
-                _runs[loadName] = Run(loadName) with { Error = OutOfTime };
+                _runs.TryAdd(loadName, Run(loadName) with { Error = OutOfTime });
                 throw;
             }
         }
@@ -191,17 +200,19 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
             // Such as a region that is too small for the larger voxels. The answer itself is still worth showing.
             notCompared = error.Message;
         }
-        _runs[loadName] = Run(loadName) with
+        // Buckling can need a load again after others were solved. What was recorded and saved for it then stays.
+        var isNew = _runs.TryAdd(loadName, Run(loadName) with
         {
             ComparedWithMm = rough is null ? null : coarse.SizeMm,
             Elements = solution.Elements,
             Steps = solution.Iterations,
             Unbalanced = solution.Unbalanced,
-        };
+        });
         var warmth = warmed is null ? null : new SimulatedWarmth(
             StressFree(), warmed.Name, warmed.Expansion, heat!.Solver,
             material.YoungsModulusMPa * warmed.ExpansionPerK * heat.Fine.Solution.FurthestFromK(StressFree()));
-        Keep(requirements, loadName, reader, rough, notCompared, warmth);
+        if (isNew)
+            Keep(requirements, loadName, reader, rough, notCompared, warmth);
         var total = new Vector3(
             (float)problem.Forces.Sum(it => it.XN), (float)problem.Forces.Sum(it => it.YN), (float)problem.Forces.Sum(it => it.ZN));
         return new SolvedLoad(
@@ -478,6 +489,61 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
         }
     }
 
+    /// <summary>
+    /// The lowest frequency at which the held part shakes by itself, in Hz. Throws <see cref="SolverException"/> if there is no answer. Only one
+    /// requirement can ask for it, so nothing is kept.
+    /// </summary>
+    public SolvedShape SolveVibration(Requirements requirements, ElasticMaterial material, double densityKgPerMm3)
+    {
+        Deadline.ThrowIfCancellationRequested();
+        HasShaken = true;
+        // What a load left behind is no longer needed, and this needs the memory.
+        SaveFields();
+        _last = null;
+        _highest = null;
+        var (fine, coarse, origin) = _solid ??= FindSolid(Deadline);
+        var supports = Supports(requirements);
+        RegionMass[] carried = [.. (requirements.Carries ?? []).Select(it => new RegionMass(it.Region, it.Kg, new Triple(it.OffsetMm.X, it.OffsetMm.Y, it.OffsetMm.Z)))];
+        return Both($"{VibrationSolver.Name} {VibrationSolver.Version}", origin, isFine =>
+        {
+            var problem = Patina.Solver.CarriedMass.Create(isFine ? fine : coarse, origin, material, densityKgPerMm3, Regions, supports, carried);
+            var it = VibrationSolver.Solve(problem, new SolverOptions(MostBytes: BytesLeft()), cancel: Deadline);
+            return (it.FrequencyHz, it.MostMovingMm);
+        });
+    }
+
+    /// <summary>How many times a load can grow before the part buckles, from its stress. Throws <see cref="SolverException"/> if there is no answer.</summary>
+    public SolvedShape SolveBuckling(Requirements requirements, string loadName, ElasticMaterial material)
+    {
+        var solved = Solve(requirements, loadName, material);
+        var (fine, coarse, origin) = _solid!.Value;
+        return Both($"{BucklingSolver.Name} {BucklingSolver.Version}", origin, isFine =>
+        {
+            var loaded = (isFine ? solved.Fine : solved.Coarse)?.Solution ?? throw new SolverException(solved.NotCompared ?? "They gave no stress.");
+            var problem = Create(requirements, loadName, material, isFine ? fine : coarse, origin);
+            var it = BucklingSolver.Solve(problem, loaded, new SolverOptions(MostBytes: BytesLeft()), cancel: Deadline);
+            return (Math.Min(it.Times, SimulationChecks.MostTimes), it.MostMovingMm);
+        });
+    }
+
+    private static SolvedShape Both(string solver, Vector3 originMm, Func<bool, (double Value, Vector3 AtMm)> solve)
+    {
+        var (value, at) = solve(true);
+        try
+        {
+            var rough = solve(false).Value;
+            return new(new TwoSizes(value, rough, originMm + at, Math.Abs(value - rough) / value), solver);
+        }
+        catch (SolverException error)
+        {
+            // Such as a region that is too small for the larger voxels. The answer itself is still worth showing.
+            return new(new TwoSizes(value, null, originMm + at, 0, error.Message), solver);
+        }
+    }
+
+    private static RegionSupport[] Supports(Requirements requirements) => [.. (requirements.Supports ?? []).Select(support => new RegionSupport(
+        support.Region, support.Fixed.Contains(Axis.X), support.Fixed.Contains(Axis.Y), support.Fixed.Contains(Axis.Z)))];
+
     private static Load Load(Requirements requirements, string name) => requirements.Loads?.FirstOrDefault(it => it.Name == name)
         ?? throw new SolverException($"requirements.yaml has no load called \"{name}\".");
 
@@ -498,8 +564,7 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
             (on, _, originMm) = _solid ??= FindSolid(Deadline);
         return LoadCase.Create(
             on, originMm, material, load.PressureMpa is null ? Regions : [.. WithWhole(load.Region!)],
-            [.. (requirements.Supports ?? []).Select(support => new RegionSupport(
-                support.Region, support.Fixed.Contains(Axis.X), support.Fixed.Contains(Axis.Y), support.Fixed.Contains(Axis.Z)))],
+            Supports(requirements),
             isWarmthAlone ? null : new RegionLoad(load.Name, load.Region!, force, load.PressureMpa)) with
         { Warming = warming };
     }

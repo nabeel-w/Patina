@@ -20,8 +20,11 @@ public sealed class WorkerProcess : IAsyncDisposable
         OutputFolder = Path.Combine(_folder, "version");
     }
 
-    /// <summary>Sent with every build.</summary>
-    public Limits Limits { get; set; } = new() { TimeSeconds = DefaultLimits.TimeSeconds, MemoryMb = DefaultLimits.MemoryMb };
+    /// <summary>
+    /// Sent with every build. It allows more time than Patina does, because CI's computers are slow and run other tests at the same time. A
+    /// simulation that is late leaves out what is only for showing. A test about the time sets its own.
+    /// </summary>
+    public Limits Limits { get; set; } = new() { TimeSeconds = 600, MemoryMb = DefaultLimits.MemoryMb };
 
     /// <summary>Sent with every build, if set.</summary>
     public Requirements? Requirements { get; set; }

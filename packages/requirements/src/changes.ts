@@ -2,7 +2,9 @@
 // separate step, which checks the proposal against the file it was based on and records what changed.
 import { createHash, randomUUID } from "node:crypto";
 import {
+  type CarriedMass,
   couldCountTheSame,
+  type FatigueStrength,
   type Fluid,
   type FluidProperties,
   type Heat,
@@ -22,7 +24,17 @@ import {
 
 export interface Change {
   kind: "added" | "removed" | "changed";
-  section: "material" | "loads" | "supports" | "heat" | "fluids" | "regions" | "requirements" | "not_covered";
+  section:
+    | "material"
+    | "loads"
+    | "supports"
+    | "carries"
+    | "fatigue"
+    | "heat"
+    | "fluids"
+    | "regions"
+    | "requirements"
+    | "not_covered";
   /** The load, support or requirement affected, in words. */
   item: string;
   /** One line a person can read before approving. */
@@ -307,6 +319,8 @@ export function diffRequirements(before: Requirements, after: Requirements): Cha
     causesStress ? { added: "unclear", removed: "unclear" } : { added: "looser", removed: "stricter" },
     changes,
   );
+  compareCarried(before.carries, after.carries, changes);
+  compareFatigue(before.fatigue, after.fatigue, changes);
   // Heat added or taken away anywhere can warm one place and cool another, so only a simulation could tell.
   compareLists(
     before.heat,
@@ -347,7 +361,7 @@ export function diffRequirements(before: Requirements, after: Requirements): Cha
   );
 
   const label = (requirement: Requirement) =>
-    `${requirement.check}${describeSizes(requirement)}${requirement.load ? ` for "${requirement.load}"` : ""}${requirement.region ? ` on ${requirement.region}` : ""}${requirement.from ? ` from ${requirement.from} along ${requirement.along}` : ""}${requirement.fluid ? ` of ${requirement.fluid}` : ""}`;
+    `${requirement.check}${describeSizes(requirement)}${requirement.load ? ` for "${requirement.load}"` : ""}${requirement.repeats ? `, ${requirement.repeats} each time` : ""}${requirement.region ? ` on ${requirement.region}` : ""}${requirement.from ? ` from ${requirement.from} along ${requirement.along}` : ""}${requirement.fluid ? ` of ${requirement.fluid}` : ""}`;
   // A check that counts can be listed for several sizes, so one that overlaps an old one is that one, changed.
   const sizeKey = (r: Requirement) =>
     r.count === undefined ? requirementKey(r) : `${requirementKey(r)}\u0000${r.min?.working} ${r.max?.working}`;
@@ -458,6 +472,70 @@ export function diffRequirements(before: Requirements, after: Requirements): Cha
     changes.push({ kind: "removed", section: "not_covered", item: "nothing", description, direction: "unclear" });
   }
   return changes;
+}
+
+/** More mass makes the part shake more slowly, so it is stricter. A mass that moves could do either. */
+function compareCarried(before: CarriedMass[] | undefined, after: CarriedMass[] | undefined, changes: Change[]) {
+  const claim = (kind: Change["kind"], description: string) =>
+    changes.push({ kind, section: "carries", item: "nothing", description, direction: "unclear" });
+  // Without either, nothing can pass that depends on it. So a file that starts to say it can only make a pass possible.
+  if (after?.length === 0 && before?.length !== 0) claim("added", "Says that the part carries nothing");
+  else if (after === undefined && before !== undefined) claim("removed", "No longer says what the part carries");
+  const described = ({ mass, offsetMm }: CarriedMass) =>
+    `${formatQuantity(mass)}, with its middle at (${offsetMm.join(", ")}) mm from the middle of the region`;
+  compareLists(
+    before ?? [],
+    after ?? [],
+    (it) => it.region,
+    "mass on",
+    "carries",
+    described,
+    (a, b) => {
+      const result: Difference[] = [];
+      if (!sameQuantity(a.mass, b.mass)) {
+        const text = `changed from ${formatQuantity(a.mass)} to ${formatQuantity(b.mass)}`;
+        const direction = b.mass.working < a.mass.working ? "looser" : "stricter";
+        result.push({ text, ...(nearlyEqual(a.mass.working, b.mass.working) ? {} : { direction }) });
+      }
+      if (a.offsetMm.join() !== b.offsetMm.join())
+        result.push({
+          text: `its middle moved from (${a.offsetMm.join(", ")}) to (${b.offsetMm.join(", ")}) mm from the middle of the region`,
+          direction: "unclear",
+        });
+      if (a.source !== b.source)
+        result.push({ text: `source changed from ${quoted(a.source)} to ${quoted(b.source)}` });
+      return result;
+    },
+    // A mass that nobody had mentioned makes a pass possible, although it makes the number lower. It must not look harmless.
+    before && after ? { added: "stricter", removed: "looser" } : { added: "unclear", removed: "unclear" },
+    changes,
+  );
+}
+
+function compareFatigue(a: FatigueStrength | undefined, b: FatigueStrength | undefined, changes: Change[]) {
+  const describe = (it: FatigueStrength) =>
+    `${formatQuantity(it.strength)} for ${it.cycles.toLocaleString("en-GB")} times, from "${it.source}"`;
+  if (!a && !b) return;
+  const change = (kind: Change["kind"], description: string, direction?: Change["direction"]) =>
+    changes.push({
+      kind,
+      section: "fatigue",
+      item: "fatigue strength",
+      description,
+      ...(direction ? { direction } : {}),
+    });
+  if (!a || !b) {
+    if (b) change("added", `Fatigue strength set to ${describe(b)}`);
+    else if (a) change("removed", `Fatigue strength removed: ${describe(a)}`, "looser");
+    return;
+  }
+  if (sameQuantity(a.strength, b.strength) && a.cycles === b.cycles && a.source === b.source) return;
+  const [more, less] = [b.strength.working > a.strength.working, b.strength.working < a.strength.working];
+  const same = nearlyEqual(a.strength.working, b.strength.working);
+  // The same strength for another number of times is another material, as far as anyone can tell from here.
+  const direction =
+    a.cycles !== b.cycles ? "unclear" : same ? undefined : more ? "looser" : less ? "stricter" : undefined;
+  change("changed", `Fatigue strength changed from ${describe(a)} to ${describe(b)}`, direction);
 }
 
 type Difference = { text: string; direction?: Change["direction"] };

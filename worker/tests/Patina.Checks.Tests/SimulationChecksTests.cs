@@ -484,6 +484,93 @@ public sealed class SimulationChecksTests
         Assert.Equal([true, false, false], TemperatureField.Of([14, 13, 10], [12, 13, 10], 20).Unsure);
     }
 
+    private static readonly Material Dense = Easy with { Density = new SourcedValue(4.4, "g/cm^3", "none", "our example") };
+
+    private static CheckResult Frequency(TwoSizes hz, double min, string? carries = "nothing", IReadOnlyList<ThinPlace>? walls = null) =>
+        SimulationChecks.MinFrequency(0.5, "Test solver 1", Dense, hz, carries, walls ?? [], min);
+
+    [Fact]
+    public void A_frequency_passes_or_fails_only_by_decision_57()
+    {
+        Assert.Equal(Outcome.Pass, Frequency(Same(110.1), 100).Outcome);
+        Assert.Equal((Outcome.Inconclusive, OpenBecause.Close), (Frequency(Same(109.9), 100).Outcome, Frequency(Same(109.9), 100).Because));
+        Assert.Equal((Outcome.Inconclusive, OpenBecause.Close), (Frequency(Same(91), 100).Outcome, Frequency(Same(91), 100).Because));
+        Assert.Equal(Outcome.Fail, Frequency(Same(90.9), 100).Outcome);
+        Assert.All([Frequency(Same(1000), 100), Frequency(Same(10), 100)], it => Assert.Contains("takes what holds the part as rigid", it.Explanation));
+
+        ThinPlace wall = new(1.4, 1.4, 20, new Vector3(1, 2, 3), default, default, 100, true);
+        foreach (var hz in new[] { 10.0, 1000 })
+        {
+            CheckResult[] doubtful = [
+                Frequency(Same(hz), 100, carries: null), Frequency(Same(hz), 100, walls: [wall]),
+                Frequency(new TwoSizes(hz, hz * 0.8, default, 0.2), 100), Frequency(new TwoSizes(hz, null, default, 0, "Too small."), 100)];
+            Assert.All(doubtful, it => Assert.Equal((Outcome.Inconclusive, (OpenBecause?)null), (it.Outcome, it.Because)));
+            Assert.All(doubtful, it => Assert.Equal([hz], it.Values));
+            Assert.Contains("doesn't say what the part carries", doubtful[0].Explanation);
+            Assert.Contains("less than 6 voxels", doubtful[1].Explanation);
+            // Smaller voxels don't say what the part carries.
+            Assert.Equal([false, true, true, true], doubtful.Select(it => it.DependsOnVoxels));
+        }
+        Assert.Empty(Frequency(Same(double.NaN), 100).Values);
+        Assert.Empty(Frequency(Same(0), 100).Values);
+        Assert.Contains("Density of Easy metal: 4.4 g/cm^3 (our example)", Frequency(Same(110), 100).Method);
+    }
+
+    [Fact]
+    public void Buckling_can_fail_and_never_passes()
+    {
+        ThinPlace wall = new(2.4, 2.4, 20, new Vector3(1, 2, 3), default, default, 100, true);
+        CheckResult Of(TwoSizes times, double min = 3, bool thin = false, double moved = 0.1) => SimulationChecks.Buckling(On(), times, thin ? [wall] : [], moved, 100, min);
+        foreach (var times in new[] { 0.5, 2.8, 3.1, 3.4, 50, 1000 })
+            foreach (var thin in new[] { false, true })
+            {
+                var it = Of(Same(times), thin: thin);
+                Assert.Equal(times * 1.1 <= 3 ? Outcome.Fail : Outcome.Inconclusive, it.Outcome);
+                Assert.Equal(thin, it.Explanation.Contains("up to a fifth too high"));
+            }
+        Assert.Equal(OpenBecause.Undecided, Of(Same(5)).Because);
+        Assert.Equal(OpenBecause.Close, Of(Same(2.9)).Because);
+        // The number can be too high, so nothing says that it meets its limit.
+        Assert.Null(Of(Same(5), thin: true).Because);
+        Assert.Contains("perfectly straight", Of(Same(5)).Explanation);
+
+        Assert.Equal(Outcome.Inconclusive, Of(new TwoSizes(1, 1.3, default, 0.3)).Outcome);
+        Assert.Equal((Outcome.Inconclusive, OpenBecause.Bends), (Of(Same(1), moved: 10.1).Outcome, Of(Same(1), moved: 10.1).Because));
+        // It isn't looked for above 1,000 times, so nothing can miss a limit there.
+        var most = Of(Same(1000), min: 5000);
+        Assert.Equal((Outcome.Inconclusive, (OpenBecause?)null), (most.Outcome, most.Because));
+        Assert.Contains("no buckling before 1000 times", most.Explanation);
+        Assert.Empty(Of(Same(double.NaN)).Values);
+    }
+
+    [Fact]
+    public void The_fatigue_formula_gives_the_published_example()
+    {
+        // Norton, "Machine Design", example 6-5, in ksi: https://www.me.psu.edu/sommer/me360/n06_fatigue.pdf. The limit is decision 59.
+        Assert.Equal(1.88, Formulas.FatigueFormulas.Factor(8.71, 10.62, 21.84, 80), 1.88 * 0.01);
+        Assert.Equal(2, Formulas.FatigueFormulas.Factor(50, 0, 100, 200));
+        Assert.Equal(2, Formulas.FatigueFormulas.Factor(0, 100, 100, 200));
+    }
+
+    [Fact]
+    public void A_load_that_repeats_never_passes_or_fails()
+    {
+        CheckResult Of(PeakStress peak, bool reverses, double min) => SimulationChecks.Fatigue(On(), peak, Easy, reverses, 80, "for 10,000,000 times, from requirements.yaml: our example", min);
+        foreach (var min in new[] { 1, 1000 })
+        {
+            // 50 MPa against 80 and a yield strength of 200.
+            Assert.Equal(1.6, Assert.Single(Of(Peak, true, min).Values), 1e-9);
+            Assert.Equal(1 / ((25 / 80.0) + (25 / 200.0)), Assert.Single(Of(Peak, false, min).Values), 1e-9);
+            Assert.All([Of(Peak, true, min), Of(Peak, false, min)], it => Assert.Equal((Outcome.Inconclusive, OpenBecause.Undecided), (it.Outcome, it.Because)));
+            var corner = Of(Peak with { CornerMm = new Vector3(1, 2, 3) }, true, min);
+            Assert.Equal((Outcome.Inconclusive, (OpenBecause?)null), (corner.Outcome, corner.Because));
+        }
+        Assert.Contains("nothing about how long the part lasts", Of(Peak, true, 1).Explanation);
+        Assert.Contains("our example", Of(Peak, true, 1).Method);
+        Assert.Empty(Of(Peak with { MPa = Same(0) }, true, 1).Values);
+        Assert.Empty(SimulationChecks.Fatigue(On(), Peak, new Material("bare", "Bare metal"), true, 80, "", 1).Values);
+    }
+
     [Fact]
     public void A_maximum_temperature_is_never_passed_or_failed_yet()
     {

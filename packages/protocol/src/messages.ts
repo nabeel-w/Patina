@@ -83,9 +83,16 @@ const limit = "One number, or one for each of x, y and z.";
 export const Axis = define("Axis", "An axis of the part. Z is up.", z.enum(["x", "y", "z"]));
 export type Axis = z.infer<typeof Axis>;
 
+export const Repeats = define(
+  "Repeats",
+  "Whether a load that repeats goes from nothing to all of it and back, or as far one way as the other.",
+  z.enum(["released", "reversed"]),
+);
+export type Repeats = z.infer<typeof Repeats>;
+
 export const Requirement = define(
   "Requirement",
-  "One line of requirements.yaml, in mm, kg, N, MPa, degrees, °C and W. A pressure drop is in Pa.",
+  "One line of requirements.yaml, in mm, kg, N, MPa, degrees, °C, W and Hz. A pressure drop is in Pa.",
   z.object({
     check: z.string(),
     count: z.int32().optional().describe("The fewest there may be, for a check that counts."),
@@ -108,6 +115,7 @@ export const Requirement = define(
       .describe(
         "True if the load counts what the heat list does, which can't pass or fail yet. Only for showing: the worker reads the load.",
       ),
+    repeats: Repeats.optional().describe("How that load comes and goes. Only for fatigue_factor, which needs it."),
     region: z.string().optional(),
     from: z.string().optional().describe("The region to measure from. Only for distance, which needs it."),
     along: Axis.optional().describe("The direction to measure in. Only for distance, which needs it."),
@@ -139,6 +147,17 @@ export const Support = define(
 );
 export type Support = z.infer<typeof Support>;
 
+export const Fatigue = define(
+  "Fatigue",
+  "What the material takes again and again, as the file says. Patina has no such values of its own.",
+  z.object({
+    strengthMpa: z.number().describe("The stress that it takes when it goes as far one way as the other."),
+    cycles: z.number().describe("How many times it takes that."),
+    source: z.string(),
+  }),
+);
+export type Fatigue = z.infer<typeof Fatigue>;
+
 export const Convection = define(
   "Convection",
   "A gas or a liquid flowing past a region.",
@@ -163,6 +182,17 @@ export type HeatEntry = z.infer<typeof HeatEntry>;
 
 export const Point = define("Point", "A position in mm.", z.object({ x: z.number(), y: z.number(), z: z.number() }));
 export type Point = z.infer<typeof Point>;
+
+export const CarriedMass = define(
+  "CarriedMass",
+  "Something heavy on the part, such as a motor on a face. It counts for how the part shakes, and never as a load.",
+  z.object({
+    region: z.string(),
+    kg: z.number(),
+    offsetMm: Point.describe("From the middle of the region to the middle of the mass."),
+  }),
+);
+export type CarriedMass = z.infer<typeof CarriedMass>;
 
 export const RegionLock = define(
   "RegionLock",
@@ -222,6 +252,13 @@ export const Requirements = define(
       .optional()
       .describe("A requirement names the one it is for. Each acts alone, together with every support."),
     supports: z.array(Support).optional(),
+    carries: z
+      .array(CarriedMass)
+      .optional()
+      .describe(
+        "Empty if the file says that the part carries nothing. Missing if it doesn't say, and then min_frequency can't pass or fail.",
+      ),
+    fatigue: Fatigue.optional().describe("Only for fatigue_factor, which needs it."),
     heat: z
       .array(HeatEntry)
       .optional()

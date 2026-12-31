@@ -20,6 +20,8 @@ foreach (var part in Part.All)
         var grid = part.Grid(size);
         Print(part.Name, size, "Stress", Measure(grid, part.Stress(grid), cores));
         Print(part.Name, size, "Heat", Measure(grid, part.Heat(grid), cores));
+        Print(part.Name, size, "Vibration", Measure(grid, part.Vibration(grid), cores));
+        Print(part.Name, size, "Buckling", Measure(grid, part.Buckling(grid), cores));
     }
 
 Console.WriteLine("\n| Threads | Time for the bracket at 0.5 mm | Times as fast as one |\n| --- | --- | --- |");

@@ -1,3 +1,4 @@
+using Patina.Checks.Materials;
 using Patina.Protocol;
 using Xunit;
 
@@ -116,6 +117,67 @@ public sealed class SimulatedCheckTests
         Assert.Contains("more than 10% of its longest side of 6", far.Explanation);
     }
 
+    private static double BarHz(double carriedKg)
+    {
+        // Rayleigh's method, for a bar held at one end: 33/140 of its mass counts as if it were at the tip, with a mass there. The force that moves the
+        // tip by 1 mm is from beam theory, with shear.
+        var material = MaterialList.Starter.Find("ti-6al-4v-lpbf-as-built")!;
+        var (stiff, poisson) = (material.YoungsModulusMPa!.Value, material.PoissonsRatio!.Value);
+        const double length = 60, side = 10, area = side * side, second = side * side * side * side / 12;
+        var perNewton = (length * length * length / (3 * stiff * second)) + (length * 2 * (1 + poisson) / (stiff * area * 5 / 6));
+        var tonnes = ((material.DensityKgPerMm3!.Value * area * length * 33 / 140) + carriedKg) / 1000;
+        return Math.Sqrt(1 / (perNewton * tonnes)) / (2 * Math.PI);
+    }
+
+    [Fact]
+    public async Task A_bar_shakes_as_beam_theory_says_and_passes_only_if_the_file_says_what_it_carries()
+    {
+        static CarriedMass Motor(double out_) => new() { Region = "tip", Kg = 0.5, OffsetMm = new() { X = out_, Y = 0, Z = 0 } };
+        async Task<RequirementResult> Of(double min, params CarriedMass[]? carries) =>
+            Assert.Single(await Check(Asked(new Requirement { Check = "min_frequency", Min = [min] }) with { Carries = carries, Loads = null }));
+
+        var (bare, heavy) = (BarHz(0), BarHz(0.5));
+        var passes = await Of(bare / 1.2);
+        Assert.True(passes.Outcome == Outcome.Pass, passes.Explanation);
+        Assert.InRange(passes.Values[0] / bare, 0.95, 1.05);
+        Assert.Contains("carries nothing", passes.Method);
+        Assert.Equal(Outcome.Fail, (await Of(bare * 1.2)).Outcome);
+
+        var carrying = await Of(heavy / 1.2, Motor(0));
+        Assert.True(carrying.Outcome == Outcome.Pass, carrying.Explanation);
+        Assert.InRange(carrying.Values[0] / heavy, 0.95, 1.05);
+        Assert.True((await Of(1, Motor(20))).Values[0] < carrying.Values[0] * 0.85);
+
+        var unknown = await Of(1, null);
+        Assert.Equal((Outcome.Inconclusive, (Protocol.OpenBecause?)null), (unknown.Outcome, unknown.Because));
+        Assert.InRange(unknown.Values[0] / bare, 0.95, 1.05);
+        Assert.Contains("doesn't say what the part carries", unknown.Explanation);
+    }
+
+    [Fact]
+    public async Task A_pressed_bar_buckles_as_Euler_says_and_a_load_that_repeats_has_a_factor()
+    {
+        var asked = Asked(Need("buckling_factor", min: 20, load: "press"), Need("buckling_factor", min: 2, load: "press"),
+            Need("fatigue_factor", min: 1, load: "pull") with { Repeats = Repeats.Released }, Need("max_stress", max: 1000, load: "pull"));
+        asked = asked with
+        {
+            Loads = [.. asked.Loads!, new Load { Name = "press", Region = "tip", ForceN = [-1000, 0, 0] }],
+            Fatigue = new() { StrengthMpa = 200, Cycles = 1e7, Source = "our example" },
+        };
+        var checks = await Check(asked, 0.5, ("Depth", 5));
+        var material = MaterialList.Starter.Find("ti-6al-4v-lpbf-as-built")!;
+        var expected = Math.PI * Math.PI * material.YoungsModulusMPa!.Value * (10 * 5 * 5 * 5 / 12.0) / (4 * 60 * 60) / 1000;
+        Assert.True(checks[0].Outcome == Outcome.Fail, checks[0].Explanation);
+        Assert.InRange(checks[0].Values[0] / expected, 0.95, 1.05);
+        Assert.True(checks[1].Outcome == Outcome.Inconclusive, checks[1].Explanation);
+        Assert.Contains("can't pass this check yet", checks[1].Explanation);
+
+        Assert.Equal(Outcome.Inconclusive, checks[2].Outcome);
+        var half = checks[3].Values[0] / 2;
+        Assert.Equal(1 / ((half / 200) + (half / material.YieldStrengthMPa!.Value)), checks[2].Values[0], 1e-6);
+        Assert.Contains("10,000,000 times", checks[2].Method);
+    }
+
     [Fact]
     public async Task What_has_no_answer_says_why()
     {
@@ -156,6 +218,42 @@ public sealed class SimulatedCheckTests
         (none, problem) = RequirementChecks.Elastic(known with { YoungsModulus = null });
         Assert.Null(none);
         Assert.Contains("has no Young's modulus with a source", problem);
+    }
+
+    [Fact]
+    public void Buckling_never_takes_the_time_of_a_check_that_can_pass()
+    {
+        var asked = Asked(Need("buckling_factor", min: 3, load: "pull"), Need("deflection", max: 1), new() { Check = "min_frequency", Min = [1] },
+            Need("max_stress", max: 1, load: "pull"), Need("buckling_factor", min: 3), new() { Check = "mass", Max = [1] });
+        Assert.Equal(["mass", "min_frequency", "max_stress", "deflection", "buckling_factor", "buckling_factor"], RequirementChecks.InOrder(asked).Select(it => it.Item.Check));
+        Assert.Equal([5, 2, 3, 1, 0, 4], RequirementChecks.InOrder(asked).Select(it => it.Index));
+    }
+
+    [Fact]
+    public async Task A_load_that_buckling_needs_again_keeps_what_was_saved_for_it()
+    {
+        await using var worker = await WorkerProcess.Start();
+        worker.KeepFields = true;
+        worker.Requirements = Asked(Need("deflection", max: 1), Need("deflection", max: 1, load: "pull"), Need("buckling_factor", min: 3), Need("buckling_factor", min: 3, load: "pull"));
+        var result = await worker.Build(Bar, 1);
+        Assert.All(result.Checks, it => Assert.Single(it.Values));
+        Assert.Equal(["pull", "push"], result.Simulations!.Select(it => it.Load));
+        Assert.All(result.Simulations!, it => Assert.NotNull(it.MovementMm));
+        Assert.Equal(2, result.Simulations!.Select(it => it.VdbPath).OfType<string>().Distinct().Count());
+    }
+
+    [Fact]
+    public async Task The_regions_that_hold_and_carry_get_an_area_to_propose_without_any_load()
+    {
+        await using var worker = await WorkerProcess.Start();
+        worker.Requirements = Asked(new Requirement { Check = "min_frequency", Min = [1] }) with
+        {
+            Loads = null,
+            Carries = [new() { Region = "tip", Kg = 0.1, OffsetMm = new() { X = 0, Y = 0, Z = 0 } }],
+        };
+        var regions = (await worker.Build(Bar, 1)).Regions.ToDictionary(it => it.Name, it => it.WholeAreaMm2);
+        Assert.InRange(regions["root"] ?? 0, 95, 105);
+        Assert.InRange(regions["tip"] ?? 0, 95, 105);
     }
 
     [Fact]

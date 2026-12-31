@@ -17,9 +17,11 @@ internal static class RequirementChecks
     /// <summary>How many numbers each limit of a check has. Zero means that the check doesn't use that limit.</summary>
     /// <param name="Fluids">The fewest that the file has to list, for a check that follows them through the part.</param>
     /// <param name="Between">Whether it measures from one region to another, along an axis.</param>
-    private sealed record Limits(int Min, int Max, bool Either = false, bool Counted = false, bool FlatStrips = false, bool Load = false, bool Region = false, bool Heat = false, bool Flow = false, bool Fluid = false, int Fluids = 0, bool Between = false)
+    /// <param name="Repeated">Whether it is about a load that comes and goes, so that it needs to know how, and the fatigue strength.</param>
+    /// <param name="Shakes">Whether it is about how the held part shakes, so that it needs supports and no load.</param>
+    private sealed record Limits(int Min, int Max, bool Either = false, bool Counted = false, bool FlatStrips = false, bool Load = false, bool Region = false, bool Heat = false, bool Flow = false, bool Fluid = false, int Fluids = 0, bool Between = false, bool Repeated = false, bool Shakes = false)
     {
-        public bool Simulated => Load || Heat;
+        public bool Simulated => Load || Heat || Shakes;
     }
 
     // Following the fluids of a part with 22 million empty points took 45 s on 4 cores. Longer, and other checks may not get their turn.
@@ -45,6 +47,9 @@ internal static class RequirementChecks
         ["max_stress"] = new(0, 1, Load: true, Region: true),
         ["deflection"] = new(0, 1, Load: true, Region: true),
         ["stiffness"] = new(1, 0, Load: true),
+        ["buckling_factor"] = new(1, 0, Load: true),
+        ["fatigue_factor"] = new(1, 0, Load: true, Repeated: true),
+        ["min_frequency"] = new(1, 0, Shakes: true),
         ["max_temperature"] = new(0, 1, Region: true, Heat: true),
         ["pressure_drop"] = new(0, 1, Flow: true, Fluid: true),
         ["heat_transfer"] = new(1, 0, Flow: true),
@@ -83,6 +88,11 @@ internal static class RequirementChecks
                     $"The limits on the region \"{it.Region}\" can't be used: they need an area over zero, and a box whose first corner is " +
                     "the lowest. Correct them in requirements.yaml and try again.");
         }
+        var carries = requirements?.Carries ?? [];
+        if (carries.DistinctBy(it => it.Region).Count() != carries.Count
+            || carries.Any(it => !(it.Kg > 0) || !double.IsFinite(it.Kg + it.OffsetMm.X + it.OffsetMm.Y + it.OffsetMm.Z)))
+            throw new BuildException(FailureKind.InvalidParameter,
+                "What the part carries can't be used: each region carries one thing, with a mass over zero and the place of its middle. Correct it in requirements.yaml and try again.");
         var fluids = requirements?.Fluids ?? [];
         var openings = fluids.SelectMany(it => new[] { it.Inlet, it.Outlet }).ToList();
         if (fluids.DistinctBy(it => it.Name).Count() != fluids.Count || openings.Distinct().Count() != openings.Count)
@@ -108,6 +118,22 @@ internal static class RequirementChecks
                     $"The requirement \"stiffness\" can't use the load \"{it.Load}\", because the part also moves when it gets warmer, without a force. " +
                     "Use deflection, or a load without a temperature. Correct it in requirements.yaml and try again.");
             }
+            if (it.Check is "buckling_factor" or "fatigue_factor" && CountsHeat(it, requirements!))
+            {
+                throw new BuildException(FailureKind.InvalidParameter,
+                    $"The requirement \"{it.Check}\" can't use the load \"{it.Load}\", because it can't take the part's temperatures into account yet. " +
+                    "Use a load without a temperature. Correct it in requirements.yaml and try again.");
+            }
+            if (limits.Shakes && requirements!.Supports is not { Count: > 0 })
+            {
+                throw new BuildException(FailureKind.InvalidParameter,
+                    $"The requirement \"{it.Check}\" needs to know what holds the part. Add supports to requirements.yaml and try again.");
+            }
+            if (limits.Repeated && !(requirements!.Fatigue is { StrengthMpa: > 0 and < double.PositiveInfinity, Cycles: >= 1 }))
+            {
+                throw new BuildException(FailureKind.InvalidParameter,
+                    $"The requirement \"{it.Check}\" needs a fatigue strength over zero, with its source. Correct it in requirements.yaml and try again.");
+            }
             if (fluids.Count < limits.Fluids)
             {
                 throw new BuildException(FailureKind.InvalidParameter,
@@ -132,7 +158,7 @@ internal static class RequirementChecks
         bool Usable(double value) => float.IsFinite((float)value) && (limits.Heat ? value > AbsoluteZeroCelsius : (float)value > 0); // Sizes are compared in single precision.
         bool Matches(IReadOnlyList<double>? given, int count) =>
             given is null ? count == 0 || limits.Either : given.Count == count && given.All(Usable);
-        return it.Load is not null == limits.Load && it.Fluid is not null == limits.Fluid && Matches(it.Min, limits.Min) && Matches(it.Max, limits.Max)
+        return it.Load is not null == limits.Load && it.Repeats is not null == limits.Repeated && it.Fluid is not null == limits.Fluid && Matches(it.Min, limits.Min) && Matches(it.Max, limits.Max)
             && !(limits.Either && it.Min is null && it.Max is null)
             && (limits.Counted ? it.Count >= 1 && (float)it.Min![0] < (float)it.Max![0] : it.Count is null)
             && (limits.Between
@@ -151,6 +177,16 @@ internal static class RequirementChecks
     // Never filled in here: the core always gives both, so that the result says which widths were used.
     // A bridge is a flat strip too, so allowing less for bridges would say something that the check doesn't do.
     private static bool IsWidth(double? mm) => mm >= 0 && float.IsFinite((float)mm.Value);
+
+    /// <summary>
+    /// The order to check them in, with the place of each in the list. Simulations go last. They stop when most of the time is used, so the other
+    /// checks still get theirs. Those of one load follow each other, so that only one has to be kept, and the heat goes after the loads that don't
+    /// need it, so that those have the memory to themselves. Buckling comes after everything else, because it takes by far the longest and can't
+    /// pass yet: it must never take the time of a check that can.
+    /// </summary>
+    internal static IEnumerable<(int Index, Requirement Item)> InOrder(Requirements requirements) => requirements.List.Index()
+        .OrderBy(it => IsSimulated(it.Item)).ThenBy(it => it.Item.Check == "buckling_factor").ThenBy(it => Built.GetValueOrDefault(it.Item.Check)?.Shakes != true)
+        .ThenBy(it => it.Item.Load is null).ThenBy(it => CountsHeat(it.Item, requirements)).ThenBy(it => it.Item.Load, StringComparer.Ordinal);
 
     /// <summary>One result for each requirement, in the same order.</summary>
     /// <param name="simulation">For the checks that need one. It does nothing until one asks for a load.</param>
@@ -176,15 +212,11 @@ internal static class RequirementChecks
             damaged = $"{error.Message} Nothing measured on this part can be trusted. Change the model or its parameters and build again.";
         }
 
-        // Simulations go last. They stop when most of the time is used, so the other checks still get theirs. Those of one load
-        // follow each other, so that only one has to be kept.
         var marked = new Dictionary<string, MarkedSurface>(); // A wall and a gap often ask for the same one.
         (Geometry.FluidPaths? Found, string? Problem)? paths = null; // All checks of fluids ask for the same.
         double? spread = null;
         var results = new RequirementResult[requirements.List.Count];
-        // The heat goes after the loads that don't need it, so that those have the memory to themselves.
-        foreach (var (index, it) in requirements.List.Index().OrderBy(it => IsSimulated(it.Item)).ThenBy(it => it.Item.Load is null)
-            .ThenBy(it => CountsHeat(it.Item, requirements)).ThenBy(it => it.Item.Load, StringComparer.Ordinal))
+        foreach (var (index, it) in InOrder(requirements))
             results[index] = Result(it);
         simulation?.SaveFields();
         return results;
@@ -223,10 +255,12 @@ internal static class RequirementChecks
             try
             {
                 // Before anything is measured, because a load that acts on another place is another question.
-                if (RegionLocks.Problem(it, requirements, limits.Heat, regions ?? [], name => simulation?.WholeAreaMm2(name), part.VoxelSizeMm) is { } moved)
+                if (RegionLocks.Problem(it, requirements, limits.Heat, limits.Shakes, regions ?? [], name => simulation?.WholeAreaMm2(name), part.VoxelSizeMm) is { } moved)
                     return Unanswered(it, Outcome.Inconclusive, moved);
                 return Answer(it, limits.Heat
                     ? SimulatedHeat(it, part, simulation!, requirements)
+                    : limits.Shakes
+                    ? Shaken(it, part, simulation!, requirements)
                     : limits.Load
                     ? Simulated(it, part, size, simulation!, requirements)
                     : limits.Between
@@ -381,6 +415,18 @@ internal static class RequirementChecks
             var solved = simulation.Solve(requirements, it.Load!, elastic, warmed);
             var on = new SimulatedLoad(it.Load!, Rounded(part.VoxelSizeMm), solved.Solver) { Warmth = solved.Warmth, Material = material };
             var sides = size.MaxMm - size.MinMm;
+            if (it.Check == "buckling_factor")
+            {
+                var buckled = simulation.SolveBuckling(requirements, it.Load!, elastic);
+                return SimulationChecks.Buckling(on with { Solver = $"{solved.Solver}, {buckled.Solver}" }, buckled.Found, ThinWalls(part, simulation, SimulationChecks.LeastVoxelsToBuckle),
+                    solved.Fine.Movement().Mm, Math.Max(sides.X, Math.Max(sides.Y, sides.Z)), it.Min![0]);
+            }
+            if (it.Check == "fatigue_factor")
+            {
+                var fatigue = requirements.Fatigue!;
+                return SimulationChecks.Fatigue(on, Peak(solved, simulation.Surface, simulation, requirements), material, it.Repeats == Repeats.Reversed, fatigue.StrengthMpa,
+                    string.Create(System.Globalization.CultureInfo.InvariantCulture, $"for {fatigue.Cycles:#,0} times, from requirements.yaml: {fatigue.Source}"), it.Min![0]);
+            }
             var highest = simulation.HighestStress(solved);
             var whole = new WholePart(
                 highest?.VonMisesMPa ?? 0, highest?.AtMm ?? default, highest?.UnreadShare ?? 1, solved.Fine.Movement().Mm,
@@ -428,6 +474,41 @@ internal static class RequirementChecks
             return SimulationChecks.NoAnswer(it.Check, Simulation.OutOfTime);
         }
     }
+
+    private static List<Checks.ThinPlace> ThinWalls(IPrintablePart part, Simulation simulation, double across) =>
+        Places(part.FindThinWalls(SimulationChecks.WallsToFind(part.VoxelSizeMm, across), simulation.Deadline));
+
+    private static CheckResult Shaken(Requirement it, IPrintablePart part, Simulation simulation, Requirements requirements)
+    {
+        if (requirements.Material is null || MaterialList.Starter.Find(requirements.Material) is not { } material)
+            return SimulationChecks.NoAnswer(it.Check, "requirements.yaml names no material that Patina knows, so its stiffness and density aren't known. Add one, such as \"material: ti-6al-4v-lpbf-as-built\".");
+        if (Elastic(material) is not ({ } elastic, _))
+            return SimulationChecks.NoAnswer(it.Check, Elastic(material).Problem!);
+        if (material.DensityKgPerMm3 is not { } density)
+            return SimulationChecks.NoAnswer(it.Check, $"{material.Name} has no density with a source. Add one to a material file.");
+        try
+        {
+            if (simulation.TooFine is { } tooFine)
+                return SimulationChecks.NoAnswer(it.Check, tooFine);
+            var solved = simulation.SolveVibration(requirements, elastic, density);
+            return SimulationChecks.MinFrequency(
+                Rounded(part.VoxelSizeMm), solved.Solver, material, solved.Found, Carried(requirements.Carries), ThinWalls(part, simulation, SimulationChecks.LeastVoxelsToShake), it.Min![0]);
+        }
+        catch (SolverException error)
+        {
+            return SimulationChecks.NoAnswer(it.Check, error.Message);
+        }
+        catch (OperationCanceledException) when (simulation.Deadline.IsCancellationRequested)
+        {
+            return SimulationChecks.NoAnswer(it.Check, Simulation.OutOfTime);
+        }
+    }
+
+    /// <summary>What the part carries, in words. Null if the file doesn't say.</summary>
+    private static string? Carried(IReadOnlyList<Protocol.CarriedMass>? carries) => carries is null ? null : carries.Count == 0
+        ? "nothing, as requirements.yaml says"
+        : string.Join(" and ", carries.Select(it => string.Create(System.Globalization.CultureInfo.InvariantCulture,
+            $"{it.Kg:0.####} kg on {it.Region}, with its middle at ({it.OffsetMm.X:0.##}, {it.OffsetMm.Y:0.##}, {it.OffsetMm.Z:0.##}) mm from the middle of the region and its own size left out")));
 
     private static CheckResult SimulatedHeat(Requirement it, IPrintablePart part, Simulation simulation, Requirements requirements)
     {

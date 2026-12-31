@@ -27,6 +27,7 @@ export type Dimension =
   | "pressure"
   | "massFlow"
   | "volumeFlow"
+  | "frequency"
   | "ratio";
 
 /** The unit every value of a dimension is converted to. Ratios have no unit. */
@@ -43,6 +44,7 @@ export const workingUnits: Record<Dimension, string> = {
   pressure: "Pa",
   massFlow: "kg/s",
   volumeFlow: "m^3/s",
+  frequency: "Hz",
   ratio: "",
 };
 
@@ -60,6 +62,7 @@ export const dimensionNames: Record<Dimension, string> = {
   pressure: "a pressure",
   massFlow: "a mass flow",
   volumeFlow: "a volume flow",
+  frequency: "a frequency",
   ratio: "a plain number",
 };
 
@@ -105,6 +108,7 @@ const factors: Record<Exclude<Dimension, "ratio">, Record<string, number>> = {
     "m^3/h": 1 / 3600,
     "m³/h": 1 / 3600,
   },
+  frequency: { Hz: 1, kHz: 1000, rpm: 1 / 60 },
 };
 
 /** Added after the factor, for the units that don't start at the same zero as °C. */

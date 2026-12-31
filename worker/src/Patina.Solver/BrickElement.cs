@@ -22,6 +22,7 @@ internal sealed class BrickElement
     private readonly double[,] _elasticity;
     private readonly double[,] _bulge; // The extra shapes that go with a movement of the corners.
     private readonly double[,] _growthBulge; // Those that go with a growth at the corners.
+    private readonly (double[,] Corners, double[,] Bulge) _middle = (CornerStrain(0, 0, 0), BulgeStrain(0, 0, 0));
 
     public BrickElement(double poissonsRatio)
     {
@@ -97,7 +98,8 @@ internal sealed class BrickElement
                 sum += _growthBulge[k, corner] * growth[corner];
             extra[k] = sum;
         }
-        var (corners, bulge) = (CornerStrain(a, b, c), BulgeStrain(a, b, c));
+        // Most stresses are read in the middle, and making these for every voxel took more time and memory than the rest.
+        var (corners, bulge) = (a, b, c) == (0, 0, 0) ? _middle : (CornerStrain(a, b, c), BulgeStrain(a, b, c));
         var free = 0.0;
         for (var corner = 0; corner < growth.Length; corner++)
             free += Weight(corner, a, b, c) * growth[corner];

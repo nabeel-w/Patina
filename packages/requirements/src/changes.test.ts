@@ -643,3 +643,56 @@ describe("fluid changes", () => {
     expect(approve(proposal.changes.filter((it) => it.kind === "added")).ok).toBe(false);
   });
 });
+
+describe("changes to what the part carries and what its material takes", () => {
+  const file = (rest: string) =>
+    `supports: [{ region: holes, fixed: all }]\n${rest}requirements:\n  - { check: min_frequency, min: 60, unit: Hz }\n`;
+  const motor = (kg: number, out = 25) =>
+    `carries: [{ region: face, mass: ${kg}, unit: kg, offset: [0, 0, ${out}] }]\n`;
+  const changed = (before: string, after: string) =>
+    diffRequirements(read(file(before)), read(file(after))).map((it) => [it.section, it.description, it.direction]);
+
+  test("a lighter mass is looser, and one that moves is unclear", () => {
+    const [lighter] = changed(motor(2), motor(1));
+    expect(lighter).toEqual(["carries", expect.stringContaining("from 2 kg to 1 kg"), "looser"]);
+    expect(changed(motor(1), motor(2))[0]?.[2]).toBe("stricter");
+    expect(changed(motor(1), motor(1, 5))).toEqual([
+      ["carries", expect.stringContaining("its middle moved"), "unclear"],
+    ]);
+    expect(changed(motor(1), motor(1))).toEqual([]);
+  });
+
+  test("saying nothing, saying that it is nothing and naming a mass are all different", () => {
+    expect(changed("", "carries: none\n")).toEqual([["carries", "Says that the part carries nothing", "unclear"]]);
+    expect(changed("carries: none\n", "")).toEqual([["carries", "No longer says what the part carries", "unclear"]]);
+    expect(changed("carries: none\n", motor(1)).map((it) => it[2])).toEqual(["stricter"]);
+    expect(changed(motor(1), "carries: none\n").map((it) => it[2])).toEqual(["unclear", "looser"]);
+    // A mass that is far too small could then pass, so naming one isn't shown as stricter.
+    expect(changed("", motor(0.01)).map((it) => it[2])).toEqual(["unclear"]);
+    expect(changed(motor(1), "").map((it) => it[2])).toEqual(["unclear", "unclear"]);
+  });
+
+  test("a higher fatigue strength is looser, and one for another number of times is unclear", () => {
+    const strength = (mpa: number, cycles = 1000000, source = "sheet") =>
+      `fatigue: { strength: ${mpa}, unit: MPa, cycles: ${cycles}, source: ${source} }\n`;
+    expect(changed(strength(100), strength(200))).toEqual([
+      [
+        "fatigue",
+        'Fatigue strength changed from 100 MPa for 1,000,000 times, from "sheet" to 200 MPa for 1,000,000 times, from "sheet"',
+        "looser",
+      ],
+    ]);
+    expect(changed(strength(200), strength(100))[0]?.[2]).toBe("stricter");
+    expect(changed(strength(100), strength(200, 1000))[0]?.[2]).toBe("unclear");
+    expect(changed(strength(100), strength(100, 1000000, "guess"))).toHaveLength(1);
+    expect(changed(strength(100), strength(100))).toEqual([]);
+    expect(changed("", strength(100))).toHaveLength(1);
+  });
+
+  test("how a load repeats is part of which requirement it is", () => {
+    const text = (repeats: string) =>
+      `loads: [{ name: a, region: top, force: [0, 0, -1], unit: N }]\nfatigue: { strength: 9, unit: MPa, cycles: 5, source: s }\n${file("").replace("{ check: min_frequency, min: 60, unit: Hz }", `{ check: fatigue_factor, load: a, repeats: ${repeats}, min: 2 }`)}`;
+    const found = diffRequirements(read(text("reversed")), read(text("released")));
+    expect(found.map((it) => it.kind).sort()).toEqual(["added", "removed"]);
+  });
+});

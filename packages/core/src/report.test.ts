@@ -147,6 +147,32 @@ supports:`,
   expect(none).not.toContain("Stress from temperature is included");
 });
 
+test("says what each kind of simulation leaves out, only where it ran", async () => {
+  const plain = await markdown();
+  expect(plain).toContain("Contact, bolt preload, buckling, vibration, fatigue, impact");
+  expect(plain).not.toContain("For the lowest frequency");
+  const more = REQUIREMENTS.replace(
+    "requirements:",
+    `carries: none
+fatigue: { strength: 100, unit: MPa, cycles: 1000000, source: our example }
+requirements:
+  - { check: min_frequency, min: 60, unit: Hz }
+  - { check: buckling_factor, min: 3, load: shelf }
+  - { check: fatigue_factor, min: 2, load: shelf, repeats: released }`,
+  );
+  const measured: RunBuild = async (options, ...rest) => {
+    const built = await buildWith()(options, ...rest);
+    return { ...built, result: { ...built.result, checks: built.result.checks.map((it) => ({ ...it, method: "m" })) } };
+  };
+  const text = await markdown(measured, more);
+  expect(text).toContain("For the lowest frequency, what holds the part is rigid");
+  expect(text).toContain("Nothing, as the requirements say.");
+  expect(text).toContain("| 100 MPa | 1,000,000 | our example |");
+  expect(text).toContain("For buckling, the part is perfectly straight");
+  expect(text).toContain("How long the part lasts is not included");
+  expect(text).toContain("Contact, bolt preload, vibration, impact");
+}, 20_000);
+
 test("lists every requirement with its result, method, voxel size, source and what it assumes", async () => {
   const text = await markdown();
   for (const [index, name, label] of [

@@ -1,7 +1,7 @@
 // The limits of a requirements file as numbers in a form (#235). Only the numbers that the person changed are replaced
 // in the text, so its comments, its order and its layout stay. The result is a proposal like any other.
 import { isMap, isScalar, isSeq, parseDocument, type Scalar } from "yaml";
-import { type ParseOptions, parseRequirements } from "./parse.ts";
+import { type ParseOptions, parseRequirements, type Repeats } from "./parse.ts";
 
 export interface LimitField {
   field: "min" | "max" | "count";
@@ -18,6 +18,7 @@ export interface EditableLimit {
   /** As written. Empty for a plain number. */
   unit: string;
   load?: string;
+  repeats?: Repeats;
   region?: string;
   from?: string;
   along?: "x" | "y" | "z";
@@ -66,6 +67,7 @@ export function limitsOf(text: string, options: ParseOptions = {}): EditableLimi
         check: it.check,
         unit: (it.max ?? it.min)?.unit ?? "",
         ...(it.load ? { load: it.load } : {}),
+        ...(it.repeats ? { repeats: it.repeats } : {}),
         ...(it.region ? { region: it.region } : {}),
         ...(it.from ? { from: it.from } : {}),
         ...(it.along ? { along: it.along } : {}),

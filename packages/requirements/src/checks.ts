@@ -39,6 +39,12 @@ export interface CheckDefinition {
   flow?: "one" | "both";
   /** The fewest fluids that the file's `fluids` list needs, for a check of where they go. What flows doesn't matter to it. */
   fluids?: 1 | 2;
+  /** Whether it needs the file's `supports` list although it has no load, because it asks how the held part moves by itself. */
+  supports?: boolean;
+  /** Whether it is about a load that comes and goes. It then needs `repeats`, and the file's `fatigue` entry. */
+  repeated?: boolean;
+  /** Whether it can't pass yet, whatever the part is like, although the maintainer lets it fail or show a number (docs/decisions.md). */
+  neverPasses?: boolean;
   /** Whether the check can be limited to one named region. */
   region: boolean;
   /**
@@ -63,17 +69,20 @@ export const FLAT_STRIP_DEFAULTS = { stripMm: 0.5, bridgeMm: 2 };
  * beside a sharp corner. docs/verification.md says when one can pass or fail.
  */
 export const isSimulated = (check: string): boolean =>
-  checks[check]?.load === "required" || checks[check]?.heat === true;
+  checks[check]?.load === "required" || checks[check]?.heat === true || checks[check]?.supports === true;
 
 /** How many times worse a simulated number may be and still pass. A copy of Spare in SimulationChecks.cs, which a test compares. */
 export const SIMULATION_SPARE = 1.1;
 
 /**
- * Whether Patina can't pass or fail this requirement yet, whatever the part is like, although it accepts it: any temperature, any
- * flow, and any stress or movement under a load that counts the temperatures.
+ * Whether Patina can't pass this requirement yet, whatever the part is like, although it accepts it: any temperature, any flow,
+ * buckling, fatigue, and any stress or movement under a load that counts the temperatures. Of these only buckling may fail.
  */
 export const isNeverDecided = ({ check, heated }: { check: string; heated?: boolean | undefined }): boolean =>
-  heated === true || checks[check]?.heat === true || checks[check]?.flow !== undefined;
+  heated === true ||
+  checks[check]?.heat === true ||
+  checks[check]?.flow !== undefined ||
+  checks[check]?.neverPasses === true;
 
 const positive: Bound = { lowest: 0, lowestAllowed: false, reason: "it must be greater than zero" };
 
@@ -218,6 +227,38 @@ export const checks: Record<string, CheckDefinition> = {
     limits: ["min"],
     bound: positive,
     load: "required",
+    region: false,
+  },
+  buckling_factor: {
+    description: "How many times a load can grow before the part bends away sideways, for one load case",
+    dimension: "ratio",
+    shape: "number",
+    limits: ["min"],
+    bound: { lowest: 1, lowestAllowed: true, reason: "with a factor below 1 the part gives way under the load itself" },
+    load: "required",
+    neverPasses: true,
+    region: false,
+  },
+  fatigue_factor: {
+    description:
+      "How many times larger a load that comes and goes could be before it reaches the fatigue strength in the file, for one load case",
+    dimension: "ratio",
+    shape: "number",
+    limits: ["min"],
+    bound: { lowest: 1, lowestAllowed: true, reason: "a factor below 1 is already over the fatigue strength" },
+    load: "required",
+    repeated: true,
+    neverPasses: true,
+    region: false,
+  },
+  min_frequency: {
+    description: "Lowest frequency at which the held part shakes by itself, with what it carries",
+    dimension: "frequency",
+    shape: "number",
+    limits: ["min"],
+    bound: positive,
+    load: "none",
+    supports: true,
     region: false,
   },
   max_temperature: {

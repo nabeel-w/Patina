@@ -84,9 +84,26 @@ export function measuredIn({ number, folder, results, requirements }: SavedVersi
 /** What a requirement's number depends on, besides the part. It says these only by name, or not at all. */
 function conditionsOf({ check, load, heated }: Requirement, all: Requirements | undefined) {
   if (load !== undefined)
-    return [all?.material, all?.loads?.find((it) => it.name === load), all?.supports, ...(heated ? [all?.heat] : [])];
+    return [
+      all?.material,
+      all?.loads?.find((it) => it.name === load),
+      all?.supports,
+      ...(heated ? [all?.heat] : []),
+      ...(checks[check]?.repeated ? [all?.fatigue] : []),
+    ];
+  if (checks[check]?.supports) return [all?.material, all?.supports, all?.carries];
   if (checks[check]?.heat) return [all?.material, all?.heat];
   return check === "mass" ? [all?.material] : [];
+}
+
+/** The same in words, for one that changed. */
+function conditionsIn({ check, load, heated }: Requirement): string {
+  if (load) {
+    const more = `${heated ? ", the heat" : ""}${checks[check]?.repeated ? ", the fatigue strength" : ""}`;
+    return `its load, the supports${more} or the material`;
+  }
+  if (checks[check]?.supports) return "the supports, what the part carries or the material";
+  return checks[check]?.heat ? "the heat or the material" : "the material";
 }
 
 /** How something was measured, in words. The solver is the one of the loads that both simulated. */
@@ -112,13 +129,13 @@ export function describeProgress(before: Before | undefined, now: Measured): str
   const lines = now.checks.flatMap((it) => {
     const old = before.checks.find((other) => Bun.deepEquals(other.requirement, it.requirement));
     if (!old?.values.length || !it.values.length) return [];
-    const { check, load, heated, region } = it.requirement;
-    const what = [check, load && `under "${load}"`, region && `in ${region}`].filter(Boolean).join(" ");
+    const { check, load, repeats, region } = it.requirement;
+    const what = [check, load && `under "${load}"${repeats ? `, ${repeats} each time` : ""}`, region && `in ${region}`]
+      .filter(Boolean)
+      .join(" ");
     const conditions = [before, now].map((that) => conditionsOf(it.requirement, that.requirements));
     if (!Bun.deepEquals(conditions[0], conditions[1]))
-      return [
-        `${what}: not compared, because ${load ? `its load, the supports${heated ? ", the heat" : ""} or the material` : checks[check]?.heat ? "the heat or the material" : "the material"} changed`,
-      ];
+      return [`${what}: not compared, because ${conditionsIn(it.requirement)} changed`];
     const [from, to] = [describeValues(old), describeValues(it)];
     return [`${what}: ${from === to ? `${to}, same` : `${from} → ${to}`}`];
   });
