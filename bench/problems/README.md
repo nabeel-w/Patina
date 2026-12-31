@@ -49,7 +49,7 @@ Each `design.cs` is a Patina model with the [building blocks](../../worker/src/P
 
 - **Checked by Patina:** mass, size, minimum wall, overhang, trapped powder and single body, and for the heat exchangers also leaks and the wall between the fluids, whichever the problem asks for. `bun run test` builds all fourteen and checks them again.
 - **Checked by hand:** safety factor and movement, in each `notes.md`. Patina simulates them too, but [can't always decide](../../docs/verification.md#when-a-simulation-passes-or-fails). The hand check uses beam theory and leaves out the higher stress at holes and inside corners. The lowest safety factor is 3.7, where 2 is asked for. For how the back plates bend around their screws, it assumes a strip about twice as wide as the distance to the arm.
-- **Heat and pressure:** `bun run test` also checks that the numbers from Patina's formulas meet the limits. Those leave out bends, headers and ports, and count the whole surface of a channel as warm as the wall, so each `notes.md` adds an estimate of both by hand. In steel the second one matters much: 203 W instead of 293.
+- **Heat and pressure:** `bun run test` also checks that the numbers from Patina's formulas meet the limits. Those leave out bends, headers and ports, and count the whole surface of a channel as warm as the wall, so each `notes.md` adds an estimate of both by hand. In steel the second one matters much: 203 W instead of 294.
 - **Not printed, and not tested under load or with a flow.**
 
 The benchmark never gives a design or the notes to an agent. An agent with file tools of its own [could still find them](../README.md#which-agents-it-runs).

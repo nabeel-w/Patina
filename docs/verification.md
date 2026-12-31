@@ -639,9 +639,21 @@ The limit of 0.1% was fixed before the first result:
 
 ### Heat through the metal between channels
 
-A thick wall also spreads heat sideways, into the metal between neighbouring channels ([#247](https://github.com/nabeel-w/Patina/issues/247)). Patina is to work out how much, from the conduction of heat in cuts across the channels.
+**Built** ([#247](https://github.com/nabeel-w/Patina/issues/247)), in [WallSection.cs](../worker/src/Patina.Checks/WallSection.cs). A thick wall spreads heat sideways, into the metal between neighbouring channels. Patina cuts the finished part straight across the channels of both fluids, at a quarter, half and three quarters of the length where they lie along each other. In each cut it solves how heat flows through the metal, from the edge of one fluid to the edge of the other. The outside of the part lets nothing through. The average gives the wall that counts, both for the heat through it and for the heat [back along it](#heat-along-the-wall).
 
 The limit was fixed before the first result: **within 3%** of cases with an exact answer, as for the [sizes of channels](#measuring-channels).
+
+| Known answer | Off by at most |
+| --- | --- |
+| Flat walls, by Fourier's law | below 0.001% |
+| A pipe inside another, in the middle and off it (Incropera and others, *Fundamentals of Heat and Mass Transfer*, table 4.1, case 7) | 0.1% |
+| Strips on both faces of a plate, from thin to thick, by elliptic functions ([DLMF 22.18](https://dlmf.nist.gov/22.18)) | 1.5% too low |
+
+The strips are the hardest case, because all heat squeezes round their edges. A first try with samples half a voxel apart missed the limit, by up to 5.2%. The samples are now a quarter of a voxel apart, and the error halves whenever that does.
+
+**On parts made of voxels** we compared 11 exchangers, turned channels and fins included. Two of them, with narrow channels far apart, were compared with the [heat solver](simulation.md) that `max_temperature` uses, on voxels half the size: 1.3% too low, with the channels opposite each other and shifted by half their distance. The other nine were compared with the same method on the sizes that they were drawn with: 0.2% to 2.2% too low.
+
+**Where it can't make these cuts, only the metal straight between the channels counts,** which can give far too little heat. The result then says so. That is so for a gyroid or another lattice, for channels that turn or are more than about 11° apart, for those that lie beside each other over less than 4 voxels, for very large parts, and if it takes longer than 15 seconds.
 
 ### Pressure drop and heat transfer of a part
 
@@ -657,19 +669,18 @@ What the numbers leave out:
 
 - **Bends, openings and headers,** which come on top of the pressure drop.
 - **Heat that runs along anything but the wall between the fluids,** such as covers and the ribs between channels. In a part from one block they can carry more than that wall. The result always says that they aren't counted. It also says what the wall costs when k A / (L C) of the wall is 0.01 or more: its conductivity and section, the length, and the smaller mass flow × heat capacity. A [paper from NIST](https://trc.nist.gov/cryogenics/Papers/Heat_Transfer/2018-Heat_Transfer_Coefficient_Measurement_in_LN2_and_GN2_in_Microchannels.pdf) gives 0.01 as the usual limit.
-- **Metal beside the channels.** Of the wall between the fluids, Patina counts only what lies straight between their channels, both for heat through it and along it. A thick wall also spreads heat sideways, into the metal between neighbouring channels. Leaving that out gives too little heat, by [up to 43% in one measured exchanger](#compared-with-measured-heat-exchangers) ([#247](https://github.com/nabeel-w/Patina/issues/247)).
 - **Dirt on the walls, heat lost to the outside, and flow that doesn't share evenly** between the channels.
 - **Walls of a channel that don't face the other fluid.** They are taken to be as warm as the wall that does, which gives too much heat. With thick walls of a good conductor and slow flow it's little. With thin walls, a poor conductor or fast flow it can be twice too much: for ten square channels of 4 mm with 0.5 mm of steel between them and fast water, 6.7 kW against 3.2 kW with only the shared side counted.
 - **Viscosity that differs at the wall.** In one example in the textbook, with a wall 40 °C warmer than the water, that changes the friction by 13%.
 
 ### Compared with measured heat exchangers
 
-The formulas were compared with two exchangers that others built and measured ([#76](https://github.com/nabeel-w/Patina/issues/76)). The limits were fixed before the results of the second one. **The first meets them. The second still misses them: the pressure drop in 38 of 84 points, and the heat in 6 of 85 cases, all with slow flow.** That is with its whole plate as the wall. With only the metal that `patina check` would count, the heat misses in 78 of 85. Neither was 3D printed: their channels were machined. So this says nothing about the rough walls of a printed part, and the checks stay inconclusive.
+The formulas were compared with two exchangers that others built and measured ([#76](https://github.com/nabeel-w/Patina/issues/76)). The limits were fixed before the results of the second one. **The first meets them. The second still misses them: the pressure drop in 38 of 84 points, and the heat in 6 of 85 cases, all with slow flow.** That is with its whole plate as the wall. With the metal that `patina check` counts, just as many miss. Neither was 3D printed: their channels were machined. So this says nothing about the rough walls of a printed part, and the checks stay inconclusive.
 
 | Exchanger | What is compared | Limit | Off by |
 | --- | --- | --- | --- |
-| 1. Dang and others, 2012 | Effectiveness, with the plastic side of each channel left out | 10% | **1.0% to 3.3% low** |
-| | Pressure drop of both sides together | 20% | **10.6% to 16.5% high** |
+| 1. Dang and others, 2012 | Effectiveness, with the plastic side of each channel left out | 10% | **1.4% to 3.6% low** |
+| | Pressure drop of both sides together | 20% | **10.6% to 16.6% high** |
 | 2. García-Hernando and others, 2009, channels of 0.2 mm | Heat, from their overall heat transfer coefficient, with the whole plate as the wall | 15% | **5.8% low to 23.1% high.** 1 of 46 cases misses |
 | | Pressure drop in the channels | 20% | **31.8% low to 32.5% high.** 11 of 32 points miss |
 | 2. The same, channels of 0.1 mm | Heat, in the same way | 15% | **1.3% low to 17.8% high.** 5 of 39 cases miss |
@@ -680,15 +691,15 @@ The formulas were compared with two exchangers that others built and measured ([
 **1. Dang and others** ([open access](https://cdn.intechopen.com/pdfs/30769/InTech-Single_phase_heat_transfer_and_fluid_flow_phenomena_of_microchannel_heat_exchangers.pdf), chapter 11 of *Heat Exchangers - Basics Design Applications*) put 10 channels of 0.5 × 0.3 × 32 mm on each side of an aluminium sheet of 1.2 mm. Water flowed through at 0.2321 g/s, entering at 45 to 70 °C, and came back at 0.2043 g/s from 22.5 °C.
 
 - **Patina built the part** at 0.05 mm voxels, from [the example](../examples/heat-exchanger), and measured its channels and the wall itself. They are 6 voxels deep, so in a real check the result would warn that this is too few.
-- **Plastic closed their channels,** which lets hardly any heat through. Patina's part is all metal, so the comparison leaves that side of each channel out. With it, as `patina check` counts it, the effectiveness is 13% to 16% higher than they measured, which would miss the limit.
-- **The two sides differ.** The hot side is 1.9% low to 3.3% high, and the cold side 19.2% to 32.1% high. The cold side alone would miss the limit.
+- **Plastic closed their channels,** which lets hardly any heat through. Patina's part is all metal, so the comparison leaves that side of each channel out. With it, as `patina check` counts it, the effectiveness is 13% to 15% higher than they measured, which would miss the limit.
+- **The two sides differ.** The hot side is 1.9% low to 3.3% high, and the cold side 19.3% to 32.2% high. The cold side alone would miss the limit.
 - **We chose the limits after a first calculation with these measurements,** so this proves less than the second exchanger does. With the formulas for a settled flow, the effectiveness was 2.0% to 4.1% low, and the pressure drop 8.2% to 13.5% high, which is a little closer.
 - They state 0.9% for the uncertainty of the effectiveness, and none for the pressure drop. We read the values from their figures 17 and 18, within about 0.002 for the effectiveness and 10 Pa.
 
 **2. García-Hernando and others** ([*International Journal of Heat and Mass Transfer* 52, 5433](https://e-archivo.uc3m.es/bitstream/10016/13303/1/experimental_garciahernando_IJHMT_2009_ps.pdf)) cut square channels of 16 mm into both faces of a steel plate of 4 mm: 50 of 0.2 mm, or 100 of 0.1 mm. These are too fine for voxels, so only the formulas are compared, at the published sizes.
 
 - **With fast flow, the heat now fits.** Above a Reynolds number of 350 on the cold side, every case is within 7%. Without the settling it was up to 26% too low.
-- **`patina check` would give too little heat for this plate.** The comparison takes the whole plate as the wall, 20 mm wide. The channels cover half of that. If those of both sides lie exactly opposite, Patina would count only the metal straight between them, and the heat would be 39.2% low to 3.4% high at 0.2 mm, and 42.7% to 2.9% low at 0.1 mm. That misses the limit in 42 of 46 and 36 of 39 cases. The plate is 18 to 38 times as thick as a channel is wide, so heat has plenty of room to spread. The first exchanger was built and measured by Patina, so its numbers have this in them.
+- **`patina check` would count nearly the whole plate.** The comparison takes all 20 mm of its width as the wall, and the channels cover half of that. The plate is 18 to 38 times as thick as a channel is wide, so heat has plenty of room to spread. In a cut with their sizes, 99.1% of the plate counts at 0.2 mm and 99.6% at 0.1 mm, whether the channels of both sides are opposite or shifted, which the paper doesn't say. The heat is then 6.3% low to 22.9% high, with 1 of 46 cases missing, and 1.6% low to 17.6% high, with 5 of 39. With only the metal straight between the channels, as before [#247](https://github.com/nabeel-w/Patina/issues/247), it was up to 42.7% low, and 78 of 85 missed.
 - **With slow flow, they give too much heat.** All 6 misses are below a Reynolds number of 110 on the cold side. Heat that runs back along the thick plate is counted, and takes off up to 7.5%. We don't know the rest.
 - **One side lost more pressure than the formulas say at any flow.** That is one side of the plate with channels of 0.1 mm, with hot water: our numbers are 16% to 38% too low there, and 22 of its 25 points miss.
 - **No miss in the pressure drop comes with a warning.** The formulas cover all of these flows, so nothing in the result says that it could be this far off. That is one reason why the check stays inconclusive.
@@ -707,7 +718,7 @@ Shah's correlation of 1978, another formula for the pressure drop of a settling 
 3. If a circle or a rectangle fits the cuts, the channel is round or rectangular. Its edge and area have to fit too, so a hexagon isn't round, and a channel with rounded corners isn't rectangular. A corner with a radius below about 2 voxels can still count as sharp, because voxels round it too. Its edge then comes out up to 7% too long in a channel 8 voxels wide, and the result can't warn of it. A channel that only twists isn't noticed either. Any other shape, such as those, a triangle or a channel with fins that end in the middle, has only a rough guide for a number.
 4. Channels whose sizes are within 3% of each other count as equal. Their number and their average sizes go into the formulas.
 
-Between two fluids it measures the wall straight through the solid from one to the other, and takes the area over which they face each other. Where the thickness differs, it uses the one thickness that would let as much heat through. The conductivity comes from the material. The two have to flow along each other, within about 25°.
+Between two fluids it measures the wall straight through the solid from one to the other, and takes the area over which they face each other. Where the thickness differs, it uses the one thickness that would let as much heat through. Then it adds what [spreads into the metal beside the channels](#heat-through-the-metal-between-channels). The conductivity comes from the material. The two have to flow along each other, within about 25°.
 
 We measured 320 parts with channels, turned and moved at random, against the sizes that they were drawn with. The limit of 3% was fixed before the first result:
 
@@ -774,7 +785,7 @@ Patina doesn't build a part again with smaller voxels only for a simulation, bec
 - **Linear only.** No yielding, large movement, contact, fatigue or impact.
 - **Printed material varies** with direction, machine and heat treatment. Material values carry a source, and users can enter their own test data.
 
-Version 1 ships a small set of common metals and plastics, with only the properties the checks need: density, stiffness, Poisson's ratio, yield strength, thermal conductivity and, so far for 316L only, thermal expansion.
+Version 1 ships a small set of common metals and plastics, with only the properties the checks need: density, stiffness, Poisson's ratio, yield strength, thermal conductivity and thermal expansion.
 
 ## Proving the checks work
 

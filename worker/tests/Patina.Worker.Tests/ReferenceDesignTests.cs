@@ -56,7 +56,10 @@ public sealed class ReferenceDesignTests : IDisposable
     public void The_exchanger_of_Dang_and_others_does_what_they_measured()
     {
         var found = Build();
-        var contact = found.Contact!;
+        // As a check does it, with the metal between the channels.
+        var spread = FlowingFluids.Conductance(found.Contact, TestContext.Current.CancellationToken);
+        Assert.NotNull(spread);
+        var wall = FlowingFluids.Wall(found.Contact!, spread, AluminiumWPerMK);
         FluidStream Stream(string name, double flow, double inlet)
         {
             var channels = FlowingFluids.Channels(found.Channels!.Single(it => it.Fluid == name), Voxel);
@@ -69,7 +72,7 @@ public sealed class ReferenceDesignTests : IDisposable
         {
             var solved = HeatExchanger.Solve(
                 Stream("hot", HotKgPerS, it.HotCelsius), Stream("cold", ColdKgPerS, ColdCelsius),
-                new(contact.ThicknessMm, contact.AreaMm2, AluminiumWPerMK), FlowDirection.Counterflow);
+                wall, FlowDirection.Counterflow);
             var (hot, cold) = (solved.First.PressureDropPa, solved.Second.PressureDropPa);
             return (Effectiveness: solved.Effectiveness / it.Effectiveness - 1, Hot: hot / it.HotPa - 1, Cold: cold / it.ColdPa - 1,
                 Total: (hot + cold) / (it.HotPa + it.ColdPa) - 1);
@@ -78,10 +81,10 @@ public sealed class ReferenceDesignTests : IDisposable
         Assert.All(errors, it => Assert.InRange(it.Effectiveness, -MostOffEffectiveness, MostOffEffectiveness));
         Assert.All(errors, it => Assert.InRange(it.Total, -MostOffTotalPressureDrop, MostOffTotalPressureDrop));
         // A record of what came out, as docs/verification.md gives it, and not a limit. The cold side alone would miss 20%.
-        Near((-0.033, -0.010), errors.Select(it => it.Effectiveness));
+        Near((-0.036, -0.014), errors.Select(it => it.Effectiveness));
         Near((-0.019, 0.033), errors.Select(it => it.Hot));
-        Near((0.192, 0.321), errors.Select(it => it.Cold));
-        Near((0.106, 0.165), errors.Select(it => it.Total));
+        Near((0.193, 0.322), errors.Select(it => it.Cold));
+        Near((0.106, 0.166), errors.Select(it => it.Total));
     }
 
     /// <summary>Systems can differ a little in the voxels.</summary>

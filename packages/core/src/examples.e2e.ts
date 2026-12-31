@@ -93,7 +93,7 @@ test.each(Object.keys(EXPECTED))(
         expect(Math.abs((value as number) / expected - 1)).toBeLessThan(0.005);
       near(drops[0], 608);
       near(drops[1], 694);
-      near(found("heat_transfer")?.values[0], 20.4);
+      near(found("heat_transfer")?.values[0], 20.5);
     }
     if (name === "bracket") expect(found("safety_factor")?.explanation).toContain("less than 3 voxels");
 

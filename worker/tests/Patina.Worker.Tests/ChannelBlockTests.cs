@@ -2,6 +2,7 @@ using System.Numerics;
 using Patina.Checks;
 using Patina.Geometry;
 using Patina.Sdk;
+using Patina.Solver;
 using PicoGK;
 using Xunit;
 using Outcome = Patina.Checks.Outcome;
@@ -154,6 +155,14 @@ public sealed class ChannelBlockTests : IDisposable
             Assert.True(it.NarrowestMm2 is not { } least || least > 0.85 * Math.Min(Math.PI * port * port / 4, Math.Min(depth * high, section)), $"{it.NarrowestMm2}");
         }
         Assert.True(Vector3.Dot(sizes.Channels![0].Along, sizes.Channels[1].Along) < -0.999f);
+        // Where heat goes from one to the other, by the cuts through the part and by the same cut through what was drawn.
+        Near(Drawn(min, max, (y, z) =>
+        {
+            var middle = y - At.Y + ((count - 1) * (wide + wall) / 2);
+            var across = middle - (Math.Clamp(MathF.Round(middle / (wide + wall)), 0, count - 1) * (wide + wall));
+            double To(int layer) => Hole(across, z - At.Z - (layer * (high + between)), wide, high, isRound);
+            return (To(1), To(0));
+        }), FlowingFluids.Conductance(sizes.Contact, TestContext.Current.CancellationToken)!.Value, "conductance");
         if (!isRound)
         {
             // The headers lie over each other too.
@@ -213,6 +222,107 @@ public sealed class ChannelBlockTests : IDisposable
         Near(2 * high, sizes.Channels[0].FlowAreaMm2, "flow area between fins");
         Assert.Equal((ChannelOutline.Round, 8), (sizes.Channels![1].Outline, sizes.Channels[1].Count));
         Near(Math.PI * 9 / 4, sizes.Channels[1].FlowAreaMm2, "flow area");
+        Near(Drawn(min, max, (y, z) =>
+        {
+            var (there, above) = (y - At.Y, z - At.Z);
+            var gap = there - (Math.Clamp(MathF.Round(there / 3), -2, 2) * 3);
+            var tube = there - ((Math.Clamp(MathF.Floor(there / 4), -2, 1) + 0.5f) * 4);
+            return (Hole(gap, above, 2, high, false), Math.Min(Hole(tube, above - up, 3, 3, true), Hole(tube, above + up, 3, 3, true)));
+        }), FlowingFluids.Conductance(sizes.Contact, TestContext.Current.CancellationToken)!.Value, "conductance");
+    }
+
+    // Narrow channels far apart, in a thick plate, so that most of the heat goes sideways. The lower ones are opposite, or shifted by half.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Heat_spreads_between_the_channels_as_the_heat_solver_says(bool isShifted)
+    {
+        const float voxel = 0.25f, side = 2, pitch = 6, between = 4, length = 30, depth = 5, margin = 3;
+        const int count = 4;
+        var shift = isShifted ? pitch / 2 : 0;
+        Channels Row(int layer) => new(At + new Vector3(0, layer * shift, layer * (side + between)), At + new Vector3(length, layer * shift, layer * (side + between)), Vector3.UnitY, side, side)
+        { Count = count, Wall = pitch - side };
+        var half = (((count - 1) * pitch) + side) / 2;
+        Vector3 min = At + new Vector3(-depth - margin, -half - margin, -(side / 2) - margin), max = At + new Vector3(length + depth + margin, half + shift + margin, (1.5f * side) + between + margin);
+        Manifold Of(int layer, bool atEnd) => new(Row(layer), new((atEnd ? length + (depth / 2) : -depth / 2) + At.X, At.Y, layer == 0 ? min.Z : max.Z), 4) { AtEnd = atEnd, Depth = depth };
+
+        var (separate, _, _, sizes) = Follow(voxel, (lib, fluids) =>
+        {
+            using var block = new Plate(min, max).Build(lib);
+            var part = block.voxDuplicate();
+            for (var layer = 0; layer < 2; layer++)
+            {
+                var name = layer == 0 ? "cold" : "hot";
+                var space = Row(layer).Build(lib);
+                space.BoolAdd(Of(layer, false).Build(lib));
+                space.BoolAdd(Of(layer, true).Build(lib));
+                part.BoolSubtract(space);
+                space.BoolIntersect(block);
+                fluids.Fill(name, space);
+                fluids.Open($"{name}_in", name, Of(layer, layer == 1).Mouth(lib));
+                fluids.Open($"{name}_out", name, Of(layer, layer == 0).Mouth(lib));
+            }
+            return part;
+        });
+        Assert.True(separate.Outcome == Outcome.Pass, separate.Explanation);
+
+        // One layer of small voxels across the channels, for the solver that max_temperature uses. All sizes are whole numbers of them.
+        const double fine = 0.125;
+        var (wide, high) = ((int)((max.Y - min.Y) / fine), (int)((max.Z - min.Z) / fine));
+        // 1 in a hot channel or on its surface, 0 for a cold one, and null in the metal.
+        double? Celsius(double y, double z)
+        {
+            for (var layer = 0; layer < 2; layer++)
+                for (var i = 0; i < count; i++)
+                    if (Math.Abs(y - margin - (side / 2) - (i * pitch) - (layer * shift)) <= side / 2 && Math.Abs(z - margin - (side / 2) - (layer * (side + between))) <= side / 2)
+                        return layer;
+            return null;
+        }
+        var grid = new VoxelGrid(1, wide, high, fine);
+        for (var y = 0; y < wide; y++)
+            for (var z = 0; z < high; z++)
+                grid[0, y, z] = Celsius((y + 0.5) * fine, (z + 0.5) * fine) is null;
+        var touched = (from x in Enumerable.Range(0, 2)
+                       from y in Enumerable.Range(0, wide + 1)
+                       from z in Enumerable.Range(0, high + 1)
+                       let celsius = Celsius(y * fine, z * fine)
+                       where celsius is not null && new[] { (0, 0), (-1, 0), (0, -1), (-1, -1) }.Any(it => grid[0, y + it.Item1, z + it.Item2])
+                       select (Node: new Node(x, y, z), IsHot: celsius == 1)).ToLookup(it => it.IsHot, it => it.Node);
+        // The cold side takes heat so well that its surface is at 0 °C, to within a thousandth. The solver adds up all given temperatures.
+        var solved = new VoxelHeatSolver().Solve(new HeatProblem(
+            grid, 100, [.. touched[true].Select(it => new NodeTemperature(it, 1))], [], [.. touched[false].Select(it => new NodeExchange(it, 100, 0))]), cancel: TestContext.Current.CancellationToken);
+        var expected = solved.FixedW / (100 * fine / 1000);
+
+        var found = FlowingFluids.Conductance(sizes.Contact, TestContext.Current.CancellationToken)!.Value;
+        Near(expected, found, "conductance");
+    }
+
+    /// <summary>The distance to a hole in the solid, negative in it. Its middle is at 0.</summary>
+    internal static double Hole(double y, double z, double wide, double high, bool isRound)
+    {
+        if (isRound)
+            return Math.Sqrt((y * y) + (z * z)) - (wide / 2);
+        var (a, b) = (Math.Abs(y) - (wide / 2), Math.Abs(z) - (high / 2));
+        return a > 0 && b > 0 ? Math.Sqrt((a * a) + (b * b)) : Math.Max(a, b);
+    }
+
+    /// <summary>The conductance between two fluids in a cut of what was drawn.</summary>
+    /// <param name="holes">How far a place is from the hot and the cold fluid, negative in it.</param>
+    internal static double Drawn(Vector3 min, Vector3 max, Func<float, float, (double Hot, double Cold)> holes)
+    {
+        const float fine = 0.05f, around = 0.1f;
+        var (width, height) = ((int)((max.Y - min.Y + (2 * around)) / fine), (int)((max.Z - min.Z + (2 * around)) / fine));
+        var (distances, places) = (new float[width * height], new SectionPlace[width * height]);
+        for (var at = 0; at < distances.Length; at++)
+        {
+            var (y, z) = (min.Y - around + (at % width * fine), min.Z - around + (at / width * fine));
+            var (hot, cold) = holes(y, z);
+            var outside = Math.Min(Math.Min(y - min.Y, max.Y - y), Math.Min(z - min.Z, max.Z - z));
+            var least = Math.Min(Math.Min(hot, cold), outside);
+            distances[at] = (float)-least;
+            places[at] = distances[at] < 0 ? SectionPlace.Solid : hot == least ? SectionPlace.First : cold == least ? SectionPlace.Second : SectionPlace.Outside;
+        }
+        return new WallSection(width, height, fine, distances, places).Conductance(TestContext.Current.CancellationToken)!.Value;
     }
 
     private static void Near(double expected, double found, string what) =>

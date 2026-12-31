@@ -21,7 +21,7 @@ public sealed class ReferenceDesignTests
     private const double LengthMm = 16, PlateMm = 4, PlateAreaMm2 = 20 * 16;
 
     // Both plates have channels over half of their width. If they lie exactly opposite, this is the metal straight between them, which is
-    // all that a check of a finished part measures.
+    // all that a check counts where it can't work out how heat spreads.
     private const double StraightAreaMm2 = PlateAreaMm2 / 2;
 
     // The paper gives neither the steel nor this. It follows from the plate's resistance in its figure 17: 0.423 K/W behind the
@@ -126,8 +126,8 @@ public sealed class ReferenceDesignTests
     }
 
     /// <summary>
-    /// The same with only the metal straight between the channels, as a check of a part like this would measure it. Heat also spreads
-    /// into the metal beside that, so this is too low, by far more than the limit. docs/verification.md says so.
+    /// The same with only the metal straight between the channels, as before #247, and still for a part that can't be cut across its
+    /// channels. Heat also spreads into the metal beside that, so this is too low, by far more than the limit. The result says so.
     /// </summary>
     [Theory]
     [InlineData(false, -39.2, 3.4, 42)]
@@ -154,6 +154,48 @@ public sealed class ReferenceDesignTests
         Assert.Equal((missed, points), (misses.Count, all.Count));
         // The formula covers all of these flows, so Patina has no warning for a miss. That is one reason why the check stays inconclusive.
         Assert.DoesNotContain(all, it => it.Doubted);
+    }
+
+    /// <summary>What a check of a finished plate like this counts: the conduction between square channels in both faces, from a cut across them.</summary>
+    /// <param name="shifted">Whether the channels of one face lie over the metal between those of the other, instead of opposite them.</param>
+    private static double SpreadAreaMm2(Plate plate, bool shifted)
+    {
+        // One channel of each face, with half of the metal on both sides, on lines of symmetry.
+        var (side, pitch) = (plate.SideMm, 2 * plate.SideMm);
+        var spacing = side / 32;
+        double Off(double x, double middle)
+        {
+            var away = Math.Abs(x - middle) % pitch;
+            return Math.Min(away, pitch - away) - (side / 2);
+        }
+        var low = 0.3 * spacing; // So that no surface lies on a sample.
+        var section = WallSectionTests.Section(pitch - spacing, PlateMm + low, spacing, (x, y) =>
+        {
+            var there = x + (spacing / 2);
+            var bottom = Math.Max(Off(there, side), y - low - side);
+            var top = Math.Max(Off(there, shifted ? 0 : side), PlateMm + low - side - y);
+            // Plastic closes the open sides, and lets hardly any heat through.
+            return y < low ? (low - y, SectionPlace.Outside) : y > PlateMm + low ? (y - PlateMm - low, SectionPlace.Outside)
+                : bottom < 0 ? (-bottom, SectionPlace.First) : top < 0 ? (-top, SectionPlace.Second)
+                : (-Math.Min(Math.Min(bottom, top), Math.Min(y - low, PlateMm + low - y)) - 1e-9, SectionPlace.Solid);
+        });
+        var wall = SeparatingWall.Spread(plate.WallMm, section.Conductance(TestContext.Current.CancellationToken)!.Value * plate.Count, LengthMm, SteelWPerMK);
+        return wall.AreaMm2;
+    }
+
+    [Theory]
+    [InlineData(false, false, 99.1, -6.3, 22.9, 1)]
+    [InlineData(false, true, 99.1, -6.3, 22.9, 1)]
+    [InlineData(true, false, 99.6, -1.6, 17.6, 5)]
+    [InlineData(true, true, 99.6, -1.6, 17.6, 5)]
+    public void With_the_metal_that_heat_spreads_into_it_is_nearly_the_whole_plate(bool fine, bool shifted, double share, double lowest, double highest, int missed)
+    {
+        var plate = fine ? Fine : Wide;
+        var area = SpreadAreaMm2(plate, shifted);
+        var all = (fine ? FineCases : WideCases).Select(it => Heat(plate, it, area).Error).ToList();
+
+        Assert.Equal((share, lowest, highest), (Percent(area / PlateAreaMm2), Percent(all.Min()), Percent(all.Max())));
+        Assert.Equal(missed, all.Count(it => Math.Abs(it) > MostOffHeat));
     }
 
     private static double Percent(double share) => Math.Round(100 * share, 1);

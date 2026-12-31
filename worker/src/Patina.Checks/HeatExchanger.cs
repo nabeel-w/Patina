@@ -42,9 +42,17 @@ public sealed record FlowChannels(
 public sealed record FluidStream(string Name, WorkingFluid Fluid, double MassFlowKgPerS, double InletCelsius, FlowChannels Channels);
 
 /// <summary>What keeps the two fluids apart.</summary>
-/// <param name="AreaMm2">Area that heat goes through, from one fluid to the other. In a check, only the metal straight between the channels.</param>
+/// <param name="AreaMm2">Area that heat goes through, from one fluid to the other.</param>
 /// <param name="ConductivityWPerMK">Thermal conductivity of its material.</param>
-public sealed record SeparatingWall(double ThicknessMm, double AreaMm2, double ConductivityWPerMK);
+/// <param name="CountsSpread">Whether the area has the metal between neighbouring channels in it, as far as heat spreads there. Otherwise it is only the metal straight between the channels.</param>
+public sealed record SeparatingWall(double ThicknessMm, double AreaMm2, double ConductivityWPerMK, bool CountsSpread = false)
+{
+    /// <summary>The flat wall that lets as much heat through as the part does, from cuts across its channels (#247).</summary>
+    /// <param name="conductance">Of the cuts, from <see cref="WallSection.Conductance"/>.</param>
+    /// <param name="lengthMm">For how long the channels of both fluids lie beside each other.</param>
+    public static SeparatingWall Spread(double thicknessMm, double conductance, double lengthMm, double conductivityWPerMK) =>
+        new(thicknessMm, conductance * thicknessMm * lengthMm, conductivityWPerMK, true);
+}
 
 /// <summary>What the formulas say about one fluid, with its properties at its average temperature.</summary>
 /// <param name="CoefficientWPerM2K">The heat transfer coefficient between the fluid and the wall.</param>

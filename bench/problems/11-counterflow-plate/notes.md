@@ -37,4 +37,4 @@ Take eight channels of 3 × 3 mm for each water, 78 mm long, in two layers with 
 
 [design.cs](design.cs). The two layers above, with the ports for the warm water at the top and those for the cold water at the bottom.
 
-**Measured by Patina** at 0.25 mm voxels: a wall of 1.25 mm between the waters, no leak, 56.1 g, 97 × 35.75 × 10.25 mm. Every check that can pass does, and again with voxels half that size. The formulas give 277 W, 56 Pa and 97 Pa on the measured channels. Those stay inconclusive.
+**Measured by Patina** at 0.25 mm voxels: a wall of 1.25 mm between the waters, no leak, 56.1 g, 97 × 35.75 × 10.25 mm. Every check that can pass does, and again with voxels half that size. The formulas give 278 W, 56 Pa and 97 Pa on the measured channels. Those stay inconclusive.
