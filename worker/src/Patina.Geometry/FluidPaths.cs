@@ -119,9 +119,31 @@ public sealed record ChannelSizes(
     Vector3 Along, double Elsewhere, ChannelDoubt Doubt, double NarrowMm = 0, double? NarrowestMm2 = null);
 
 /// <summary>The solid that heat goes through from one fluid to another.</summary>
-/// <param name="AreaMm2">Of the surface of one that faces the other straight through solid, the average of both.</param>
+/// <param name="AreaMm2">Of the surface of one that faces the other straight through solid, the average of both. 0 if none does, as with channels that lie beside each other.</param>
 /// <param name="ThicknessMm">Straight through. Where it differs, the one thickness that lets as much heat through.</param>
-public sealed record FluidContact(string First, string Second, double AreaMm2, double ThicknessMm);
+/// <param name="Cuts">Across the straight channels of both, where they lie beside each other. Null if they don't, or it took too long.</param>
+public sealed record FluidContact(string First, string Second, double AreaMm2, double ThicknessMm, ChannelCuts? Cuts = null);
+
+/// <summary>What a sample of a cut lies in.</summary>
+public enum CutPlace : byte
+{
+    Solid,
+    First,
+    Second,
+
+    /// <summary>The air around the part, or sealed space.</summary>
+    Neither,
+}
+
+/// <summary>Cuts through the finished part, square to the channels of both fluids.</summary>
+/// <param name="LengthMm">For how long the channels of both lie beside each other.</param>
+public sealed record ChannelCuts(double LengthMm, IReadOnlyList<ChannelCut> Cuts);
+
+/// <param name="Width">Samples along the first side.</param>
+/// <param name="Height">Samples along the other side.</param>
+/// <param name="SpacingMm">Between two samples.</param>
+/// <param name="DistanceMm">From each sample to the surface of the part, negative in solid. The first row comes first.</param>
+public sealed record ChannelCut(int Width, int Height, double SpacingMm, float[] DistanceMm, CutPlace[] Places);
 
 /// <param name="Mouths">Of the fluids that stay inside, the largest of each opening first.</param>
 /// <param name="Thinnest">Null if there is only one fluid, one gets out, or no straight line through solid joins two.</param>

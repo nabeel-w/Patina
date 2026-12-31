@@ -62,12 +62,39 @@ public sealed class SimulationChecksTests
         Assert.All(All(warm), it =>
         {
             Assert.Equal(Outcome.Inconclusive, it.Outcome);
-            Assert.Null(it.Because);
+            // Only says that there is no doubt about the number (decision 54).
+            Assert.Equal(OpenBecause.Undecided, it.Because);
             Assert.Single(it.Values);
             Assert.Contains("stress from temperature is still being tested. Don't rely on this number.", it.Explanation);
             Assert.Contains("no stress at 20 degC. Thermal expansion of Easy metal: 16 × 10^-6/K", it.Method);
             Assert.Contains("(our condition. our example)", it.Method);
         });
+    }
+
+    [Fact]
+    public void With_the_parts_temperatures_the_same_doubts_are_named_as_without_them()
+    {
+        var limit = 100.0;
+        CheckResult Moved(WholePart whole) => SimulationChecks.Deflection(Warm(), Same(0.05), whole, limit);
+        foreach (var (whole, why) in new (WholePart, string)[]
+        {
+            (Whole with { HighestMPa = 300 }, "the material may bend for good from 200 MPa"),
+            (Whole with { YieldMPa = null }, "has no yield strength with a source"),
+            (Whole with { UnreadShare = 0.3 }, "can't be read on 30% of the whole surface"),
+        })
+        {
+            var found = Moved(whole);
+            Assert.Equal((Outcome.Inconclusive, null), (found.Outcome, found.Because));
+            Assert.Contains(why, found.Explanation);
+            Assert.Contains("Even then the result stays inconclusive for now", found.Explanation);
+        }
+        Assert.Equal(OpenBecause.Undecided, Moved(Whole).Because);
+        // Far over its limit, but a thin wall can get stiffer as it moves.
+        limit = 0.01;
+        Assert.Equal(OpenBecause.Undecided, Moved(Whole).Because);
+        var thin = Moved(Whole with { WallsThinnerThan = _ => [new ThinPlace(0.1, 0.1, 0.1, new(1, 2, 3), default, default, 50, true)] });
+        Assert.Equal((Outcome.Inconclusive, null), (thin.Outcome, thin.Because));
+        Assert.Contains("gets stiffer as it moves", thin.Explanation);
     }
 
     [Fact]
@@ -452,7 +479,7 @@ public sealed class SimulationChecksTests
         foreach (var limit in new[] { 10.0, 1000 })
         {
             var result = SimulationChecks.MaxTemperature(on, hottest, limit);
-            Assert.Equal(Outcome.Inconclusive, result.Outcome);
+            Assert.Equal((Outcome.Inconclusive, OpenBecause.Undecided), (result.Outcome, result.Because));
             Assert.Equal([70.0], result.Values);
             Assert.Equal("degC", result.Unit);
             Assert.Contains("a temperature of 70 degC at (60, 5, 5) mm", result.Explanation);
@@ -467,6 +494,7 @@ public sealed class SimulationChecksTests
         Assert.Contains("differs by up to 20%", rough.Explanation);
         var alone = SimulationChecks.MaxTemperature(on, hottest with { RiseK = new TwoSizes(50, null, default, 0, "Too small.") }, 100);
         Assert.Contains("couldn't be compared with 1 mm voxels", alone.Explanation);
+        Assert.Equal((null, null), (rough.Because, alone.Because));
 
         var thin = SimulationChecks.MaxTemperature(on, hottest with { UnreadShare = 0.2 }, 100);
         Assert.Empty(thin.Values);

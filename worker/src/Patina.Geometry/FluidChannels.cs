@@ -37,7 +37,18 @@ internal sealed class FluidChannels(FluidGrid grid, DistanceField solid)
     // A cut is this fine in voxels, or coarser for a wide channel, so that there are never more than about 200 by 200 samples.
     private const float FinestCut = 0.5f, MostSamples = 200;
 
+    // Between two samples of a cut across the whole part, in voxels, or coarser for a large one.
+    private const float FinestSection = 0.25f;
+
+    private const int MostInSection = 1_500_000;
+
+    // With fewer samples across the thinnest wall or channel, the heat through a cut can be more than 3% off (docs/verification.md).
+    private const float FewestAcross = 12;
+
     private readonly float _voxel = grid.VoxelSizeMm;
+
+    // The first of the equal channels of each fluid that has straight ones.
+    private readonly Dictionary<string, Channel> _rows = [];
 
     /// <summary>One straight channel. Sizes are in mm.</summary>
     /// <param name="Start">Where it begins, on the side of the inlet. In the middle, if that is open.</param>
@@ -88,6 +99,7 @@ internal sealed class FluidChannels(FluidGrid grid, DistanceField solid)
         // One channel that bends or changes, with a straight piece in it. If the rest has other room, it can be a port or a header, unless it's as long.
         if (best.Count == 1 && narrowest > 0.5 * area && narrow > (narrowest > 0.85 * area ? length / 3 : 0.9 * length))
             return Average(fluid, nodes, inside, inlet, outlet, wetted) with { NarrowestMm2 = narrowest };
+        _rows[fluid] = first;
         return new(fluid, first.Outline, best.Count, area, Mean(it => it.Wetted), 4 * area / edge, length,
             first.Outline == ChannelOutline.Rectangular ? Mean(it => MathF.Min(it.Width, it.Height) / MathF.Max(it.Width, it.Height)) : null,
             first.Way, Math.Clamp(1 - share, 0, 1), doubt, narrow, narrowest);
@@ -808,6 +820,75 @@ internal sealed class FluidChannels(FluidGrid grid, DistanceField solid)
             return null;
         // The one thickness that would let as much heat through.
         return ((areas[0] + areas[1]) / 2, walls.Sum(it => it.Area) / walls.Sum(it => it.Area / it.Thick));
+    }
+
+    /// <summary>
+    /// Three cuts through the part, square to the channels of two fluids, spread over the length where both have them. Null if one has no
+    /// straight channels, they don't lie along each other, or the part is too large for samples that are fine enough.
+    /// </summary>
+    /// <param name="smallestMm">Of the wall between them and the hydraulic diameters of their channels.</param>
+    public ChannelCuts? Cuts(string first, int firstNumber, string second, int secondNumber, double smallestMm, CancellationToken cancel)
+    {
+        const float along = 0.98f; // As for two channels side by side.
+        if (!_rows.TryGetValue(first, out var one) || !_rows.TryGetValue(second, out var other) || MathF.Abs(Vector3.Dot(one.Way, other.Way)) < along)
+            return null;
+        var way = one.Way;
+        var (a, b) = (Vector3.Dot(other.Start - one.Start, way), Vector3.Dot(other.Start + (other.Way * other.Length) - one.Start, way));
+        var (from, to) = (MathF.Max(0, MathF.Min(a, b)), MathF.Min(one.Length, MathF.Max(a, b)));
+        if (to - from < 4 * _voxel)
+            return null;
+        // The corners of the part's box, seen along the channels.
+        var (x, y) = Sides(way);
+        var (low, high) = (new Vector2(float.PositiveInfinity), new Vector2(float.NegativeInfinity));
+        var (least, most) = (grid.PlaceMm(0), grid.PlaceMm(grid.What.Length - 1));
+        for (var i = 0; i < 8; i++)
+        {
+            var corner = new Vector3((i & 1) == 0 ? least.X : most.X, (i & 2) == 0 ? least.Y : most.Y, (i & 4) == 0 ? least.Z : most.Z) - one.Start;
+            var seen = new Vector2(Vector3.Dot(corner, x), Vector3.Dot(corner, y));
+            (low, high) = (Vector2.Min(low, seen), Vector2.Max(high, seen));
+        }
+        var size = high - low;
+        var fine = MathF.Max(FinestSection * _voxel, MathF.Sqrt(size.X * size.Y / MostInSection));
+        if (smallestMm < FewestAcross * fine)
+            return null;
+        var (width, height) = ((int)(size.X / fine) + 1, (int)(size.Y / fine) + 1);
+        return new(to - from, [.. new[] { 0.25f, 0.5f, 0.75f }.Select(share => Section(one.Start + (way * (from + ((to - from) * share)))))]);
+
+        ChannelCut Section(Vector3 middle)
+        {
+            var (distances, places) = (new float[width * height], new CutPlace[width * height]);
+            Parallel.For(0, height, new ParallelOptions { CancellationToken = cancel }, j =>
+            {
+                for (var i = 0; i < width; i++)
+                {
+                    var at = middle + (x * (low.X + (i * fine))) + (y * (low.Y + (j * fine)));
+                    var distance = solid.Distance(at);
+                    distances[(j * width) + i] = distance;
+                    places[(j * width) + i] = distance < 0 ? CutPlace.Solid : OwnerAt(at) is var owner && owner == firstNumber ? CutPlace.First : owner == secondNumber ? CutPlace.Second : CutPlace.Neither;
+                }
+            });
+            return new(width, height, fine, distances, places);
+        }
+    }
+
+    /// <summary>The fluid at an open place, by the nearest point of the grid that isn't solid. 0 for none.</summary>
+    private int OwnerAt(Vector3 at)
+    {
+        var (x, y, z) = grid.Nearest(at);
+        if (x < 1 || y < 1 || z < 1 || x > grid.CountX - 2 || y > grid.CountY - 2 || z > grid.CountZ - 2)
+            return 0;
+        var centre = grid.Number(x, y, z);
+        if ((grid.What[centre] & FluidGrid.NotSolid) != 0)
+            return grid.OwnerOf(centre);
+        // Right beside a surface, the nearest point can be in the solid.
+        var (found, distance) = (0, float.PositiveInfinity);
+        foreach (var way in grid.All)
+        {
+            var away = Vector3.DistanceSquared(grid.PlaceMm(centre + way), at);
+            if ((grid.What[centre + way] & FluidGrid.NotSolid) != 0 && away < distance)
+                (found, distance) = (grid.OwnerOf(centre + way), away);
+        }
+        return found;
     }
 
     /// <summary>From the surface straight through solid until it is open again. Null if that isn't space of the other fluid.</summary>

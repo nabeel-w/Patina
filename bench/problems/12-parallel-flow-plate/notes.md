@@ -28,7 +28,7 @@ In parallel flow both waters end at nearly one temperature at best. That is 40 �
 Take six channels of 5.5 × 2.5 mm for each water, 90 mm long, in two layers with 1.25 mm between them.
 
 - The formulas in [verification](../../../docs/verification.md#heat-transfer-and-pressure-drop) give 1,385 W/(m² K) for the sample, at a Reynolds number of 902, and 1,598 for the cooling water, at 728. Both are laminar.
-- With all of the surface as warm as the wall, U A = 5.4 W/K. That gives 288 W by hand, and Patina finds 293 W.
+- With all of the surface as warm as the wall, U A = 5.4 W/K. That gives 288 W by hand, and Patina finds 294 W.
 - **Heat, with cooler metal further from the wall.** Patina's formula takes the whole surface of a channel to be as warm as the wall between the two waters. Only its floor is. The rest is a fin: two side walls shared with the next channel, 1.25 mm thick, and half of the far side. Its efficiency is tanh(mL) / (mL), with m = √(2h / (k t)). **Steel carries heat badly, so this matters here:** the efficiency is only 0.47 and 0.44, and 65% and 63% of the surface counts. U A = 3.7 W/K, and the heat is **203 W**, above 180.
 - So an answer that only looks at Patina's number can be over 40% too high for this material.
 - The channels take 15 Pa from the sample and 71 Pa from the cooling water. The channels aren't all of it. Each water also turns and changes speed in two headers and two ports of 7 mm. For all of that we count three times ½ρv² in a port, which is an estimate and not a formula of Patina's. That is 68 and 281 Pa, so **83 and 352 Pa** in all, under 300 and 500.
@@ -37,6 +37,6 @@ Take six channels of 5.5 × 2.5 mm for each water, 90 mm long, in two layers wit
 
 [design.cs](design.cs). The two layers above, with both inlets at the same end.
 
-**Measured by Patina** at 0.25 mm voxels: a wall of 1.25 mm between the waters, no leak, 194.8 g, 109 × 42.25 × 9.25 mm. Every check that can pass does, and again with voxels half that size. The formulas give 293 W, 15 Pa and 71 Pa on the measured channels. Those stay inconclusive.
+**Measured by Patina** at 0.25 mm voxels: a wall of 1.25 mm between the waters, no leak, 194.8 g, 109 × 42.25 × 9.25 mm. Every check that can pass does, and again with voxels half that size. The formulas give 294 W, 15 Pa and 71 Pa on the measured channels. Those stay inconclusive.
 
 **Which way the waters flow isn't a requirement,** because no check looks at it. It is listed under `not_covered`. Patina says "in parallel flow" in how it got the heat.

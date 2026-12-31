@@ -3,7 +3,8 @@
 # Rules for this file:
 # - Every value is copied from its source, in the source's unit. Nothing is estimated or converted.
 # - Every value was measured on printed material, unless its condition says otherwise.
-# - Where a source gives several directions, strength and stiffness use the weakest.
+# - Where a source gives several directions, strength and stiffness use the weakest, and thermal expansion the largest that
+#   was measured up to a working temperature.
 # - A property without a trustworthy source is left out, and a check that needs it is inconclusive.
 #
 # Your own materials use the same format, in your own file. Ids must not repeat.
@@ -42,6 +43,12 @@ materials:
         condition: "As built, room temperature, ±2, calculated by the authors from measured electrical conductivity"
         source: "Scientific Reports 11 (2021), \"Unravelling the multi-scale structure-property relationship of laser powder bed fusion processed and heat-treated AlSi10Mg\", Table 2"
         url: https://doi.org/10.1038/s41598-021-85047-2
+      thermal_expansion:
+        value: 20
+        unit: 10^-6/K
+        condition: "Average from 25 to 100 °C, ASTM E228. The source doesn't say whether the sample was as built or heat treated. It gives 22 up to 200 °C and 27 up to 300 °C"
+        source: "EOS Aluminium AlSi10Mg material data sheet, CR774, status 01/2022, section \"EOS M 290 | 30 µm\", page 8"
+        url: https://www.eos.info/var/assets/03_system-related-assets/material-related-contents/metal-materials-and-examples/metal-material-datasheet/aluminium/material_datasheet_eos_aluminium-alsi10mg_en_web.pdf
 
   - id: alsi10mg-lpbf-stress-relieved
     name: "AlSi10Mg, laser powder bed fusion, stress relieved"
@@ -76,6 +83,12 @@ materials:
         condition: "Stress relieved at 270 °C for 2 h, room temperature, ±4, calculated by the authors from measured electrical conductivity"
         source: "Scientific Reports 11 (2021), \"Unravelling the multi-scale structure-property relationship of laser powder bed fusion processed and heat-treated AlSi10Mg\", Table 2"
         url: https://doi.org/10.1038/s41598-021-85047-2
+      thermal_expansion:
+        value: 20
+        unit: 10^-6/K
+        condition: "Average from 25 to 100 °C, ASTM E228. The source doesn't say whether the sample was as built or heat treated. It gives 22 up to 200 °C and 27 up to 300 °C"
+        source: "EOS Aluminium AlSi10Mg material data sheet, CR774, status 01/2022, section \"EOS M 290 | 30 µm\", page 8"
+        url: https://www.eos.info/var/assets/03_system-related-assets/material-related-contents/metal-materials-and-examples/metal-material-datasheet/aluminium/material_datasheet_eos_aluminium-alsi10mg_en_web.pdf
 
   - id: 316l-lpbf-as-built
     name: "316L stainless steel, laser powder bed fusion, as built"
@@ -150,6 +163,12 @@ materials:
         condition: "As built, one face polished, room temperature, average of the densest samples, ISO 22007-2"
         source: "Frontiers in Mechanical Engineering 8 (2022) 830104, bulk Ti-6Al-4V samples"
         url: https://doi.org/10.3389/fmech.2022.830104
+      thermal_expansion:
+        value: 8.7
+        unit: 10^-6/K
+        condition: "No treatment after printing, average from -60 to 60 °C, along the layers, optical extensometer, Renishaw AM250. Across the layers it was 7.6"
+        source: "Metals 14 (2024) 781, \"Wide-Temperature Characteristics of Additively PBF-LB/M Processed Material Ti6Al4V\", Table 8"
+        url: https://doi.org/10.3390/met14070781
 
   - id: ti-6al-4v-lpbf-heat-treated
     name: "Ti-6Al-4V, laser powder bed fusion, heat treated"
@@ -172,6 +191,12 @@ materials:
         condition: "800 °C for 4 h in argon, along Z, stated minimum (typical is 1000 ± 60 MPa), ISO 6892-1, room temperature"
         source: "EOS Titanium Ti64 400W material data sheet, 07.2022, page 4"
         url: https://www.eos.info/05-datasheet-images/Assets_MDS_Metal/EOS_Titanium_Ti64/Material_DataSheet_EOS_Titanium_Ti64_EOSM290_EOSM300-4_EOSM400_EOSM400-4_en.pdf
+      thermal_expansion:
+        value: 9.0
+        unit: 10^-6/K
+        condition: "Average from 25 to 100 °C, ASTM E228. The source recommends a heat treatment, but doesn't say whether this sample had one. It gives 9.4 up to 200 °C and 9.7 up to 300 °C"
+        source: "EOS Titanium Ti64 Grade 5 material data sheet, section \"EOS M 290 | 40 µm\", V1.0, CR617, 2019-02, page 8"
+        url: https://www.eos.info/05-datasheet-images/Assets_MDS_Metal/EOS_Titanium_Ti64_Grade5/material_datasheet_eos_titanium_ti64_grade5_en_web.pdf
 
   - id: pla-fdm
     name: "PLA, filament printed"
@@ -206,6 +231,12 @@ materials:
         condition: "100% infill, 22 °C, ±0.006, ASTM E1530, direction not stated"
         source: "Materials 18 (2025) 3950, \"Experimental Investigation of Thermal Conductivity of Selected 3D-Printed Materials\", Table 5"
         url: https://doi.org/10.3390/ma18173950
+      thermal_expansion:
+        value: 96
+        unit: 10^-6/K
+        condition: "Average from 25 to 50 °C, along the filament, ±5, 100% infill, 0.2 mm layers, second heating, sensors in glass fibres printed into the part. Across the filament it was 99, measured only up to 30 °C. PLA softens at about 60 °C"
+        source: "Materials 17 (2024) 4668, \"Characterization of Thermal Expansion Coefficient of 3D Printing Polymeric Materials Using Fiber Bragg Grating Sensors\", Table 2"
+        url: https://doi.org/10.3390/ma17184668
 
   - id: petg-fdm
     name: "PETG, filament printed"

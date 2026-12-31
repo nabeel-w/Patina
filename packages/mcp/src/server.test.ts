@@ -1508,6 +1508,29 @@ describe("check", () => {
     expect(mixed).toContain("Patina can't confirm max_temperature yet");
   });
 
+  test("a number that misses its limit is worth changing, although its check can never pass yet", async () => {
+    const heat = (watts: number, because?: "undecided") => ({
+      requirement: { check: "heat_transfer", min: [200] },
+      outcome: "inconclusive" as const,
+      values: [watts],
+      voxelSizeMm: 0.25,
+      ...(because && { because }),
+    });
+    const said = async (result: ReturnType<typeof heat>, others: Checked["outcomes"] = []) => {
+      const outcomes: Checked["outcomes"] = [...others, "inconclusive"];
+      core.checkResult = async () => ({ ...CHECKED, outcomes, unconfirmed: ["heat_transfer"], results: [result] });
+      return (await call("check")).text;
+    };
+    const short = await said(heat(150, "undecided"));
+    expect(short).toContain("Next: the number for heat_transfer misses its limit, so change the model");
+    expect(short).toContain("It stays inconclusive even within its limit");
+    expect(short).not.toContain("saves nothing");
+    // Enough heat, or a number that there is a doubt about, is no reason to change anything.
+    for (const other of [heat(250, "undecided"), heat(150)])
+      expect(await said(other)).toContain("Don't change the model or the voxel size only to settle this");
+    expect(await said(heat(150, "undecided"), ["fail"])).toContain("But the number for heat_transfer misses its limit");
+  });
+
   test("a simulated check that couldn't decide says when to stop trying", async () => {
     const unsure = (check: string) => ({ outcome: "inconclusive", requirement: { check } });
     const withResults = async (...names: string[]) => {

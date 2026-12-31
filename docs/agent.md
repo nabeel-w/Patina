@@ -17,7 +17,7 @@ Simulated results are part of the checks. [Simulation-driven design](simulation.
 
 Patina keeps the design that came closest so far, so an agent can go back to it with `restore_best` after a change that made the part worse.
 
-The loop stops when everything passes, when it reaches your attempt or cost limit, or when three attempts in a row bring no improvement. In the last two cases it explains what is blocking it and offers choices, such as a thicker plate or a different material.
+The loop stops when everything passes, when it reaches your attempt or cost limit, or when three attempts in a row bring no improvement. A number that comes closer to its limit is an improvement, also for a check that Patina can't pass or fail yet, unless there is a doubt about the number. In the last two cases it explains what is blocking it and offers choices, such as a thicker plate or a different material.
 
 For the built-in agent this is **built** as a library, [packages/agent](../packages/agent/README.md), and [tried on Windows with a small local model](#patinas-own-agent). Code decides when to stop, from the worker's results. `patina chat` uses it.
 

@@ -10,12 +10,15 @@ export type Score = { passed: number; total: number; shortfall: number };
  * How far a result is from its limit, as a fraction of the limit. Zero for a pass. A result with no value to compare,
  * such as an inconclusive one, counts as 1, a whole limit away, so that it never looks like progress. A simulated one that is
  * open only because of the design counts by its value, and all simulated ones from where they would pass. Otherwise a design
- * that goes from failing by a little to almost passing would look worse.
+ * that goes from failing by a little to almost passing would look worse. A check that Patina can't pass or fail yet counts by its
+ * value too, if there is no doubt about it (decision 54): always less than 1, so that having a number is better than not having one.
  */
 function shortfallOf({ requirement, outcome, values, because }: CheckResult): number {
   if (outcome === "pass") return 0;
   if ((outcome !== "fail" && !because) || !values.length) return 1;
-  const spare = isSimulated(requirement.check) ? SIMULATION_SPARE : 1;
+  const undecided = outcome === "inconclusive" && because === "undecided";
+  // How much to spare such a check will ask for isn't decided either.
+  const spare = isSimulated(requirement.check) && !undecided ? SIMULATION_SPARE : 1;
   // The value is then how many were found, and min and max are sizes.
   if (requirement.count !== undefined)
     return Math.max(requirement.count - (values[0] ?? 0), 0) / requirement.count || 1;
@@ -25,10 +28,15 @@ function shortfallOf({ requirement, outcome, values, because }: CheckResult): nu
     const least = requirement.min?.[index] ?? requirement.min?.[0];
     const max = most === undefined ? undefined : most / spare;
     const min = least === undefined ? undefined : least * spare;
-    if (max !== undefined && value > max) total += (value - max) / Math.max(Math.abs(max), Number.EPSILON);
-    if (min !== undefined && value < min) total += (min - value) / Math.max(Math.abs(min), Number.EPSILON);
+    if (max !== undefined && value > max) total += (value - max) / (Math.abs(max) || 1);
+    if (min !== undefined && value < min) total += (min - value) / (Math.abs(min) || 1);
   });
   if (!Number.isFinite(total)) return 1;
+  if (undecided) {
+    // By how many times it misses the limit, so that a design far away that halves its number has clearly improved.
+    const times = Math.log1p(total);
+    return Math.max(times / (1 + times), 0.01);
+  }
   // Its number is fine, but something else about the part isn't.
   return total > 0 ? total : because ? 0.01 : 1;
 }

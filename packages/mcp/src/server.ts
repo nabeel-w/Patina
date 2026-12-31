@@ -127,8 +127,11 @@ export type CheckResult = {
   voxelSizeMm: number;
   /** Set if smaller voxels could settle it. */
   finerVoxelSizeMm?: number | undefined;
-  /** What about the design leaves a simulated result open. Missing if Patina couldn't tell. */
-  because?: "close" | "bends" | undefined;
+  /**
+   * Why a result with a number that can be trusted is open. "undecided" means that Patina can't pass or fail this check for any part
+   * yet. Missing if there is a doubt about the number.
+   */
+  because?: "close" | "bends" | "undecided" | undefined;
 };
 
 /** Why Patina didn't build with a smaller voxel size that a check asked for. */
@@ -1073,6 +1076,17 @@ function isTooCloseToLimit({ requirement, outcome, values, voxelSizeMm, finerVox
 }
 
 /**
+ * Whether the number of a check that Patina can't pass or fail yet is on the wrong side of its limit, with no doubt about the number.
+ * Then changing the model does help, although the result stays inconclusive. Advice only (decision 54).
+ */
+const missesUndecided = ({ requirement: { min, max }, outcome, values, because }: CheckResult): boolean =>
+  outcome === "inconclusive" &&
+  because === "undecided" &&
+  values.some(
+    (value, index) => value > (max?.[index] ?? max?.[0] ?? Infinity) || value < (min?.[index] ?? min?.[0] ?? -Infinity),
+  );
+
+/**
  * Which size to change, in the guided mode: for each failure, and for a wall or a gap that is too close to its limit to
  * be sure about. Advice only: the results above say what is true.
  */
@@ -1152,11 +1166,15 @@ function describeCheck(result: Checked, askedMm: number, command: string, guided
   // Worked out here from the worker's outcomes, so that nothing passes unless every requirement did.
   const passed = result.outcomes.length > 0 && result.outcomes.every((outcome) => outcome === "pass");
   const unconfirmed = [...new Set(result.unconfirmed)].join(", ");
+  const missed = [...new Set((result.results ?? []).filter(missesUndecided).map((it) => it.requirement.check))].join(
+    ", ",
+  );
   const also = [
     ...(has("not_checked") ? ["Also tell the user which requirements Patina can't check yet."] : []),
     ...(unconfirmed
       ? [`Patina can't confirm ${unconfirmed} yet, whatever the part is like, so tell the user that too.`]
       : []),
+    ...(missed ? [`But the number for ${missed} misses its limit, so change the model to bring it closer.`] : []),
   ];
   const unchecked = also.map((it) => ` ${it}`).join("");
   const unsure = result.outcomes.filter((it) => it === "inconclusive").length > (result.unconfirmed?.length ?? 0);
@@ -1192,6 +1210,10 @@ function describeCheck(result: Checked, askedMm: number, command: string, guided
       `Next: put those pieces again with these sizes, then check again.${othersOpen ? ` For the other inconclusive results, do what their explanations say.${simulatedAmong(result) === "none" ? "" : ` ${SIMULATED}`}` : ""}${unchecked}`,
     );
   else if (unsure) lines.push(`${nextWhenInconclusive(result.stopped, askedMm, simulatedAmong(result))}${unchecked}`);
+  else if (missed)
+    lines.push(
+      `Next: the number for ${missed} misses its limit, so ${guided ? "put pieces again with other sizes" : "change the model"} to bring it closer, then check again. It stays inconclusive even within its limit, because Patina can't confirm ${unconfirmed || missed} yet, so tell the user that. If changes no longer bring it closer, stop and tell the user what the results above say.${has("not_checked") ? " Also tell the user which requirements Patina can't check yet." : ""}`,
+    );
   else if (unconfirmed)
     lines.push(
       `Next: tell the user that Patina can't confirm ${unconfirmed} yet, whatever the part is like, and what the results above say. They need another way to confirm it. Don't change the model or the voxel size only to settle this: nothing can yet.${has("not_checked") ? " Also tell the user which requirements Patina can't check yet." : ""}`,

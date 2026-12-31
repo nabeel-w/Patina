@@ -49,7 +49,8 @@ internal static class FlowingFluids
     private const float Along = 0.9f;
 
     /// <summary>The pressure drop of one fluid or the heat between two, for channels as they were measured on the part (#72).</summary>
-    public static CheckResult Check(Requirement it, Requirements requirements, Geometry.FluidPaths found, double voxelSizeMm)
+    /// <param name="spread">From <see cref="Conductance"/>, for the fluids that were found.</param>
+    public static CheckResult Check(Requirement it, Requirements requirements, Geometry.FluidPaths found, double? spread, double voxelSizeMm)
     {
         if (FluidChecks.SeparateFluids(RequirementChecks.Paths(found), voxelSizeMm) is { Outcome: not Checks.Outcome.Pass } leaks)
             return HeatChecks.NoAnswer(it.Check, $"Patina measures channels only in a part whose fluids stay apart and get through. {leaks.Explanation}");
@@ -60,7 +61,7 @@ internal static class FlowingFluids
         var asked = it.Fluid is null ? null : fluids.First(fluid => fluid.Name == it.Fluid);
         if (asked is null && fluids.Select(Stream).Any(stream => stream is null) || asked is not null && Stream(asked) is null)
             return HeatChecks.NoAnswer(it.Check, "Measuring the channels of this part took too long, so there is no number. Use larger voxels, or a smaller part.");
-        var exchanger = fluids.Count == 2 && fluids.All(IsComplete) ? Exchanger(requirements, found, Stream(fluids[0]), Stream(fluids[1])) : (null, null, null);
+        var exchanger = fluids.Count == 2 && fluids.All(IsComplete) ? Exchanger(requirements, found, spread, Stream(fluids[0]), Stream(fluids[1])) : (null, null, null);
         if (asked is not null)
         {
             var stream = Stream(asked)!;
@@ -76,9 +77,9 @@ internal static class FlowingFluids
     }
 
     /// <summary>What is between the two fluids and how they flow past each other, or why that can't be used.</summary>
-    private static (SeparatingWall? Wall, FlowDirection? Way, string? Problem) Exchanger(Requirements requirements, Geometry.FluidPaths found, FluidStream? first, FluidStream? second)
+    private static (SeparatingWall? Wall, FlowDirection? Way, string? Problem) Exchanger(Requirements requirements, Geometry.FluidPaths found, double? spread, FluidStream? first, FluidStream? second)
     {
-        if (first is null || second is null || found.Contact is not { } contact)
+        if (first is null || second is null || found.Contact is not { } contact || (spread is null && contact.AreaMm2 <= 0))
             return (null, null, "No wall between the two fluids could be measured. Either no surface of one faces the other straight through solid, or it took too long.");
         if (requirements.Material is null || MaterialList.Starter.Find(requirements.Material) is not { } material)
             return (null, null, "requirements.yaml names no material that Patina knows, so its thermal conductivity isn't known. Add one, such as \"material: alsi10mg-lpbf-as-built\".");
@@ -88,8 +89,41 @@ internal static class FlowingFluids
         var along = Vector3.Dot(ways[first.Name], ways[second.Name]);
         return MathF.Abs(along) < Along
             ? (null, null, "The two fluids flow across each other. Patina has formulas for counterflow and parallel flow only.")
-            : (new SeparatingWall(contact.ThicknessMm, contact.AreaMm2, conductivity * 1000), along < 0 ? FlowDirection.Counterflow : FlowDirection.Parallel, null);
+            : (Wall(contact, spread, conductivity * 1000), along < 0 ? FlowDirection.Counterflow : FlowDirection.Parallel, null);
     }
+
+    /// <summary>
+    /// How well the solid lets heat through between the channels, ÷ its conductivity, for each mm along them: the average of the cuts.
+    /// Null if there are none, or it took too long. Only the metal straight between the channels can then be counted.
+    /// </summary>
+    internal static double? Conductance(FluidContact? contact, CancellationToken cancel)
+    {
+        if (contact?.Cuts is not { } cuts)
+            return null;
+        using var time = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+        time.CancelAfter(PicoGKPart.MostTimeToMeasure);
+        try
+        {
+            var found = cuts.Cuts.AsParallel().AsOrdered().Select(it => Section(it).Conductance(time.Token)).ToList();
+            return found.Contains(null) ? null : found.Average();
+        }
+        catch (Exception error) when (time.IsCancellationRequested && error is OperationCanceledException or AggregateException)
+        {
+            return null; // The other checks keep their answers.
+        }
+    }
+
+    internal static SeparatingWall Wall(FluidContact contact, double? spread, double conductivityWPerMK) => spread is { } conductance
+        ? SeparatingWall.Spread(contact.ThicknessMm, conductance, contact.Cuts!.LengthMm, conductivityWPerMK)
+        : new(contact.ThicknessMm, contact.AreaMm2, conductivityWPerMK);
+
+    private static WallSection Section(ChannelCut it) => new(it.Width, it.Height, it.SpacingMm, it.DistanceMm, Array.ConvertAll(it.Places, place => place switch
+    {
+        CutPlace.Solid => SectionPlace.Solid,
+        CutPlace.First => SectionPlace.First,
+        CutPlace.Second => SectionPlace.Second,
+        _ => SectionPlace.Outside,
+    }));
 
     // From here on, the surface of a gyroid was measured within 3% in the trials. Voxels round off the edges where its walls end.
     private const double FewestVoxelsForSurface = 18;

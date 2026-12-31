@@ -51,4 +51,4 @@ Take 16 fins of 1.25 mm with gaps of 2 mm, 14 mm high and 96 mm long, over seven
 
 [design.cs](design.cs). An open duct with the fins above, and the water under its floor, the other way.
 
-**Measured by Patina** at 0.25 mm voxels: a wall of 1.25 mm between water and air, no leak, 155.4 g, 98 × 57 × 21.25 mm. Every check that can pass does, and again with voxels half that size. The formulas give 59.3 W, 67 Pa and 15 Pa on the measured channels. Those stay inconclusive.
+**Measured by Patina** at 0.25 mm voxels: a wall of 1.25 mm between water and air, no leak, 155.4 g, 98 × 57 × 21.25 mm. Every check that can pass does, and again with voxels half that size. The formulas give 59.4 W, 67 Pa and 15 Pa on the measured channels. Those stay inconclusive.

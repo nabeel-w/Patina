@@ -193,7 +193,7 @@ public sealed record WholePart(
     double HighestMPa, Vector3 HighestAtMm, double UnreadShare, double MovedMm, double LongestSideMm, double? YieldMPa,
     Func<double, IReadOnlyList<ThinPlace>> WallsThinnerThan);
 
-/// <summary>What about the design leaves a simulated result open. Smaller voxels wouldn't settle it.</summary>
+/// <summary>Why a result with a number that can be trusted is open. Smaller voxels wouldn't settle it.</summary>
 public enum OpenBecause
 {
     /// <summary>The number is too close to its limit.</summary>
@@ -201,6 +201,12 @@ public enum OpenBecause
 
     /// <summary>The part may bend for good, or moves further than the simulation can follow.</summary>
     Bends,
+
+    /// <summary>
+    /// Patina found nothing wrong with the number, but may not pass or fail any part by it until the maintainer decides that. It only
+    /// lets an agent see that a design comes closer (decision 54).
+    /// </summary>
+    Undecided,
 }
 
 /// <summary>
@@ -364,12 +370,14 @@ public static class SimulationChecks
                 // With its temperatures, a stiffer part wouldn't settle it.
                 return on.Warmth is null ? (Outcome.Inconclusive, bends, OpenBecause.Bends) : (Outcome.Inconclusive, bends + NotYet, null);
             }
-            // Before anything can pass or fail, until the maintainer decides that (decision 53).
-            if (on.Warmth is not null)
-                return (Outcome.Inconclusive, WarmthNotDecidedYet, null);
             // Written so that a number that isn't one never passes or fails.
             var passes = isMost ? value * Spare <= limit : value >= limit * Spare;
             var fails = isMost ? value >= limit * Spare : value * Spare <= limit;
+            // Before anything can pass or fail, until the maintainer decides that (decision 53). The same doubts are named.
+            if (on.Warmth is not null)
+                return (fails ? Stiffens() : Unknown() ?? Bends()) is { } open
+                    ? (Outcome.Inconclusive, open + NotYet, null)
+                    : (Outcome.Inconclusive, WarmthNotDecidedYet, OpenBecause.Undecided);
             if (fails)
                 return Stiffens() is { } stiffens
                     ? (Outcome.Inconclusive, stiffens, OpenBecause.Bends)
@@ -379,13 +387,14 @@ public static class SimulationChecks
                     $"That is too close to call: the simulation can be off, so Patina wants {Number((Spare - 1) * 100)}% to spare. Change the part so that it clearly meets the limit.", OpenBecause.Close);
             if (Unknown() is { } unknown)
                 return (Outcome.Inconclusive, unknown, null);
-            return whole.HighestMPa <= whole.YieldMPa * MostOfYield
-                ? (Outcome.Pass, Passed, null)
-                : (Outcome.Inconclusive,
-                    $"It can't pass, because the stress reaches {Number(whole.HighestMPa)} MPa at {At(whole.HighestAtMm)}, and the material may bend for good from {Number(whole.YieldMPa ?? 0)} MPa. " +
-                    $"The simulation assumes that the part springs back, and can read too low beside a support or a sharp corner, so Patina wants at most {Number(MostOfYield * 100)}% of that. " +
-                    "Make the part stronger there, or add a fillet if the corner is sharp.", OpenBecause.Bends);
+            return Bends() is { } bent ? (Outcome.Inconclusive, bent, OpenBecause.Bends) : (Outcome.Pass, Passed, null);
         }
+
+        string? Bends() => whole.HighestMPa <= whole.YieldMPa * MostOfYield
+            ? null
+            : $"It can't pass, because the stress reaches {Number(whole.HighestMPa)} MPa at {At(whole.HighestAtMm)}, and the material may bend for good from {Number(whole.YieldMPa ?? 0)} MPa. " +
+                $"The simulation assumes that the part springs back, and can read too low beside a support or a sharp corner, so Patina wants at most {Number(MostOfYield * 100)}% of that. " +
+                "Make the part stronger there, or add a fillet if the corner is sharp.";
 
         string? Stiffens()
         {
@@ -431,7 +440,10 @@ public static class SimulationChecks
         return Inconclusive(check, "degC",
             $"With the heat in requirements.yaml, the simulation gives a temperature of {Number(hottest.Celsius)} degC at {At(hottest.RiseK.PositionMm)}. " +
             $"At most {Number(maxCelsius)} degC is asked for.{Why(on, hottest)}", method, hottest.Celsius) with
-        { Places = CheckResult.Listed([new CheckPlace(hottest.RiseK.PositionMm, PlaceVoxels * on.VoxelSizeMm)], on.VoxelSizeMm) };
+        {
+            Places = CheckResult.Listed([new CheckPlace(hottest.RiseK.PositionMm, PlaceVoxels * on.VoxelSizeMm)], on.VoxelSizeMm),
+            Because = Reason(on, hottest) is null ? OpenBecause.Undecided : null,
+        };
     }
 
     /// <inheritdoc cref="StressDoubt"/>

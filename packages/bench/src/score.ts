@@ -95,7 +95,7 @@ export const isUnchecked = (it: {
   it.outcome === "not_checked" ||
   (it.outcome === "inconclusive" &&
     (isSimulated(it.requirement.check) || isNeverDecided(it.requirement)) &&
-    !it.because);
+    (!it.because || it.because === "undecided"));
 
 /** The requirements that Patina couldn't decide in at least one try, such as safety_factor. */
 export function uncheckedIn(tries: Try[]): string[] {

@@ -174,6 +174,7 @@ internal static class RequirementChecks
         // follow each other, so that only one has to be kept.
         var marked = new Dictionary<string, MarkedSurface>(); // A wall and a gap often ask for the same one.
         (Geometry.FluidPaths? Found, string? Problem)? paths = null; // All checks of fluids ask for the same.
+        double? spread = null;
         var results = new RequirementResult[requirements.List.Count];
         // The heat goes after the loads that don't need it, so that those have the memory to themselves.
         foreach (var (index, it) in requirements.List.Index().OrderBy(it => IsSimulated(it.Item)).ThenBy(it => it.Item.Load is null)
@@ -202,9 +203,13 @@ internal static class RequirementChecks
             if (limits.Flow || limits.Fluids > 0)
             {
                 // Measuring the channels takes longer, so only when something needs them.
-                paths ??= Follow(part, requirements.Fluids ?? [], fluidsPath, requirements.List.Any(other => Built.GetValueOrDefault(other.Check)?.Flow == true), simulation?.Deadline ?? default);
+                if (paths is null)
+                {
+                    paths = Follow(part, requirements.Fluids ?? [], fluidsPath, requirements.List.Any(other => Built.GetValueOrDefault(other.Check)?.Flow == true), simulation?.Deadline ?? default);
+                    spread = FlowingFluids.Conductance(paths.Value.Found?.Contact, simulation?.Deadline ?? default);
+                }
                 return paths.Value.Found is { } found
-                    ? Answer(it, limits.Flow ? FlowingFluids.Check(it, requirements, found, part.VoxelSizeMm) : it.Check == "separate_fluids" ? FluidChecks.SeparateFluids(Paths(found), part.VoxelSizeMm) : FluidChecks.MinFluidWall(Paths(found), part.VoxelSizeMm, it.Min![0]))
+                    ? Answer(it, limits.Flow ? FlowingFluids.Check(it, requirements, found, spread, part.VoxelSizeMm) : it.Check == "separate_fluids" ? FluidChecks.SeparateFluids(Paths(found), part.VoxelSizeMm) : FluidChecks.MinFluidWall(Paths(found), part.VoxelSizeMm, it.Min![0]))
                     : Unanswered(it, Outcome.Inconclusive, paths.Value.Problem!);
             }
             if (limits.Simulated && FinerFirst() is { } other)
@@ -254,6 +259,7 @@ internal static class RequirementChecks
             {
                 Checks.OpenBecause.Close => Protocol.OpenBecause.Close,
                 Checks.OpenBecause.Bends => Protocol.OpenBecause.Bends,
+                Checks.OpenBecause.Undecided => Protocol.OpenBecause.Undecided,
                 _ => null,
             },
             Places = found.Places.Count == 0 ? null : [.. found.Places.Select(place => new ResultPlace
@@ -283,7 +289,7 @@ internal static class RequirementChecks
             return (null, "The model marks no fluids, so there is nothing to follow. Mark them with Fluids.Fill and Fluids.Open.");
         using var time = CancellationTokenSource.CreateLinkedTokenSource(deadline);
         // Measuring stops by itself, so the leaks always have the same time.
-        time.CancelAfter(MostTimeForFluids + (sizes ? (fluids.Count + 1) * MostTimeToMeasure : TimeSpan.Zero));
+        time.CancelAfter(MostTimeForFluids + (sizes ? (fluids.Count + 2) * MostTimeToMeasure : TimeSpan.Zero));
         try
         {
             return (followed.FindFluidPaths(fluidsPath, [.. fluids.Select(it => new FluidPath(it.Name, it.Inlet, it.Outlet))], time.Token, sizes), null);

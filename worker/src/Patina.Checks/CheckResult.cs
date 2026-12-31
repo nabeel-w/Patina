@@ -45,7 +45,7 @@ public sealed record CheckResult
     /// </summary>
     public double? FinerVoxelSizeMm { get; internal init; }
 
-    /// <summary>Why a simulated result is inconclusive although its number can be trusted. Null for every other result.</summary>
+    /// <summary>Why a result is inconclusive although its number can be trusted. Null for every other result. It never changes the outcome.</summary>
     public OpenBecause? Because { get; internal init; }
 
     /// <summary>The most places a result names.</summary>

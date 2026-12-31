@@ -9,7 +9,7 @@ namespace Patina.Protocol;
 
 public static class ProtocolVersion
 {
-    public const int Current = 16;
+    public const int Current = 17;
 }
 
 public static class Methods
@@ -364,7 +364,7 @@ public sealed record ResultPlace
     public required double RadiusMm { get; init; }
 }
 
-/// <summary>What about the design leaves a simulated result open: it is too close to its limit, or the part may bend for good or moves too far.</summary>
+/// <summary>Why a result with a number that can be trusted is open: it is too close to its limit, the part may bend for good or moves too far, or Patina found nothing wrong with the number but can't pass or fail this check for any part yet.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<OpenBecause>))]
 public enum OpenBecause
 {
@@ -373,6 +373,9 @@ public enum OpenBecause
 
     [JsonStringEnumMemberName("bends")]
     Bends,
+
+    [JsonStringEnumMemberName("undecided")]
+    Undecided,
 }
 
 /// <summary>What the worker found for one requirement. It applies only to the part from this build.</summary>
