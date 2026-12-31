@@ -15,6 +15,7 @@ import {
   type OptimiseOptions,
   optimise,
   parseOptimise,
+  quoted,
   spaceOf,
 } from "./optimise.ts";
 import { ProjectVersions, type RunBuild } from "./versions.ts";
@@ -132,7 +133,7 @@ const run = (
   options: Partial<OptimiseOptions> = {},
   signal = new AbortController().signal,
   now?: () => number,
-) => optimise(project, { ...OPTIONS, ...options }, build, (line) => said.push(line), signal, now);
+) => optimise(project, { ...OPTIONS, ...options }, build, (line) => said.push(line), signal, now ? { now } : {});
 
 /** The volume of the lightest that passes, from trying all of the 275 designs. */
 function lightest(isGood = (thickness: number, width: number) => movement(thickness, width) <= 1 / 1.1): number {
@@ -174,8 +175,8 @@ test("searches on when fine voxels show that larger ones flattered the design", 
   const { Thickness = 0, Width = 0 } = found.values ?? {};
   expect(movement(Thickness, Width)).toBeLessThanOrEqual(1 / 1.1);
   expect(found.volumeMm3?.to).toBeLessThanOrEqual(lightest() * 1.05);
-  // 3 designs in each of 3 rounds at most.
-  expect(built.filter((it) => it.voxelSizeMm === 0.25).length).toBeLessThanOrEqual(9);
+  // 3 designs in each of 3 rounds at most, and the present one.
+  expect(built.filter((it) => it.voxelSizeMm === 0.25).length).toBeLessThanOrEqual(10);
 });
 
 test("proposes nothing when no design holds with fine voxels", async () => {
@@ -183,7 +184,7 @@ test("proposes nothing when no design holds with fine voxels", async () => {
   const found = await run(build, { limits: { Thickness: { min: 3, max: 4 } } });
   expect(found.kind).toBe("nothing");
   expect(found.values).toBeUndefined();
-  expect(built.filter((it) => it.voxelSizeMm === 0.25).length).toBeLessThanOrEqual(9);
+  expect(built.filter((it) => it.voxelSizeMm === 0.25).length).toBeLessThanOrEqual(10);
   expect(describeOptimised(found, folder)).toContain("Nothing lighter found");
 });
 
@@ -257,10 +258,9 @@ test("nothing in a forged journal can be proposed without a fine build in the sa
     const { Thickness = 0, Width = 0 } = found.values;
     expect(movement(Thickness, Width)).toBeLessThanOrEqual(1 / 1.1);
     expect(built).toContainEqual({ values: [Thickness, Width], voxelSizeMm: 0.25 });
+    // Nor may a volume come from it.
+    expect(found.volumeMm3).toEqual({ from: 7200, to: 100 * Thickness * Width });
   }
-  // Nor may a volume come from it.
-  expect(found.volumeMm3?.from).toBe(7200);
-  expect(found.volumeMm3?.to).toBeGreaterThanOrEqual(lightest());
   // Those that the journal called good were built, and didn't hold.
   expect(built.some((it) => it.voxelSizeMm === 0.25 && (it.values[0] ?? 9) < 5)).toBe(true);
 });
@@ -281,6 +281,67 @@ test("proposes a heavier design when the present one isn't good enough, and says
   const text = describeOptimised(found, folder);
   expect(text).toContain("3.60 → 4.40 cm³ (+22.2%)");
   expect(text).toContain("isn't good enough itself");
+});
+
+test("the present design is judged with fine voxels too, as good or as bad", async () => {
+  const [thickness, width] = [5.5, 8];
+  await writeFile(join(folder, "params.json"), JSON.stringify({ Thickness: thickness, Width: width }));
+  const isIt = (values: number[]) => values[0] === thickness && values[1] === width;
+  const doubt = (checks: RequirementResult[]) =>
+    checks.map((it) =>
+      it.requirement.check === "deflection"
+        ? { ...it, outcome: "inconclusive" as const, because: "close" as const, values: [0.95] }
+        : it,
+    );
+  // It only looked too weak with large voxels, so nothing heavier may be proposed.
+  const good = strip({ change: (checks, size, values) => (size > 0.25 && isIt(values) ? doubt(checks) : checks) });
+  expect((await run(good.build)).kind).toBe("nothing");
+  // It only looked good with large ones, so a heavier one is.
+  const bad = strip({ change: (checks, size, values) => (size <= 0.25 && isIt(values) ? doubt(checks) : checks) });
+  const found = await run(bad.build, { again: true });
+  expect(found).toMatchObject({ kind: "confirmed", presentHolds: false, volumeMm3: { from: 4400 } });
+  expect(found.volumeMm3?.to).toBeGreaterThan(4400);
+});
+
+test("a present design that can't be built with fine voxels doesn't lose what was found", async () => {
+  const { build } = strip();
+  const tooLarge: RunBuild = (params) => {
+    if (
+      params.voxelSizeMm <= 0.25 &&
+      (params.parameters.Thickness ?? 6) === 6 &&
+      (params.parameters.Width ?? 12) === 12
+    )
+      throw new PatinaError({ message: "Too much memory.", data: { kind: "out_of_memory" } });
+    return build(params);
+  };
+  expect(await run(tooLarge)).toMatchObject({ kind: "confirmed", volumeMm3: { from: 7200, to: lightest() } });
+});
+
+test("a doubt that only fine voxels show in some designs doesn't rule out others with the same number", async () => {
+  // Such as a stress beside a corner. Only the narrowest strips have it here.
+  const { build } = strip({
+    change: (checks, size, [, width]) =>
+      size <= 0.25 && width === 8
+        ? (checks.map((it) =>
+            it.requirement.check === "deflection" ? { ...it, outcome: "inconclusive", because: undefined } : it,
+          ) as RequirementResult[])
+        : checks,
+  });
+  const found = await run(build);
+  expect(found.kind).toBe("confirmed");
+  expect(found.volumeMm3?.to).toBe(lightest((thickness, width) => width > 8 && movement(thickness, width) <= 1 / 1.1));
+});
+
+test("says that a design held but wasn't lighter, instead of blaming a requirement", async () => {
+  // Lighter only with large voxels.
+  const { build } = strip();
+  const same: RunBuild = async (params) => {
+    const built = await build(params);
+    return params.voxelSizeMm > 0.25 ? built : { ...built, result: { ...built.result, volumeMm3: 7200 } };
+  };
+  expect((await run(same)).kind).toBe("nothing");
+  expect(said.join("\n")).toContain("aren't lighter than the design as it is now");
+  expect(said.join("\n")).not.toContain("None of the designs that looked good held");
 });
 
 test("limits that leave the present design out give the lightest inside them", async () => {
@@ -397,6 +458,9 @@ test("leaves a parameter without limits alone, unless the run gives them", () =>
     fixed: ["Width stays 12, because its limits leave no other value."],
   });
   expect(() => spaceOf(PARAMETERS, { Width: { min: 10, max: 10 } }, 0.5)).toThrow("use 12..12");
+  // Only one whole number, and it isn't the present one, or none at all.
+  expect(() => spaceOf([free], { Ribs: { min: 3.5, max: 4.5 } }, 0.5)).toThrow("use 3..3");
+  expect(() => spaceOf([free], { Ribs: { min: 3.2, max: 3.8 } }, 0.5)).toThrow("use 3..3");
   // An angle has no voxels to go by.
   expect(
     spaceOf([{ name: "Lean", label: "Lean", unit: "deg", min: 0, max: 45, default: 10, value: 10 }], {}, 0.5).space[0]
@@ -500,12 +564,17 @@ test("reads the command", () => {
     expect(() => read(...wrong)).toThrow(UsageError);
 });
 
+test("a project's folder can't add anything to the command that is pasted", () => {
+  expect(quoted("/work/it's $(rm -rf x) `y`", false)).toBe("'/work/it'\\''s $(rm -rf x) `y`'");
+  expect(quoted("C:\\work\\my part", true)).toBe('"C:\\work\\my part"');
+});
+
 test("gives the command that saves what it found, with only the values that change", async () => {
   await writeFile(join(folder, "params.json"), '{ "Thickness": 5.5 }\n');
   const found = await run(strip().build);
   const text = describeOptimised(found, folder);
   expect(text).toContain("Confirmed with 0.25 mm voxels. It isn't a result until you save it:");
-  expect(text).toContain(`patina save --voxel 0.25 --param Width=8 --project ${JSON.stringify(folder)}`);
+  expect(text).toContain(`patina save --voxel 0.25 --param Width=8 --project ${quoted(folder)}`);
   expect(text).toMatch(/Width +12 → 8/);
   expect(text).not.toMatch(/Thickness +5/);
   expect(existsSync(join(folder, "versions"))).toBe(false);

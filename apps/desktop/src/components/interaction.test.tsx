@@ -11,6 +11,7 @@ import type {
   Result,
   ReviewList,
   ReviewLook,
+  SearchAsked,
   SettingsView,
   Slider,
   WorkKind,
@@ -362,6 +363,7 @@ type Read = Result<"parameters.read">;
 function designApi(first: Slider[] | { problem: string }) {
   holdClock(true);
   const started: [WorkKind, Record<string, number>, string | undefined, boolean | undefined][] = [];
+  const searches: SearchAsked[] = [];
   let listener: ((notice: WorkNotice) => void) | undefined;
   let now = first;
   const api: DesignApi = {
@@ -369,8 +371,9 @@ function designApi(first: Slider[] | { problem: string }) {
       "problem" in now
         ? { ...now, startVoxelMm: 0.5, fineVoxelMm: 0.25 }
         : { sliders: now, voxelSizeMm: 1, startVoxelMm: 0.5, fineVoxelMm: 0.25 },
-    start: async (kind, values, note, fine) => {
+    start: async (kind, values, note, fine, search) => {
       started.push([kind, values, note, fine]);
+      if (search) searches.push(search);
       return { id: started.length };
     },
     stop: async () => ({}),
@@ -388,6 +391,7 @@ function designApi(first: Slider[] | { problem: string }) {
   return {
     api,
     started,
+    searches,
     say,
     /** What the core reads next, as if params.json changed outside the window. */
     change: (sliders: Slider[]) => {
@@ -465,6 +469,106 @@ test("moving a slider builds roughly, checks once it settles, and sends only wha
   expect(container.querySelector("output")?.textContent).toBe("Starting…");
   await say({ method: "work.done", id: 2, kind: "check", ok: true, text: "All 1 requirement passed." });
   expect(container.querySelector("output")?.textContent).toBe("All 1 requirement passed.");
+});
+
+/** Presses the button that says this, wherever it is on the page, such as in a dialog. */
+async function pressed(label: string) {
+  const { act } = await import("react");
+  const button = [...document.querySelectorAll("button")].find((it) => it.textContent === label);
+  if (!button) throw new Error(`There is no button "${label}".`);
+  expect(button.disabled).toBe(false);
+  await act(async () => button.click());
+}
+
+test("looks for lighter sizes, shows how it goes, and puts them on the sliders only when asked (#259)", async () => {
+  const { api, started, searches, say } = designApi(SLIDERS);
+  const container = await showSizes(api);
+  await pressed("Make it lighter…");
+  expect(document.body.textContent).toContain("It knows only your requirements.");
+  await setValue(document.querySelector('[aria-label="Plate thickness, largest"]') as HTMLInputElement, "30");
+  await pressed("Start looking");
+  expect(document.body.textContent).toContain("The model allows 2 to 20 for Plate thickness.");
+  expect(started).toEqual([]);
+  await setValue(document.querySelector('[aria-label="Plate thickness, largest"]') as HTMLInputElement, "9");
+  await pressed("Start looking");
+  expect(started).toEqual([["optimise", {}, undefined, undefined]]);
+  expect(searches).toEqual([{ limits: { Thickness: { min: 2, max: 9 } }, trials: 100, minutes: 60 }]);
+
+  const trial = {
+    number: 1,
+    sizes: [{ name: "Thickness", value: 4 }],
+    volumeMm3: 24_000,
+    good: true,
+    text: "Looks good",
+  };
+  await say({ method: "work.stage", id: 1, kind: "optimise", text: "Tried 1 design…", trial });
+  expect(container.textContent).toContain("1 design tried, 1 worth a closer look.");
+  expect(container.textContent).toContain("24.00 cm³");
+  // Moving a slider would stop it.
+  const slider = container.querySelector('input[type="range"]') as HTMLInputElement;
+  expect(slider.disabled).toBe(true);
+
+  const proposal = {
+    confirmed: true,
+    open: [],
+    sizes: [{ name: "Thickness", was: 6, value: 4 }],
+    volumeMm3: { was: 36_000, value: 24_000 },
+    presentHolds: true,
+    voxelSizeMm: 0.25,
+  };
+  await say({ method: "work.done", id: 1, kind: "optimise", ok: true, text: "Found sizes.", proposal });
+  expect(container.textContent).toContain("6 → 4 mm");
+  expect(container.textContent).toContain("36.00 cm³ → 24.00 cm³, 33.3% less");
+  expect(container.textContent).toContain("It isn't a result until you save a version.");
+  expect(container.textContent).not.toMatch(/passed/i);
+  // Nothing moves and nothing is built until the person says so.
+  expect(slider.value).toBe("6");
+  expect(started).toHaveLength(1);
+  // What moved since the search isn't part of what it proposes.
+  const holes = container.querySelector("#size-Holes") as HTMLInputElement;
+  await setValue(holes, "5");
+  const { act } = await import("react");
+  await act(async () => holes.dispatchEvent(new Event("focusout", { bubbles: true })));
+  expect(container.textContent).toContain("Not saved yet: Holes.");
+
+  await pressed("Use these sizes");
+  expect(slider.value).toBe("4");
+  expect(container.textContent).toContain("Not saved yet: Plate thickness.");
+  expect(container.textContent).not.toContain("Lighter sizes found");
+  // As finely as it was found, and only a check: saving stays the person's own step.
+  expect(started.slice(1)).toEqual([["check", { Thickness: 4 }, undefined, true]]);
+});
+
+test("a candidate names what is still open, and leaving it changes nothing (#259)", async () => {
+  const { api, started, say } = designApi(SLIDERS);
+  const container = await showSizes(api);
+  await pressed("Make it lighter…");
+  await setValue(document.querySelector('[aria-label="Plate thickness, smallest"]') as HTMLInputElement, "3");
+  await pressed("Start looking");
+  const proposal = {
+    confirmed: false,
+    open: ["max_temperature, at most 80 °C"],
+    sizes: [{ name: "Thickness", was: 6, value: 7 }],
+    volumeMm3: { was: 36_000, value: 42_000 },
+    presentHolds: false,
+    voxelSizeMm: 0.25,
+  };
+  await say({ method: "work.done", id: 1, kind: "optimise", ok: true, text: "Found sizes.", proposal });
+  expect(container.textContent).toContain("Only a candidate.");
+  expect(container.textContent).toContain("max_temperature, at most 80 °C");
+  expect(container.textContent).toContain("so this one may be heavier");
+  await pressed("Leave them");
+  expect(container.textContent).not.toContain("Only a candidate.");
+  expect(started).toHaveLength(1);
+
+  // One that is stopped, or whose core stopped, leaves nothing behind either.
+  await pressed("Make it lighter…");
+  // As it was typed the last time.
+  expect((document.querySelector('[aria-label="Plate thickness, smallest"]') as HTMLInputElement).value).toBe("3");
+  await pressed("Start looking");
+  await say({ method: "work.done", id: 2, kind: "optimise", ok: false, problem: "Stopped." });
+  expect(container.textContent).not.toContain("tried");
+  expect((container.querySelector('input[type="range"]') as HTMLInputElement).disabled).toBe(false);
 });
 
 test("what was said about finished work goes away once it may not be true any more (#240)", async () => {

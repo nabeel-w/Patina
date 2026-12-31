@@ -1,12 +1,19 @@
 // The values the person has moved, and the slow work that uses them (#55, #235). It is kept above the panels, so that
 // "Check" means the same wherever it is pressed. Every build, check and version is the core's: nothing here decides one.
-import type { ProjectView, Result, Slider, WorkKind } from "@patina/app-protocol";
+import type { ProjectView, Proposal, Result, SearchAsked, Slider, WorkKind } from "@patina/app-protocol";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type Search, withTrial } from "./search.ts";
 import type { WorkNotice } from "./session.ts";
 
 export type DesignApi = {
   read: () => Promise<Result<"parameters.read">>;
-  start: (kind: WorkKind, parameters: Record<string, number>, note?: string, fine?: boolean) => Promise<{ id: number }>;
+  start: (
+    kind: WorkKind,
+    parameters: Record<string, number>,
+    note?: string,
+    fine?: boolean,
+    search?: SearchAsked,
+  ) => Promise<{ id: number }>;
   stop: () => Promise<unknown>;
   onWork: (listener: (notice: WorkNotice) => void) => () => void;
   /** `workFacts` of the project as it is this moment, which can be newer than what was drawn last. */
@@ -60,6 +67,8 @@ export const triedValues = (sliders: Slider[]): Moved =>
     ),
   );
 
+const NO_SEARCH: Search = { from: {}, tried: 0, good: 0, recent: [] };
+
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /**
@@ -75,6 +84,8 @@ export function useDesign(api: DesignApi, changed: string, core = 0, delays: Del
   const [problem, setProblem] = useState<string>();
   const [moved, setMoved] = useState<Moved>({});
   const [last, setLast] = useState<WorkStatus>();
+  /** The search for lighter sizes that runs, or what the last one proposed. */
+  const [search, setSearch] = useState<Search>();
   const setStatus = useCallback(
     (it: WorkStatus) => setLast(it.running ? it : { ...it, about: api.facts?.() ?? "" }),
     [api],
@@ -132,7 +143,15 @@ export function useDesign(api: DesignApi, changed: string, core = 0, delays: Del
     () =>
       api.onWork((notice) => {
         if (notice.id !== latest.current) return;
-        if (notice.method === "work.stage") return setStatus({ kind: notice.kind, text: notice.text, running: true });
+        if (notice.method === "work.stage") {
+          const { trial } = notice;
+          if (trial) setSearch((it) => withTrial(it ?? NO_SEARCH, trial));
+          return setStatus({ kind: notice.kind, text: notice.text, running: true });
+        }
+        if (notice.kind === "optimise") {
+          const proposal = notice.ok ? notice.proposal : undefined;
+          setSearch((it) => (proposal ? { ...(it ?? NO_SEARCH), proposal } : undefined));
+        }
         setStatus(
           notice.ok
             ? { kind: notice.kind, text: notice.text, running: false }
@@ -161,6 +180,7 @@ export function useDesign(api: DesignApi, changed: string, core = 0, delays: Del
     known.current = core;
     settle();
     if (!working.current) return;
+    if (working.current === "optimise") setSearch(undefined);
     setStatus({
       kind: working.current,
       text:
@@ -187,12 +207,15 @@ export function useDesign(api: DesignApi, changed: string, core = 0, delays: Del
 
   /** Starts work with the moved values. The core takes every other one from params.json. */
   const start = useCallback(
-    async (kind: WorkKind, note?: string, fine?: boolean) => {
+    async (kind: WorkKind, note?: string, fine?: boolean, asked?: SearchAsked) => {
       if (kind !== "preview") settle();
       setStatus({ kind, text: kind === "save" ? "Saving…" : "Starting…", running: true });
       const values = Object.fromEntries(Object.entries(current.current).map(([name, it]) => [name, it.value]));
+      if (kind === "optimise") setSearch({ ...NO_SEARCH, from: values });
       try {
-        latest.current = (await api.start(kind, values, note, fine)).id;
+        latest.current = (
+          await (asked ? api.start(kind, values, note, fine, asked) : api.start(kind, values, note, fine))
+        ).id;
       } catch (error) {
         setStatus({ kind, text: messageOf(error), problem: true, running: false });
       }
@@ -232,6 +255,24 @@ export function useDesign(api: DesignApi, changed: string, core = 0, delays: Del
     },
     [change],
   );
+  /** Looks for lighter sizes, from where the sliders are now. */
+  const optimise = useCallback((asked: SearchAsked) => start("optimise", undefined, undefined, asked), [start]);
+  const forget = useCallback(() => setSearch(undefined), []);
+  /** Puts the proposed sizes on the sliders and checks the part as finely as it was found. Saving stays the person's own step. */
+  const adopt = useCallback(
+    (proposal: Proposal) => {
+      const next: typeof current.current = {};
+      const all = { ...search?.from, ...Object.fromEntries(proposal.sizes.map((it) => [it.name, it.value])) };
+      for (const [name, value] of Object.entries(all)) {
+        const slider = sliders?.find((it) => it.name === name);
+        if (slider && value !== slider.saved) next[name] = { value, from: slider.saved };
+      }
+      change(next);
+      setSearch(undefined);
+      void start("check", undefined, true);
+    },
+    [change, search, sliders, start],
+  );
   const hold = useCallback(() => {
     holding.current = true;
   }, []);
@@ -242,8 +283,42 @@ export function useDesign(api: DesignApi, changed: string, core = 0, delays: Del
   }, [api, settle]);
 
   return useMemo(
-    () => ({ sliders, voxelSizeMm, fineVoxelMm, problem, moved, status, start, stop, set, keepMine, hold, dismiss }),
-    [sliders, voxelSizeMm, fineVoxelMm, problem, moved, status, start, stop, set, keepMine, hold, dismiss],
+    () => ({
+      sliders,
+      voxelSizeMm,
+      fineVoxelMm,
+      problem,
+      moved,
+      status,
+      search,
+      start,
+      optimise,
+      adopt,
+      forget,
+      stop,
+      set,
+      keepMine,
+      hold,
+      dismiss,
+    }),
+    [
+      sliders,
+      voxelSizeMm,
+      fineVoxelMm,
+      problem,
+      moved,
+      status,
+      search,
+      start,
+      optimise,
+      adopt,
+      forget,
+      stop,
+      set,
+      keepMine,
+      hold,
+      dismiss,
+    ],
   );
 }
 export type Design = ReturnType<typeof useDesign>;

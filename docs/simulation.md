@@ -60,7 +60,7 @@ The agent is best at changing the design's shape, such as adding a rib. Numerica
 
 #### The optimiser
 
-**Built** ([#78](https://github.com/nabeel-w/Patina/issues/78)). `patina optimise` looks for the lightest sizes that keep to `requirements.yaml`, by trying other values of the model's parameters. It makes no AI calls.
+**Built** ([#78](https://github.com/nabeel-w/Patina/issues/78)), as `patina optimise` and as "Make it lighter…" in the desktop app ([#259](https://github.com/nabeel-w/Patina/issues/259)). It looks for the lightest sizes that keep to `requirements.yaml`, by trying other values of the model's parameters. It makes no AI calls.
 
 1. **It searches with larger voxels,** 0.5 mm unless the project says otherwise. If the present design has requirements without an answer there, and 0.25 mm gives one to more of them, it searches with those instead. That is slower, and usual for thin walls.
 2. **It builds the 3 lightest designs again with 0.25 mm voxels,** or smaller where a check asks for it, until one holds. If none does, it leaves more room and searches on, at most 3 rounds in all.
@@ -74,18 +74,20 @@ The agent is best at changing the design's shape, such as adding a rib. Numerica
 
 - **Parameters without limits stay as they are.** `--limit Width=10..40` gives limits for one run, and `--limit Hole=4.5..4.5` holds a size still.
 - **It knows only the requirements.** If nothing in `requirements.yaml` asks for a hole of 4.5 mm, it may make that hole larger to save weight.
-- **It can be stopped with Ctrl+C and goes on with the same command.** The designs that it tried are in `.patina/optimise/journal.jsonl`. That file is in the project, where anything could change it, so it only saves builds: whatever is proposed was built and checked again in the same run.
+- **It can be stopped, with Ctrl+C or Stop, and goes on with the same command or limits.** The designs that it tried are in `.patina/optimise/journal.jsonl`. That file is in the project, where anything could change it, so it only saves builds: whatever is proposed was built and checked again in the same run.
 - **It isn't sure to find the very lightest.** It tries 100 designs unless you say otherwise.
 
 The search is a mesh adaptive direct search ([Audet and Dennis, 2006](https://doi.org/10.1137/040603371)). Before each round it tries the designs that look best in a model made from those it already knows ([Regis, 2014](https://doi.org/10.1080/0305215X.2013.765000)). The model only chooses what to build next. Tested against three design problems whose best answers are published, for 5 seeds with 1,000 trials each, all within 1%, against a limit of 5% that was set beforehand:
 
 | Problem | Best published | Worst found |
 | --- | --- | --- |
-| Welded beam | 1.7249 | 1.7263, 0.1% above |
-| Pressure vessel | 6059.71 | 6062.58, 0.05% above |
-| Spring | 0.012665 | 0.012696, 0.2% above |
+| Welded beam | 1.7249 | 1.7264, 0.1% above |
+| Pressure vessel | 6059.71 | 6064.79, 0.1% above |
+| Spring | 0.012665 | 0.012708, 0.3% above |
 
 With real builds, it was compared with trying every step of the test strip's two sizes, at 25 designs, and found the same lightest one. It hasn't been compared with that for a part with more sizes, because there are too many to try.
+
+On the benchmark's camera arm it found an arm 21.7% lighter in 5 minutes, but only without its safety factor. With it, the search stops after 20 designs, because the highest stress stays at the edge of a screw hole, where Patina doesn't trust it at any size. That is common for parts that are screwed on.
 
 ## What gets evaluated
 

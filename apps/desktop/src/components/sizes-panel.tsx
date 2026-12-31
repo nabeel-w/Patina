@@ -4,6 +4,8 @@ import type { Slider } from "@patina/app-protocol";
 import { Button, IconButton } from "@patina/ui";
 import { RotateCcw } from "lucide-react";
 import { useState } from "react";
+import { OptimiseDialog, SearchCard } from "@/components/optimise.tsx";
+import type { SearchForm } from "@/lib/search.ts";
 import { hasRange, shown, stepFor, valueFrom } from "@/lib/sliders.ts";
 import type { Design } from "@/lib/use-design.ts";
 
@@ -15,8 +17,9 @@ function Size({ slider, design, ready }: { slider: Slider; design: Design; ready
   const id = `size-${slider.name}`;
   const unit = slider.unit ? ` ${slider.unit}` : "";
   const text = (it: number) => `${shown(it, slider)}${unit}`;
-  const saving = design.status?.kind === "save" && design.status.running;
-  const off = !ready || saving;
+  // Moving one would stop a search, which starts from where they are.
+  const busy = design.status?.running && (design.status.kind === "save" || design.status.kind === "optimise");
+  const off = !ready || busy;
   /** params.json changed since the person moved this one, so they choose which value counts. */
   const clash = mine !== undefined && mine.from !== slider.saved;
   return (
@@ -100,6 +103,8 @@ function Size({ slider, design, ready }: { slider: Slider; design: Design; ready
  */
 export function SizesPanel({ design, ready }: { design: Design; ready: boolean }) {
   const { sliders, problem, moved, voxelSizeMm } = design;
+  const [asking, setAsking] = useState(false);
+  const [form, setForm] = useState<SearchForm>();
   if (problem) return <p className="text-sm text-ash">{problem}</p>;
   if (!sliders) return <p className="text-sm text-ash">Reading the sizes…</p>;
   if (!sliders.length)
@@ -111,6 +116,13 @@ export function SizesPanel({ design, ready }: { design: Design; ready: boolean }
         Move one and watch the part. Patina checks it at {voxelSizeMm} mm voxels when you let go. Play freely: nothing
         is kept until you save a version.
       </p>
+      <SearchCard design={design} ready={ready} />
+      <Button className="self-start" disabled={!ready || design.status?.running} onClick={() => setAsking(true)}>
+        Make it lighter…
+      </Button>
+      {asking ? (
+        <OptimiseDialog design={design} ready={ready} close={() => setAsking(false)} before={form} keep={setForm} />
+      ) : null}
       <ul className="flex flex-col gap-4">
         {sliders.map((slider) => (
           <Size key={slider.name} slider={slider} design={design} ready={ready} />

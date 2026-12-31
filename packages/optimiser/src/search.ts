@@ -76,13 +76,10 @@ function randomFrom(seed: number): () => number {
 }
 
 /** Directions at right angles to each other, and their opposites. The longest part of each is 1. */
-function directionsFrom(random: () => number, count: number): number[][] {
-  let normal: number[];
-  let length: number;
-  do {
-    normal = Array.from({ length: count }, () => 2 * random() - 1);
-    length = Math.hypot(...normal);
-  } while (length < 1e-3 || length > 1);
+function directionsFrom(gauss: () => number, count: number): number[][] {
+  // Every direction is as likely this way, and it takes no longer with many sizes.
+  const normal = Array.from({ length: count }, gauss);
+  const length = Math.hypot(...normal) || 1;
   const unit = normal.map((it) => it / length);
   // A Householder matrix, whose columns are at right angles whatever the direction it is made from.
   const columns = unit.map((a, row) => unit.map((b, column) => (row === column ? 1 : 0) - 2 * a * b));
@@ -273,7 +270,7 @@ export async function search(
             space.map((it, k) => moved(it, centre[k] as number, direction[k] as number, frame)),
           ),
         );
-      const directions = directionsFrom(random, space.length);
+      const directions = directionsFrom(gauss, space.length);
       if (way) {
         // What helped last comes first.
         const last = way;

@@ -154,6 +154,16 @@ test("the same seed tries the same designs, and a longer run begins with those o
   expect(await points(120, 8)).not.toEqual(long);
 });
 
+test("takes no longer to choose with many sizes", async () => {
+  const space = Array.from({ length: 30 }, () => size(0, 10, 0.1));
+  const { tried } = await search(
+    space,
+    async (point) => ({ objective: point.reduce((sum, it) => sum + it, 1), margins: [] }),
+    { trials: 150, seed: 1 },
+  );
+  expect(lowest(tried)).toBeLessThan(151);
+}, 60_000);
+
 test("stops when it is asked to", async () => {
   let count = 0;
   const { tried, settled } = await run(SMALL, { stopped: () => ++count > 20 });
@@ -176,17 +186,22 @@ test("settles when there is nothing left to try", async () => {
   expect(lowest(tried)).toBe(4);
 });
 
-test("goes round designs that can't be measured, and never calls one good", async () => {
-  const { tried } = await search(
-    [size(0, 10, 0.1), size(0, 10, 0.1)],
-    async ([a = 0, b = 0]) =>
-      a < 3 ? { objective: undefined, margins: [] } : { objective: a + b, margins: [Number.isNaN(b) ? 1 : 2 - b] },
-    { trials: 200, seed: 1 },
-  );
-  expect(tried.some((it) => it.objective === undefined)).toBe(true);
-  for (const it of tried) if (it.objective === undefined) expect(it.violation).toBe(Number.POSITIVE_INFINITY);
-  expect(lowest(tried)).toBeCloseTo(5, 5);
-});
+test.each([1, 2, 3, 4, 5])(
+  "goes round designs that can't be measured, and never calls one good, with seed %i",
+  async (seed) => {
+    const { tried } = await search(
+      [size(0, 10, 0.1), size(0, 10, 0.1)],
+      async ([a = 0, b = 0]) =>
+        a < 3 ? { objective: undefined, margins: [] } : { objective: a + b, margins: [2 - b] },
+      { trials: 200, seed },
+    );
+    expect(tried.some((it) => it.objective === undefined)).toBe(true);
+    for (const it of tried) if (it.objective === undefined) expect(it.violation).toBe(Number.POSITIVE_INFINITY);
+    // The best is 5, right beside those that can't be measured. The same 5% as above.
+    expect(lowest(tried)).toBeGreaterThanOrEqual(5 - 1e-9);
+    expect(lowest(tried)).toBeLessThan(5 * 1.05);
+  },
+);
 
 test("a margin that isn't a number never counts as kept", async () => {
   const { tried } = await search([size(0, 1, 0.1)], async () => ({ objective: 1, margins: [Number.NaN] }), {

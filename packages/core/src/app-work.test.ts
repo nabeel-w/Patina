@@ -4,10 +4,10 @@ import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Slider } from "@patina/app-protocol";
+import { Slider, WorkDone, WorkStage } from "@patina/app-protocol";
 import type { BuildResult, Parameter, Stage } from "@patina/protocol";
 import { hashText, RequirementsStore } from "@patina/requirements";
-import { coarseVoxelMm, MOST_SLIDERS, readSliders, workFor } from "./app-work.ts";
+import { coarseVoxelMm, MOST_SLIDERS, readSliders, whyNothing, workFor } from "./app-work.ts";
 import type { runBuild } from "./build.ts";
 import { readProject } from "./project-view.ts";
 import { PatinaError } from "./worker.ts";
@@ -278,4 +278,96 @@ test("a slider's words from the model are made printable and short, and too many
   expect(read.sliders[0]?.unit).toBe("m�m");
   // What the window is sent fits the message.
   expect(Slider.array().max(500).safeParse(read.sliders).success).toBe(true);
+});
+
+const SEARCH = { limits: { Thickness: { min: 2, max: 20 } }, trials: 30, minutes: 5 };
+
+test("looks for lighter sizes, says each design that it tried, and changes nothing (#259)", async () => {
+  await approve();
+  const { work, notices, done } = start(standIn());
+  const found = await done(work.start("optimise", { Holes: 6 }, undefined, false, SEARCH));
+  // The thinnest plate passes too, because the stand-in passes everything.
+  expect(found).toMatchObject({
+    ok: true,
+    text: "Found sizes that make the part 60.0% lighter. They are under Sizes, and nothing has changed yet.",
+    proposal: {
+      confirmed: true,
+      open: [],
+      sizes: [{ name: "Thickness", was: 5, value: 2 }],
+      volumeMm3: { was: 30_000, value: 12_000 },
+      presentHolds: true,
+      voxelSizeMm: 0.25,
+    },
+  });
+  expect(WorkDone.safeParse(found).success).toBe(true);
+  // A slider that was moved counts, although params.json doesn't have it.
+  expect(calls.every((it) => it.parameters.Holes === 6)).toBe(true);
+  const stages = notices.filter((it) => it.method === "work.stage").map((it) => WorkStage.parse(it.params));
+  const trials = stages.flatMap((it) => (it.trial ? [it.trial] : []));
+  expect(trials.map((it) => it.number)).toEqual(trials.map((_, index) => index + 1));
+  expect(trials[0]).toEqual({
+    number: 1,
+    sizes: [{ name: "Thickness", value: 5 }],
+    volumeMm3: 30_000,
+    good: true,
+    text: "Looks good",
+  });
+  expect(stages.some((it) => it.text === "Building the best again, with 0.25 mm voxels…")).toBe(true);
+  for (const name of ["params.json", "versions", join(".patina", "last-check.json"), join(".patina", "last-build.stl")])
+    expect(existsSync(join(folder, name))).toBe(false);
+});
+
+test("doesn't look for sizes with requirements that the person didn't approve, or without knowing which (#259)", async () => {
+  const { work, done } = start(standIn());
+  await approve();
+  expect(await done(work.start("optimise", {}))).toMatchObject({
+    ok: false,
+    problem: "Choose which sizes may change first.",
+  });
+  await writeFile(
+    join(folder, "requirements.yaml"),
+    "material: pla-fdm\nrequirements:\n  - { check: mass, max: 9, unit: kg }\n",
+  );
+  expect(await done(work.start("optimise", {}, undefined, false, SEARCH))).toMatchObject({
+    ok: false,
+    problem: expect.stringContaining("isn't approved as it is now"),
+  });
+  expect(calls).toEqual([]);
+});
+
+test("a search that is stopped, or whose limits don't fit, says so in the window's words (#259)", async () => {
+  await approve();
+  const slow = start(standIn({ wait: true }));
+  const id = slow.work.start("optimise", {}, undefined, false, SEARCH);
+  await Bun.sleep(20);
+  slow.work.stop();
+  expect(await slow.done(id)).toMatchObject({
+    ok: false,
+    problem: "Stopped. Start it again with the same limits, and it goes on from there.",
+  });
+  const { work, done } = start(standIn());
+  for (const [name, min, max] of [
+    ["Height", 1, 2],
+    ["Thickness", 5, 5],
+  ] as const) {
+    const asked = { ...SEARCH, limits: { [name]: { min, max } } };
+    const { problem } = await done(work.start("optimise", {}, undefined, false, asked));
+    expect(problem).toContain("leave nothing to try, or don't fit the model any more");
+  }
+});
+
+test("says why a search found nothing, without a word that only the command knows (#259)", () => {
+  const ended = { requirements: ["mass", "size", "min_wall", "max_stress"], timeUp: false, mayGoOn: false };
+  const texts = (["unanswered", "not_lighter", "fell_short", "none_good"] as const).map((why) =>
+    whyNothing({ ...ended, why }, 40),
+  );
+  expect(texts[0]).toContain("None of them had an answer for mass, size, min_wall and others");
+  expect(texts[1]).toContain("aren't lighter");
+  expect(texts[2]).toContain("didn't hold with fine voxels");
+  expect(whyNothing({ ...ended, why: "none_good", requirements: [] }, 9)).toContain("None of them could be built.");
+  expect(whyNothing({ ...ended, why: "none_good", mayGoOn: true }, 9)).toContain(
+    "with the same limits and more designs",
+  );
+  expect(whyNothing({ ...ended, why: "none_good", mayGoOn: true, timeUp: true }, 9)).toContain("The time was over.");
+  for (const text of texts) expect(text).not.toContain("--");
 });
