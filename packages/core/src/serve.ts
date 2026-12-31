@@ -28,8 +28,9 @@ import {
   withLimits,
 } from "@patina/requirements";
 import { type ChatDeps, chatFor } from "./app-chat.ts";
-import { readSliders, workFor } from "./app-work.ts";
+import { readShapes, readSliders, shownFolder, workFor } from "./app-work.ts";
 import { runBuild, UsageError } from "./build.ts";
+import { removeConcept } from "./concepts.ts";
 import { chunksOf, PartMeshError, readPart, readStress, readTemperature, simplify } from "./part-mesh.ts";
 import { picturesFor } from "./pictures.ts";
 import { compareInApp, readProject, versionDetail, watcherOf } from "./project-view.ts";
@@ -38,6 +39,7 @@ import { readSettings, type SettingsDeps, saveDefaults } from "./settings.ts";
 import { partToShow } from "./shown-part.ts";
 import { boundsOf, type Mesh } from "./stl.ts";
 import { approvalOf } from "./versions.ts";
+import { PatinaError } from "./worker.ts";
 
 /** Parts kept for the window to fetch: the latest, and room for two versions side by side and one more. */
 const KEPT_MESHES = 4;
@@ -202,25 +204,27 @@ export function handlersFor(
       versionDetail(project, number).catch((error) => {
         throw new RequestFailed(messageOf(error));
       }),
-    "part.mesh": async ({ version: asked }) => {
+    "part.mesh": async ({ version: asked, shown: isShown }) => {
       // Without a version, the one that "project.view" says the window shows.
-      const version = asked ?? (await partToShow(project))?.version;
+      const version = isShown ? undefined : (asked ?? (await partToShow(project))?.version);
+      let folder = project;
       let mesh: Mesh;
       try {
-        mesh = await readPart(project, version);
+        if (isShown) folder = await shownFolder(project);
+        mesh = await readPart(folder, version);
       } catch (error) {
-        if (error instanceof PartMeshError) return { problem: error.message };
+        if (error instanceof PartMeshError || error instanceof PatinaError) return { problem: error.message };
         throw error;
       }
       const shown = simplify(mesh);
       const id = String(++meshCount);
       meshes.set(id, chunksOf(shown.mesh));
-      const stress = (await readStress(project, version, shown, mesh.triangles)).map((it) => {
+      const stress = (await readStress(folder, version, shown, mesh.triangles)).map((it) => {
         const stressId = `${id}.${++meshCount}`;
         meshes.set(stressId, it.chunks);
         return { load: it.load, highestMpa: it.highestMpa, id: stressId, chunks: it.chunks.length };
       });
-      const heat = await readTemperature(project, version, shown, mesh.triangles);
+      const heat = await readTemperature(folder, version, shown, mesh.triangles);
       const temperature = heat && { ...heat, id: `${id}.${++meshCount}`, chunks: heat.chunks.length };
       if (heat && temperature) meshes.set(temperature.id, heat.chunks);
       // Only the latest few parts are kept, so that a window that asks again and again can't fill the memory.
@@ -246,7 +250,7 @@ export function handlersFor(
     },
     "chat.models": () => chat.models(),
     "chat.open": (asked) => chat.open(asked),
-    "chat.send": async ({ session, text }) => chat.send(session, text),
+    "chat.send": async ({ session, text, shapes }) => chat.send(session, text, shapes),
     "chat.concerns": async ({ session }) => chat.concerns(session),
     "chat.stop": async ({ session }) => {
       chat.stop(session);
@@ -263,9 +267,16 @@ export function handlersFor(
       }
     },
     "parameters.read": async () => readSliders(project),
-    "work.start": async ({ kind, parameters, note, fine, search }) => ({
-      id: work.start(kind, parameters, note, fine, search),
+    "work.start": async ({ kind, parameters, note, fine, search, explore, point }) => ({
+      id: work.start(kind, parameters, { note, fine, search, explore, point }),
     }),
+    "shapes.read": async () => readShapes(project),
+    "shapes.remove": async ({ id }) => {
+      await removeConcept(project, id).catch((error) => {
+        throw new RequestFailed(messageOf(error));
+      });
+      return {};
+    },
     "work.stop": async () => {
       work.stop();
       return {};

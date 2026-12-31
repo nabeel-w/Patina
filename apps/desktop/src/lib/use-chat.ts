@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "r
 export type ChatApi = {
   models: () => Promise<Result<"chat.models">>;
   open: (asked: Params<"chat.open">) => Promise<ChatOpened>;
-  send: (session: number, text: string) => Promise<Result<"chat.send">>;
+  send: (session: number, text: string, shapes?: number) => Promise<Result<"chat.send">>;
   concerns: (session: number) => Promise<Result<"chat.concerns">>;
   stop: (session: number) => Promise<unknown>;
   sessions: () => Promise<Result<"chat.sessions">>;
@@ -151,14 +151,30 @@ export function useChat(api: ChatApi, ready: boolean, core: number) {
       dispatch({ type: "refused", problem: messageOf(error) });
     }
   }, []);
-  const send = useCallback((text: string) => ask((mine) => api.send(mine, text), text), [api, ask]);
+  const send = useCallback(
+    (text: string, shapes?: number) =>
+      ask((mine) => (shapes === undefined ? api.send(mine, text) : api.send(mine, text, shapes)), text),
+    [api, ask],
+  );
   const concerns = useCallback(() => ask(api.concerns), [api, ask]);
   const stop = useCallback(() => {
     if (session.current !== undefined) void api.stop(session.current).catch(() => undefined);
   }, [api]);
 
   return useMemo(
-    () => ({ ...state, opened, opening, problem, open, reopen, send, concerns, stop }),
+    // The one that puts blocks together has fewer tools.
+    () => ({
+      ...state,
+      guided: asked.current?.guided === true,
+      opened,
+      opening,
+      problem,
+      open,
+      reopen,
+      send,
+      concerns,
+      stop,
+    }),
     [state, opened, opening, problem, open, reopen, send, concerns, stop],
   );
 }

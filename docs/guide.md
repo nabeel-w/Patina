@@ -116,6 +116,23 @@ It tries 100 designs, or as many as fit in an hour, and ends with the sizes, how
 - **"Only a candidate"** means that Patina can't pass one of your requirements for any part yet, such as a temperature.
 - **If it finds nothing,** it says which requirements the designs missed. A safety factor that stays inconclusive at a screw hole often stays so at every size.
 
+## Compare different shapes
+
+A rib, a solid web or a lattice can do the same job. Patina can show which is lighter for the stiffness that you need.
+
+1. Approve your requirements. One of them has to be a number to compare besides mass, such as stiffness or movement.
+2. Open **Shapes** and press **Ask for shapes…**. Say how many, and what you would like. Patina's chat starts on it. For Claude Code, you get a sentence to copy into your conversation.
+3. The agent writes each shape and keeps it. This part uses your model or subscription, and the next one doesn't.
+4. Tick the shapes and press **Compare shapes**. Patina tries sizes of each one and draws every design as a point.
+5. Choose a point to see that part. **Use this design** puts it in your project, keeps a copy of what it replaces, and checks it. Nothing is kept as a version until you save one.
+
+In a terminal, `patina explore --project ~/my-bracket` does step 4 and prints a table.
+
+- **The points are estimates.** They come from rough builds. A filled marker looks good enough and an empty one doesn't, but only a check and a save tell.
+- **Look at what the shape lost.** Patina knows only your requirements, so a hole that none of them asks for may be gone.
+- **To go back,** choose a point of "Your design at the start". That works until you close the project or compare again. After that, the copy is in `.patina/replaced`. Save a version first if you want to be sure.
+- **If no design is good,** it says which requirement most of them missed. A safety factor at a sharp corner or screw hole often stays inconclusive at every size.
+
 ## What each check tells you
 
 "Limits" here means where the check stops being useful. [Verification](verification.md) has the methods and how each was tested. **No printed part has been measured against any of them yet.**

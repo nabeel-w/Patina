@@ -8,12 +8,14 @@ import { AgentPanel, type Route } from "@/components/agent-panel.tsx";
 import { type ChatHandle, ChatPanel } from "@/components/chat-panel.tsx";
 import { Columns, useFolded, useWindowWidth } from "@/components/columns.tsx";
 import { ComparePanel } from "@/components/compare-panel.tsx";
+import { ExplorePanel } from "@/components/explore-panel.tsx";
 import { type NextActions, NextStep, Steps } from "@/components/guide.tsx";
 import { type LimitsApi, LimitsDialog } from "@/components/limits-dialog.tsx";
 import { type Command, Palette } from "@/components/palette.tsx";
 import { RequirementsPanel } from "@/components/requirements-panel.tsx";
 import { type ReviewApi, ReviewDialog } from "@/components/review-panel.tsx";
 import { type SettingsApi, SettingsPanel } from "@/components/settings-panel.tsx";
+import { AskShapesDialog, ShapesPanel } from "@/components/shapes-panel.tsx";
 import { SizesPanel } from "@/components/sizes-panel.tsx";
 import { UpdateBar } from "@/components/updates.tsx";
 import { SaveDialog, ShareDialog } from "@/components/version-dialogs.tsx";
@@ -38,6 +40,7 @@ import {
 import { type Updates, useUpdates } from "@/lib/updates.ts";
 import { type ChatApi, useChat } from "@/lib/use-chat.ts";
 import { type DesignApi, useDesign, workFacts } from "@/lib/use-design.ts";
+import { type ShapesApi, useShapes } from "@/lib/use-shapes.ts";
 import type { FieldKind } from "@/lib/view.ts";
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -111,10 +114,10 @@ function Window({ updates }: { updates: Updates }) {
   return <Project key={project} session={session} state={{ ...state, view }} updates={updates} />;
 }
 
-type Side = "requirements" | "sizes";
+type Side = "requirements" | "sizes" | "shapes";
 type Narrow = "chat" | Side | "versions";
 type Over =
-  | { what: "review" | "limits" | "save" | "settings" | "palette" }
+  | { what: "review" | "limits" | "save" | "settings" | "palette" | "shapes" }
   | { what: "share"; version?: number }
   | { what: "version"; number: number };
 
@@ -161,17 +164,23 @@ function Project({
     };
     const design: DesignApi = {
       read: () => ask("parameters.read", {}),
-      start: (kind, values, note, fine, search) =>
+      start: (kind, values, note, fine, search, more) =>
         ask("work.start", {
           kind,
           parameters: values,
           ...(note === undefined ? {} : { note }),
           ...(fine === undefined ? {} : { fine }),
           ...(search === undefined ? {} : { search }),
+          ...more,
         }),
       stop: () => ask("work.stop", {}),
       onWork: session.onWork,
       facts: () => workFacts("view" in session.state ? session.state.view : undefined),
+    };
+    const shapes: ShapesApi = {
+      read: () => ask("shapes.read", {}),
+      remove: (id) => ask("shapes.remove", { id }),
+      onWork: session.onWork,
     };
     const limits: LimitsApi = {
       readLimits: () => ask("limits.read", {}),
@@ -182,7 +191,7 @@ function Project({
     const chat: ChatApi = {
       models: () => ask("chat.models", {}),
       open: (asked) => ask("chat.open", asked),
-      send: (id, text) => ask("chat.send", { session: id, text }),
+      send: (id, text, shapes) => ask("chat.send", { session: id, text, ...(shapes ? { shapes } : {}) }),
       concerns: (id) => ask("chat.concerns", { session: id }),
       stop: (id) => ask("chat.stop", { session: id }),
       sessions: () => ask("chat.sessions", {}),
@@ -193,7 +202,7 @@ function Project({
       saveDefaults: (defaults) => ask("settings.defaults", { defaults }),
     };
     const detail = (number: number) => ask("version.detail", { number });
-    return { review, design, limits, chat, settings, detail };
+    return { review, design, shapes, limits, chat, settings, detail };
   }, [session]);
 
   const partKey = view.part?.key ?? "";
@@ -201,6 +210,8 @@ function Project({
   const signal = JSON.stringify([partKey, view.notes, view.guide, view.versions[0], restarts]);
   const design = useDesign(api.design, signal, restarts, undefined, workFacts(view));
   const chat = useChat(api.chat, ready, restarts);
+  // An agent keeps a shape without changing the project, so what it does and says are signals too.
+  const shapes = useShapes(api.shapes, `${signal}|${view.agent ?? ""}|${chat.items.length}|${side}`, restarts);
   const { told, dismiss } = useMilestones(project, view);
 
   // Which part is on screen: the one the core shows, or a version the person chose. A newer part takes over from it.
@@ -261,6 +272,22 @@ function Project({
     [session, compared],
   );
   const comparing = compared && "versions" in compared ? compared : undefined;
+  /** The comparison of shapes takes the middle while its tab is open. */
+  const exploring = side === "shapes" && !comparing && shapes.exploration !== undefined;
+  const shownPoint = exploring
+    ? shapes.exploration?.points.find((it) => it.number === shapes.shown?.number)
+    : undefined;
+  const shownKey = shownPoint ? shapes.shown?.key : undefined;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another design that was built is another part to fetch.
+  const loadShown = useMemo(
+    () => (stopped: () => boolean) => fetchPart(session, "shown", stopped),
+    [session, shownKey],
+  );
+  const shownCaption: Caption | undefined = shownPoint && {
+    label: `${shapes.exploration?.explored?.shapes.find((it) => it.id === shownPoint.shape)?.name ?? "A shape"}, design ${shownPoint.number}`,
+    doubt: "This design isn't in your project.",
+    ...(shapes.exploration?.plot ? { voxelSizeMm: shapes.exploration.plot.voxelSizeMm } : {}),
+  };
   const latest = () => {
     setCompared(undefined);
     setChosen(undefined);
@@ -347,6 +374,7 @@ function Project({
     { label: "Read what waits for approval", detail: `${view.waiting} waiting`, run: act.review },
     { label: "Edit the limits", run: () => setOver({ what: "limits" }) },
     { label: "Change sizes", detail: "Or let Patina look for lighter ones", run: act.sizes },
+    { label: "Compare shapes", detail: "By mass and stiffness, without any AI", run: () => toSide("shapes") },
     { label: "Talk to Patina's agent", run: act.describe },
     { label: "Go to Claude Code", run: () => toAgent("claude") },
     { label: "Export or report", detail: "3MF, STL, VDB, PDF or Markdown", run: act.share },
@@ -398,6 +426,7 @@ function Project({
   const sides = [
     { id: "requirements" as const, label: "Requirements" },
     { id: "sizes" as const, label: "Sizes" },
+    { id: "shapes" as const, label: "Shapes" },
   ];
 
   return (
@@ -469,7 +498,7 @@ function Project({
             value={narrowTab}
             change={(id: Narrow) => {
               setNarrowTab(id);
-              if (id === "requirements" || id === "sizes") setSide(id);
+              if (id === "requirements" || id === "sizes" || id === "shapes") setSide(id);
             }}
           />
         }
@@ -503,8 +532,38 @@ function Project({
               </div>
               <ComparePanel compared={comparing} close={() => setCompared(undefined)} />
             </div>
+          ) : exploring ? (
+            <div className="grid h-full grid-rows-[minmax(0,2fr)_minmax(0,3fr)] gap-2">
+              {shownCaption ? (
+                <Viewer key="shown" load={loadShown} version={shownKey ?? ""} caption={shownCaption} locked={locked} />
+              ) : (
+                <Viewer
+                  key="part"
+                  load={loadPart}
+                  version={`${partKey}|${restarts}`}
+                  caption={caption}
+                  locked={locked}
+                />
+              )}
+              <ExplorePanel
+                state={shapes}
+                design={design}
+                ready={ready}
+                compareBy={(goal) => {
+                  const { current } = shapes.last;
+                  if (!current) return;
+                  // The design at the start may have made way for another one since.
+                  const still = current.shapes.filter((id) => shapes.shapes?.some((it) => it.id === id));
+                  if (!still.length) return;
+                  const explore = { ...current, shapes: still, goal };
+                  shapes.begin(explore);
+                  void design.start("explore", undefined, undefined, undefined, { explore });
+                }}
+              />
+            </div>
           ) : (
             <Viewer
+              key="part"
               load={loadPart}
               version={`${partKey}|${restarts}`}
               caption={caption}
@@ -552,7 +611,8 @@ function Project({
             <VersionsPanel
               className={cn("flex-1", !narrow && "max-h-52")}
               versions={view.versions}
-              folded={comparing !== undefined && !narrow}
+              folded={(comparing !== undefined || exploring) && !narrow}
+              others={exploring ? "Versions" : "Compare others"}
               pictures={pictures}
               shown={caption?.version}
               open={(number) => setOver({ what: "version", number })}
@@ -562,12 +622,12 @@ function Project({
         }
         right={
           <section
-            aria-label="Requirements and sizes"
+            aria-label="Requirements, sizes and shapes"
             className="flex h-full min-w-0 flex-col overflow-hidden rounded-md border border-seam bg-iron"
           >
             {narrow ? null : (
               <div className="flex min-h-10 items-end border-b border-seam px-3">
-                <Tabs name="side" label="Requirements or sizes" tabs={sides} value={side} change={setSide} />
+                <Tabs name="side" label="Requirements, sizes or shapes" tabs={sides} value={side} change={setSide} />
               </div>
             )}
             {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region has to take focus to scroll by keyboard. */}
@@ -588,6 +648,9 @@ function Project({
               </div>
               <div {...tabPanel("side", "sizes")} hidden={side !== "sizes"}>
                 <SizesPanel design={design} ready={ready} />
+              </div>
+              <div {...tabPanel("side", "shapes")} hidden={side !== "shapes"}>
+                <ShapesPanel state={shapes} design={design} ready={ready} ask={() => setOver({ what: "shapes" })} />
               </div>
             </div>
             <footer className="flex flex-wrap gap-2 border-t border-seam p-2">
@@ -623,6 +686,15 @@ function Project({
       ) : null}
       {over?.what === "limits" ? (
         <LimitsDialog api={api.limits} close={close} ready={ready} sent={() => setOver({ what: "review" })} />
+      ) : null}
+      {over?.what === "shapes" ? (
+        <AskShapesDialog
+          chat={chat}
+          ready={ready}
+          close={close}
+          toChat={() => toAgent("patina")}
+          toClaude={() => toAgent("claude")}
+        />
       ) : null}
       {over?.what === "save" ? (
         <SaveDialog

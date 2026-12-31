@@ -214,7 +214,7 @@ export const LABELS: Record<Outcome, string> = {
   not_checked: "– Not checked",
 };
 
-const plain = (value: number) => Number(value.toPrecision(6)).toString();
+export const plain = (value: number, digits = 6) => Number(value.toPrecision(digits)).toString();
 
 /** What a requirement asks for, without its name. Empty for a check without a limit, such as single_body. */
 export function describeLimit(asked: Requirement): string {

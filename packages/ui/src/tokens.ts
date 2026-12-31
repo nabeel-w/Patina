@@ -13,6 +13,8 @@ export const COLOURS = {
   verdigris: "#5DAE98",
   crimson: "#EF5B5B",
   amber: "#D9A441",
+  cobalt: "#4C8FDB",
+  mallow: "#C2609C",
 } as const;
 export type Colour = keyof typeof COLOURS;
 
@@ -30,6 +32,12 @@ export const ROLES = {
   fail: "crimson",
   doubt: "amber",
 } as const satisfies Record<string, Colour>;
+
+/**
+ * What tells the shapes of a comparison apart, together with a marker of their own for each. None of them is a result's colour.
+ * Checked in OKLab, also as people with protanopia and deuteranopia see them: every pair is at least 10 apart, and 15 for others.
+ */
+export const SHAPE_COLOURS = ["copper", "cobalt", "mallow"] as const satisfies readonly Colour[];
 
 export const SURFACES = ["soot", "iron", "slag"] as const satisfies readonly Colour[];
 /** Every colour that text is drawn in. Seam is only for lines. */

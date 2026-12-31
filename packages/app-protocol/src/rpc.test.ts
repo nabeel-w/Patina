@@ -31,6 +31,8 @@ const handlers = (changes: Partial<Handlers> = {}): Handlers => ({
   "parameters.read": async () => ({ problem: "" }),
   "work.start": async () => ({ id: 1 }),
   "work.stop": async () => ({}),
+  "shapes.read": async () => ({ shapes: [], about: "" }),
+  "shapes.remove": async () => ({}),
   "version.compare": async () => ({ problem: "" }),
   "settings.read": async () => {
     throw new Error("not used");

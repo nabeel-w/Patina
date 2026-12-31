@@ -116,6 +116,16 @@ class FakeCore implements Core {
     return this.estimateResult;
   }
 
+  concepts: string[] = [];
+  keepResult: Refused | undefined;
+
+  async keepConcept({ name }: { name: string; idea: string }) {
+    if (this.keepResult) return this.keepResult;
+    const replaced = this.concepts.includes(name);
+    if (!replaced) this.concepts.push(name);
+    return { ok: true as const, id: this.concepts.indexOf(name) + 1, name, replaced, names: this.concepts };
+  }
+
   restored = 0;
   restoreResult: RestoredBest | Refused = { ok: false, message: "No design is kept yet." };
 
@@ -202,6 +212,7 @@ describe("the tool list", () => {
       "check",
       "set_params",
       "restore_best",
+      "keep_concept",
       "compare",
       "estimate",
       "render",
@@ -1038,6 +1049,23 @@ test("a check that is called beside restore_best or set_params waits for it, so 
   ]);
   expect(order).toEqual(["restored", "checked"]);
   expect(both.text).toContain("Thickness=6 Width=40");
+});
+
+test("keep_concept keeps what was built, and says that only the user can compare", async () => {
+  const kept = await call("keep_concept", { name: "Two ribs", idea: "A rib on each side" });
+  expect(kept.isError).toBeFalsy();
+  expect(kept.text).toContain('"Two ribs" is kept. The shapes so far: Two ribs.');
+  expect(kept.text).toContain("Only they can.");
+  expect(kept.text).not.toMatch(/\bpass/i);
+  expect((await call("keep_concept", { name: "Two ribs", idea: "Thinner" })).text).toContain("in place of the one");
+  core.keepResult = { ok: false, message: "The model changed since the last build." };
+  const refused = await call("keep_concept", { name: "Lattice", idea: "Lighter" });
+  expect(refused).toMatchObject({
+    isError: true,
+    text: expect.stringContaining("The model changed since the last build."),
+  });
+  for (const wrong of [{ name: " ", idea: "x" }, { name: "x" }, { name: "x".repeat(61), idea: "x" }])
+    expect((await call("keep_concept", wrong)).isError).toBe(true);
 });
 
 describe("set_params", () => {

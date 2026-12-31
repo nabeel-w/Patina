@@ -6,6 +6,7 @@ import { CHAT_USAGE, runChat } from "./chat.ts";
 import { CHATGPT_USAGE, isChatGptCommand, runChatGpt } from "./chatgpt.ts";
 import { CONNECT_USAGE, isConnectCommand, runConnectCommand } from "./connect.ts";
 import { EXAMPLE_USAGE, runExample } from "./example.ts";
+import { EXPLORE_USAGE, runExplore } from "./explore.ts";
 import { versions } from "./index.ts";
 import { isKeysCommand, KEYS_USAGE, runKeys } from "./keys.ts";
 import { MCP_USAGE, serveMcp } from "./mcp.ts";
@@ -20,6 +21,8 @@ const USAGE = `${BUILD_USAGE}
 ${VERSION_USAGE}
 
 ${OPTIMISE_USAGE}
+
+${EXPLORE_USAGE}
 
 ${REVIEW_USAGE}
 
@@ -60,6 +63,7 @@ export async function run([command, ...rest]: string[]): Promise<number> {
     if (isChatGptCommand(command)) return await runChatGpt(rest);
     if (command === "review") return await runReview(rest);
     if (command === "optimise") return await runOptimise(rest);
+    if (command === "explore") return await runExplore(rest);
     if (command === "watch") return await runWatch(rest);
     if (command === "mcp") return await serveMcp(rest);
     if (command === "serve") return await runServe(rest);

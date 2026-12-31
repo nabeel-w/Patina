@@ -27,6 +27,7 @@ const core = (): Core => ({
   estimate: async () => ({ ok: false, message: "no" }),
   render: async () => ({ ok: false, message: "no" }),
   restoreBest: async () => ({ ok: false, message: "no" }),
+  keepConcept: async () => ({ ok: false, message: "no" }),
 });
 const reply = (text: string, ...calls: [string, Record<string, unknown>][]): Reply => ({
   text,

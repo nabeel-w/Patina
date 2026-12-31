@@ -90,6 +90,35 @@ With real builds, it was compared with trying every step of the test strip's two
 
 On the benchmark's camera arm it found an arm 21.7% lighter in 5 minutes, but only without its safety factor. With it, the search stops after 20 designs, because the highest stress stays at the edge of a screw hole, where Patina doesn't trust it at any size. That is common for parts that are screwed on.
 
+#### Comparing shapes
+
+**Built** ([#79](https://github.com/nabeel-w/Patina/issues/79)), as `patina explore` and under **Shapes** in the desktop app. The optimiser finds the best sizes of one shape. This shows which of several shapes is better, and what a stiffer or lighter part costs.
+
+1. **An agent makes the shapes,** in a conversation that you start. It keeps each one with `keep_concept`, at most 8, in `.patina/concepts/`. Your present design is compared too.
+2. **Patina tries sizes of each shape,** without any AI, with 0.5 mm voxels unless the project says otherwise, or 0.25 mm where that answers more requirements. The shapes take turns, and one gets no more designs when others beat all that it has shown after four turns, which are 28 designs. One without a good design yet gets more turns before it is left out.
+3. **You get the designs that no other one beats in both numbers.** One is mass. The other is a number that your approved requirements already ask for, such as stiffness.
+
+- **Every point is an estimate and never a result** ([row 60](decisions.md)). A design counts as good by the same rule as in `patina optimise`. Only a save gives a verdict.
+- **Selecting a design only shows it.** "Use this design" puts its model and sizes in the project, keeps what they replace in `.patina/replaced/`, and checks the part with 0.25 mm voxels.
+- **It needs approved requirements,** and compares every shape by the same ones. If they change, start again.
+- **It can be stopped and goes on from there,** also with more designs than before. The journal is `.patina/explore/journal.jsonl`, and only saves builds.
+- **It builds one design after another.** One simulation already uses the whole processor.
+
+The search finds the lightest design, then the best one for the other number, then the lightest for limits in between. That is the epsilon-constraint method ([Haimes, Lasdon and Wismer, 1971](https://doi.org/10.1109/TSMC.1971.4308298)) on the optimiser's search. Dropping a shape early follows [Hyperband](https://arxiv.org/abs/1603.06560). If a number spans a factor of 10 or more, it is compared by ratio, or most designs would crowd at one end.
+
+It was tested on two problems whose exact trade-off is known, with 200 designs each and 5 seeds. The limit was set beforehand: the area that it covers may be at most 5% smaller than the exact one.
+
+| Problem | Area covered, of the exact one |
+| --- | --- |
+| [Binh and Korn](https://pymoo.org/problems/multi/bnh.html) | 98.3% to 98.8% |
+| Rectangular cantilever, volume against movement, from beam theory | 98.4% to 99.5% |
+
+With real builds, three brackets written by hand took 9 min 54 s for 90 designs on an Apple Silicon Mac. Two ribs were best from 73 to 185 g, a lattice at about 250 g, and a solid web at both ends. In the window, a ribbed design with 87.1 g from an earlier run was put in the project, and passed its three requirements at 0.25 mm. That bracket had no safety factor, because its sharp corners never give one an answer.
+
+**It can miss a shape's best designs.** In an earlier run, a lattice that had shown nothing good after 20 designs was left out. With 28 it held the place at 250 g. If a shape matters to you, compare it with fewer others or allow more designs.
+
+**Not tested:** a real agent making the shapes. The tests use a stand-in for the AI model.
+
 ## What gets evaluated
 
 | Requirement | From the simulation | Planned for |

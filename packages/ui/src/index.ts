@@ -7,4 +7,4 @@ export { Menu, type MenuItem } from "./menu.tsx";
 export { Panel } from "./panel.tsx";
 export { ResultBadge } from "./result-badge.tsx";
 export { type Tab, Tabs, tabPanel } from "./tabs.tsx";
-export { COLOURS, type Colour, contrast, ON_ACTION, ROLES, SURFACES, TEXT } from "./tokens.ts";
+export { COLOURS, type Colour, contrast, ON_ACTION, ROLES, SHAPE_COLOURS, SURFACES, TEXT } from "./tokens.ts";

@@ -95,6 +95,16 @@ export type FailureKind =
   | "out_of_memory"
   | "cancelled";
 
+export type KeptConcept = {
+  ok: true;
+  id: number;
+  name: string;
+  /** Whether it took the place of one with the same name. */
+  replaced: boolean;
+  /** The names of all that are kept, with this one. */
+  names: string[];
+};
+
 /** What the tools need from the core. Passed in, so that this package doesn't start workers or read versions itself. */
 export interface Core {
   /** What the user types in a terminal to run Patina. "patina" unless it says otherwise. */
@@ -114,6 +124,8 @@ export interface Core {
   ): Promise<Checked | BuildFailed>;
   /** Makes the best design so far current again: its model and its parameters. It never touches the requirements. */
   restoreBest(): Promise<RestoredBest | Refused>;
+  /** Keeps the current model as one of the shapes that the user compares. It changes nothing else, and says nothing about a result. */
+  keepConcept(shape: { name: string; idea: string }): Promise<KeptConcept | Refused>;
   /** Runs a formula, or lists them all when `formula` is undefined. */
   estimate(formula: string | undefined, inputs: Record<string, number>): Promise<Estimated | Refused>;
   /** Draws the part from the latest build. */
@@ -780,6 +792,47 @@ export function createServer({ project, core, guided = false }: ServerOptions): 
       }),
   );
 
+  const keepConceptTool = server.registerTool(
+    "keep_concept",
+    {
+      title: "Keep a shape to compare",
+      description:
+        "Keeps the current model and its sizes as one of the shapes that the user will compare, by mass and stiffness for " +
+        "example. Use it only when the user asked for several shapes. Build or check first, because it keeps only what was " +
+        "just built. Then write the next shape. Give its size parameters a wide range, because Patina tries other sizes itself.",
+      inputSchema: z.object({
+        name: z
+          .string()
+          .trim()
+          .min(1)
+          .max(60)
+          .describe('Short, such as "Two ribs". The same name replaces that shape.'),
+        idea: z
+          .string()
+          .trim()
+          .min(1)
+          .max(300)
+          .describe("One sentence: how it carries the load, and why it may be better."),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    (shape) =>
+      answer(async () => {
+        if (building)
+          return reply(["Another build is still running. Wait for it to finish, or cancel it, and try again."], true);
+        const work = writing.then(() => core.keepConcept(shape));
+        writing = work.catch(() => {});
+        const result = await work;
+        if (!result.ok) return reply([result.message, "Next: do what it says, then keep the shape."], true);
+        const { name, replaced, names } = result;
+        return reply([
+          `"${name}" is kept${replaced ? ", in place of the one with that name" : ""}. The shapes so far: ${names.join(", ")}.`,
+          "Next: write another shape that works in a different way, if the user asked for more. If not, tell the user to " +
+            `start the comparison in Patina's desktop app, under "Shapes", or with "${command} explore". Only they can.`,
+        ]);
+      }),
+  );
+
   const compareTool = server.registerTool(
     "compare",
     {
@@ -923,7 +976,16 @@ export function createServer({ project, core, guided = false }: ServerOptions): 
   if (guided) {
     // The same server, so that every rule above still holds. It goes without the tools that need C#, and without some
     // that only help: a small model has little room for their descriptions, and chooses better from fewer.
-    for (const tool of [readDocsTool, writeModelTool, buildTool, setParamsTool, compareTool, estimateTool, renderTool])
+    for (const tool of [
+      readDocsTool,
+      writeModelTool,
+      buildTool,
+      setParamsTool,
+      keepConceptTool,
+      compareTool,
+      estimateTool,
+      renderTool,
+    ])
       tool.remove();
     readProjectTool.update({
       description:

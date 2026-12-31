@@ -17,6 +17,7 @@ export const TOOLS = [
   "check",
   "compare",
   "estimate",
+  "keep_concept",
   "propose_requirements",
   "read_docs",
   "read_project",
@@ -47,6 +48,8 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
 const ENDED: Record<Stop["kind"], Ended["kind"]> = {
   answered: "finished",
   passed: "passed",
+  // Never asked for in the benchmark.
+  shapes: "finished",
   attempts: "attempts",
   tokens: "tokens",
   steps: "steps",

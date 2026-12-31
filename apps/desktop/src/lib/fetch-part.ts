@@ -11,13 +11,16 @@ export type LoadedPart = {
   fields: Field[];
 };
 
-/** The part the core says is shown, or a saved version's. `stopped` says when it is no longer wanted. */
+/** The part the core says is shown, a saved version's, or the design of a comparison that was built to look at. `stopped` says when it is no longer wanted. */
 export async function fetchPart(
   session: Pick<Session, "request">,
-  version?: number,
+  version?: number | "shown",
   stopped: () => boolean = () => false,
 ): Promise<LoadedPart | { problem: string }> {
-  const mesh = await session.request("part.mesh", version === undefined ? {} : { version });
+  const mesh = await session.request(
+    "part.mesh",
+    version === undefined ? {} : version === "shown" ? { shown: true } : { version },
+  );
   if ("problem" in mesh) return mesh;
   const pieces = async (id: string, count: number) => {
     const chunks: string[] = [];

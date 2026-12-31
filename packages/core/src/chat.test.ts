@@ -49,6 +49,7 @@ const fakeCore = (): Core => ({
   estimate: async () => ({ ok: false, message: "no" }),
   render: async () => ({ ok: false, message: "no" }),
   restoreBest: async () => ({ ok: false, message: "no" }),
+  keepConcept: async () => ({ ok: false, message: "no" }),
 });
 
 let calls = 0;

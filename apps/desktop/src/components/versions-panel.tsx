@@ -72,6 +72,7 @@ export function VersionsPanel({
   open,
   compare,
   folded = false,
+  others = "Compare others",
   className,
 }: {
   versions: Row[];
@@ -84,6 +85,8 @@ export function VersionsPanel({
   compare?: (from: number, to: number) => void;
   /** Only which two to compare, to leave the room to the comparison. */
   folded?: boolean;
+  /** What stands beside the picker while it is folded. */
+  others?: string;
   className?: string;
 }) {
   const keys = keysOf(versions, (it) => `${it.version ?? ""}|${it.text}`);
@@ -95,7 +98,7 @@ export function VersionsPanel({
         aria-label="Versions"
         className="flex items-center justify-between rounded-md border border-seam bg-iron px-3 py-1.5 text-sm"
       >
-        <span className="text-ash">Compare others</span>
+        <span className="text-ash">{others}</span>
         {picker}
       </section>
     );

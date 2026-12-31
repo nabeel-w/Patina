@@ -35,6 +35,10 @@ export interface SearchOptions {
   seed: number;
   /** Asked before each design. */
   stopped?: () => boolean;
+  /** Where to begin, in place of each size's own start. */
+  from?: Point;
+  /** Designs that are known from another search, with the objective and margins of this one. Only guesses use them. */
+  known?: readonly Tried[];
 }
 
 export interface Found {
@@ -103,7 +107,7 @@ type Outcome = "better" | "closer" | "no";
 export async function search(
   space: readonly Dimension[],
   evaluate: (point: Point) => Promise<Trial>,
-  { trials, seed, stopped = () => false }: SearchOptions,
+  { trials, seed, stopped = () => false, from: first, known: before = [] }: SearchOptions,
 ): Promise<Found> {
   const random = randomFrom(seed);
   const gauss = () => Math.sqrt(-2 * Math.log(1 - random())) * Math.cos(2 * Math.PI * random());
@@ -162,7 +166,7 @@ export async function search(
     if (!centre) return undefined;
     const middle = place(centre.point);
     const known: { it: Tried; at: number[] }[] = [];
-    const nearest = [...tried.values()]
+    const nearest = [...tried.values(), ...before.filter((it) => !tried.has(keyOf(it.point)))]
       .filter((it) => Number.isFinite(it.violation))
       .map((it) => ({ it, at: place(it.point) }))
       .sort((a, b) => distance(a.at, middle) - distance(b.at, middle));
@@ -224,20 +228,16 @@ export async function search(
   }
 
   const smallest = Math.min(...space.map((it) => it.step / (it.max - it.min)));
-  let from = snap(
-    space,
-    space.map((it) => it.start),
-  );
+  let from = snap(space, first ?? space.map((it) => it.start));
   let best: Tried | undefined;
   for (let inVain = 0; inVain < MOST_IN_VAIN && !isDone(); from = elsewhere()) {
     [inside, outside, barrier, since, care] = [undefined, undefined, Number.POSITIVE_INFINITY, [], 0];
     await attempt(from);
     await settle(from);
-    const before = best?.objective;
+    const last = best?.objective;
     if (inside && isLower(inside, best)) best = inside;
-    const gain =
-      before === undefined || best?.objective === undefined ? 0 : (before - best.objective) / Math.abs(before);
-    inVain = gain > 1e-3 || (before === undefined && best) ? 0 : inVain + 1;
+    const gain = last === undefined || best?.objective === undefined ? 0 : (last - best.objective) / Math.abs(last);
+    inVain = gain > 1e-3 || (last === undefined && best) ? 0 : inVain + 1;
   }
   return { tried: [...tried.values()], settled: !isDone() };
 

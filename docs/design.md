@@ -33,10 +33,14 @@ Keep clear space of at least a quarter of the logo's width. Don't recolour, outl
 | Verdigris | `#5DAE98` | Pass, and nothing else | 7.2 |
 | Crimson | `#EF5B5B` | Fail | 5.7 |
 | Amber | `#D9A441` | Inconclusive, warnings | 8.4 |
+| Cobalt | `#4C8FDB` | A shape in a comparison, never text | 5.7 |
+| Mallow | `#C2609C` | A shape in a comparison, never text | 4.9 |
 
 All text colours exceed the 4.5 minimum for normal text on Soot, Iron and Slag. The logo uses a slightly deeper verdigris, `#4F9E89`.
 
 Rust and crimson are close, so **a result is never shown by colour alone**. It always has an icon and a word: ✓ Pass, ✕ Fail, ? Inconclusive.
+
+Shapes that are compared take copper, cobalt and mallow in turn, and each has a marker of its own, such as a circle or a square, with its name beside it. So no shape is known by its colour alone, and none wears the colour of a result.
 
 Stress and temperature maps use a perceptually even scale such as Inferno. Rainbow scales, like the one in the mock-up, create false edges and are hard to read for colour-blind users.
 
@@ -64,7 +68,7 @@ Decided in [decision 46](decisions.md). Animation shows that something is runnin
 - **Top:** the project, the four steps (describe, approve, check, save), and one line with what comes next and the button for it
 - **Left:** conversation, with tool steps collapsed to one line each, and Claude Code in a second tab
 - **Centre:** the part, with section cut, overlays and view controls, and a caption that says which part it is
-- **Right:** requirements in plain words with rounded values, which open for the method, the source and the exact number. A second tab has the sizes, and "Make it lighter…", which shows what it tries and what it proposes above the sliders
+- **Right:** requirements in plain words with rounded values, which open for the method, the source and the exact number. A second tab has the sizes, and "Make it lighter…", which shows what it tries and what it proposes above the sliders. A third has the shapes to compare. Their plot stands under the part, with a marker shape as well as a colour for each, and the same designs in a table
 - **Bottom:** version history, as pictures
 - `Ctrl+K` or `Cmd+K` finds everything the window can do
 

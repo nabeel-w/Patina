@@ -20,7 +20,7 @@ const MOST_BYTES = 10_000;
 const AgentWork = z.object({
   format: z.literal(1),
   id: z.string(),
-  kind: z.enum(["build", "check", "optimise"]),
+  kind: z.enum(["build", "check", "optimise", "explore"]),
   voxelSizeMm: z.number().positive(),
   at: z.iso.datetime(),
 });
@@ -43,6 +43,7 @@ export async function agentWork(project: string, now = Date.now()): Promise<stri
   const work = await read(project);
   if (!work || Math.abs(now - Date.parse(work.at)) > GONE_MS) return undefined;
   if (work.kind === "optimise") return `The optimiser is trying designs, with ${work.voxelSizeMm} mm voxels…`;
+  if (work.kind === "explore") return `Patina is comparing shapes, with ${work.voxelSizeMm} mm voxels…`;
   return `An agent is ${work.kind === "check" ? "checking" : "building"} the part, with ${work.voxelSizeMm} mm voxels…`;
 }
 
@@ -111,5 +112,6 @@ export function showingWork(core: Core, project: string, beatMs = BEAT_MS): Core
     estimate: (...args) => core.estimate(...args),
     render: (...args) => core.render(...args),
     restoreBest: () => core.restoreBest(),
+    keepConcept: (shape) => core.keepConcept(shape),
   };
 }

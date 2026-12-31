@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { COLOURS, contrast, ON_ACTION, ROLES, SURFACES, TEXT } from "./tokens.ts";
+import { COLOURS, contrast, ON_ACTION, ROLES, SHAPE_COLOURS, SURFACES, TEXT } from "./tokens.ts";
 
 const css = readFileSync(join(import.meta.dir, "theme.css"), "utf8");
 const design = readFileSync(join(import.meta.dir, "..", "..", "..", "docs", "design.md"), "utf8");
@@ -37,6 +37,13 @@ test("contrast is WCAG's, against known answers", () => {
   expect(contrast(COLOURS.verdigris, COLOURS.soot)).toBeCloseTo(7.2, 1);
   expect(contrast(COLOURS.crimson, COLOURS.soot)).toBeCloseTo(5.7, 1);
   expect(() => contrast("red", "#000000")).toThrow("#RRGGBB");
+});
+
+test("the shapes of a comparison never wear a result's colour, and their markers stand out", () => {
+  for (const colour of SHAPE_COLOURS) {
+    expect([ROLES.pass, ROLES.fail, ROLES.doubt, ROLES.action] as string[]).not.toContain(colour);
+    expect(contrast(COLOURS[colour], COLOURS[ROLES.panel])).toBeGreaterThanOrEqual(3);
+  }
 });
 
 test("pass, fail and doubt each have their own colour", () => {

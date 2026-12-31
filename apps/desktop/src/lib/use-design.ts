@@ -1,9 +1,12 @@
 // The values the person has moved, and the slow work that uses them (#55, #235). It is kept above the panels, so that
 // "Check" means the same wherever it is pressed. Every build, check and version is the core's: nothing here decides one.
-import type { ProjectView, Proposal, Result, SearchAsked, Slider, WorkKind } from "@patina/app-protocol";
+import type { ExploreAsked, ProjectView, Proposal, Result, SearchAsked, Slider, WorkKind } from "@patina/app-protocol";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type Search, withTrial } from "./search.ts";
 import type { WorkNotice } from "./session.ts";
+
+/** What comparing shapes, or taking one of them, needs (#79). */
+export type Shapes = { explore?: ExploreAsked; point?: number };
 
 export type DesignApi = {
   read: () => Promise<Result<"parameters.read">>;
@@ -13,6 +16,7 @@ export type DesignApi = {
     note?: string,
     fine?: boolean,
     search?: SearchAsked,
+    more?: Shapes,
   ) => Promise<{ id: number }>;
   stop: () => Promise<unknown>;
   onWork: (listener: (notice: WorkNotice) => void) => () => void;
@@ -159,6 +163,13 @@ export function useDesign(api: DesignApi, changed: string, core = 0, delays: Del
           setAbout(undefined);
           setReads((it) => it + 1);
         }
+        if (notice.used) {
+          // The design has sizes of its own, so what was moved on the one before doesn't go with it.
+          current.current = {};
+          setMoved({});
+          setSearch(undefined);
+          setReads((it) => it + 1);
+        }
         setStatus(
           notice.ok
             ? { kind: notice.kind, text: notice.text, running: false }
@@ -214,14 +225,18 @@ export function useDesign(api: DesignApi, changed: string, core = 0, delays: Del
 
   /** Starts work with the moved values. The core takes every other one from params.json. */
   const start = useCallback(
-    async (kind: WorkKind, note?: string, fine?: boolean, asked?: SearchAsked) => {
+    async (kind: WorkKind, note?: string, fine?: boolean, asked?: SearchAsked, more?: Shapes) => {
       if (kind !== "preview") settle();
       setStatus({ kind, text: kind === "save" ? "Saving…" : "Starting…", running: true });
       const values = Object.fromEntries(Object.entries(current.current).map(([name, it]) => [name, it.value]));
       if (kind === "optimise") setSearch({ ...NO_SEARCH, from: values });
       try {
         latest.current = (
-          await (asked ? api.start(kind, values, note, fine, asked) : api.start(kind, values, note, fine))
+          await (more
+            ? api.start(kind, values, note, fine, asked, more)
+            : asked
+              ? api.start(kind, values, note, fine, asked)
+              : api.start(kind, values, note, fine))
         ).id;
       } catch (error) {
         setStatus({ kind, text: messageOf(error), problem: true, running: false });

@@ -27,6 +27,7 @@ export function recordChecks(core: Core, project: string, folder: string): Core 
     estimate: (...args) => core.estimate(...args),
     render: (...args) => core.render(...args),
     restoreBest: () => core.restoreBest(),
+    keepConcept: (shape) => core.keepConcept(shape),
     async check(request, onStage, signal) {
       const startedAt = new Date().toISOString();
       const model = await versions.currentModel().catch(() => undefined);

@@ -11,6 +11,7 @@ export type {
   Estimated,
   FailureKind,
   FormulaSummary,
+  KeptConcept,
   Refused,
   Rendered,
   RenderRequest,
