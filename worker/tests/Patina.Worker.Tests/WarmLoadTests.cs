@@ -71,6 +71,7 @@ public sealed class WarmLoadTests
         Assert.Contains(built.Material!.Properties, it => it.Name == "thermal_expansion");
         // The temperatures are worth showing too, although no requirement asks about them.
         Assert.Equal(Warm, built.Heat!.HottestCelsius!.Value, 0.01);
+        Assert.Contains(Checks.SimulationChecks.HeatDoubt, built.Heat.Doubts!);
         var run = Assert.Single(built.Simulations!);
         Assert.Equal(stress, run.StressMpa!.Value, stress * 0.02);
     }
@@ -80,16 +81,19 @@ public sealed class WarmLoadTests
     {
         var built = await Build(Asked(held: false,
             Need("deflection", max: 1000), Need("max_stress", max: 100), Need("max_stress", max: 100, load: "pull"), Need("max_stress", max: 100, load: "both"),
-            Need("deflection", max: 1, load: "pull"), Need("deflection", max: 1, load: "both")));
+            Need("deflection", max: 1, load: "pull"), Need("deflection", max: 1, load: "both"), Need("safety_factor", min: 1)));
         var grown = PerK * (Warm - StressFree) * Math.Sqrt((Length * Length) + (2 * Width * Width));
         Assert.Equal(grown, built.Checks[0].Values[0], grown * 0.01);
         Assert.InRange(built.Checks[1].Values[0], 0, 0.02);
         // Warmth that nothing holds back changes nothing about a pull.
         Assert.Equal(built.Checks[2].Values[0], built.Checks[3].Values[0], 1e-3);
         // The same question with and without warmth.
-        Assert.Equal([Outcome.Pass, Outcome.Inconclusive], built.Checks.Skip(4).Select(it => it.Outcome));
+        Assert.Equal([Outcome.Pass, Outcome.Inconclusive], built.Checks.Skip(4).Take(2).Select(it => it.Outcome));
         Assert.All(built.Checks.Where(it => it.Requirement.Load != "pull"), it => Assert.Equal(Outcome.Inconclusive, it.Outcome));
         Assert.DoesNotContain("expansion", built.Checks[4].Method);
+        // What the solver leaves of no stress is no safety factor.
+        Assert.Empty(built.Checks[6].Values);
+        Assert.Contains("almost no stress", built.Checks[6].Explanation);
         Assert.Equal(["both", "pull", "warm"], built.Simulations!.Select(it => it.Load));
         // An agent sees these numbers too, whatever the requirements ask.
         Assert.All(built.Simulations!, it => Assert.Equal(it.Load != "pull", it.Doubts?.Contains(Checks.SimulationChecks.WarmthDoubt) ?? false));
@@ -113,7 +117,7 @@ public sealed class WarmLoadTests
             Heat = [new HeatEntry { Region = "root", Celsius = 20 }, new HeatEntry { Region = "root", Celsius = 90 }],
         }));
         // As warm everywhere as when it has no stress.
-        Assert.Contains("no stress at all", await Why(asked with
+        Assert.Contains("almost no stress", await Why(asked with
         {
             Loads = [Warmth with { StressFreeCelsius = Warm }],
             Heat = [new HeatEntry { Region = "root", Celsius = Warm }],

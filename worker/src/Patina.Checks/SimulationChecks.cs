@@ -18,7 +18,8 @@ public sealed record SimulatedLoad(string Load, double VoxelSizeMm, string Solve
 /// <param name="StressFreeCelsius">The temperature at which the part has no stress, from requirements.yaml.</param>
 /// <param name="Material">The name of the material.</param>
 /// <param name="HeatSolver">The name and version of what found the temperatures.</param>
-public sealed record SimulatedWarmth(double StressFreeCelsius, string Material, SourcedValue Expansion, string HeatSolver);
+/// <param name="HeldMPa">The stress of a bar that can't get longer, where the part is furthest from the temperature without stress.</param>
+public sealed record SimulatedWarmth(double StressFreeCelsius, string Material, SourcedValue Expansion, string HeatSolver, double HeldMPa);
 
 /// <summary>A number from both runs.</summary>
 /// <param name="Fine">With the smaller voxels. This is the answer.</param>
@@ -253,6 +254,12 @@ public static class SimulationChecks
     // wider for the same reason, so it gets no allowance.
     private const double WallErrorVoxels = 0.25;
 
+    /// <summary>
+    /// Less stress than this share of <see cref="SimulatedWarmth.HeldMPa"/> can't be told from none. It is the limit for a free bar
+    /// in decision 53.
+    /// </summary>
+    public const double LeastOfHeld = 0.0001;
+
     /// <summary>The most of the surface that may be left unread. An edge or two can be too sharp, but more could hide the peak.</summary>
     public const double MostUnread = 0.01;
 
@@ -264,6 +271,9 @@ public static class SimulationChecks
 
     /// <summary>For numbers of such a load that are shown without a requirement.</summary>
     public const string WarmthDoubt = "How Patina simulates stress from temperature is still being tested, so don't rely on these numbers.";
+
+    /// <summary>For a highest temperature that is shown without a requirement.</summary>
+    public const string HeatDoubt = "How Patina simulates temperatures is still being tested, so don't rely on this number.";
 
     public static double WallsToFind(double voxelSizeMm) => (LeastVoxelsAcross - WallErrorVoxels) * voxelSizeMm;
 
@@ -279,9 +289,8 @@ public static class SimulationChecks
         if (Doubt(on, peak) is { } doubt)
             return Inconclusive(check, "", doubt, method);
         var factor = yield / peak.MPa.Fine;
-        // A part that is as warm everywhere as when it has no stress.
-        if (on.Warmth is not null && !double.IsFinite(factor))
-            return Inconclusive(check, "", $"Under the load \"{on.Load}\", the simulation gives no stress at all, so there is no safety factor. Check that the heat in requirements.yaml makes the part warmer or colder than that.", method);
+        if (HasNoStress(on, peak.MPa))
+            return Inconclusive(check, "", $"Under the load \"{on.Load}\", the simulation gives almost no stress, so there is no safety factor. The part can grow freely, or it is as warm as when it has no stress. Check the supports and the heat in requirements.yaml if you expected some.", method);
         return Decided(on, check, "", factor, min, isMost: false, whole, Reason(on, peak),
             $"Under the load \"{on.Load}\", the simulation gives a safety factor of {Number(factor)}, with a stress of {Number(peak.MPa.Fine)} MPa at " +
             $"{At(peak.MPa.PositionMm)}. At least {Number(min)} is asked for.", method) with
@@ -349,9 +358,12 @@ public static class SimulationChecks
             if (!double.IsFinite(whole.MovedMm) || !(whole.LongestSideMm > 0))
                 return (Outcome.Inconclusive, "How far the whole part moves isn't known. Build the part again.", null);
             if (whole.MovedMm > whole.LongestSideMm * MostMovement)
-                return (Outcome.Inconclusive,
-                    $"The part moves by {Number(whole.MovedMm)} mm, more than {Number(MostMovement * 100)}% of its longest side of {Number(whole.LongestSideMm)} mm. The simulation " +
-                    "assumes small movements, so this number can't be trusted. Make the part stiffer.", OpenBecause.Bends);
+            {
+                var bends = $"The part moves by {Number(whole.MovedMm)} mm, more than {Number(MostMovement * 100)}% of its longest side of {Number(whole.LongestSideMm)} mm. The simulation " +
+                    "assumes small movements, so this number can't be trusted. Make the part stiffer.";
+                // With its temperatures, a stiffer part wouldn't settle it.
+                return on.Warmth is null ? (Outcome.Inconclusive, bends, OpenBecause.Bends) : (Outcome.Inconclusive, bends + NotYet, null);
+            }
             // Before anything can pass or fail, until the maintainer decides that (decision 53).
             if (on.Warmth is not null)
                 return (Outcome.Inconclusive, WarmthNotDecidedYet, null);
@@ -482,9 +494,15 @@ public static class SimulationChecks
         return none ?? Reason(on, movedMm, "mm");
     }
 
-    // What to do is said for the corner first: with smaller voxels alone, its stress would only grow.
+    // Zero too, for a part that is as warm everywhere as when it has no stress.
+    private static bool HasNoStress(SimulatedLoad on, TwoSizes mpa) => on.Warmth is { } warmth && mpa.Fine <= warmth.HeldMPa * LeastOfHeld;
+
+    // What to do is said for the corner first: with smaller voxels alone, its stress would only grow. What is left of no stress
+    // differs between the voxel sizes, and no change to the part or the voxels would settle that.
     private static string? Reason(SimulatedLoad on, PeakStress peak) =>
-        peak.CornerMm is { } corner
+        HasNoStress(on, peak.MPa)
+            ? null
+            : peak.CornerMm is { } corner
             ? $"The stress can't be trusted: at {At(corner)} it is beside an inside corner that is sharp, or has a radius under about " +
                 $"{Number(LeastRadiusVoxels * on.VoxelSizeMm)} mm. There it keeps growing as voxels get smaller. Add a fillet, as large as fits. If there is one already, use {Number(on.VoxelSizeMm / 2)} mm voxels."
             : peak.SupportMm is { } support

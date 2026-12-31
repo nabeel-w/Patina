@@ -101,7 +101,7 @@ requirements:
 - Which temperature that is depends on how the part is made and mounted. It is often the one it is mounted at. Patina never fills it in.
 - The file needs a `heat` list, and the material a thermal expansion and a thermal conductivity with a source.
 - `safety_factor`, `max_stress` and `deflection` can use such a load, and are then [always inconclusive for now](../../docs/simulation.md#stress-from-temperature). `stiffness` can't.
-- Every change to such a load is unclear, because a force can work against what the temperatures do. So is a change to the `heat` list as long as a load counts it.
+- Every change to such a load is unclear, because a force can work against what the temperatures do. So is a change to the supports or the `heat` list as long as a load counts it: a part that is held less can grow more freely, and has less stress.
 
 ### Fluids
 

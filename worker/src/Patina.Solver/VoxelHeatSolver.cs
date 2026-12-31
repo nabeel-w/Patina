@@ -98,6 +98,9 @@ public sealed class HeatSolution
 
     internal double Celsius(int node) => _celsius[node];
 
+    /// <summary>How far the part is from a temperature, where that is most.</summary>
+    public double FurthestFromK(double celsius) => _celsius.Max(it => Math.Abs(it - celsius));
+
     /// <summary>The heat that flows through the middle of an element, in W/m², in each direction.</summary>
     public Triple FluxWPerM2(int element)
     {

@@ -294,6 +294,8 @@ export function diffRequirements(before: Requirements, after: Requirements): Cha
     { added: "stricter", removed: "looser" },
     changes,
   );
+  const causesStress = [...before.loads, ...after.loads].some((load) => load.stressFree);
+  // A part that is held in fewer places can grow more freely, so it can have less stress as well as more.
   compareLists(
     before.supports,
     after.supports,
@@ -301,11 +303,10 @@ export function diffRequirements(before: Requirements, after: Requirements): Cha
     "support on",
     "supports",
     describeSupport,
-    supportDifferences,
-    { added: "looser", removed: "stricter" },
+    (a, b) => (causesStress ? unclear(supportDifferences(a, b)) : supportDifferences(a, b)),
+    causesStress ? { added: "unclear", removed: "unclear" } : { added: "looser", removed: "stricter" },
     changes,
   );
-  const causesStress = [...before.loads, ...after.loads].some((load) => load.stressFree);
   // Heat added or taken away anywhere can warm one place and cool another, so only a simulation could tell.
   compareLists(
     before.heat,
@@ -585,7 +586,7 @@ function describeSupport(support: Support): string {
   return support.fixed.length === 3 ? "fixed in all directions" : `fixed in ${support.fixed.join(", ")}`;
 }
 
-/** Holding a region in more directions makes a part easier to pass, so it is looser. */
+/** Holding a region in more directions makes a part easier to pass, so it is looser, unless a load counts the stress from temperature. */
 function supportDifferences(a: Support, b: Support): Difference[] {
   const result: Difference[] = [];
   if (a.fixed.join() !== b.fixed.join()) {

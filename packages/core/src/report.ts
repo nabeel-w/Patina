@@ -81,7 +81,9 @@ const table = (head: string[], widths: number[], rows: string[][]): Block => ({
 /** What every result takes for granted. Only what applies to the checks that ran. */
 function assumptionsOf(checks: RequirementResult[], voxelSizeMm: number): string[] {
   const ran = (...names: string[]) => checks.some((it) => it.method && names.includes(it.requirement.check));
-  const warmed = checks.some((it) => it.method && it.requirement.heated);
+  const warm = checks.filter((it) => it.method && it.requirement.heated);
+  // Without a number, such as for a material without a thermal expansion, nothing was included.
+  const warmed = warm.some((it) => it.values.length > 0);
   const heated = warmed || ran("max_temperature");
   const stressed = checks.some(
     (it) => it.method && isSimulated(it.requirement.check) && it.requirement.check !== "max_temperature",
@@ -99,7 +101,9 @@ function assumptionsOf(checks: RequirementResult[], voxelSizeMm: number): string
           "Contact, bolt preload, buckling, vibration, fatigue, impact and stress left from printing are not included.",
           warmed
             ? "Stress from temperature is included only for the loads that say when the part has no stress. The material grows equally in every direction, and is as stiff and strong hot as cold, with the values listed under Material."
-            : "Stress from temperature is not included.",
+            : warm.length
+              ? "Stress from temperature was asked for, but no load that counts it has a number. The results say why."
+              : "Stress from temperature is not included.",
         ]
       : []),
     ...(heated

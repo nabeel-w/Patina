@@ -44,10 +44,10 @@ public sealed class SimulationChecksTests
     }
 
     private static SimulatedLoad Warm() =>
-        On() with { Warmth = new(20, "Easy metal", new SourcedValue(16, "10^-6/K", "our condition", "our example"), "Test heat solver 1") };
+        On() with { Warmth = new(20, "Easy metal", new SourcedValue(16, "10^-6/K", "our condition", "our example"), "Test heat solver 1", HeldMPa: 250) };
 
     [Theory]
-    [InlineData(0.001)]
+    [InlineData(0.1)]
     [InlineData(50)]
     [InlineData(5000)]
     public void Nothing_passes_or_fails_with_the_parts_temperatures_in_the_load(double megapascals)
@@ -81,10 +81,31 @@ public sealed class SimulationChecksTests
     [Fact]
     public void A_part_that_its_warmth_does_not_stress_has_no_safety_factor()
     {
-        var found = SimulationChecks.SafetyFactor(Warm(), new PeakStress(Same(0), 0), Whole, Easy, 2);
-        Assert.Equal(Outcome.Inconclusive, found.Outcome);
-        Assert.Empty(found.Values);
-        Assert.Contains("no stress at all", found.Explanation);
+        // What the solver leaves of no stress, which can be very different at the two voxel sizes. At most 0.01% of 250 MPa.
+        PeakStress[] none = [new(Same(0), 0), new(new TwoSizes(0.0001, 0.0009, Vector3.Zero, 8), 0), new(Same(0.025), 0, CornerMm: new(1, 2, 3))];
+        Assert.All(none, it =>
+        {
+            var found = SimulationChecks.SafetyFactor(Warm(), it, Whole, Easy, 2);
+            Assert.Equal(Outcome.Inconclusive, found.Outcome);
+            Assert.Empty(found.Values);
+            Assert.Contains("almost no stress", found.Explanation);
+            // Nothing about the part or the voxels would settle it.
+            Assert.Null(SimulationChecks.StressDoubt(Warm(), it, out var usable));
+            Assert.True(usable);
+        });
+        Assert.Single(SimulationChecks.SafetyFactor(Warm(), new PeakStress(Same(0.026), 0), Whole, Easy, 2).Values);
+        Assert.Contains("depends too much on the voxels", SimulationChecks.StressDoubt(On(), none[1], out _));
+    }
+
+    [Fact]
+    public void A_warm_part_that_moves_far_is_not_left_open_for_the_design_to_settle()
+    {
+        var far = Whole with { MovedMm = Whole.LongestSideMm / 5 };
+        var (warm, other) = (SimulationChecks.MaxStress(Warm(), Peak, far, 100), SimulationChecks.MaxStress(On(), Peak, far, 100));
+        Assert.Equal((Outcome.Inconclusive, null), (warm.Outcome, warm.Because));
+        Assert.Contains("Even then the result stays inconclusive for now", warm.Explanation);
+        Assert.Equal((Outcome.Inconclusive, OpenBecause.Bends), (other.Outcome, other.Because));
+        Assert.DoesNotContain("Even then", other.Explanation);
     }
 
     private static ThinPlace Wall(double mm, bool isParallel = true) =>

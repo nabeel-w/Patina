@@ -511,6 +511,24 @@ describe("changes to loads that count the temperatures", () => {
     expect(changes(file(push(5)), file(push(5), 80))[0]?.[1]).toBe("looser");
   });
 
+  test("a part that is held less can have less stress, so nobody can say which way a support goes", () => {
+    const held = (load: string, ...supports: string[]) =>
+      file(load).replace("  - { region: base, fixed: all }", supports.map((it) => `  - ${it}`).join("\n"));
+    const [base, end, endAlongX] = [
+      "{ region: base, fixed: all }",
+      "{ region: end, fixed: all }",
+      "{ region: end, fixed: [x] }",
+    ];
+    const directions = (load: string) =>
+      [
+        [held(load, base, end), held(load, base)],
+        [held(load, base), held(load, base, end)],
+        [held(load, base, end), held(load, base, endAlongX)],
+      ].map(([before = "", after = ""]) => changes(before, after).map((it) => it[1]));
+    expect(directions(alone)).toEqual([["unclear"], ["unclear"], ["unclear"]]);
+    expect(directions(push(5))).toEqual([["stricter"], ["looser"], ["stricter"]]);
+  });
+
   test("the same temperature in another unit has no direction", () => {
     const kelvin = "{ name: warm, stress_free: 293.15, stress_free_unit: K }";
     expect(changes(file(alone), file(kelvin))[0]?.[1]).toBeUndefined();

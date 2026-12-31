@@ -136,6 +136,15 @@ supports:`,
   );
   expect(text).toContain("The temperatures are the ones that no longer change.");
   expect(text).not.toContain("Stress from temperature is not included.");
+
+  // As for a material without a thermal expansion.
+  const noNumbers: RunBuild = async (options, ...rest) => {
+    const built = await buildWith()(options, ...rest);
+    return { ...built, result: { ...built.result, checks: built.result.checks.map((it) => ({ ...it, values: [] })) } };
+  };
+  const none = await markdown(noNumbers, warm.replace("load: shelf }", "load: warm }"));
+  expect(none).toContain("Stress from temperature was asked for, but no load that counts it has a number.");
+  expect(none).not.toContain("Stress from temperature is included");
 });
 
 test("lists every requirement with its result, method, voxel size, source and what it assumes", async () => {

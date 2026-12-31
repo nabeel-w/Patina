@@ -198,7 +198,9 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
             Steps = solution.Iterations,
             Unbalanced = solution.Unbalanced,
         };
-        var warmth = warmed is null ? null : new SimulatedWarmth(StressFree(), warmed.Name, warmed.Expansion, heat!.Solver);
+        var warmth = warmed is null ? null : new SimulatedWarmth(
+            StressFree(), warmed.Name, warmed.Expansion, heat!.Solver,
+            material.YoungsModulusMPa * warmed.ExpansionPerK * heat.Fine.Solution.FurthestFromK(StressFree()));
         Keep(requirements, loadName, reader, rough, notCompared, warmth);
         var total = new Vector3(
             (float)problem.Forces.Sum(it => it.XN), (float)problem.Forces.Sum(it => it.YN), (float)problem.Forces.Sum(it => it.ZN));
@@ -466,7 +468,8 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
             Heat = Heat with
             {
                 HottestCelsius = usable ? Place(hottest.Celsius, hottest.RiseK.PositionMm) : null,
-                Doubts = doubt is null ? null : [$"Highest temperature: {doubt}"],
+                // A load can bring the heat here too, without a max_temperature that says this.
+                Doubts = [.. doubt is null ? [] : new[] { $"Highest temperature: {doubt}" }, .. usable ? new[] { SimulationChecks.HeatDoubt } : []],
             };
         }
         catch (Exception error) when (error is not OperationCanceledException and not OutOfMemoryException)

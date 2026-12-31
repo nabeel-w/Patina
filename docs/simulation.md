@@ -292,7 +292,7 @@ How long it takes is under [speed and memory](#speed-and-memory).
 
 ### The heat solver
 
-**Built**, in the same library ([#45](https://github.com/nabeel-w/Patina/issues/45)). It finds the temperatures in a part once they no longer change. `patina check` and `patina save` run it for a `max_temperature` requirement, with the [heat list in requirements.yaml](../packages/requirements/README.md#heat) ([#57](https://github.com/nabeel-w/Patina/issues/57)), always as inconclusive for now.
+**Built**, in the same library ([#45](https://github.com/nabeel-w/Patina/issues/45)). It finds the temperatures in a part once they no longer change. `patina check` and `patina save` run it for a `max_temperature` requirement and for a load that counts the [stress from temperature](#stress-from-temperature), with the [heat list in requirements.yaml](../packages/requirements/README.md#heat) ([#57](https://github.com/nabeel-w/Patina/issues/57)), always as inconclusive for now.
 
 - **It shares the voxels, the steps and the refusals of the stress solver.** Each voxel is a plain eight-node brick, which is enough here.
 - **Three things can happen at a region:** it is kept at a temperature, heat flows into it, or a fluid flows past it (convection). Surfaces that aren't named let no heat through.
@@ -323,7 +323,7 @@ How it compares with the formulas:
 **Built** ([#75](https://github.com/nabeel-w/Patina/issues/75)). A part that gets warmer wants to grow. Where something holds it back, or where one side is warmer than the other, that causes stress. A load in `requirements.yaml` counts this when it says [at which temperature the part has no stress](../packages/requirements/README.md#stress-from-temperature).
 
 - **The heat solver runs first,** once for all such loads and at both voxel sizes. The stress solver then takes the temperature of every corner of its voxels, which are the same ones.
-- **Each voxel wants to grow by its expansion × how much warmer it is** than the temperature without stress, equally in every direction. That pushes on its corners, and whatever growth nothing holds back is taken off before the stress is worked out. The [extra bending shapes](#the-stress-solver) of a voxel grow too. Without that, a free bar that is warmer at one end showed up to 31% of the stress of a bar that is held.
+- **Each voxel wants to grow by its expansion × how much warmer it is** than the temperature without stress, equally in every direction. That pushes on its corners, and whatever growth nothing holds back is taken off before the stress is worked out. Less than 0.01% of the stress of a bar that can't get longer counts as none, because the solver can't tell it from none. The [extra bending shapes](#the-stress-solver) of a voxel grow too. Without that, a free bar that is warmer at one end showed up to 31% of the stress of a bar that is held.
 - **It is always inconclusive for now** ([decision 53](decisions.md)), with the number, the place and what was assumed. The same load without the temperatures passes or fails as before.
 - **A material needs a [thermal expansion](#material-properties)** with a source, and a thermal conductivity. So far only 316L has both.
 - **It leaves out** a stiffness, strength or expansion that changes with temperature, stress while the part is still warming up, stress left from printing, and bending for good.
@@ -365,7 +365,7 @@ The first three are GitHub's computers, which are slower than most people's and 
 | Poisson's ratio | none | Stress, deformation |
 | Yield strength | MPa | Safety factor |
 | Thermal conductivity | W/(m·K) | Temperature |
-| Thermal expansion | 1/K | Stress from temperature |
+| Thermal expansion | 10^-6/K | Stress from temperature |
 
 The starter list is **built**, in [materials.yaml](../worker/src/Patina.Checks/Materials/materials.yaml). Users will add their own materials in a separate file with the same format:
 
@@ -465,7 +465,7 @@ versions/0005/
 
 - **`results.json` lists each load** under `simulations`: the solver and its version, both voxel sizes, the steps, what was left unbalanced, the highest stress and the largest movement with their places, why either can't be trusted, and the name of its file. A load that couldn't be solved has an `error` instead.
 - **Each VDB file has three fields:** `part`, `von_mises_mpa` and `movement_mm`. PicoGK and other programs that read OpenVDB can open them. The temperature isn't saved in one yet.
-- **`results.json` lists the heat** under `heat`, when a `max_temperature` requirement asked for it, and `temperature.bin` beside the part holds the temperature on each triangle, for the window.
+- **`results.json` lists the heat** under `heat`, when a `max_temperature` requirement or a load that counts the stress from temperature needed it, and `temperature.bin` beside the part holds the temperature on each triangle, for the window.
 - **The stress in the file is rougher than the one in the results.** It is the average of the voxels around each corner, so at the surface it can differ from the [stress that checks use](#reading-stress-and-movement).
 - **They never cost a result.** Only `patina save` writes them, after the checks of that load. Patina leaves the file out if 60% of the simulation's time or 80% of the memory is used.
 - **They are large:** 19 MB for a cube of a million voxels. Git doesn't get them, and only the latest version and those that passed keep them. The numbers stay in `results.json`.
