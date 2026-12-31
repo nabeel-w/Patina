@@ -216,7 +216,7 @@ test("a check runs at 0.5 mm and sums up the results, without saving anything", 
 test("saving keeps a version with the slider's values, and says whether it passed", async () => {
   await approve();
   const { work, done } = start(standIn());
-  const result = await done(work.start("save", { Thickness: 7 }, "thicker"));
+  const result = await done(work.start("save", { Thickness: 7 }, { note: "thicker" }));
   expect(result).toMatchObject({ ok: true, text: expect.stringContaining("Saved version 1.") });
   expect(existsSync(join(folder, "versions", "0001"))).toBe(true);
   expect(calls.every((it) => it.parameters.Thickness === 7)).toBe(true);
@@ -225,11 +225,11 @@ test("saving keeps a version with the slider's values, and says whether it passe
 test("a fine save starts with voxels small enough to pass, and never with larger ones than the project's", async () => {
   await approve();
   const { work, done } = start(standIn());
-  await done(work.start("save", {}, undefined, true));
+  await done(work.start("save", {}, { fine: true }));
   expect(calls[0]?.voxelSizeMm).toBe(0.25);
   await writeFile(join(folder, "patina.yaml"), "voxel_mm: 0.2\n");
   calls.length = 0;
-  await done(work.start("save", {}, undefined, true));
+  await done(work.start("save", {}, { fine: true }));
   expect(calls[0]?.voxelSizeMm).toBe(0.2);
 });
 
@@ -285,7 +285,7 @@ const SEARCH = { limits: { Thickness: { min: 2, max: 20 } }, trials: 30, minutes
 test("looks for lighter sizes, says each design that it tried, and changes nothing (#259)", async () => {
   await approve();
   const { work, notices, done } = start(standIn());
-  const found = await done(work.start("optimise", { Holes: 6 }, undefined, false, SEARCH));
+  const found = await done(work.start("optimise", { Holes: 6 }, { search: SEARCH }));
   // First, because Bun's "toMatchObject" writes its matchers into what it checks.
   expect(WorkDone.safeParse(found).success).toBe(true);
   // The thinnest plate passes too, because the stand-in passes everything.
@@ -330,7 +330,7 @@ test("doesn't look for sizes with requirements that the person didn't approve, o
     join(folder, "requirements.yaml"),
     "material: pla-fdm\nrequirements:\n  - { check: mass, max: 9, unit: kg }\n",
   );
-  expect(await done(work.start("optimise", {}, undefined, false, SEARCH))).toMatchObject({
+  expect(await done(work.start("optimise", {}, { search: SEARCH }))).toMatchObject({
     ok: false,
     problem: expect.stringContaining("isn't approved as it is now"),
   });
@@ -340,7 +340,7 @@ test("doesn't look for sizes with requirements that the person didn't approve, o
 test("a search that is stopped, or whose limits don't fit, says so in the window's words (#259)", async () => {
   await approve();
   const slow = start(standIn({ wait: true }));
-  const id = slow.work.start("optimise", {}, undefined, false, SEARCH);
+  const id = slow.work.start("optimise", {}, { search: SEARCH });
   await Bun.sleep(20);
   slow.work.stop();
   expect(await slow.done(id)).toMatchObject({
@@ -353,7 +353,7 @@ test("a search that is stopped, or whose limits don't fit, says so in the window
     ["Thickness", 5, 5],
   ] as const) {
     const asked = { ...SEARCH, limits: { [name]: { min, max } } };
-    const { problem } = await done(work.start("optimise", {}, undefined, false, asked));
+    const { problem } = await done(work.start("optimise", {}, { search: asked }));
     expect(problem).toContain("leave nothing to try, or don't fit the model any more");
   }
 });
@@ -366,7 +366,7 @@ test("a proposal is about one state of the project, and any change to its files 
     const read = await readSliders(folder);
     return "sliders" in read ? read.about : undefined;
   };
-  const found = WorkDone.parse(await done(work.start("optimise", {}, undefined, false, SEARCH)));
+  const found = WorkDone.parse(await done(work.start("optimise", {}, { search: SEARCH })));
   const first = await about();
   expect(first).toBeDefined();
   expect(found.ok && found.proposal?.about).toBe(first);
@@ -386,7 +386,7 @@ test("a size that the form didn't name stays as it is (#259)", async () => {
   await approve();
   const { work, done } = start(standIn());
   const found = await done(
-    work.start("optimise", {}, undefined, false, { ...SEARCH, limits: { Holes: { min: 2, max: 4 } } }),
+    work.start("optimise", {}, { search: { ...SEARCH, limits: { Holes: { min: 2, max: 4 } } } }),
   );
   expect(found.ok).toBe(true);
   expect(calls.length).toBeGreaterThan(1);

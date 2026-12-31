@@ -5,7 +5,11 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { askForShapes, WorkDone, WorkStage } from "@patina/app-protocol";
 import type { FailureKind, Parameter, RequirementResult } from "@patina/protocol";
+import { hashText, RequirementsStore } from "@patina/requirements";
+import { readShapes, workFor } from "./app-work.ts";
+import type { runBuild } from "./build.ts";
 import { UsageError } from "./build.ts";
 import { CONCEPTS, keepConcept, listConcepts, MOST_CONCEPTS, removeConcept } from "./concepts.ts";
 import {
@@ -372,6 +376,126 @@ test("using a shape keeps what was there, and never touches the requirements", a
   expect(readFileSync(join(folder, replacedIn as string, "params.json"), "utf8")).toBe('{ "Depth": 3 }');
   expect(readFileSync(join(folder, "requirements.yaml"), "utf8")).toBe(REQUIREMENTS);
   expect(existsSync(join(folder, "versions"))).toBe(false);
+});
+
+/** The window's work on this project, with each notice checked as the window would. */
+function inWindow(build: RunBuild) {
+  const stages: WorkStage[] = [];
+  const ended: WorkDone[] = [];
+  const work = workFor(
+    folder,
+    (line) => {
+      const { method, params } = JSON.parse(line);
+      if (method === "work.stage") stages.push(WorkStage.parse(params));
+      else ended.push(WorkDone.parse(params));
+    },
+    build as unknown as typeof runBuild,
+  );
+  const done = async (id: number) => {
+    for (;;) {
+      const found = ended.find((it) => it.id === id);
+      if (found) return found;
+      await Bun.sleep(1);
+    }
+  };
+  return { work, stages, done };
+}
+const approve = async () =>
+  new RequirementsStore(folder).approveAsIs({
+    approvedBy: "user",
+    shownTextHash: hashText(await readFile(join(folder, "requirements.yaml"), "utf8")),
+  });
+
+test("in the window, a design is shown first, and only using it changes the project", async () => {
+  await keep("hollow");
+  await writeFile(join(folder, "model/Bar.cs"), "// solid\n");
+  await writeFile(join(folder, "params.json"), '{ "Width": 13 }');
+  await approve();
+  const { work, stages, done } = inWindow(bars().build);
+  const { shapes, about } = await readShapes(folder);
+  expect(shapes).toEqual([
+    { id: 0, name: PRESENT_NAME },
+    { id: 1, name: "hollow", idea: "A hollow bar" },
+  ]);
+  const asked = { shapes: [0, 1], trials: 40, minutes: 10 };
+  const found = await done(work.start("explore", {}, { explore: asked }));
+  if (!found.ok || !found.explored) throw new Error(JSON.stringify(found));
+  expect(found.explored.about).toBe(about);
+  expect(stages.filter((it) => it.plot)).toHaveLength(1);
+  const points = stages.flatMap((it) => it.point ?? []);
+  expect(points.map((it) => it.number)).toEqual(points.map((_, index) => index + 1));
+  for (const text of [found.text, ...stages.map((it) => it.text), ...points.map((it) => it.text)])
+    expect(text).not.toMatch(/\bpass/i);
+
+  const point = points.find((it) => it.shape === 1 && found.explored?.best.includes(it.number));
+  if (!point) throw new Error("No hollow bar is among the best.");
+  const before = files().map((it) => [it, readFileSync(it, "utf8")]);
+  const shown = await done(work.start("show", {}, { point: point.number }));
+  expect(shown).toMatchObject({ ok: true, text: expect.stringContaining("isn't in your project") });
+  // Only the shown design's own folder is new, and the last build and check stay as they were.
+  const own = join(".patina", "shown-design");
+  expect(
+    files()
+      .filter((it) => !it.includes(own))
+      .map((it) => [it, readFileSync(it, "utf8")]),
+  ).toEqual(before);
+  expect(existsSync(join(folder, own, ".patina", "last-build.stl"))).toBe(true);
+
+  const used = await done(work.start("use", {}, { point: point.number }));
+  const said = used.ok ? used.text : used.problem;
+  expect(said).toStartWith('"hollow" is in your project now.');
+  expect(readFileSync(join(folder, "model/Bar.cs"), "utf8")).toBe("// hollow\n");
+  const now = { Thickness: 8, Width: 12, ...(await project.currentParameters()) };
+  expect(now).toEqual(Object.fromEntries(point.sizes.map((it) => [it.name, it.value])) as typeof now);
+  const kept = /kept in (\S+)\.( |$)/.exec(said)?.[1] as string;
+  expect(readFileSync(join(folder, kept, "Bar.cs"), "utf8")).toBe("// solid\n");
+  expect(readFileSync(join(folder, kept, "params.json"), "utf8")).toBe('{ "Width": 13 }');
+  expect(readFileSync(join(folder, "requirements.yaml"), "utf8")).toBe(REQUIREMENTS);
+
+  // The design that was replaced is still one of the points, as it was.
+  const old = points.find((it) => it.shape === 0);
+  await done(work.start("use", {}, { point: old?.number as number }));
+  expect(readFileSync(join(folder, "model/Bar.cs"), "utf8")).toBe("// solid\n");
+});
+
+test("in the window, nothing is compared, shown or used that the project no longer stands for", async () => {
+  await keep("hollow");
+  await writeFile(join(folder, "model/Bar.cs"), "// solid\n");
+  const { work, done } = inWindow(bars().build);
+  const explore = { shapes: [0, 1], trials: 10, minutes: 10 };
+  expect(await done(work.start("explore", {}, { explore }))).toMatchObject({
+    ok: false,
+    problem: expect.stringContaining("isn't approved"),
+  });
+  await approve();
+  expect(await done(work.start("explore", {}, { explore: { ...explore, shapes: [0, 7] } }))).toMatchObject({
+    ok: false,
+    problem: expect.stringContaining("isn't there any more"),
+  });
+  expect(await done(work.start("use", {}, { point: 1 }))).toMatchObject({ ok: false });
+  expect(await done(work.start("explore", {}, { explore }))).toMatchObject({ ok: true });
+  expect(await done(work.start("use", {}, { point: 999 }))).toMatchObject({ ok: false });
+  await removeConcept(folder, 1);
+  for (const kind of ["show", "use"] as const)
+    expect(await done(work.start(kind, {}, { point: 1 }))).toMatchObject({
+      ok: false,
+      problem: expect.stringContaining("changed since this comparison"),
+    });
+  expect(readFileSync(join(folder, "model/Bar.cs"), "utf8")).toBe("// solid\n");
+});
+
+test("the present design isn't listed twice when it was kept, and moved sizes count for it", async () => {
+  await keep("hollow");
+  expect((await shapesOf(project)).map((it) => it.id)).toEqual([1]);
+  await writeFile(join(folder, "model/Bar.cs"), "// solid\n");
+  expect((await shapesOf(project, { Width: 17 }))[0]).toMatchObject({ id: PRESENT, parameters: { Width: 17 } });
+});
+
+test("asks an agent in words that name the number, the tool and the person's wishes", () => {
+  const text = askForShapes(3, " No supports. ");
+  for (const part of ["Make 3 shapes", "keep_concept", "What matters to me: No supports."])
+    expect(text).toContain(part);
+  expect(askForShapes(2, " ")).not.toContain("What matters");
 });
 
 test("reads the command, and refuses what makes no sense", () => {

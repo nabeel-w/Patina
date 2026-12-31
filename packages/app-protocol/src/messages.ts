@@ -4,7 +4,7 @@
 import { z } from "zod";
 
 /** Raise it whenever a message changes. The first message carries it, and a mismatch is refused. */
-export const APP_PROTOCOL_VERSION = 6;
+export const APP_PROTOCOL_VERSION = 7;
 
 /** Which colour a label gets. The label itself always says the same in words, with an icon. */
 export const Mark = z.enum(["pass", "fail", "doubt", "none"]);
@@ -309,7 +309,7 @@ export const Slider = z.object({
 export type Slider = z.infer<typeof Slider>;
 
 /** Slow work the window can start: a rough build while a slider moves, a check, saving a version, or looking for lighter sizes. */
-export const WorkKind = z.enum(["preview", "check", "save", "optimise"]);
+export const WorkKind = z.enum(["preview", "check", "save", "optimise", "explore", "show", "use"]);
 export type WorkKind = z.infer<typeof WorkKind>;
 
 /** What a search for lighter sizes may try (#259). The sizes that it doesn't name stay as they are. */
@@ -331,6 +331,89 @@ export const Trial = z.object({
   text: z.string(),
 });
 export type Trial = z.infer<typeof Trial>;
+
+/** A shape that can be compared (#79). 0 is the project's own design, and the others were kept by an agent. */
+export const Shape = z.object({
+  id: z.number().int().nonnegative(),
+  name: z.string(),
+  idea: z.string().optional(),
+});
+export type Shape = z.infer<typeof Shape>;
+
+/** How many shapes the person can ask an agent for at once. */
+export const MOST_ASKED_SHAPES = 5;
+
+/** What the person asks an agent, in Patina's chat or their own. They read it before it is sent. */
+export function askForShapes(count: number, wishes: string): string {
+  const more = wishes.trim();
+  return [
+    `Make ${count} shapes for this part, so that I can compare them. Each has to carry the load in a really different way, not be the same shape with other sizes.`,
+    "If there is a design already, build it and keep it first, as one of them.",
+    "Check each shape, then keep it with Patina's keep_concept tool under a short name of its own. Give its size parameters wide limits, because Patina tries other sizes by itself afterwards.",
+    ...(more ? [`What matters to me: ${more}`] : []),
+  ].join(" ");
+}
+
+/** The number that mass is compared with, one of the approved requirements. */
+export const Goal = z.object({
+  index: z.number().int().nonnegative(),
+  check: z.string(),
+  name: z.string(),
+  unit: z.string(),
+  isMore: z.boolean(),
+});
+export type Goal = z.infer<typeof Goal>;
+
+/** Which shapes to compare, by what, and how long. */
+export const ExploreAsked = z.object({
+  shapes: z.array(z.number().int().nonnegative()).min(1).max(9),
+  trials: z.number().int().min(2).max(10_000),
+  minutes: z.number().positive().max(10_080),
+  goal: z.object({ check: z.string().max(100), index: z.number().int().nonnegative() }).optional(),
+});
+export type ExploreAsked = z.infer<typeof ExploreAsked>;
+
+/** One design on the plot. An estimate, never a result (row 60 in docs/decisions.md). */
+export const Point = z.object({
+  number: z.number().int().positive(),
+  shape: z.number().int().nonnegative(),
+  sizes: z.array(z.object({ name: z.string(), value: z.number() })).max(500),
+  /** Missing if it couldn't be built. */
+  volumeMm3: z.number().optional(),
+  goal: z.number().optional(),
+  good: z.boolean(),
+  text: z.string(),
+});
+export type Point = z.infer<typeof Point>;
+
+/** What the plot is of, once the shapes were built for the first time. */
+export const Plot = z.object({
+  goal: Goal,
+  goals: z.array(Goal).max(500),
+  /** To make a mass of a volume. Missing if the material's density isn't known. */
+  gramsPerMm3: z.number().positive().optional(),
+  voxelSizeMm: z.number().positive(),
+});
+export type Plot = z.infer<typeof Plot>;
+
+/** What came of a comparison: the designs that no other one beats, the lightest first. */
+export const ExploredShapes = z.object({
+  best: z.array(z.number().int().positive()).max(10_000),
+  shapes: z
+    .array(
+      z.object({
+        id: z.number().int().nonnegative(),
+        name: z.string(),
+        tried: z.number().int().nonnegative(),
+        beaten: z.boolean(),
+        problem: z.string().optional(),
+      }),
+    )
+    .max(9),
+  /** What it is about, as "shapes.read" gives it. With any other, its points say nothing any more. */
+  about: z.string(),
+});
+export type ExploredShapes = z.infer<typeof ExploredShapes>;
 
 /** The sizes that a search proposes. It is never a result: only saving a version gives one (row 56 in docs/decisions.md). */
 export const Proposal = z.object({
@@ -354,6 +437,8 @@ export const WorkStage = z.object({
   kind: WorkKind,
   text: z.string(),
   trial: Trial.optional(),
+  plot: Plot.optional(),
+  point: Point.optional(),
 });
 export type WorkStage = z.infer<typeof WorkStage>;
 
@@ -365,6 +450,7 @@ export const WorkDone = z.union([
     ok: z.literal(true),
     text: z.string(),
     proposal: Proposal.optional(),
+    explored: ExploredShapes.optional(),
   }),
   z.object({
     id: z.number().int().positive(),
@@ -492,7 +578,11 @@ export const REQUESTS = {
   },
   /** The last part built, or a saved version's, ready to be fetched in pieces. Nothing in it is a result. */
   "part.mesh": {
-    params: z.object({ version: z.number().int().positive().optional() }),
+    params: z.object({
+      version: z.number().int().positive().optional(),
+      /** The design that "show" built last instead, which isn't in the project. */
+      shown: z.literal(true).optional(),
+    }),
     result: PartMesh,
   },
   /** One piece of a mesh that "part.mesh" made ready. Only the latest few are kept. */
@@ -525,7 +615,15 @@ export const REQUESTS = {
    * Sends a message, or asks for a second look at the design. It answers at once, and "chat.event" says the rest. Each
    * names the conversation the person sees, so that nothing goes to a model that another one was opened with.
    */
-  "chat.send": { params: z.object({ session: Session, text: z.string().min(1).max(100_000) }), result: Answered },
+  "chat.send": {
+    params: z.object({
+      session: Session,
+      text: z.string().min(1).max(100_000),
+      /** How many shapes the person asked for. The agent then goes on after one passes. */
+      shapes: z.number().int().min(2).max(MOST_ASKED_SHAPES).optional(),
+    }),
+    result: Answered,
+  },
   "chat.concerns": { params: z.object({ session: Session }), result: Answered },
   "chat.stop": { params: z.object({ session: Session }), result: z.object({}) },
   /** The saved conversations of this project, newest first. */
@@ -592,9 +690,24 @@ export const REQUESTS = {
       fine: z.boolean().optional(),
       /** For "optimise", which needs it. */
       search: SearchAsked.optional(),
+      /** For "explore", which needs it. */
+      explore: ExploreAsked.optional(),
+      /** For "show" and "use", which need it: a design of the last "explore", by its number. */
+      point: z.number().int().positive().optional(),
     }),
     result: z.object({ id: z.number().int().positive() }),
   },
+  /** The shapes that can be compared. */
+  "shapes.read": {
+    params: z.object({}),
+    result: z.object({
+      shapes: z.array(Shape).max(9),
+      /** Changes with the requirements and the shapes that were kept. */
+      about: z.string(),
+    }),
+  },
+  /** Takes away a shape that was kept. */
+  "shapes.remove": { params: z.object({ id: z.number().int().positive() }), result: z.object({}) },
   /** Stops the work that runs, if any. */
   "work.stop": { params: z.object({}), result: z.object({}) },
   /** One saved version's results, and what changed from the one before. */

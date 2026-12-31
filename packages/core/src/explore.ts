@@ -41,7 +41,7 @@ export const EXPLORE_USAGE = `       patina explore [--shape <name>] [--goal <ch
 export const EXPLORE_JOURNAL = join(".patina", "explore", "journal.jsonl");
 /** The present design's place among the shapes. Those that were kept begin at 1. */
 export const PRESENT = 0;
-export const PRESENT_NAME = "The design as it is now";
+export const PRESENT_NAME = "Your design at the start";
 const MOST_TRIALS = 10_000;
 
 /** What can be compared with mass, the first that the requirements ask for. The rest only if they are asked for. */
@@ -77,11 +77,12 @@ export function goalsOf(list: Requirement[], unitOf: (index: number) => string):
   return found.sort((a, b) => rank(a) - rank(b) || a.index - b.index);
 }
 
-/** A shape to compare. Without a model, it is the project's own design. */
+/** A shape to compare, with the model as it was when it was read. */
 export interface Shape {
   id: number;
   name: string;
-  design?: { file: string; text: Buffer };
+  idea?: string;
+  design: { file: string; text: Buffer };
   parameters: Parameters;
 }
 
@@ -105,7 +106,15 @@ export interface Explored {
   tried: Tried[];
   /** The numbers of those that no other design beats, the lightest first. */
   best: number[];
-  shapes: { id: number; name: string; tried: number; beaten: boolean; problem?: string }[];
+  shapes: {
+    id: number;
+    name: string;
+    tried: number;
+    beaten: boolean;
+    problem?: string;
+    /** Each size as the model has it by itself. */
+    defaults: Parameters;
+  }[];
   /** In grams, to make a mass of a volume. Missing if the material's density isn't known. */
   gramsPerMm3?: number;
   voxelSizeMm: number;
@@ -162,7 +171,6 @@ export async function exploreShapes(
 ): Promise<Explored> {
   const until = now() + options.minutes * 60_000;
   const check = async (shape: Shape, voxelSizeMm: number, parameters: Parameters) => {
-    const design = shape.design && { ...shape.design, parameters: shape.parameters };
     const result = await project
       .check(
         {
@@ -170,7 +178,7 @@ export async function exploreShapes(
           parameters: { ...shape.parameters, ...parameters },
           signal,
           isTrial: true,
-          ...(design ? { design } : {}),
+          design: { ...shape.design, parameters: shape.parameters },
         },
         build,
       )
@@ -391,6 +399,7 @@ export async function exploreShapes(
         tried: tried.filter((it) => it.shape === id).length,
         beaten: found?.beaten[taking.findIndex((it) => it.shape.id === id)] ?? false,
         ...(start instanceof PatinaError ? { problem: start.message } : {}),
+        defaults: isBuilt(start) ? Object.fromEntries(start.parameters.map((it) => [it.name, it.default])) : {},
       };
     }),
     ...(grams === undefined ? {} : { gramsPerMm3: grams }),
@@ -412,21 +421,33 @@ export async function exploreShapes(
 const numberOf = ({ values }: RequirementResult): number | null =>
   values.length === 1 && Number.isFinite(values[0]) ? (values[0] as number) : null;
 
-/** The present design and those that were kept, as they can be compared. `ids` picks some of them. */
-export async function shapesOf(project: ProjectVersions, ids?: number[]): Promise<Shape[]> {
+/**
+ * The present design and those that were kept, as they can be compared. The present one has the values in `parameters` too, and is
+ * left out if it is one of those that were kept.
+ */
+export async function shapesOf(project: ProjectVersions, parameters: Parameters = {}): Promise<Shape[]> {
   const kept = await listConcepts(project.folder);
-  const shapes: Shape[] = [
-    ...((await project.hasModel())
-      ? [{ id: PRESENT, name: PRESENT_NAME, parameters: await project.currentParameters() }]
+  const present = (await project.hasModel()) ? await project.currentModel() : undefined;
+  const isKept = kept.some((it) => present && Buffer.from(it.model).equals(present.text));
+  return [
+    ...(present && !isKept
+      ? [
+          {
+            id: PRESENT,
+            name: PRESENT_NAME,
+            design: { file: present.file, text: present.text },
+            parameters: { ...(await project.currentParameters()), ...parameters },
+          },
+        ]
       : []),
     ...kept.map((it) => ({
       id: it.id,
       name: it.name,
+      idea: it.idea,
       design: { file: it.modelFile, text: Buffer.from(it.model) },
       parameters: Object.fromEntries(it.parameters.map(({ name, value }) => [name, value])),
     })),
   ];
-  return ids ? shapes.filter((it) => ids.includes(it.id)) : shapes;
 }
 
 const parse = (args: string[]) =>

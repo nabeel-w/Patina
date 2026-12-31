@@ -81,6 +81,7 @@ const IN_THE_WINDOW: [RegExp, string][] = [
     /End the conversation with \/exit, then carry on with a higher limit: patina chat --resume .*?--provider and --model\./g,
     "To carry on, choose the model again with a higher limit, then open this conversation from the earlier ones.",
   ],
+  [/Compare them with "patina explore"\./g, "Compare them under Shapes."],
   [/save it with "patina save --voxel [\d.]+"/g, "save a version"],
   [/Start Ollama, or give the address with --url\./g, "Start Ollama, then open this list again."],
   [/Continue with ChatGPT with "patina chatgpt sign-in"/g, "Sign in from the settings"],
@@ -318,10 +319,10 @@ export function chatFor(project: string, send: (event: ChatEvent) => void, deps:
       };
     },
 
-    send(session: number, text: string) {
+    send(session: number, text: string, shapes?: number) {
       if (!text.trim()) return { ok: false as const, problem: "Type a message first." };
       const it = work(session, async ({ agent }, signal) => {
-        const stop: Stop = await agent.send(text, signal);
+        const stop: Stop = await agent.send(text, signal, shapes === undefined ? {} : { shapes });
         return stop.kind === "answered" ? undefined : stop.message;
       });
       return it;
