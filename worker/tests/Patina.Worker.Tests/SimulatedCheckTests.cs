@@ -124,9 +124,6 @@ public sealed class SimulatedCheckTests
         Assert.StartsWith("The supports don't hold the part still", loose.Explanation);
         Assert.Empty(loose.Values);
 
-        var material = Assert.Single(await Check(Asked(need) with { Material = "petg-fdm" }, 1));
-        Assert.Contains("has no Poisson's ratio with a source", material.Explanation);
-
         var thin = Assert.Single(await Check(Asked(need), 0.8, ("Depth", 3)));
         Assert.Contains("which is less than 4 voxels", thin.Explanation);
         Assert.Empty(thin.Values);
@@ -137,6 +134,19 @@ public sealed class SimulatedCheckTests
         var slotted = Assert.Single(await Check(Asked(need), 0.5, ("Slot", 0.75)));
         Assert.Contains("which is less than 3 voxels", slotted.Explanation);
         Assert.Empty(slotted.Values);
+    }
+
+    [Fact]
+    public void A_material_value_without_a_source_is_never_guessed()
+    {
+        var known = Checks.Materials.MaterialList.Starter.Find("petg-fdm")!;
+        Assert.Equal((new Solver.ElasticMaterial(1400, 0.33), null), RequirementChecks.Elastic(known));
+        var (none, problem) = RequirementChecks.Elastic(known with { PoissonsRatio = null });
+        Assert.Null(none);
+        Assert.Contains("has no Poisson's ratio with a source", problem);
+        (none, problem) = RequirementChecks.Elastic(known with { YoungsModulus = null });
+        Assert.Null(none);
+        Assert.Contains("has no Young's modulus with a source", problem);
     }
 
     [Fact]

@@ -259,6 +259,12 @@ materials:
         condition: "Printed upright, along Z, 100% infill, 0.2 mm layers, Original Prusa i3 MK3, ISO 527-1, ±0.1 GPa"
         source: "Prusament PETG technical data sheet, page 2"
         url: https://cdn.shopify.com/s/files/1/1745/6181/files/PETG_TechSheet_ENG.pdf
+      poissons_ratio:
+        value: 0.33
+        unit: none
+        condition: "Within a layer, printed flat, 100% infill, 0.2 mm layers, lines at 0° and 90°, ASTM D638, optical extensometer. Mean of 5 samples from 0.23 to 0.42, ±0.08"
+        source: "W. F. dos Santos et al., \"Analysis of a novel 3D-printed mechanical metamaterial with tension-induced undulation: Experimental and numerical investigations\", International Journal of Solids and Structures 317 (2025) 113402, Tables 4 and 5"
+        url: https://doi.org/10.1016/j.ijsolstr.2025.113402
       yield_strength:
         value: 30
         unit: MPa

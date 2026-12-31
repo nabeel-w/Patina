@@ -385,11 +385,14 @@ materials:
 - **Printed parts are weaker in some directions.** M2 treats materials as the same in all directions and uses the weakest published value. Direction-dependent materials would come later.
 - **Units are converted in one place.** The solver works in mm, N and MPa, which makes its matching unit of mass the tonne. A density entered in kg/m³ must be multiplied by 10⁻¹². Mistakes here are easy to make and hard to notice, so this gets its own tests.
 
-The starter list was added in [#26](https://github.com/nabeel-w/Patina/issues/26). One of its eight materials still has no Poisson's ratio, so simulating it is always inconclusive ([#227](https://github.com/nabeel-w/Patina/issues/227)). This is what we found for **PETG**:
+The starter list was added in [#26](https://github.com/nabeel-w/Patina/issues/26). All eight materials have a Poisson's ratio measured on printed material ([#227](https://github.com/nabeel-w/Patina/issues/227)). These are less certain than the others:
 
-- **Measured, but not on filament prints:** [0.37 to 0.46](https://opus.lib.uts.edu.au/bitstream/10453/166023/2/Binder1.pdf), depending on the direction. A robot arm laid 2 mm layers through a 5 mm nozzle, and one of the three values varied by 24%.
-- **Not measured directly:** [0.32 to 0.46](https://doi.org/10.3390/ma18051086), fitted to a simulation of prints that weren't solid, and [0.38](https://www.mdpi.com/2076-3417/16/19/9401), taken from earlier work.
-- **Not read:** a [study with cameras](https://doi.org/10.1007/s00170-026-19121-2) that isn't open access.
+| Material | Value | What to know |
+| --- | --- | --- |
+| PETG | 0.33 | The mean of [five samples](https://doi.org/10.1016/j.ijsolstr.2025.113402) from 0.23 to 0.42, within a layer only. In the benchmark's coat hook, 0.23 gives 8.5% more stress than 0.33, and 0.42 gives 4% less. That can use up most of the 10% that Patina wants to spare. A robot arm that laid [2 mm layers](https://opus.lib.uts.edu.au/bitstream/10453/166023/2/Binder1.pdf) gave 0.37 to 0.46, depending on the direction |
+| Ti-6Al-4V, heat treated | 0.30 | Read from a [graph](https://doi.org/10.3390/app16104652) in which all 27 sets of printing parameters lie between 0.293 and 0.304. Those samples had 2 hours at 800 °C, and the ones for its stiffness and strength had 4. [Another study](https://doi.org/10.1007/s40964-026-01545-7) gives 0.29 to 0.33 over several conditions in its summary |
+| PLA | 0.3289 | Measured within a layer only |
+| AlSi10Mg | 0.337 and 0.340 | Averages over all directions, which fit the source's own stiffness values |
 
 Six of the eight have a thermal expansion measured on printed material near room temperature ([#248](https://github.com/nabeel-w/Patina/issues/248)). For 316L, AlSi10Mg and heat-treated Ti-6Al-4V the source doesn't say whether its sample was heat treated. Expansion grows with temperature, and Patina uses one value, so a hot part has more stress than it says: up to 13% for 316L at 400 °C, and up to 35% for AlSi10Mg at 300 °C, by the same data sheets. Heat-treated Ti-6Al-4V still has no number, because it has no thermal conductivity.
 
@@ -401,8 +404,6 @@ These two have none, so a load that counts the temperatures has no number for th
 | PA12 | Data sheets disagree by more than a factor of 2. 3D Systems gives [62.3](https://pantur.es/wp-content/uploads/2017/08/SLS-PA12.pdf) for sintered parts from 0 to 50 °C, exactly half of its next value. EOS gives [109](https://www.sculpteo.com/media/imagecontent/PA2200_Product_information_03-10_en.pdf) without a temperature, apart from its values for sintered parts. Stratasys gives [160](https://www.stratasys.com/contentassets/09b8f05c09914d40a96127cc609978cd/mds_saf_pa12_0724a.pdf) for another process |
 
 We also left these out: 23.5 for as-built AlSi10Mg, because it is [one average up to 350 °C](https://doi.org/10.1557/jmr.2018.405), 24.3 for the stress-relieved one, which is [one average up to 500 °C](https://www.osti.gov/servlets/purl/1505439), and 9.16 for as-built Ti-6Al-4V, which is [one average up to 1000 °C](https://www.mdpi.com/1996-1944/19/24/5388). A [study of all three metals](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC12526433/) has only graphs. For PLA, the first heating can also [deform a print](https://doi.org/10.5755/j02.ms.35076) for good, by 8% to 9% in one study, which Patina leaves out.
-
-AlSi10Mg and PLA got their Poisson's ratio in #227. The values for AlSi10Mg are averages over all directions, and fit the source's own stiffness values. The one for PLA was measured within a layer only. The one for heat-treated Ti-6Al-4V is 0.30, read from a [graph](https://doi.org/10.3390/app16104652) in which all 27 sets of printing parameters lie between 0.293 and 0.304. Those samples had 2 hours at 800 °C, and the ones for its stiffness and strength had 4. [Another study](https://doi.org/10.1007/s40964-026-01545-7) gives 0.29 to 0.33 over several conditions in its summary.
 
 ## Boundary conditions
 

@@ -170,14 +170,13 @@ public class RequirementTests
     [Fact]
     public async Task What_can_not_be_checked_yet_is_listed_and_never_passes()
     {
-        // The starter list has no Poisson's ratio for PETG.
-        var checks = await CheckIn("petg-fdm", Boxes("0, 0, 0, 20, 20, 20"), 0.25,
+        var checks = await CheckIn("unobtainium", Boxes("0, 0, 0, 20, 20, 20"), 0.25,
             Need("safety_factor", min: [1], load: "shelf load"), Need("deflection", max: [1], load: "shelf load"), Need("trapped_powder", region: "holes"),
             Need("no_such_check"), Need("single_body"));
 
         Assert.Equal(
             [Outcome.Inconclusive, Outcome.Inconclusive, Outcome.NotChecked, Outcome.NotChecked, Outcome.Pass], checks.Select(it => it.Outcome));
-        Assert.Contains("has no Poisson's ratio with a source", checks[0].Explanation);
+        Assert.Contains("names no material that Patina knows", checks[0].Explanation);
         Assert.Contains("can't check no_such_check yet", checks[3].Explanation);
         Assert.Contains("in one region", checks[2].Explanation);
         Assert.Equal("holes", checks[2].Requirement.Region);
