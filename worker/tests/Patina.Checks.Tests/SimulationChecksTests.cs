@@ -72,6 +72,32 @@ public sealed class SimulationChecksTests
     }
 
     [Fact]
+    public void With_the_parts_temperatures_the_same_doubts_are_named_as_without_them()
+    {
+        var limit = 100.0;
+        CheckResult Moved(WholePart whole) => SimulationChecks.Deflection(Warm(), Same(0.05), whole, limit);
+        foreach (var (whole, why) in new (WholePart, string)[]
+        {
+            (Whole with { HighestMPa = 300 }, "the material may bend for good from 200 MPa"),
+            (Whole with { YieldMPa = null }, "has no yield strength with a source"),
+            (Whole with { UnreadShare = 0.3 }, "can't be read on 30% of the whole surface"),
+        })
+        {
+            var found = Moved(whole);
+            Assert.Equal((Outcome.Inconclusive, null), (found.Outcome, found.Because));
+            Assert.Contains(why, found.Explanation);
+            Assert.Contains("Even then the result stays inconclusive for now", found.Explanation);
+        }
+        Assert.Equal(OpenBecause.Undecided, Moved(Whole).Because);
+        // Far over its limit, but a thin wall can get stiffer as it moves.
+        limit = 0.01;
+        Assert.Equal(OpenBecause.Undecided, Moved(Whole).Because);
+        var thin = Moved(Whole with { WallsThinnerThan = _ => [new ThinPlace(0.1, 0.1, 0.1, new(1, 2, 3), default, default, 50, true)] });
+        Assert.Equal((Outcome.Inconclusive, null), (thin.Outcome, thin.Because));
+        Assert.Contains("gets stiffer as it moves", thin.Explanation);
+    }
+
+    [Fact]
     public void A_doubtful_number_with_the_parts_temperatures_says_that_settling_the_doubt_is_not_enough()
     {
         var corner = new PeakStress(Same(50), 0, CornerMm: new(1, 2, 3));

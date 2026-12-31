@@ -73,7 +73,8 @@ internal sealed class FluidSearch(DistanceField solid, IReadOnlyList<(string Nam
         if (found.Channels.Count != 2 || needed.Count != 2)
             return found;
         var wall = InTime(time => _channelSearch.Between(surface, _followed[0], _followed[1], time), cancel);
-        var cuts = InTime(time => _channelSearch.Cuts(needed[0].Fluid, _followed[0], needed[1].Fluid, _followed[1], time), cancel);
+        var smallest = found.Channels.Select(it => it.HydraulicDiameterMm).Append(found.Thinnest?.ThicknessMm ?? 0).Min();
+        var cuts = InTime(time => _channelSearch.Cuts(needed[0].Fluid, _followed[0], needed[1].Fluid, _followed[1], smallest, time), cancel);
         // Channels can lie beside each other with nothing straight between them. Heat then only goes sideways.
         return (wall?.ThicknessMm ?? (cuts is null ? null : found.Thinnest?.ThicknessMm)) is { } thickness
             ? found with { Contact = new(needed[0].Fluid, needed[1].Fluid, wall?.AreaMm2 ?? 0, thickness, cuts) }

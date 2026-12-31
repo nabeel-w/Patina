@@ -37,10 +37,13 @@ internal sealed class FluidChannels(FluidGrid grid, DistanceField solid)
     // A cut is this fine in voxels, or coarser for a wide channel, so that there are never more than about 200 by 200 samples.
     private const float FinestCut = 0.5f, MostSamples = 200;
 
-    // Between two samples of a cut across the whole part, in voxels, or coarser for a large one, and never coarser than this.
-    private const float FinestSection = 0.25f, CoarsestSection = 1;
+    // Between two samples of a cut across the whole part, in voxels, or coarser for a large one.
+    private const float FinestSection = 0.25f;
 
-    private const int MostInSection = 700_000;
+    private const int MostInSection = 1_500_000;
+
+    // With fewer samples across the thinnest wall or channel, the heat through a cut can be more than 3% off (docs/verification.md).
+    private const float FewestAcross = 12;
 
     private readonly float _voxel = grid.VoxelSizeMm;
 
@@ -821,9 +824,10 @@ internal sealed class FluidChannels(FluidGrid grid, DistanceField solid)
 
     /// <summary>
     /// Three cuts through the part, square to the channels of two fluids, spread over the length where both have them. Null if one has no
-    /// straight channels, they don't lie along each other, or the part is too large for samples as fine as a voxel.
+    /// straight channels, they don't lie along each other, or the part is too large for samples that are fine enough.
     /// </summary>
-    public ChannelCuts? Cuts(string first, int firstNumber, string second, int secondNumber, CancellationToken cancel)
+    /// <param name="smallestMm">Of the wall between them and the hydraulic diameters of their channels.</param>
+    public ChannelCuts? Cuts(string first, int firstNumber, string second, int secondNumber, double smallestMm, CancellationToken cancel)
     {
         const float along = 0.98f; // As for two channels side by side.
         if (!_rows.TryGetValue(first, out var one) || !_rows.TryGetValue(second, out var other) || MathF.Abs(Vector3.Dot(one.Way, other.Way)) < along)
@@ -845,7 +849,7 @@ internal sealed class FluidChannels(FluidGrid grid, DistanceField solid)
         }
         var size = high - low;
         var fine = MathF.Max(FinestSection * _voxel, MathF.Sqrt(size.X * size.Y / MostInSection));
-        if (fine > CoarsestSection * _voxel)
+        if (smallestMm < FewestAcross * fine)
             return null;
         var (width, height) = ((int)(size.X / fine) + 1, (int)(size.Y / fine) + 1);
         return new(to - from, [.. new[] { 0.25f, 0.5f, 0.75f }.Select(share => Section(one.Start + (way * (from + ((to - from) * share)))))]);

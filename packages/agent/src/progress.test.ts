@@ -53,6 +53,7 @@ test("a check that Patina can't pass or fail yet still shows whether a design co
   for (const [next, best] of [
     [heat(150), heat(100)],
     [drop(8000), drop(60_000)],
+    [drop(2_500_000), drop(4_000_000)], // Still 500 times too much, but much better.
     [warm(85), warm(95)],
     [warm(5, 0), warm(10, 0)],
   ] as const) {

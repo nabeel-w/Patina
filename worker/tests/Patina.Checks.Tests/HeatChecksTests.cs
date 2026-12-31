@@ -133,11 +133,12 @@ public class HeatChecksTests(ITestOutputHelper output)
     public void Nothing_passes_or_fails_for_now(ChannelKind kind)
     {
         var channels = Pipes with { Kind = kind, AspectRatio = kind == ChannelKind.Rectangular ? 0.5 : null, LengthMm = 3000, WettedAreaMm2 = Math.PI * 2 * 3000 };
+        var measured = Wall with { CountsSpread = true };
         var (hot, cold) = (Water("hot", 0.02, 80, channels), Water("cold", 0.02, 20, channels));
         foreach (var limit in new[] { 1e-6, 1e3, 1e9 })
         {
             var drop = HeatChecks.PressureDrop(hot, 50, limit);
-            var heat = HeatChecks.HeatTransfer(hot, cold, Wall, FlowDirection.Counterflow, limit);
+            var heat = HeatChecks.HeatTransfer(hot, cold, measured, FlowDirection.Counterflow, limit);
             foreach (var result in new[] { drop, heat })
             {
                 Assert.Equal(Outcome.Inconclusive, result.Outcome);
@@ -148,9 +149,13 @@ public class HeatChecksTests(ITestOutputHelper output)
                 // Only says that there is no doubt about the number.
                 Assert.Equal(HeatChecks.HasFormulas(kind) ? OpenBecause.Undecided : null, result.Because);
             }
+            // Only the metal straight between the channels can be far too little, so that is a doubt.
+            var straight = HeatChecks.HeatTransfer(hot, cold, Wall, FlowDirection.Counterflow, limit);
+            Assert.Equal((Outcome.Inconclusive, null), (straight.Outcome, straight.Because));
+            Assert.Contains("only the metal straight between the channels counts", straight.Explanation);
             var doubted = hot with { Channels = channels with { Doubt = "They are too narrow." } };
             Assert.Null(HeatChecks.PressureDrop(doubted, 50, limit).Because);
-            Assert.Null(HeatChecks.HeatTransfer(doubted, cold, Wall, FlowDirection.Counterflow, limit).Because);
+            Assert.Null(HeatChecks.HeatTransfer(doubted, cold, measured, FlowDirection.Counterflow, limit).Because);
             Assert.Equal(("pressure_drop", "Pa"), (drop.Check, drop.Unit));
             Assert.Equal(("heat_transfer", "W"), (heat.Check, heat.Unit));
         }
@@ -192,7 +197,7 @@ public class HeatChecksTests(ITestOutputHelper output)
         Assert.Contains("k A / (L C) is 0.057", beside.Explanation);
         Assert.DoesNotContain("that it costs", beside.Explanation);
         Assert.DoesNotContain("-", beside.Explanation[beside.Explanation.IndexOf("k A /", StringComparison.Ordinal)..]);
-        Assert.All(new[] { copper, beside, heat }, it => Assert.Contains("along covers and ribs", it.Explanation));
+        Assert.All(new[] { copper, beside, heat }, it => Assert.Contains("along covers, ribs and sides", it.Explanation));
         Assert.DoesNotContain("k A / (L C)", heat.Explanation);
         Assert.DoesNotContain("NaN", copper.Explanation + heat.Explanation + copper.Method + heat.Method);
     }

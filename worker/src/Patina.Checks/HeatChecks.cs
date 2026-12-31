@@ -19,10 +19,10 @@ public static class HeatChecks
     private const string NoNumber = "The formulas gave no usable number. Check the sizes, the flow and the fluid's properties.";
 
     private const string LeavesOut =
-        " It leaves out heat that is lost to the outside, heat that runs along covers and ribs, dirt, and a flow that doesn't share evenly between the channels, and takes all of a channel's surface to be as warm as the wall between the fluids. That last one alone can give twice too much heat, with thin walls and fast flow.";
+        " It leaves out heat that is lost to the outside, heat that runs along covers, ribs and sides, dirt, and a flow that doesn't share evenly between the channels, and takes all of a channel's surface to be as warm as the wall between the fluids. That last one alone can give twice too much heat, with thin walls and fast flow.";
 
     private const string OnlyStraight =
-        " Of the wall, only the metal straight between the channels counts, which can give too little heat when a thick wall also spreads heat sideways.";
+        "Of the wall, only the metal straight between the channels counts, which can give too little heat when a thick wall also spreads heat sideways.";
 
     /// <summary>
     /// Whether a result for this kind of channel could ever pass or fail. There are no formulas here for a lattice, only the
@@ -61,9 +61,9 @@ public static class HeatChecks
             ? ""
             : $" Heat that runs along the wall between the fluids can matter here: k A / (L C) is {Number(found.AxialConduction)}, and is usually left out only below {Number(HeatFormulas.SmallAxialConduction)}. {AlongWall(found.LostAlongWall)}";
         return Decided(
-            check, "W", found.Watts, [first.Channels.Kind, second.Channels.Kind], Join(Doubt(first), Doubt(second), found.Doubt),
+            check, "W", found.Watts, [first.Channels.Kind, second.Channels.Kind], Join(wall.CountsSpread ? null : OnlyStraight, Doubt(first), Doubt(second), found.Doubt),
             $"The formulas give {Number(found.Watts)} W from \"{warm.Name}\" to \"{cold.Name}\", which leave at {Number(warm.OutletCelsius)} and {Number(cold.OutletCelsius)} degC. " +
-            $"At least {Number(minWatts)} W is asked for.{LeavesOut}{(wall.CountsSpread ? "" : OnlyStraight)}{Uncounted(first)}{Uncounted(second)}{along}",
+            $"At least {Number(minWatts)} W is asked for.{LeavesOut}{Uncounted(first)}{Uncounted(second)}{along}",
             $"\"{first.Name}\" flows through {Channels(first.Channels)}, and \"{second.Name}\" through {Channels(second.Channels)}, with a wall of {Number(wall.ThicknessMm)} mm between them. " +
             $"Effectiveness {Number(found.Effectiveness)} from {Number(found.TransferUnits)} transfer units, in {(direction == FlowDirection.Counterflow ? "counterflow" : "parallel flow")}, with the heat along that wall counted by Kroeger's energy balances. " +
             $"{Film(found.First)} {Film(found.Second)} Properties at the average temperatures, for {first.Fluid.Description} and {second.Fluid.Description}.");

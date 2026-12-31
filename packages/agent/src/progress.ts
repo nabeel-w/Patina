@@ -32,7 +32,11 @@ function shortfallOf({ requirement, outcome, values, because }: CheckResult): nu
     if (min !== undefined && value < min) total += (min - value) / (Math.abs(min) || 1);
   });
   if (!Number.isFinite(total)) return 1;
-  if (undecided) return Math.max(total / (1 + total), 0.01);
+  if (undecided) {
+    // By how many times it misses the limit, so that a design far away that halves its number has clearly improved.
+    const times = Math.log1p(total);
+    return Math.max(times / (1 + times), 0.01);
+  }
   // Its number is fine, but something else about the part isn't.
   return total > 0 ? total : because ? 0.01 : 1;
 }

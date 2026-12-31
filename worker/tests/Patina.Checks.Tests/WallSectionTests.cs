@@ -70,8 +70,8 @@ public sealed class WallSectionTests
     /// <remarks>
     /// The map of a rectangle to a half plane by sn is in the Digital Library of Mathematical Functions, section 22.18(ii). With
     /// K'(m) / K(m) = thickness ÷ half pitch and s = sn²(K(m) × covered share, m), the conductance is K(m s) / K'(m s). The heat flow has
-    /// a sharp peak at the edge of a strip, so this is the hardest case. At half a voxel of 0.25 mm it was up to 4.3% low, so Patina
-    /// takes a quarter of a voxel.
+    /// a sharp peak at the edge of a strip, so this is the hardest case. With 10 samples across the strip
+    /// and the plate it was 3.2% low, which misses the limit, so Patina wants at least 12.
     /// </remarks>
     [Theory]
     [InlineData(2, 4, 1, 0.0625)]
@@ -79,6 +79,8 @@ public sealed class WallSectionTests
     [InlineData(2, 4, 12, 0.0625)]
     [InlineData(2, 10, 3, 0.0625)]
     [InlineData(2, 4, 4, 0.125)]
+    [InlineData(2, 4, 1, 1 / 12.0)] // As few samples across the thinnest place as Patina allows.
+    [InlineData(1, 10, 6, 1 / 12.0)]
     public void Heat_spreads_from_strips_into_a_plate_as_far_as_the_exact_answer_says(double strip, double pitch, double thick, double spacing)
     {
         // Half a strip and half of what is beside it. The edges are lines of symmetry, half a spacing outside the samples.

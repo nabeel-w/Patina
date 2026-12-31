@@ -231,6 +231,31 @@ public sealed class ChannelBlockTests : IDisposable
         }), FlowingFluids.Conductance(sizes.Contact, TestContext.Current.CancellationToken)!.Value, "conductance");
     }
 
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(0.6f, false)]
+    public void A_wall_with_too_few_voxels_is_not_cut(float between, bool isCut)
+    {
+        var (_, _, _, sizes) = Follow(0.25f, (lib, fluids) =>
+        {
+            var part = new Plate(At, At + new Vector3(20, 9, 13)).Build(lib);
+            for (var layer = 0; layer < 2; layer++)
+            {
+                var (name, middle) = (layer == 0 ? "hot" : "cold", At + new Vector3(0, 4.5f, 4 + (layer * (3 + between))));
+                var one = new Channels(middle, middle + new Vector3(20, 0, 0), Vector3.UnitY, 3, 3);
+                var space = one.Build(lib);
+                part.BoolSubtract(space);
+                space.BoolIntersect(new Plate(At, At + new Vector3(20, 9, 13)).Build(lib));
+                fluids.Fill(name, space);
+                fluids.Open($"{name}_in", name, one.StartMouth(lib));
+                fluids.Open($"{name}_out", name, one.EndMouth(lib));
+            }
+            return part;
+        });
+        Assert.Equal(isCut, sizes.Contact!.Cuts is not null);
+        Assert.Equal(isCut, FlowingFluids.Wall(sizes.Contact, FlowingFluids.Conductance(sizes.Contact, TestContext.Current.CancellationToken), 100).CountsSpread);
+    }
+
     // Narrow channels far apart, in a thick plate, so that most of the heat goes sideways. The lower ones are opposite, or shifted by half.
     [Theory]
     [InlineData(false)]
