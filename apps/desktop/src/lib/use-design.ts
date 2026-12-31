@@ -86,6 +86,9 @@ export function useDesign(api: DesignApi, changed: string, core = 0, delays: Del
   const [last, setLast] = useState<WorkStatus>();
   /** The search for lighter sizes that runs, or what the last one proposed. */
   const [search, setSearch] = useState<Search>();
+  /** The state of the project's files, and a count to read them again. A proposal is for one state only. */
+  const [about, setAbout] = useState<string>();
+  const [reads, setReads] = useState(0);
   const setStatus = useCallback(
     (it: WorkStatus) => setLast(it.running ? it : { ...it, about: api.facts?.() ?? "" }),
     [api],
@@ -106,7 +109,7 @@ export function useDesign(api: DesignApi, changed: string, core = 0, delays: Del
 
   // The sliders, again whenever the project changes. Only what the person moved stays as they put it, so that a value
   // that changed outside the window, such as in params.json, is shown and is never written over.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `changed` is only the signal to read again.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `changed` and `reads` are only the signal to read again.
   useEffect(() => {
     let live = true;
     api.read().then(
@@ -121,6 +124,7 @@ export function useDesign(api: DesignApi, changed: string, core = 0, delays: Del
         }
         setProblem(undefined);
         setSliders(read.sliders);
+        setAbout(read.about);
         // The results on screen can be about values that someone tried without saving, such as an agent, or this window
         // before it was closed. The sliders show those too, unless the person has moved one here.
         const tried = triedValues(read.sliders);
@@ -137,7 +141,7 @@ export function useDesign(api: DesignApi, changed: string, core = 0, delays: Del
     return () => {
       live = false;
     };
-  }, [api, changed]);
+  }, [api, changed, reads]);
 
   useEffect(
     () =>
@@ -151,6 +155,9 @@ export function useDesign(api: DesignApi, changed: string, core = 0, delays: Del
         if (notice.kind === "optimise") {
           const proposal = notice.ok ? notice.proposal : undefined;
           setSearch((it) => (proposal ? { ...(it ?? NO_SEARCH), proposal } : undefined));
+          // What was read last can be older than the search.
+          setAbout(undefined);
+          setReads((it) => it + 1);
         }
         setStatus(
           notice.ok
@@ -260,19 +267,29 @@ export function useDesign(api: DesignApi, changed: string, core = 0, delays: Del
   const forget = useCallback(() => setSearch(undefined), []);
   /** Puts the proposed sizes on the sliders and checks the part as finely as it was found. Saving stays the person's own step. */
   const adopt = useCallback(
-    (proposal: Proposal) => {
+    async (proposal: Proposal) => {
+      // Asked again now, because not every change to a file is a signal.
+      let read: Result<"parameters.read">;
+      try {
+        read = await api.read();
+      } catch (error) {
+        return setStatus({ kind: "optimise", text: messageOf(error), problem: true, running: false });
+      }
+      if ("problem" in read) return setProblem(read.problem);
+      if (read.about !== proposal.about) return setAbout(read.about);
       const next: typeof current.current = {};
       const all = { ...search?.from, ...Object.fromEntries(proposal.sizes.map((it) => [it.name, it.value])) };
       for (const [name, value] of Object.entries(all)) {
-        const slider = sliders?.find((it) => it.name === name);
+        const slider = read.sliders.find((it) => it.name === name);
         if (slider && value !== slider.saved) next[name] = { value, from: slider.saved };
       }
       change(next);
       setSearch(undefined);
       void start("check", undefined, true);
     },
-    [change, search, sliders, start],
+    [api, change, search, setStatus, start],
   );
+  const outdatedSearch = about !== undefined && !!search?.proposal && search.proposal.about !== about;
   const hold = useCallback(() => {
     holding.current = true;
   }, []);
@@ -291,6 +308,7 @@ export function useDesign(api: DesignApi, changed: string, core = 0, delays: Del
       moved,
       status,
       search,
+      outdatedSearch,
       start,
       optimise,
       adopt,
@@ -309,6 +327,7 @@ export function useDesign(api: DesignApi, changed: string, core = 0, delays: Del
       moved,
       status,
       search,
+      outdatedSearch,
       start,
       optimise,
       adopt,

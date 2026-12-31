@@ -286,6 +286,8 @@ test("looks for lighter sizes, says each design that it tried, and changes nothi
   await approve();
   const { work, notices, done } = start(standIn());
   const found = await done(work.start("optimise", { Holes: 6 }, undefined, false, SEARCH));
+  // First, because Bun's "toMatchObject" writes its matchers into what it checks.
+  expect(WorkDone.safeParse(found).success).toBe(true);
   // The thinnest plate passes too, because the stand-in passes everything.
   expect(found).toMatchObject({
     ok: true,
@@ -297,9 +299,9 @@ test("looks for lighter sizes, says each design that it tried, and changes nothi
       volumeMm3: { was: 30_000, value: 12_000 },
       presentHolds: true,
       voxelSizeMm: 0.25,
+      about: expect.any(String),
     },
   });
-  expect(WorkDone.safeParse(found).success).toBe(true);
   // A slider that was moved counts, although params.json doesn't have it.
   expect(calls.every((it) => it.parameters.Holes === 6)).toBe(true);
   const stages = notices.filter((it) => it.method === "work.stage").map((it) => WorkStage.parse(it.params));
@@ -356,6 +358,41 @@ test("a search that is stopped, or whose limits don't fit, says so in the window
   }
 });
 
+test("a proposal is about one state of the project, and any change to its files is another (#259)", async () => {
+  await approve();
+  const { work, done } = start(standIn());
+  await done(work.start("check", {}));
+  const about = async () => {
+    const read = await readSliders(folder);
+    return "sliders" in read ? read.about : undefined;
+  };
+  const found = WorkDone.parse(await done(work.start("optimise", {}, undefined, false, SEARCH)));
+  const first = await about();
+  expect(first).toBeDefined();
+  expect(found.ok && found.proposal?.about).toBe(first);
+  const seen = new Set([first]);
+  for (const [name, text] of [
+    ["params.json", '{ "Holes": 5 }'],
+    ["requirements.yaml", "# changed"],
+    [join("model", "Plate.cs"), "// another plate"],
+  ] as const) {
+    await writeFile(join(folder, name), text);
+    seen.add(await about());
+  }
+  expect(seen.size).toBe(4);
+});
+
+test("a size that the form didn't name stays as it is (#259)", async () => {
+  await approve();
+  const { work, done } = start(standIn());
+  const found = await done(
+    work.start("optimise", {}, undefined, false, { ...SEARCH, limits: { Holes: { min: 2, max: 4 } } }),
+  );
+  expect(found.ok).toBe(true);
+  expect(calls.length).toBeGreaterThan(1);
+  expect(calls.every((it) => (it.parameters.Thickness ?? 5) === 5)).toBe(true);
+});
+
 test("says why a search found nothing, without a word that only the command knows (#259)", () => {
   const ended = { requirements: ["mass", "size", "min_wall", "max_stress"], timeUp: false, mayGoOn: false };
   const texts = (["unanswered", "not_lighter", "fell_short", "none_good"] as const).map((why) =>
@@ -364,6 +401,9 @@ test("says why a search found nothing, without a word that only the command know
   expect(texts[0]).toContain("None of them had an answer for mass, size, min_wall and others");
   expect(texts[1]).toContain("aren't lighter");
   expect(texts[2]).toContain("didn't hold with fine voxels");
+  expect(whyNothing({ ...ended, why: "fell_short", requirements: [], problem: "Too much memory." }, 9)).toContain(
+    "couldn't be built with fine voxels. Too much memory.",
+  );
   expect(whyNothing({ ...ended, why: "none_good", requirements: [] }, 9)).toContain("None of them could be built.");
   expect(whyNothing({ ...ended, why: "none_good", mayGoOn: true }, 9)).toContain(
     "with the same limits and more designs",

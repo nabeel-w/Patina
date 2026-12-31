@@ -138,7 +138,7 @@ export function OptimiseDialog({
 
 /** What a search tried so far, and the sizes that it proposes. Neither is a result, so nothing here says "passed". */
 export function SearchCard({ design, ready }: { design: Design; ready: boolean }) {
-  const { search, sliders = [], status } = design;
+  const { search, outdatedSearch, sliders = [], status } = design;
   if (!search) return null;
   const running = status?.kind === "optimise" && status.running;
   const label = (name: string) => sliders.find((it) => it.name === name)?.label ?? name;
@@ -190,14 +190,25 @@ export function SearchCard({ design, ready }: { design: Design; ready: boolean }
         )}
         {proposal.presentHolds ? null : (
           <p className="text-xs text-amber">
-            ? The design as it is now isn&apos;t good enough itself, so this one may be heavier.
+            {proposal.presentHolds === false
+              ? "? The design as it is now isn't good enough itself, so this one may be heavier."
+              : "? The design as it is now couldn't be built with fine voxels, so it isn't known whether it is good enough itself."}
           </p>
         )}
-        <p className="text-xs text-amber">? Look at each size. The search knew only your requirements.</p>
+        {outdatedSearch ? (
+          <p role="alert" className="text-xs text-amber">
+            ? The model, the requirements or the saved sizes changed since this search, so it says nothing about the
+            part any more. Look again.
+          </p>
+        ) : (
+          <p className="text-xs text-amber">? Look at each size. The search knew only your requirements.</p>
+        )}
         <span className="flex flex-wrap gap-2">
-          <Button variant="primary" disabled={!ready || status?.running} onClick={() => design.adopt(proposal)}>
-            Use these sizes
-          </Button>
+          {outdatedSearch ? null : (
+            <Button variant="primary" disabled={!ready || status?.running} onClick={() => void design.adopt(proposal)}>
+              Use these sizes
+            </Button>
+          )}
           <Button onClick={design.forget}>Leave them</Button>
         </span>
       </section>

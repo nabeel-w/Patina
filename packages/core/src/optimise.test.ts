@@ -314,7 +314,69 @@ test("a present design that can't be built with fine voxels doesn't lose what wa
       throw new PatinaError({ message: "Too much memory.", data: { kind: "out_of_memory" } });
     return build(params);
   };
-  expect(await run(tooLarge)).toMatchObject({ kind: "confirmed", volumeMm3: { from: 7200, to: lightest() } });
+  const found = await run(tooLarge);
+  expect(found).toMatchObject({ kind: "confirmed", volumeMm3: { from: 7200, to: lightest() } });
+  // That says nothing against it.
+  expect(found.presentHolds).toBeUndefined();
+  expect(describeOptimised(found, folder)).toContain("it isn't known whether it is good enough itself");
+  expect(describeOptimised(found, folder)).not.toContain("may be heavier");
+});
+
+test("nothing heavier is proposed because the present design couldn't be built with fine voxels", async () => {
+  // Every lighter one is too weak, and heavier ones hold.
+  const { build } = strip({
+    change: (checks, _, [thickness = 0, width = 0]) =>
+      thickness * width < 72
+        ? checks.map((it) =>
+            it.requirement.check === "deflection" ? { ...it, outcome: "fail" as const, values: [1.5] } : it,
+          )
+        : checks,
+  });
+  const tooLarge: RunBuild = (params) => {
+    if (params.voxelSizeMm <= 0.25 && params.parameters.Thickness === 6 && params.parameters.Width === 12)
+      throw new PatinaError({ message: "Too much memory.", data: { kind: "out_of_memory" } });
+    return build(params);
+  };
+  const found = await run(tooLarge);
+  expect(found.kind).toBe("nothing");
+});
+
+test("a present design that fine voxels turn down no longer counts as the best, even alone", async () => {
+  await writeFile(join(folder, "params.json"), JSON.stringify({ Thickness: 5.5, Width: 8 }));
+  // The only one that looks good with large voxels is the present one, and only until it is built with fine ones.
+  const { build } = strip({
+    change: (checks, size, [thickness = 0, width = 0]) =>
+      checks.map((it) =>
+        it.requirement.check !== "deflection" || (size > 0.25 && thickness === 5.5 && width === 8)
+          ? it
+          : { ...it, outcome: "fail" as const, values: [1.5] },
+      ),
+  });
+  const found = await run(build, { trials: 40 });
+  expect(found).toMatchObject({ kind: "nothing", ended: { why: "fell_short" } });
+  expect(found.ended?.requirements.join()).toContain("deflection");
+  expect(said.join("\n")).not.toContain("aren't lighter than the design as it is now");
+});
+
+test("says why nothing could be built with fine voxels", async () => {
+  const { build } = strip();
+  const tooLarge: RunBuild = (params) => {
+    if (params.voxelSizeMm <= 0.25)
+      throw new PatinaError({ message: "Too much memory.", data: { kind: "out_of_memory" } });
+    return build(params);
+  };
+  expect((await run(tooLarge)).ended).toMatchObject({
+    why: "fell_short",
+    requirements: [],
+    problem: "Too much memory.",
+  });
+});
+
+test("a size that wasn't named stays when only those may change", async () => {
+  const found = await run(strip().build, { onlyNamed: true, limits: { Width: { min: 8, max: 20 } } });
+  expect(found.kind).toBe("confirmed");
+  expect(found.values?.Thickness).toBe(6);
+  expect(said.join("\n")).toContain("Thickness stays 6, because nobody said that it may change.");
 });
 
 test("a doubt that only fine voxels show in some designs doesn't rule out others with the same number", async () => {
@@ -461,6 +523,8 @@ test("leaves a parameter without limits alone, unless the run gives them", () =>
   // Only one whole number, and it isn't the present one, or none at all.
   expect(() => spaceOf([free], { Ribs: { min: 3.5, max: 4.5 } }, 0.5)).toThrow("use 3..3");
   expect(() => spaceOf([free], { Ribs: { min: 3.2, max: 3.8 } }, 0.5)).toThrow("use 3..3");
+  // The smallest whole number above 3.2 is the present one, but it isn't inside the limits either.
+  expect(() => spaceOf([{ ...free, value: 4 }], { Ribs: { min: 3.2, max: 3.8 } }, 0.5)).toThrow("use 4..4");
   // An angle has no voxels to go by.
   expect(
     spaceOf([{ name: "Lean", label: "Lean", unit: "deg", min: 0, max: 45, default: 10, value: 10 }], {}, 0.5).space[0]
@@ -566,7 +630,10 @@ test("reads the command", () => {
 
 test("a project's folder can't add anything to the command that is pasted", () => {
   expect(quoted("/work/it's $(rm -rf x) `y`", false)).toBe("'/work/it'\\''s $(rm -rf x) `y`'");
-  expect(quoted("C:\\work\\my part", true)).toBe('"C:\\work\\my part"');
+  expect(quoted("C:\\work\\my part & more's", true)).toBe('"C:\\work\\my part & more\'s"');
+  // PowerShell reads these inside double quotes too, and the older command line reads %…% and knows no single quotes.
+  for (const name of ["$(calc)", "`calc", "%PATH%", "a\u201d; calc", "!x!", "\\"])
+    expect(quoted(`C:\\work\\${name}`, true)).toBeUndefined();
 });
 
 test("gives the command that saves what it found, with only the values that change", async () => {

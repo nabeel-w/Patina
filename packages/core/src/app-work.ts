@@ -2,6 +2,8 @@
 // Each answers at once with an id, and says when it is done with "work.done", so that the window can still ask other
 // things meanwhile. Starting new work stops the work before it, so only the latest values are ever built.
 
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import {
   notificationLine,
   type Proposal,
@@ -12,7 +14,7 @@ import {
 } from "@patina/app-protocol";
 import { readParameters } from "@patina/mcp";
 import type { Stage } from "@patina/protocol";
-import { FINE_VOXEL_MM } from "@patina/requirements";
+import { FINE_VOXEL_MM, hashText } from "@patina/requirements";
 import { printable, runBuild, UsageError } from "./build.ts";
 import { readLastBuild } from "./last-build.ts";
 import { projectCore, requirementsProblem, UNAPPROVED } from "./mcp.ts";
@@ -43,7 +45,7 @@ const STAGES: Record<Stage, string> = { compile: "Compiling the model", build: "
 export async function readSliders(
   project: string,
 ): Promise<
-  | { sliders: Slider[]; voxelSizeMm: number; startVoxelMm: number; fineVoxelMm: number }
+  | { sliders: Slider[]; about: string; voxelSizeMm: number; startVoxelMm: number; fineVoxelMm: number }
   | { problem: string; startVoxelMm: number; fineVoxelMm: number }
 > {
   const record = await partToShow(project);
@@ -67,9 +69,22 @@ export async function readSliders(
   }));
   return {
     sliders,
+    about: await stateOf(project),
     voxelSizeMm: record.voxelSizeMm,
     ...voxels,
   };
+}
+
+/** One short text for everything that a search's proposal is about. */
+async function stateOf(project: string): Promise<string> {
+  const model = await new ProjectVersions(project).currentModel().then(
+    ({ text }) => text.toString("utf8"),
+    () => "",
+  );
+  const texts = await Promise.all(
+    ["requirements.yaml", "params.json"].map((name) => readFile(join(project, name), "utf8").catch(() => "")),
+  );
+  return hashText(JSON.stringify([model, ...texts]));
 }
 
 type Build = typeof runBuild;
@@ -83,11 +98,13 @@ const names = (requirements: string[]) =>
   requirements.slice(0, 3).join(", ") + (requirements.length > 3 ? " and others" : "");
 
 /** Why a search found nothing, for somebody at the window. Exported for its test. */
-export function whyNothing({ why, requirements, timeUp, mayGoOn }: Ended, tried: number): string {
+export function whyNothing({ why, requirements, problem, timeUp, mayGoOn }: Ended, tried: number): string {
   const reason = {
     unanswered: `None of them had an answer for ${names(requirements)}, so no size seems to help. Change the shape, or think that requirement over.`,
     not_lighter: "Those that are good enough aren't lighter than the design as it is now.",
-    fell_short: `Those that looked good didn't hold with fine voxels, because of ${names(requirements)}.`,
+    fell_short: requirements.length
+      ? `Those that looked good didn't hold with fine voxels, because of ${names(requirements)}.`
+      : `Those that looked good couldn't be built with fine voxels. ${problem ?? ""}`.trim(),
     none_good: requirements.length
       ? `None was good enough. Most often it was because of ${names(requirements)}.`
       : "None of them could be built.",
@@ -139,6 +156,7 @@ export function workFor(
     const refused = await requirementsProblem(project);
     if (refused)
       return typeof refused === "string" ? failed(refused, "requirements") : failed(refused.message, refused.kind);
+    const about = await stateOf(project);
     let phase = "";
     let count = 0;
     const found = await optimise(
@@ -148,6 +166,7 @@ export function workFor(
         voxelSizeMm: readStartVoxel(project),
         exactVoxelSize: false,
         again: false,
+        onlyNamed: true,
         parameters: values,
       },
       (params) => {
@@ -204,8 +223,9 @@ export function workFor(
           .filter(([name, value]) => present[name] !== value)
           .map(([name, value]) => ({ name, was: present[name] ?? value, value })),
         volumeMm3: { was: volumeMm3.from, value: volumeMm3.to },
-        presentHolds: found.presentHolds === true,
+        ...(found.presentHolds === undefined ? {} : { presentHolds: found.presentHolds }),
         voxelSizeMm,
+        about,
       },
     };
   };

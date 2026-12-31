@@ -75,6 +75,7 @@ The agent is best at changing the design's shape, such as adding a rib. Numerica
 - **Parameters without limits stay as they are.** `--limit Width=10..40` gives limits for one run, and `--limit Hole=4.5..4.5` holds a size still.
 - **It knows only the requirements.** If nothing in `requirements.yaml` asks for a hole of 4.5 mm, it may make that hole larger to save weight.
 - **It can be stopped, with Ctrl+C or Stop, and goes on with the same command or limits.** The designs that it tried are in `.patina/optimise/journal.jsonl`. That file is in the project, where anything could change it, so it only saves builds: whatever is proposed was built and checked again in the same run.
+- **If the present design can't be built with fine voxels,** such as for lack of memory, it proposes only something lighter, and says that nobody knows whether the present one is good enough.
 - **It isn't sure to find the very lightest.** It tries 100 designs unless you say otherwise.
 
 The search is a mesh adaptive direct search ([Audet and Dennis, 2006](https://doi.org/10.1137/040603371)). Before each round it tries the designs that look best in a model made from those it already knows ([Regis, 2014](https://doi.org/10.1080/0305215X.2013.765000)). The model only chooses what to build next. Tested against three design problems whose best answers are published, for 5 seeds with 1,000 trials each, all within 1%, against a limit of 5% that was set beforehand:

@@ -241,6 +241,24 @@ export async function search(
   }
   return { tried: [...tried.values()], settled: !isDone() };
 
+  /**
+   * Tries the best design with one size a single step smaller or larger, until one is better. The directions above are random, so
+   * without this it could end beside a better design that a person would see at once.
+   */
+  async function oneStep(): Promise<boolean> {
+    const centre = inside?.point;
+    if (!centre) return false;
+    for (const [k, { step }] of space.entries())
+      for (const by of [-step, step]) {
+        const point = snap(
+          space,
+          centre.map((it, other) => (other === k ? it + by : it)),
+        );
+        if ((await attempt(point)) === "better") return true;
+      }
+    return false;
+  }
+
   /** Searches around one design, with shorter and shorter moves, until they bring hardly anything. */
   async function settle(start: Point): Promise<void> {
     let frame = FIRST_FRAME;
@@ -293,6 +311,11 @@ export async function search(
       frame /= 2;
       way = undefined;
       const now = inside?.objective ?? Number.POSITIVE_INFINITY;
+      if (frame < smallest / 2 && (await oneStep())) {
+        lowerBarrier("better");
+        frame = smallest;
+        continue;
+      }
       if (frame < smallest / 2 || (frame < SMALL_FRAME && !(now < atHalving - HARDLY * Math.abs(now)))) return;
       atHalving = now;
     }

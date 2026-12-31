@@ -364,13 +364,14 @@ function designApi(first: Slider[] | { problem: string }) {
   holdClock(true);
   const started: [WorkKind, Record<string, number>, string | undefined, boolean | undefined][] = [];
   const searches: SearchAsked[] = [];
+  let about = "as it was";
   let listener: ((notice: WorkNotice) => void) | undefined;
   let now = first;
   const api: DesignApi = {
     read: async (): Promise<Read> =>
       "problem" in now
         ? { ...now, startVoxelMm: 0.5, fineVoxelMm: 0.25 }
-        : { sliders: now, voxelSizeMm: 1, startVoxelMm: 0.5, fineVoxelMm: 0.25 },
+        : { sliders: now, about, voxelSizeMm: 1, startVoxelMm: 0.5, fineVoxelMm: 0.25 },
     start: async (kind, values, note, fine, search) => {
       started.push([kind, values, note, fine]);
       if (search) searches.push(search);
@@ -396,6 +397,10 @@ function designApi(first: Slider[] | { problem: string }) {
     /** What the core reads next, as if params.json changed outside the window. */
     change: (sliders: Slider[]) => {
       now = sliders;
+    },
+    /** As if the model or the requirements changed, which the sliders needn't show. */
+    changeFiles: () => {
+      about = "changed";
     },
   };
 }
@@ -515,6 +520,7 @@ test("looks for lighter sizes, shows how it goes, and puts them on the sliders o
     volumeMm3: { was: 36_000, value: 24_000 },
     presentHolds: true,
     voxelSizeMm: 0.25,
+    about: "as it was",
   };
   await say({ method: "work.done", id: 1, kind: "optimise", ok: true, text: "Found sizes.", proposal });
   expect(container.textContent).toContain("6 → 4 mm");
@@ -552,6 +558,7 @@ test("a candidate names what is still open, and leaving it changes nothing (#259
     volumeMm3: { was: 36_000, value: 42_000 },
     presentHolds: false,
     voxelSizeMm: 0.25,
+    about: "as it was",
   };
   await say({ method: "work.done", id: 1, kind: "optimise", ok: true, text: "Found sizes.", proposal });
   expect(container.textContent).toContain("Only a candidate.");
@@ -569,6 +576,35 @@ test("a candidate names what is still open, and leaving it changes nothing (#259
   await say({ method: "work.done", id: 2, kind: "optimise", ok: false, problem: "Stopped." });
   expect(container.textContent).not.toContain("tried");
   expect((container.querySelector('input[type="range"]') as HTMLInputElement).disabled).toBe(false);
+});
+
+test("a proposal for a project that changed since can't be used any more (#259)", async () => {
+  const { api, started, say, changeFiles } = designApi(SLIDERS);
+  const container = await showSizes(api);
+  const proposal = {
+    confirmed: true,
+    open: [],
+    sizes: [{ name: "Thickness", was: 6, value: 4 }],
+    volumeMm3: { was: 36_000, value: 24_000 },
+    voxelSizeMm: 0.25,
+    about: "as it was",
+  };
+  const hasButton = () => [...container.querySelectorAll("button")].some((it) => it.textContent === "Use these sizes");
+  await pressed("Make it lighter…");
+  await pressed("Start looking");
+  await say({ method: "work.done", id: 1, kind: "optimise", ok: true, text: "Found sizes.", proposal });
+  await wait(1);
+  expect(container.textContent).toContain("isn't known whether it is good enough itself");
+  expect(hasButton()).toBe(true);
+
+  // Nothing told the window yet, so it asks again when the button is pressed.
+  changeFiles();
+  await pressed("Use these sizes");
+  await wait(1);
+  expect(container.textContent).toContain("changed since this search");
+  expect(hasButton()).toBe(false);
+  expect((container.querySelector('input[type="range"]') as HTMLInputElement).value).toBe("6");
+  expect(started).toHaveLength(1);
 });
 
 test("what was said about finished work goes away once it may not be true any more (#240)", async () => {

@@ -197,9 +197,8 @@ test.each([1, 2, 3, 4, 5])(
     );
     expect(tried.some((it) => it.objective === undefined)).toBe(true);
     for (const it of tried) if (it.objective === undefined) expect(it.violation).toBe(Number.POSITIVE_INFINITY);
-    // The best is 5, right beside those that can't be measured. The same 5% as above.
-    expect(lowest(tried)).toBeGreaterThanOrEqual(5 - 1e-9);
-    expect(lowest(tried)).toBeLessThan(5 * 1.05);
+    // Right beside those that can't be measured.
+    expect(lowest(tried)).toBeCloseTo(5, 5);
   },
 );
 

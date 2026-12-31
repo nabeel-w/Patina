@@ -128,6 +128,7 @@ export function spaceOf(
   parameters: Parameter[],
   limits: Limits,
   voxelSizeMm: number,
+  onlyNamed = false,
 ): { names: string[]; space: Dimension[]; fixed: string[] } {
   for (const [name, { min, max }] of Object.entries(limits)) {
     const it = parameters.find((other) => other.name === name);
@@ -142,6 +143,10 @@ export function spaceOf(
   }
   const [names, space, fixed]: [string[], Dimension[], string[]] = [[], [], []];
   for (const it of parameters) {
+    if (onlyNamed && !Object.hasOwn(limits, it.name)) {
+      fixed.push(`${it.name} stays ${it.value}, because nobody said that it may change.`);
+      continue;
+    }
     const [min, max] = [limits[it.name]?.min ?? it.min, limits[it.name]?.max ?? it.max];
     const as = `${it.name} stays ${it.value}`;
     if (min === undefined || max === undefined) {
@@ -149,7 +154,7 @@ export function spaceOf(
       continue;
     }
     const [low, high] = it.whole ? [Math.ceil(min), Math.floor(max)] : [min, max];
-    if (limits[it.name] && !(low < high) && low !== it.value)
+    if (limits[it.name] && (low > high || (low === high && low !== it.value)))
       throw new UsageError(
         `--limit ${it.name}=${min}..${max} would hold ${it.name} at another value than its present ${it.value}, or leaves none. To hold it still, use ${it.value}..${it.value}.`,
       );
@@ -248,6 +253,8 @@ export interface OptimiseOptions {
   /** A size that the user chose is used as it is. */
   exactVoxelSize: boolean;
   again: boolean;
+  /** Whether a size that `limits` doesn't name stays as it is, for a person who chose from a list that may be older than the model. */
+  onlyNamed?: boolean;
   /** Values to start from in place of those in params.json, such as sliders that were moved. */
   parameters?: Values;
 }
@@ -265,6 +272,8 @@ export interface Watching {
 export interface Ended {
   why: "unanswered" | "not_lighter" | "fell_short" | "none_good";
   requirements: string[];
+  /** Why the last one that fell short couldn't even be built, in the build's own words. */
+  problem?: string;
   /** Whether the time was over, or as many designs were tried as it may, so that it could go on. */
   timeUp: boolean;
   mayGoOn: boolean;
@@ -326,7 +335,7 @@ export async function optimise(
       if (!(finer instanceof PatinaError) && unseen(finer.checks) < unseen(present.checks)) present = finer;
     }
     const { voxelSizeMm, modelSha256 } = present;
-    const { names, space, fixed } = spaceOf(present.parameters, options.limits, voxelSizeMm);
+    const { names, space, fixed } = spaceOf(present.parameters, options.limits, voxelSizeMm, options.onlyNamed);
     for (const line of fixed) say(line);
     if (!space.length)
       throw new NothingToSearch({
@@ -408,18 +417,51 @@ export async function optimise(
       presentVolumes.set(size, volume);
       return volume;
     };
-    /** Whether the present design holds itself, judged with fine voxels as every other is. Asked once there is one to compare. */
+    let fellShort = 0;
+    const shortOf = new Set<string>();
+    let unbuilt: string | undefined;
+    /** Keeps what fine voxels said of a design that looked good, so that no later round takes it for good again. */
+    const learnFrom = (point: Point, result: { volumeMm3: number; checks: RequirementResult[] }) => {
+      fellShort++;
+      const fine = result.checks.map((it) => (holds([it]) ? Math.min(marginOf(it), 0) : Math.max(marginOf(it), 0.01)));
+      say(`      ${describe({ objective: result.volumeMm3, margins: fine }, point)}`);
+      for (const [index, it] of result.checks.entries())
+        if ((fine[index] as number) > 0) {
+          say(`        ${nameOf(it)}: ${it.explanation}`);
+          shortOf.add(nameOf(it));
+        }
+      // Its neighbours would be flattered as much, so the next search leaves that much more room.
+      const coarse = journal.known.get(keyOf(point))?.margins ?? [];
+      corrected.set(keyOf(point), { objective: result.volumeMm3, margins: fine });
+      fine.forEach((margin, index) => {
+        const before = coarse[index] ?? 0;
+        // Only by how far the number itself moved. A doubt about it says nothing about that.
+        const after = overLimit(result.checks[index] as RequirementResult);
+        if (margin > 0 && before !== 0 && before !== ROOM_UNKNOWN && after !== undefined)
+          bias[index] = Math.min(Math.max(bias[index] as number, after - before), MOST_BIAS);
+      });
+    };
+    /**
+     * Whether the present design holds itself, judged with fine voxels as every other is, once there is one to compare. It stays
+     * undefined if it couldn't be built with them: that says nothing against it, so only something lighter is worth proposing.
+     */
     let presentHolds: boolean | undefined;
+    let isPresentJudged = false;
     const judgePresent = async () => {
       if (present.checks.some((it) => it.outcome === "fail")) return false;
       const result = await buildOf(fineVoxelSizeMm, all, () => {});
-      if (result instanceof PatinaError) return false;
+      if (result instanceof PatinaError) {
+        say(`      The design as it is now couldn't be built with these: ${result.message}`);
+        return undefined;
+      }
       presentVolumes.set(result.voxelSizeMm, result.volumeMm3);
-      return holds(result.checks);
+      const isGood = holds(result.checks);
+      if (!isGood && isPresent) learnFrom(start, result);
+      return isGood;
     };
     // Limits for this run that leave the present design out ask for the lightest inside them, whatever that weighs.
     const isLighter = (volumeMm3: number | undefined, than: number) =>
-      volumeMm3 !== undefined && (!presentHolds || !isPresent || volumeMm3 < than * (1 - WORTH_IT));
+      volumeMm3 !== undefined && (presentHolds === false || !isPresent || volumeMm3 < than * (1 - WORTH_IT));
 
     const missingIn = (trial: Trial) => [
       ...new Set(present.checks.filter((_, index) => (trial.margins[index] ?? 0) > 0).map(nameOf)),
@@ -470,9 +512,7 @@ export async function optimise(
     };
 
     let found: { tried: Tried[]; settled: boolean } = { tried: [], settled: false };
-    let fellShort = 0;
     let heldButNotLighter = 0;
-    const shortOf = new Set<string>();
     let unansweredNames: string[] = [];
     for (const [round, share] of ROUNDS.entries()) {
       onPhase("search");
@@ -484,9 +524,11 @@ export async function optimise(
       tried = found.tried.length;
       if (signal.aborted) throw new Interrupted();
       const good = found.tried.filter((it) => it.violation === 0);
-      if (good.length && presentHolds === undefined) {
+      const before = fellShort;
+      if (good.length && !isPresentJudged) {
         say(`Checking the design as it is now with ${fineVoxelSizeMm} mm voxels or smaller, to compare with…`);
-        onPhase("confirm");
+        onPhase("present");
+        isPresentJudged = true;
         presentHolds = await judgePresent();
       }
       const best = good
@@ -503,8 +545,9 @@ export async function optimise(
         );
         break;
       }
-      // Nothing to build again yet, so the rest of the designs may be tried too.
-      if (!best.length && !found.settled && now() <= until) continue;
+      // Nothing to build again yet, so the rest of the designs may be tried too. That also goes for a search that ended by itself, if
+      // the design it took for the best has just turned out not to be good.
+      if (!best.length && (!found.settled || fellShort > before) && now() <= until) continue;
       if (!best.length) break;
       say(
         `${round ? "Now" : `Tried ${tried} designs. Now`} building the ${best.length === 1 ? "lightest" : `${best.length} lightest`} again, with ${Math.min(voxelSizeMm, FINE_VOXEL_MM)} mm voxels or smaller, until one holds…`,
@@ -518,6 +561,7 @@ export async function optimise(
           say(`      ${describe(trial, it.point)}: ${result.message}`);
           corrected.set(keyOf(it.point), trial);
           fellShort++;
+          unbuilt = result.message;
           continue;
         }
         if (holds(result.checks)) {
@@ -531,7 +575,7 @@ export async function optimise(
               checks: result.checks,
               voxelSizeMm: result.voxelSizeMm,
               volumeMm3: { from, to: result.volumeMm3 },
-              presentHolds: presentHolds === true,
+              ...(presentHolds === undefined ? {} : { presentHolds }),
               tried,
               requirementsSha256,
             };
@@ -544,26 +588,7 @@ export async function optimise(
           heldButNotLighter++;
           continue;
         }
-        fellShort++;
-        const fine = result.checks.map((other) =>
-          holds([other]) ? Math.min(marginOf(other), 0) : Math.max(marginOf(other), 0.01),
-        );
-        say(`      ${describe({ objective: result.volumeMm3, margins: fine }, it.point)}`);
-        for (const [index, other] of result.checks.entries())
-          if ((fine[index] as number) > 0) {
-            say(`        ${nameOf(other)}: ${other.explanation}`);
-            shortOf.add(nameOf(other));
-          }
-        corrected.set(keyOf(it.point), { objective: result.volumeMm3, margins: fine });
-        // Its neighbours would be flattered as much, so the next search leaves that much more room.
-        const coarse = journal.known.get(keyOf(it.point))?.margins ?? [];
-        fine.forEach((margin, index) => {
-          const before = coarse[index] ?? 0;
-          // Only by how far the number itself moved. A doubt about it says nothing about that.
-          const after = overLimit(result.checks[index] as RequirementResult);
-          if (margin > 0 && before !== 0 && before !== ROOM_UNKNOWN && after !== undefined)
-            bias[index] = Math.min(Math.max(bias[index] as number, after - before), MOST_BIAS);
-        });
+        learnFrom(it.point, result);
       }
       if (now() > until) break;
     }
@@ -582,7 +607,7 @@ export async function optimise(
         : heldButNotLighter
           ? { why: "not_lighter", requirements: [] }
           : fellShort
-            ? { why: "fell_short", requirements: [...shortOf] }
+            ? { why: "fell_short", requirements: [...shortOf], ...(unbuilt === undefined ? {} : { problem: unbuilt }) }
             : found.tried.some((it) => it.violation === 0)
               ? { why: "not_lighter", requirements: [] }
               : {
@@ -647,17 +672,22 @@ const parse = (args: string[]) =>
     },
   });
 
-/** What it found, and what the person can do with it. It never says that a design passed. */
 /** The requirements that didn't pass, with what they ask for. */
 export const namesOpen = (checks: RequirementResult[]) =>
   checks
     .filter((it) => it.outcome !== "pass")
     .map((it) => [nameOf(it), describeLimit(it.requirement)].filter(Boolean).join(", "));
 
-/** For the shell that the person pastes it into, which must read it as one word and nothing else. */
-export const quoted = (path: string, windows = process.platform === "win32") =>
-  windows ? `"${path}"` : `'${path.replaceAll("'", "'\\''")}'`;
+/**
+ * For the shell that the person pastes it into, which must read it as one word and nothing else. On Windows that can be PowerShell or
+ * the older command line, and no quotes are safe in both, so a path that either could read as more than a name gives nothing.
+ */
+export function quoted(path: string, windows = process.platform === "win32"): string | undefined {
+  if (!windows) return `'${path.replaceAll("'", "'\\''")}'`;
+  return /[$`%!"\u201c-\u201e]|\\$/.test(path) ? undefined : `"${path}"`;
+}
 
+/** What it found, and what the person can do with it. It never says that a design passed. */
 export function describeOptimised(it: Optimised, project: string, again = false): string {
   if (it.kind === "stopped") return `Stopped. ${howToGoOn(again)}`;
   if (it.kind === "nothing" || !it.values || !it.checks || !it.volumeMm3)
@@ -665,19 +695,32 @@ export function describeOptimised(it: Optimised, project: string, again = false)
   const { present = {}, volumeMm3 } = it;
   const { from, to } = volumeMm3;
   const changed = Object.entries(it.values).filter(([name, value]) => present[name] !== value);
-  const where = resolve(project) === process.cwd() ? "" : ` --project ${quoted(project)}`;
+  const folder = quoted(project);
+  const isHere = resolve(project) === process.cwd();
+  const where = isHere || folder === undefined ? "" : ` --project ${folder}`;
   const names = changed.map(([name, value]) => ` --param ${name}=${value}`).join("");
   return [
     describeResults(it.checks),
     "",
     ...changed.map(([name, value]) => `${name.padEnd(12)}  ${present[name]} → ${value}`),
     `${"Volume".padEnd(12)}  ${(from / 1000).toFixed(2)} → ${(to / 1000).toFixed(2)} cm³ (${to > from ? "+" : ""}${((to / from - 1) * 100).toFixed(1)}%)`,
-    ...(it.presentHolds ? [] : ["The design as it is now isn't good enough itself, so this one may be heavier."]),
+    ...(it.presentHolds === false
+      ? ["The design as it is now isn't good enough itself, so this one may be heavier."]
+      : it.presentHolds === undefined
+        ? [
+            "The design as it is now couldn't be built with fine voxels, so it isn't known whether it is good enough itself.",
+          ]
+        : []),
     "",
     it.kind === "confirmed"
       ? `Confirmed with ${it.voxelSizeMm} mm voxels. It isn't a result until you save it:`
       : `A candidate, not confirmed. Nothing fails, but Patina can't pass or fail these for any part yet: ${namesOpen(it.checks).join("; ")}. To save it:`,
     `  patina save --voxel ${it.voxelSizeMm}${names}${where}`,
+    ...(isHere || folder !== undefined
+      ? []
+      : [
+          "Run that in the project's own folder, because its name has characters that a shell could take for a command.",
+        ]),
     "",
     "It knows only the requirements. If one of these sizes has to stay for another reason, such as a hole for a screw that you " +
       `have, hold it still and search again: --limit ${changed[0]?.[0] ?? "Name"}=${present[changed[0]?.[0] ?? ""] ?? "4"}..${present[changed[0]?.[0] ?? ""] ?? "4"}`,

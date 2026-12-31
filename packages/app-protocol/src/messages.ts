@@ -340,9 +340,11 @@ export const Proposal = z.object({
   /** Those that change. */
   sizes: z.array(z.object({ name: z.string(), was: z.number(), value: z.number() })).max(500),
   volumeMm3: z.object({ was: z.number().positive(), value: z.number().positive() }),
-  /** False if the present design isn't good enough itself, so that this one may be heavier. */
-  presentHolds: z.boolean(),
+  /** False if the present design isn't good enough itself, so that this one may be heavier. Missing if it couldn't be judged. */
+  presentHolds: z.boolean().optional(),
   voxelSizeMm: z.number().positive(),
+  /** The state of the project that it is for, as "parameters.read" gives it. With any other, it says nothing any more. */
+  about: z.string(),
 });
 export type Proposal = z.infer<typeof Proposal>;
 
@@ -561,6 +563,8 @@ export const REQUESTS = {
     result: z.union([
       z.object({
         sliders: z.array(Slider).max(500),
+        /** Changes with the model, the requirements and params.json. */
+        about: z.string(),
         /** The last build's voxel size. */
         voxelSizeMm: z.number(),
         /** The voxel size that checks and saves start from, from the project's patina.yaml or Patina's own. */
