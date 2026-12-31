@@ -325,10 +325,11 @@ const ABOUT_BLOCKS =
 const MAYBE_ABOUT_BLOCKS = /\b(lattices?|gyroids?|holes?|box(es)?|cubes?|cylinders?|corners?)\b/i;
 
 /** A query about requirements.yaml. Names with an underscore, such as "min_wall", are ours and never PicoGK's. */
-const ABOUT_REQUIREMENTS = /\b(requirements?|not_covered|[a-z]+_(body|wall|gap|angle|powder|factor|stress))\b/i;
+const ABOUT_REQUIREMENTS =
+  /\b(requirements?|not_covered|[a-z]+_(body|wall|gap|angle|powder|factor|stress|frequency))\b/i;
 /** Words that also fit PicoGK, so they get only a pointer when PicoGK has answers. */
 const MAYBE_ABOUT_REQUIREMENTS =
-  /\b(checks?|limits?|materials?|loads?|supports?|mass|safety|stress|deflection|stiffness|walls?|gaps?|overhangs?|powder|single body)\b/i;
+  /\b(checks?|limits?|materials?|loads?|supports?|mass|safety|stress|deflection|stiffness|buckling|fatigue|vibrations?|frequency|frequencies|carries|walls?|gaps?|overhangs?|powder|single body)\b/i;
 
 type Material = { id?: unknown; name?: string; properties?: Record<string, { value: number; unit: string }> };
 // Imported, not read from disk, so that the core compiled for the desktop app (#50) carries the list with it.
@@ -1368,8 +1369,10 @@ async function regionsNeeded(store: RequirementsStore): Promise<string[]> {
   const text = await store.readApproved().catch(() => "");
   const parsed = parseRequirements(text, store.options);
   if (!parsed.ok) return [];
-  const { loads, supports, heat, requirements } = parsed.value;
-  const named = [...loads, ...supports, ...(heat ?? []), ...requirements].flatMap((it) => it.region ?? []);
+  const { loads, supports, carries, heat, requirements } = parsed.value;
+  const named = [...loads, ...supports, ...(carries ?? []), ...(heat ?? []), ...requirements].flatMap(
+    (it) => it.region ?? [],
+  );
   return [...new Set([...named, ...requirements.flatMap((it) => it.from ?? [])])];
 }
 

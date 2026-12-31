@@ -110,7 +110,7 @@ export function requirementsGuide(materials: string[]): string {
     "",
     `- material is one of: ${materials.join(", ")}.`,
     "- size is along the model's own x, y and z, so model the part the same way round.",
-    "- Leave out loads and supports unless a requirement names a load. Loads always need a support.",
+    "- Leave out loads unless a requirement names one. Loads always need a support, and so does min_frequency.",
     "- regions holds a place where it is: its least area, up to the edges of its faces, and the lowest and highest corner",
     "  of the box it has to stay in, along the model's x, y and z. Give a tenth less than the real area. If a region",
     "  breaks its limits, no result that depends on it can pass or fail. Give one for each region with a load, a support",

@@ -90,6 +90,9 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
     /// <summary>How each load was solved, or why it wasn't, by name. The paths are file names in the folder given.</summary>
     public IReadOnlyCollection<SimulationRun> Runs => _runs.Values;
 
+    /// <summary>Whether it looked for how the held part shakes.</summary>
+    public bool HasShaken { get; private set; }
+
     /// <summary>Everything here stops with an <see cref="OperationCanceledException"/> when this does.</summary>
     public CancellationToken Deadline => _deadline.Token;
 
@@ -170,11 +173,11 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
             catch (SolverException error)
             {
                 _last = (loadName, null, error);
-                _runs[loadName] = Run(loadName) with { Error = error.Message };
+                _runs.TryAdd(loadName, Run(loadName) with { Error = error.Message });
             }
             catch (OperationCanceledException) when (Deadline.IsCancellationRequested)
             {
-                _runs[loadName] = Run(loadName) with { Error = OutOfTime };
+                _runs.TryAdd(loadName, Run(loadName) with { Error = OutOfTime });
                 throw;
             }
         }
@@ -197,17 +200,19 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
             // Such as a region that is too small for the larger voxels. The answer itself is still worth showing.
             notCompared = error.Message;
         }
-        _runs[loadName] = Run(loadName) with
+        // Buckling can need a load again after others were solved. What was recorded and saved for it then stays.
+        var isNew = _runs.TryAdd(loadName, Run(loadName) with
         {
             ComparedWithMm = rough is null ? null : coarse.SizeMm,
             Elements = solution.Elements,
             Steps = solution.Iterations,
             Unbalanced = solution.Unbalanced,
-        };
+        });
         var warmth = warmed is null ? null : new SimulatedWarmth(
             StressFree(), warmed.Name, warmed.Expansion, heat!.Solver,
             material.YoungsModulusMPa * warmed.ExpansionPerK * heat.Fine.Solution.FurthestFromK(StressFree()));
-        Keep(requirements, loadName, reader, rough, notCompared, warmth);
+        if (isNew)
+            Keep(requirements, loadName, reader, rough, notCompared, warmth);
         var total = new Vector3(
             (float)problem.Forces.Sum(it => it.XN), (float)problem.Forces.Sum(it => it.YN), (float)problem.Forces.Sum(it => it.ZN));
         return new SolvedLoad(
@@ -491,6 +496,7 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
     public SolvedShape SolveVibration(Requirements requirements, ElasticMaterial material, double densityKgPerMm3)
     {
         Deadline.ThrowIfCancellationRequested();
+        HasShaken = true;
         // What a load left behind is no longer needed, and this needs the memory.
         SaveFields();
         _last = null;

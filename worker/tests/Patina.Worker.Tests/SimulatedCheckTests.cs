@@ -221,6 +221,42 @@ public sealed class SimulatedCheckTests
     }
 
     [Fact]
+    public void Buckling_never_takes_the_time_of_a_check_that_can_pass()
+    {
+        var asked = Asked(Need("buckling_factor", min: 3, load: "pull"), Need("deflection", max: 1), new() { Check = "min_frequency", Min = [1] },
+            Need("max_stress", max: 1, load: "pull"), Need("buckling_factor", min: 3), new() { Check = "mass", Max = [1] });
+        Assert.Equal(["mass", "min_frequency", "max_stress", "deflection", "buckling_factor", "buckling_factor"], RequirementChecks.InOrder(asked).Select(it => it.Item.Check));
+        Assert.Equal([5, 2, 3, 1, 0, 4], RequirementChecks.InOrder(asked).Select(it => it.Index));
+    }
+
+    [Fact]
+    public async Task A_load_that_buckling_needs_again_keeps_what_was_saved_for_it()
+    {
+        await using var worker = await WorkerProcess.Start();
+        worker.KeepFields = true;
+        worker.Requirements = Asked(Need("deflection", max: 1), Need("deflection", max: 1, load: "pull"), Need("buckling_factor", min: 3), Need("buckling_factor", min: 3, load: "pull"));
+        var result = await worker.Build(Bar, 1);
+        Assert.All(result.Checks, it => Assert.Single(it.Values));
+        Assert.Equal(["pull", "push"], result.Simulations!.Select(it => it.Load));
+        Assert.All(result.Simulations!, it => Assert.NotNull(it.MovementMm));
+        Assert.Equal(2, result.Simulations!.Select(it => it.VdbPath).OfType<string>().Distinct().Count());
+    }
+
+    [Fact]
+    public async Task The_regions_that_hold_and_carry_get_an_area_to_propose_without_any_load()
+    {
+        await using var worker = await WorkerProcess.Start();
+        worker.Requirements = Asked(new Requirement { Check = "min_frequency", Min = [1] }) with
+        {
+            Loads = null,
+            Carries = [new() { Region = "tip", Kg = 0.1, OffsetMm = new() { X = 0, Y = 0, Z = 0 } }],
+        };
+        var regions = (await worker.Build(Bar, 1)).Regions.ToDictionary(it => it.Name, it => it.WholeAreaMm2);
+        Assert.InRange(regions["root"] ?? 0, 95, 105);
+        Assert.InRange(regions["tip"] ?? 0, 95, 105);
+    }
+
+    [Fact]
     public async Task Another_check_that_needs_smaller_voxels_goes_first()
     {
         // 9.9 mm is too close to 10 mm to be sure, so the part is built again anyway.

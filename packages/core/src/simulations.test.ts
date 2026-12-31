@@ -172,3 +172,37 @@ test("the heat is one more line, and one without an answer says nothing about th
     "heat: error, no answer. Nothing sets the temperature. This says nothing about whether the design stays cool enough.",
   );
 });
+
+test("less on the part, or a stronger material on paper, can't look like progress", () => {
+  const shaking = (hz: number) => ({
+    checks: [result("min_frequency", hz, { requirement: { check: "min_frequency", min: [60] } })],
+  });
+  const heavy = { ...asked, carries: [{ region: "top", kg: 2, offsetMm: { x: 0, y: 0, z: 20 } }] };
+  const lines = (then: Requirements, now: Requirements) =>
+    describeProgress(
+      { ...before, ...shaking(60), requirements: then },
+      measured(0, { ...shaking(110), requirements: now }),
+    )[0];
+  expect(lines(heavy, heavy)).toBe("min_frequency: 60 → 110");
+  for (const now of [asked, { ...asked, carries: [] }, { ...heavy, supports: [] }, { ...heavy, material: "pa12" }])
+    expect(lines(heavy, now)).toBe(
+      "min_frequency: not compared, because the supports, what the part carries or the material changed",
+    );
+
+  const repeated = (factor: number) => ({
+    checks: [
+      result("fatigue_factor", factor, {
+        requirement: { check: "fatigue_factor", min: [2], load: "shelf", repeats: "released" },
+      }),
+    ],
+  });
+  const strong = (strengthMpa: number) => ({ ...asked, fatigue: { strengthMpa, cycles: 1e6, source: "our example" } });
+  expect(
+    describeProgress(
+      { ...before, ...repeated(1), requirements: strong(100) },
+      measured(0, { ...repeated(2), requirements: strong(200) }),
+    )[0],
+  ).toBe(
+    'fatigue_factor under "shelf", released each time: not compared, because its load, the supports, the fatigue strength or the material changed',
+  );
+});

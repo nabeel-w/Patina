@@ -100,7 +100,7 @@ internal static partial class Measurement
             var checks = fits && regionError is null && fluidError is null ? RequirementChecks.Run(part, size, job.Requirements, simulation, job.RegionsPath, regions, job.FluidsPath, job.AlwaysSimulate) : [];
             // The solver has already read the whole surface for these, so this takes little more time. They show what the user could
             // hold each region to.
-            if (simulation.Runs.Count > 0 || simulation.Heat is not null)
+            if (simulation.Runs.Count > 0 || simulation.Heat is not null || simulation.HasShaken)
             {
                 var carrying = RegionLocks.Carrying(job.Requirements!).ToHashSet();
                 regions = [.. regions.Select(it => carrying.Contains(it.Name) ? it with { WholeAreaMm2 = simulation.WholeAreaMm2(it.Name) } : it)];

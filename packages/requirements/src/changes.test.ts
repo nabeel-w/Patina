@@ -667,7 +667,9 @@ describe("changes to what the part carries and what its material takes", () => {
     expect(changed("carries: none\n", "")).toEqual([["carries", "No longer says what the part carries", "unclear"]]);
     expect(changed("carries: none\n", motor(1)).map((it) => it[2])).toEqual(["stricter"]);
     expect(changed(motor(1), "carries: none\n").map((it) => it[2])).toEqual(["unclear", "looser"]);
-    expect(changed(motor(1), "").map((it) => it[2])).toEqual(["unclear", "looser"]);
+    // A mass that is far too small could then pass, so naming one isn't shown as stricter.
+    expect(changed("", motor(0.01)).map((it) => it[2])).toEqual(["unclear"]);
+    expect(changed(motor(1), "").map((it) => it[2])).toEqual(["unclear", "unclear"]);
   });
 
   test("a higher fatigue strength is looser, and one for another number of times is unclear", () => {

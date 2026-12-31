@@ -178,6 +178,16 @@ internal static class RequirementChecks
     // A bridge is a flat strip too, so allowing less for bridges would say something that the check doesn't do.
     private static bool IsWidth(double? mm) => mm >= 0 && float.IsFinite((float)mm.Value);
 
+    /// <summary>
+    /// The order to check them in, with the place of each in the list. Simulations go last. They stop when most of the time is used, so the other
+    /// checks still get theirs. Those of one load follow each other, so that only one has to be kept, and the heat goes after the loads that don't
+    /// need it, so that those have the memory to themselves. Buckling comes after everything else, because it takes by far the longest and can't
+    /// pass yet: it must never take the time of a check that can.
+    /// </summary>
+    internal static IEnumerable<(int Index, Requirement Item)> InOrder(Requirements requirements) => requirements.List.Index()
+        .OrderBy(it => IsSimulated(it.Item)).ThenBy(it => it.Item.Check == "buckling_factor").ThenBy(it => Built.GetValueOrDefault(it.Item.Check)?.Shakes != true)
+        .ThenBy(it => it.Item.Load is null).ThenBy(it => CountsHeat(it.Item, requirements)).ThenBy(it => it.Item.Load, StringComparer.Ordinal);
+
     /// <summary>One result for each requirement, in the same order.</summary>
     /// <param name="simulation">For the checks that need one. It does nothing until one asks for a load.</param>
     /// <param name="regionsPath">The regions that the model saved, or null if it marked none.</param>
@@ -202,15 +212,11 @@ internal static class RequirementChecks
             damaged = $"{error.Message} Nothing measured on this part can be trusted. Change the model or its parameters and build again.";
         }
 
-        // Simulations go last. They stop when most of the time is used, so the other checks still get theirs. Those of one load
-        // follow each other, so that only one has to be kept.
         var marked = new Dictionary<string, MarkedSurface>(); // A wall and a gap often ask for the same one.
         (Geometry.FluidPaths? Found, string? Problem)? paths = null; // All checks of fluids ask for the same.
         double? spread = null;
         var results = new RequirementResult[requirements.List.Count];
-        // The heat goes after the loads that don't need it, so that those have the memory to themselves.
-        foreach (var (index, it) in requirements.List.Index().OrderBy(it => IsSimulated(it.Item)).ThenBy(it => it.Item.Load is null)
-            .ThenBy(it => CountsHeat(it.Item, requirements)).ThenBy(it => it.Item.Load, StringComparer.Ordinal))
+        foreach (var (index, it) in InOrder(requirements))
             results[index] = Result(it);
         simulation?.SaveFields();
         return results;

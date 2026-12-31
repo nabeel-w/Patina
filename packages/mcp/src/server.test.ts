@@ -347,6 +347,14 @@ describe("read_docs", () => {
     expect(proposed.isError).toBe(false);
   });
 
+  test("asking about how a part shakes, buckles or tires gives the requirements guide, or points to it", async () => {
+    const words = ["vibration", "carries", "buckling", "fatigue"];
+    for (const query of ["min_frequency", "fatigue_factor", "buckling_factor", ...words])
+      expect((await call("read_docs", { query })).text).toMatch(
+        /How to write requirements\.yaml|ask for "requirements"/,
+      );
+  });
+
   test("the guide's examples of what a part carries and of a fatigue strength are accepted", async () => {
     const { text } = await call("read_docs", { query: "requirements" });
     const carries = /carries: \[[^\n]*?\}\]/.exec(text)?.[0] ?? "";

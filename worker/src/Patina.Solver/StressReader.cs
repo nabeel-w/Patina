@@ -126,9 +126,10 @@ public sealed class StressReader
         return new Stress(value[0] / by, value[1] / by, value[2] / by, value[3] / by, value[4] / by, value[5] / by);
     }
 
-    /// <summary>How many places <see cref="AtCorners"/> gives.</summary>
+    /// <summary>What it reads.</summary>
     public StressSolution Solution => _solution;
 
+    /// <summary>How many places <see cref="AtCorners"/> gives.</summary>
     public int Corners => _solution.Mesh.Nodes;
 
     /// <summary>

@@ -111,8 +111,15 @@ export const holds = (checks: RequirementResult[]) =>
           (overLimit(it) ?? 1) <= 0)),
   );
 
-const nameOf = ({ requirement: { check, load, region, fluid } }: RequirementResult) =>
-  [check, load && `for "${load}"`, region && `on ${region}`, fluid && `of ${fluid}`].filter(Boolean).join(" ");
+const nameOf = ({ requirement: { check, load, repeats, region, fluid } }: RequirementResult) =>
+  [
+    check,
+    load && `for "${load}"${repeats ? `, ${repeats} each time` : ""}`,
+    region && `on ${region}`,
+    fluid && `of ${fluid}`,
+  ]
+    .filter(Boolean)
+    .join(" ");
 
 type Limits = Record<string, { min: number; max: number }>;
 type Values = Record<string, number>;

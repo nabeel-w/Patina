@@ -506,7 +506,8 @@ function compareCarried(before: CarriedMass[] | undefined, after: CarriedMass[] 
         result.push({ text: `source changed from ${quoted(a.source)} to ${quoted(b.source)}` });
       return result;
     },
-    { added: "stricter", removed: "looser" },
+    // A mass that nobody had mentioned makes a pass possible, although it makes the number lower. It must not look harmless.
+    before && after ? { added: "stricter", removed: "looser" } : { added: "unclear", removed: "unclear" },
     changes,
   );
 }

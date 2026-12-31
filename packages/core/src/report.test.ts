@@ -166,6 +166,8 @@ requirements:
   };
   const text = await markdown(measured, more);
   expect(text).toContain("For the lowest frequency, what holds the part is rigid");
+  expect(text).toContain("Nothing, as the requirements say.");
+  expect(text).toContain("| 100 MPa | 1,000,000 | our example |");
   expect(text).toContain("For buckling, the part is perfectly straight");
   expect(text).toContain("How long the part lasts is not included");
   expect(text).toContain("Contact, bolt preload, vibration, impact");

@@ -252,6 +252,32 @@ export function reportOf(version: SavedVersion, { image, noImage, approvedNow }:
       );
   }
 
+  if (asked?.carries)
+    blocks.push(
+      heading(2, "What the part carries"),
+      asked.carries.length
+        ? table(
+            ["Region", "Mass", "Its middle, from the middle of the region", "Comes from"],
+            [0.2, 0.15, 0.35, 0.3],
+            asked.carries.map((it) => [
+              it.region,
+              `${it.mass.working} kg`,
+              `(${it.offsetMm.join(", ")}) mm`,
+              it.source ?? "Not stated",
+            ]),
+          )
+        : paragraph("Nothing, as the requirements say."),
+    );
+  if (asked?.fatigue)
+    blocks.push(
+      heading(2, "Fatigue strength"),
+      table(
+        ["Stress, as far one way as the other", "How many times", "Comes from"],
+        [0.35, 0.2, 0.45],
+        [[`${asked.fatigue.strength.working} MPa`, asked.fatigue.cycles.toLocaleString("en-GB"), asked.fatigue.source]],
+      ),
+    );
+
   const loose = openRegionsIn(text);
   if (asked && (asked.regions.length || loose.length)) {
     blocks.push(heading(2, "Regions that can't shrink or move"));
