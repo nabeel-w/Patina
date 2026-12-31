@@ -437,13 +437,13 @@ The first three are GitHub's computers, which are slower than most people's and 
 
 **Shaking and buckling take longer,** because they improve four shapes at once. So far they were measured only on a Mac with an M-series chip and 10 threads:
 
-| At 0.25 mm voxels | Shaking | Buckling | Memory |
-| --- | --- | --- | --- |
-| Bracket | 5.1 s | 63 s | 1.1 GB |
-| Camera arm | 6.1 s | 40 s | 0.8 GB |
-| Lattice | 9.0 s | 18 s | 1.0 GB |
+| At 0.25 mm voxels | Elements | Shaking | Buckling | Memory |
+| --- | --- | --- | --- | --- |
+| Bracket | 1,313,280 | 7.4 s | 61 s | 0.7 GB |
+| Camera arm | 1,041,888 | 7.2 s | 38 s | 0.5 GB |
+| Lattice | 1,019,808 | 10 s | 17 s | 0.6 GB |
 
-At 0.5 mm shaking took at most 1.4 s and buckling 4.9 s. On a slower computer, buckling at 0.25 mm can run out of the usual 120 s. The result then says so, and the other checks keep theirs.
+At 0.5 mm shaking took at most 1.6 s and buckling 5.5 s. **Buckling can run out of the usual 120 s at 0.25 mm,** on a slower computer or with a larger part. It did on the Mac for the [example bracket](../examples/bracket/README.md) with a solid web, which has 3.8 million elements. The result then says so. Buckling runs after every other check, so that those keep their time.
 
 **Decided: no GPU for now** ([decision 34](decisions.md)). A GPU makes each step faster, but takes as many.
 

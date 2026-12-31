@@ -25,10 +25,10 @@ internal abstract class LowestShapes
     public const int Shapes = 4;
 
     /// <summary>
-    /// How many numbers it keeps for each node: the shapes, what is added to them and what the last step changed, each with its
-    /// forces, and one more for what isn't balanced.
+    /// How many numbers it keeps for each node: the shapes, what is added to them and what the last step changed, and what K and S make of one of
+    /// them. Keeping those for all of them would take almost twice the memory.
     /// </summary>
-    public const int Numbers = ((Shapes * 6) + 1) * 3;
+    public const int Numbers = ((Shapes * 3) + 2) * 3;
 
     private const int NodesInBlock = 1024;
     private const int MostSteps = 300;
@@ -50,8 +50,12 @@ internal abstract class LowestShapes
     private readonly byte[] _held;
     private readonly Multigrid? _multigrid;
     private readonly double[][] _shapes = new double[Shapes * 3][];
-    private readonly double[][] _forces = new double[Shapes * 3][];
+    private readonly double[] _force;
     private readonly double[] _rest;
+
+    // For every two shapes in use: what K and S make of them together.
+    private readonly double[,] _stiff = new double[Shapes * 3, Shapes * 3];
+    private readonly double[,] _pull = new double[Shapes * 3, Shapes * 3];
 
     /// <param name="supports">What they hold can't be part of a shape, however far they moved it.</param>
     protected LowestShapes(
@@ -73,7 +77,8 @@ internal abstract class LowestShapes
         if (plan is not null)
             _multigrid = new Multigrid(part, mesh, plan, _stiffness, _held, Threads, cancel);
         for (var i = 0; i < _shapes.Length; i++)
-            (_shapes[i], _forces[i]) = (new double[mesh.Nodes * 3], new double[mesh.Nodes * 3]);
+            _shapes[i] = new double[mesh.Nodes * 3];
+        _force = new double[mesh.Nodes * 3];
         _rest = new double[mesh.Nodes * 3];
     }
 
@@ -127,8 +132,10 @@ internal abstract class LowestShapes
             var others = 0.0;
             for (var i = 0; i < Shapes; i++)
             {
-                // What the last step changed moves up, to make room for what is added now. It takes no time, because only the arrays change places.
-                Rest(i);
+                // What isn't balanced for it: S x - v K x.
+                Measure(i, 0, used);
+                InBlocks(0, (from, to, _) => Add(_force.AsSpan(from * 3, (to - from) * 3), -Values[i], _rest.AsSpan(from * 3, (to - from) * 3)));
+                Free(_rest);
                 Guess(_shapes[used + i]);
                 var off = OffBy(_shapes[used + i]);
                 if (!double.IsFinite(off) || !double.IsFinite(Values[i]))
@@ -136,7 +143,6 @@ internal abstract class LowestShapes
                 if (i == 0)
                     (Off, start) = (off, start == 0 ? off : start);
                 others = Math.Max(others, off);
-                Multiply(_shapes[used + i], _forces[used + i]);
             }
             var isDone = IsDone(others);
             progress?.Report(new SolverProgress(Steps, Off, isDone ? 1 : Math.Clamp(Math.Log(Off / start) / Math.Log(Tolerance / start), 0, 0.99)));
@@ -144,6 +150,9 @@ internal abstract class LowestShapes
                 break;
             if (Steps++ == MostSteps)
                 throw NotSolved(Invariant($"It was stopped after {MostSteps} steps. "));
+            // The first ones have been measured with all of these already.
+            for (var i = Shapes; i < used + Shapes; i++)
+                Measure(i, i < used ? Shapes : 0, i + 1);
             used += Shapes;
         }
     }
@@ -185,7 +194,7 @@ internal abstract class LowestShapes
                 }
             Free(_rest);
             Guess(_shapes[i]);
-            Multiply(_shapes[i], _forces[i]);
+            Measure(i, 0, i + 1);
         }
     }
 
@@ -193,14 +202,14 @@ internal abstract class LowestShapes
     /// <returns>Their values.</returns>
     private double[] Combine(int used, out bool hasLast)
     {
-        var (stiff, pull) = Products(used);
+        var (stiff, pull) = (new double[used, used], new double[used, used]);
         // First each to the same length, so that a short one isn't taken for rounding.
         var length = new double[used];
         for (var i = 0; i < used; i++)
-            length[i] = stiff[i, i] > 0 ? 1 / Math.Sqrt(stiff[i, i]) : 0;
+            length[i] = _stiff[i, i] > 0 ? 1 / Math.Sqrt(_stiff[i, i]) : 0;
         for (var i = 0; i < used; i++)
             for (var j = 0; j < used; j++)
-                (stiff[i, j], pull[i, j]) = (stiff[i, j] * length[i] * length[j], pull[i, j] * length[i] * length[j]);
+                (stiff[i, j], pull[i, j]) = (_stiff[i, j] * length[i] * length[j], _pull[i, j] * length[i] * length[j]);
         var (sizes, directions) = SmallMatrix.Stretches(stiff);
         var kept = Enumerable.Range(0, used).Where(it => sizes[it] > LeastNew * sizes[^1]).ToArray();
         if (kept.Length < Shapes)
@@ -230,13 +239,12 @@ internal abstract class LowestShapes
                 parts[i, shape] *= length[i];
             }
         hasLast = used > Shapes;
-        Mix(parts, used, _shapes);
-        Mix(parts, used, _forces);
+        Mix(parts, used);
         return [.. values.Take(Shapes)];
     }
 
     /// <summary>The first shapes become the new ones, and the next what was added to the old ones to get there.</summary>
-    private void Mix(double[,] parts, int used, double[][] all) => InBlocks(0, (from, to, _) =>
+    private void Mix(double[,] parts, int used) => InBlocks(0, (from, to, _) =>
     {
         // A few at a time, so that what they become fits on the stack. An array for each block would take more memory than the shapes.
         const int most = 256;
@@ -250,47 +258,34 @@ internal abstract class LowestShapes
             {
                 var added = results.Slice((Shapes + shape) * most, count);
                 for (var i = Shapes; i < used; i++)
-                    Add(all[i].AsSpan(at, count), parts[i, shape], added);
+                    Add(_shapes[i].AsSpan(at, count), parts[i, shape], added);
                 var whole = results.Slice(shape * most, count);
                 added.CopyTo(whole);
                 for (var i = 0; i < Shapes; i++)
-                    Add(all[i].AsSpan(at, count), parts[i, shape], whole);
+                    Add(_shapes[i].AsSpan(at, count), parts[i, shape], whole);
             }
             for (var i = 0; i < kept; i++)
-                results.Slice(i * most, count).CopyTo(all[i].AsSpan(at));
+                results.Slice(i * most, count).CopyTo(_shapes[i].AsSpan(at));
         }
     });
 
-    /// <summary>For every two shapes in use: what K and S make of them together.</summary>
-    private (double[,] Stiff, double[,] Pull) Products(int used)
+    /// <summary>Works out what K and S make of a shape, and of it with each of the others from one place to another.</summary>
+    private void Measure(int shape, int first, int end)
     {
-        var (stiff, pull) = (new double[used, used], new double[used, used]);
-        for (var i = 0; i < used; i++)
-        {
-            Pull(_shapes[i], _rest);
-            var row = i;
-            var sums = InBlocks((i + 1) * 2, (from, to, sums) =>
-            {
-                var (start, count) = (from * 3, (to - from) * 3);
-                for (var j = 0; j <= row; j++)
-                {
-                    var other = _shapes[j].AsSpan(start, count);
-                    sums[j * 2] = Dot(_forces[row].AsSpan(start, count), other);
-                    sums[j * 2 + 1] = Dot(_rest.AsSpan(start, count), other);
-                }
-            });
-            for (var j = 0; j <= i; j++)
-                (stiff[i, j], stiff[j, i], pull[i, j], pull[j, i]) = (sums[j * 2], sums[j * 2], sums[j * 2 + 1], sums[j * 2 + 1]);
-        }
-        return (stiff, pull);
-    }
-
-    /// <summary>What isn't balanced for a shape: S x - v K x.</summary>
-    private void Rest(int shape)
-    {
+        Multiply(_shapes[shape], _force);
         Pull(_shapes[shape], _rest);
-        InBlocks(0, (from, to, _) => Add(_forces[shape].AsSpan(from * 3, (to - from) * 3), -Values[shape], _rest.AsSpan(from * 3, (to - from) * 3)));
-        Free(_rest);
+        var sums = InBlocks((end - first) * 2, (from, to, sums) =>
+        {
+            var (start, count) = (from * 3, (to - from) * 3);
+            for (var j = first; j < end; j++)
+            {
+                var other = _shapes[j].AsSpan(start, count);
+                sums[(j - first) * 2] = Dot(_force.AsSpan(start, count), other);
+                sums[(j - first) * 2 + 1] = Dot(_rest.AsSpan(start, count), other);
+            }
+        });
+        for (var j = first; j < end; j++)
+            (_stiff[shape, j], _stiff[j, shape], _pull[shape, j], _pull[j, shape]) = (sums[(j - first) * 2], sums[(j - first) * 2], sums[(j - first) * 2 + 1], sums[(j - first) * 2 + 1]);
     }
 
     /// <summary>
