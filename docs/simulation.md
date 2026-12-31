@@ -382,11 +382,11 @@ The error allowed was [set before the solver was written](decisions.md). The lim
 
 | Case | Voxels | Off by | Limit |
 | --- | --- | --- | --- |
-| Square channel | 8 across | Under 0.1% | 2% |
+| Square channel | 8 across | +0.1% | 2% |
 | Square channel | 16 | Under 0.1% | 2% |
 | Square channel, turned by 45° | 16 across | +0.2% | 5% |
 | Square channel, turned by 45° | 32 | +0.3% | 5% |
-| Round pipe | 8 across | +3.7% | 5% |
+| Round pipe | 8 across | +3.9% | 5% |
 | Round pipe | 16 | +0.9% | 5% |
 | Round pipe | 32 | +0.2% | 5% |
 | Spheres, 0.4 of their distance wide | 16 in a cell | +6.2% | 5% |
@@ -395,7 +395,7 @@ The error allowed was [set before the solver was written](decisions.md). The lim
 | Spheres, 0.6 of their distance wide | 32 | +1.2% | 5% |
 | Spheres, 0.8 of their distance wide | 16 in a cell | +6.1% | 5% |
 | Spheres, 0.8 of their distance wide | 32 | +1.1% | 5% |
-| Spheres, 0.95 of their distance wide | 16 in a cell | +6.8% | 5% |
+| Spheres, 0.95 of their distance wide | 16 in a cell | +6.7% | 5% |
 | Spheres, 0.95 of their distance wide | 32 | +1.3% | 5% |
 | One channel of a gyroid | 16 in a cell | +4.6% | 5% |
 | One channel of a gyroid | 32 | −0.2% | 5% |
@@ -435,11 +435,11 @@ The error allowed was [set before the solver was written](decisions.md). The lim
 
 **Built**, for a `pressure_drop` requirement on a lattice ([#80](https://github.com/nabeel-w/Patina/issues/80)). `patina check` and `patina save` run it.
 
-1. **It looks for the repeat on the part,** not in what a block or the model says. It shifts the fluid's space along x, y or z until it covers itself, at least twice in a row. A plain channel matches after any shift, so that doesn't count as a lattice.
+1. **It looks for the repeat on the part,** not in what a block or the model says. It shifts the fluid's space along x, y or z until it covers itself, at least twice in a row. A plain channel matches after any shift, so that doesn't count as a lattice. The inlet also has to reach where the repeats begin, and the outlet where they end, without going through them. So a fluid that turns round and comes back gets no simulated number, which would be far too low.
 2. **It cuts out one repeat** and solves it at the fluid's average temperature, with about 12 voxels across the channels and then with about 18. If the two differ by more than 10%, the result says so.
 3. **The pressure drop is for the length that repeats,** and the result says how long that is. Headers, ports and bends come on top of it, and can lose more than the lattice does.
 
-**Without a simulated number, the result shows the formula for a pipe as before,** with the reason: no repeat, too few voxels across, or no time or memory left. Every fluid is solved with the larger voxels first, so that one can't take all the time. The flow comes after every other check, because it can't pass.
+**Without a simulated number, the result shows the formula for a pipe as before,** with the reason: no repeat, a fluid that turns back, too few voxels across, a flow that is too fast, or no time or memory left. If another check needs smaller voxels first, the flow waits for that build. Every fluid is solved with the larger voxels first, so that one can't take all the time. The flow comes after every other check, because it can't pass.
 
 - **Compared with the drawing:** we solved both fluids of three built `GyroidCore` blocks, and the same pieces taken straight from the function that draws them. All six were within 4%, with a limit of 5%. The repeat was found to within 0.1%.
 - **Time and memory:** `patina check` on the benchmark's [gyroid cooler](../bench/problems/16-gyroid-cooler/notes.md), with water on both sides and 0.25 mm voxels, on a Mac with an M5 chip:
@@ -451,6 +451,7 @@ The error allowed was [set before the solver was written](decisions.md). The lim
 | 1 L/min | 97 s | 0.5 GB | Only the larger ones |
 
 - **At 1 L/min the numbers are likely to be too high,** because the flow is fast for such voxels. The result says so. More time in `patina.yaml` (`limits`, `time_seconds`) allows the smaller voxels.
+- **It takes the fluid to go straight along the lattice,** spread over all of it. Where long headers feed a lattice from the side, that is wrong, and Patina can't tell yet.
 - **It leaves out** rough printed walls, a lattice whose cells change along the way or don't lie along x, y or z, and turbulence.
 - **Heat transfer** still uses the formula for a pipe ([#267](https://github.com/nabeel-w/Patina/issues/267)).
 

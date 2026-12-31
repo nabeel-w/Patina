@@ -79,6 +79,59 @@ public sealed class LatticeFlowTests(ITestOutputHelper output) : IDisposable
         return Assert.Single(opened.FindFluidPaths(marks, [new("hot", "hot_in", "hot_out")], TestContext.Current.CancellationToken, sizes: true).Channels!);
     }
 
+    /// <summary>Three rows of holed walls side by side. The fluid goes through them all at once, or through one after the other.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_fluid_that_turns_round_and_comes_back_gets_no_simulated_number(bool turns)
+    {
+        const float voxel = 0.5f;
+        using var library = KernelLibrary.Open(voxel);
+        var (vdb, marks) = (Path.Combine(_folder, "part.vdb"), Path.Combine(_folder, "marks.vdb"));
+        Voxels Box(float x, float y, float z, float toX, float toY, float toZ) => new Plate(new(x, y, z), new(toX, toY, toZ)).Build(library);
+        using var space = Box(4, 2, 2, 76, 38, 14);
+        foreach (var at in new[] { 15, 25, 35, 45, 55, 62.5f })
+        {
+            using var wall = Box(at, 0, 0, at + 3, 40, 16);
+            foreach (var y in new[] { 4.5f, 10.5f, 17, 23, 29.5f, 35.5f })
+                wall.BoolSubtract(new BoltHole(new(at - 1, y, 8), Vector3.UnitX, 4, 5).Build(library));
+            space.BoolSubtract(wall);
+        }
+        // Each leaves a gap at one end if the fluid is to turn there, and at both if it isn't.
+        space.BoolSubtract(Box(turns ? 0 : 10, 13, 0, 70, 15, 16));
+        space.BoolSubtract(Box(10, 25, 0, turns ? 80 : 70, 27, 16));
+        space.BoolAdd(Box(0, 4, 4, 5, 11, 12));
+        space.BoolAdd(Box(75, 29, 4, 80, 36, 12));
+        using var part = Box(0, 0, 0, 80, 40, 16);
+        part.BoolSubtract(space);
+        var fluids = new Fluids();
+        fluids.Fill("hot", space);
+        fluids.Open("hot_in", "hot", Box(-1, 0, 0, 1, 40, 16));
+        fluids.Open("hot_out", "hot", Box(79, 0, 0, 81, 40, 16));
+        part.SaveToVdbFile(vdb);
+        fluids.Save(library, marks);
+        using var opened = PicoGKPart.Open(vdb, voxel);
+        var it = Assert.Single(opened.FindFluidPaths(marks, [new("hot", "hot_in", "hot_out")], TestContext.Current.CancellationToken, sizes: true).Channels!);
+
+        Assert.Equal(ChannelOutline.Lattice, it.Outline);
+        if (!turns)
+        {
+            Assert.Equal(10, Assert.IsType<LatticeRepeat>(it.Repeat).PeriodMm, 0.05);
+            return;
+        }
+        Assert.Equal((null, NoRepeat.NotOneWay), (it.Repeat, it.NoRepeat));
+        var (solved, why) = new LatticeFlows(() => null, TestContext.Current.CancellationToken).Solve(new(it, 0.01, Water));
+        Assert.Null(solved);
+        Assert.Contains("turns round and comes back", why);
+    }
+
+    [Fact]
+    public void A_search_that_took_too_long_isnt_called_a_shape_without_repeats()
+    {
+        var late = Made(0.5, 8) with { Repeat = null, NoRepeat = NoRepeat.OutOfTime };
+        Assert.Contains("took too long", new LatticeFlows(() => null, TestContext.Current.CancellationToken).Solve(new(late, 1e-4, Water)).Why);
+    }
+
     [Fact]
     public void A_repeat_is_found_wherever_the_shape_repeats()
     {
@@ -155,6 +208,7 @@ public sealed class LatticeFlowTests(ITestOutputHelper output) : IDisposable
         var runs = 0;
         var (rough, _) = new LatticeFlows(() => runs++ == 0 ? null : 1, cancel).Solve(it);
         Assert.Null(rough!.Difference);
+        Assert.Contains("too little memory", rough.NotFiner);
         Assert.Equal(solved.ComparedWithMm, rough.VoxelMm, 9);
 
         // Channels so narrow in such a large box that there can't be enough voxels across them.
@@ -205,6 +259,28 @@ public sealed class LatticeFlowTests(ITestOutputHelper output) : IDisposable
             Assert.Contains("Patina voxel flow solver", it.Method);
             Assert.True(it.Values[0] > 0);
         }
+    }
+
+    /// <summary>The build with smaller voxels needs the time more, and solves the flow itself.</summary>
+    [Fact]
+    public async Task Waits_for_the_smaller_voxels_that_another_check_needs()
+    {
+        await using var worker = await WorkerProcess.Start();
+        worker.Requirements = new()
+        {
+            List = [new() { Check = "pressure_drop", Max = [100], Fluid = "hot" }, new() { Check = "min_wall", Min = [0.9] }],
+            Fluids =
+            [
+                new() { Name = "hot", Inlet = "hot_in", Outlet = "hot_out", Known = KnownFluid.Water, VolumeFlowM3PerS = 1e-6, InletCelsius = 50 },
+                new() { Name = "cold", Inlet = "cold_in", Outlet = "cold_out" },
+            ],
+        };
+
+        var result = await worker.Build(Core, 0.3);
+
+        Assert.NotNull(result.Checks[1].FinerVoxelSizeMm);
+        Assert.Contains("because min_wall needs smaller voxels first", result.Checks[0].Explanation);
+        Assert.Contains("only a rough guide", result.Checks[0].Explanation);
     }
 
     private static FlowSolution Solve(FlowPiece piece) =>

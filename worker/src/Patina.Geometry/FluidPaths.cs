@@ -115,9 +115,23 @@ public enum ChannelDoubt
 /// <param name="NarrowMm">How much of the way outside these channels has less than about 1.4 times their room, taken together.</param>
 /// <param name="NarrowestMm2">The least room found anywhere outside them. There can be less. Null if there is nothing to measure there.</param>
 /// <param name="Repeat">Only for a lattice: one repeat of it along the flow, or null if none was found.</param>
+/// <param name="NoRepeat">Why not, if so.</param>
 public sealed record ChannelSizes(
     string Fluid, ChannelOutline Outline, int Count, double FlowAreaMm2, double WettedAreaMm2, double HydraulicDiameterMm, double LengthMm, double? ShortSide,
-    Vector3 Along, double Elsewhere, ChannelDoubt Doubt, double NarrowMm = 0, double? NarrowestMm2 = null, LatticeRepeat? Repeat = null);
+    Vector3 Along, double Elsewhere, ChannelDoubt Doubt, double NarrowMm = 0, double? NarrowestMm2 = null, LatticeRepeat? Repeat = null, NoRepeat NoRepeat = NoRepeat.NotFound);
+
+/// <summary>Why a lattice has no <see cref="LatticeRepeat"/>.</summary>
+public enum NoRepeat
+{
+    /// <summary>No part of it looks the same twice in a row, along x, y or z.</summary>
+    NotFound,
+
+    /// <summary>It repeats, but the fluid doesn't go straight through it from the inlet to the outlet, as where it turns round and comes back.</summary>
+    NotOneWay,
+
+    /// <summary>The search took too long.</summary>
+    OutOfTime,
+}
 
 /// <summary>The solid that heat goes through from one fluid to another.</summary>
 /// <param name="AreaMm2">Of the surface of one that faces the other straight through solid, the average of both. 0 if none does, as with channels that lie beside each other.</param>

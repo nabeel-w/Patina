@@ -1,4 +1,5 @@
 using Patina.Checks;
+using Patina.Geometry;
 using Patina.Solver;
 
 namespace Patina.Worker;
@@ -21,14 +22,21 @@ internal sealed class LatticeFlows(Func<long?> mostBytes, CancellationToken dead
     private static readonly VoxelFlowSolver Solver = new();
 
     private readonly Dictionary<string, (FlowSolution? Solved, string? Why)> _coarse = [];
-    private readonly Dictionary<string, FlowSolution?> _fine = [];
+    private readonly Dictionary<string, (FlowSolution? Solved, string? Why)> _fine = [];
 
     /// <summary>One fluid's flow, or a sentence that says why there is none. A fluid is only solved once, however often it is asked for.</summary>
     /// <param name="alsoFine">Whether to go on with the smaller voxels. Every fluid needs the larger ones first, or one could take all the time.</param>
     public (LatticeFlow? Solved, string? Why) Solve(FlowingFluids.FlowInLattice it, bool alsoFine = true)
     {
         if (it.Channels.Repeat is not { } repeat)
-            return (null, $"{Rough} It found no part of it that repeats at least twice along x, y or z, the way the fluid goes.");
+        {
+            return (null, $"{Rough} " + it.Channels.NoRepeat switch
+            {
+                NoRepeat.NotOneWay => "The fluid doesn't go straight through it from the inlet to the outlet, as where it turns round and comes back.",
+                NoRepeat.OutOfTime => "Looking for the part of it that repeats took too long. Use a larger voxel size.",
+                _ => "It found no part of it that repeats at least twice along x, y or z, the way the fluid goes.",
+            });
+        }
         // Thirds, so that the larger voxels fit too.
         var along = 3 * (int)Math.Ceiling(WantedAcross * repeat.PeriodMm / it.Channels.HydraulicDiameterMm / 3);
         while (along > 3 && repeat.CountFor(along) > MostVoxels)
@@ -42,10 +50,11 @@ internal sealed class LatticeFlows(Func<long?> mostBytes, CancellationToken dead
         if (coarse.Solved is not { } first)
             return (null, $"{Rough} {coarse.Why}");
         if (alsoFine && !_fine.ContainsKey(name))
-            _fine[name] = Run(along).Solved;
-        return (_fine.GetValueOrDefault(name) is { } second
+            _fine[name] = Run(along);
+        var fine = _fine.GetValueOrDefault(name);
+        return (fine.Solved is { } second
             ? Result(second, along, Math.Abs((first.PressurePaPerM / second.PressurePaPerM) - 1))
-            : Result(first, along * 2 / 3, null), null);
+            : Result(first, along * 2 / 3, null) with { NotFiner = fine.Why }, null);
 
         (FlowSolution? Solved, string? Why) Run(int count)
         {
@@ -59,7 +68,13 @@ internal sealed class LatticeFlows(Func<long?> mostBytes, CancellationToken dead
             }
             catch (SolverException error)
             {
-                return (null, error.Message);
+                // The voxels are chosen here, so advice about them wouldn't help.
+                return (null, error.Trouble switch
+                {
+                    SolverTrouble.TooFast => "The flow is too fast for the simulation to follow. Try a slower flow, or more room for it.",
+                    SolverTrouble.Memory => "There was too little memory left for it. Allow the build more.",
+                    _ => error.Message,
+                });
             }
             catch (OperationCanceledException) when (deadline.IsCancellationRequested)
             {

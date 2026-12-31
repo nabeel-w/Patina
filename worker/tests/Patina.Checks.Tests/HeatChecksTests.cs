@@ -197,7 +197,7 @@ public class HeatChecksTests(ITestOutputHelper output)
         }
         string Said(LatticeFlow it) => HeatChecks.PressureDrop(lattice, 20, 1, it) is var found ? found.Explanation + found.Method : "";
         Assert.Contains("changes by 11%", Said(flow with { Difference = 0.11 }));
-        Assert.Contains("only time or memory", Said(flow with { Difference = null }));
+        Assert.Contains("only solved with voxels of 0.2 mm, so nothing says how much the voxels matter. No time.", Said(flow with { Difference = null, NotFiner = "No time." }));
         Assert.Contains("fast for these voxels", Said(flow with { IsExactAtWalls = false }));
         Assert.Contains("average over time", Said(flow with { IsSteady = false }));
 

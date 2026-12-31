@@ -9,10 +9,11 @@ namespace Patina.Checks;
 /// <param name="PeriodMm">How long one repeat is.</param>
 /// <param name="ComparedWithMm">The size of the larger voxels that it was solved with too.</param>
 /// <param name="Difference">How far apart the two answers are, as a share. Null if only the larger voxels gave one, and <see cref="VoxelMm"/> is theirs.</param>
+/// <param name="NotFiner">Why the smaller voxels gave none then, as a sentence.</param>
 /// <param name="IsSteady">Whether the flow settled. If not, the number is an average over time.</param>
 /// <param name="IsExactAtWalls">Whether the speed allowed the most exact way to treat walls.</param>
 public sealed record LatticeFlow(
-    double PressureDropPa, double LengthMm, double PeriodMm, double VoxelMm, double ComparedWithMm, double? Difference, bool IsSteady, bool IsExactAtWalls, double Reynolds, string Solver);
+    double PressureDropPa, double LengthMm, double PeriodMm, double VoxelMm, double ComparedWithMm, double? Difference, bool IsSteady, bool IsExactAtWalls, double Reynolds, string Solver, string? NotFiner = null);
 
 /// <summary>
 /// Holds the numbers of <see cref="HeatExchanger"/> against the limits in requirements.yaml (#73). For now every result is
@@ -61,7 +62,7 @@ public static class HeatChecks
             return Decided(
                 check, "Pa", solved.PressureDropPa, [channels.Kind], Join(Doubt(solved), Narrow(channels), HeatExchanger.Range(stream, meanCelsius, "is at")),
                 $"The simulated flow of \"{stream.Name}\" loses {Number(solved.PressureDropPa)} Pa in the lattice, over {Number(solved.LengthMm)} mm that repeat every {Number(solved.PeriodMm)} mm, of about {Number(channels.LengthMm)} mm in all. " +
-                $"At most {Number(maxPa)} Pa is asked for. Ports, headers and the rest of the way come on top of it, and can lose more than the lattice does.",
+                $"At most {Number(maxPa)} Pa is asked for. This takes the fluid to go straight along the lattice, spread over all of it. Ports, headers and the rest of the way come on top of it, and can lose more than the lattice does.",
                 $"{solved.Solver}, through one repeat of the finished part, on voxels of {Number(solved.VoxelMm)} mm{(solved.Difference is null ? "" : $", compared with {Number(solved.ComparedWithMm)} mm")}. " +
                 $"Reynolds number {Number(solved.Reynolds)}, at {Number(meanCelsius)} degC, for {stream.Fluid.Description}." + (solved.IsSteady ? "" : " The flow doesn't settle, so this is its average over time."),
                 OnlySimulated);
@@ -130,7 +131,7 @@ public static class HeatChecks
     private const double MostDifference = 0.1;
 
     private static string? Doubt(LatticeFlow it) => Join(
-        it.Difference is not { } difference ? $"There was only time or memory to solve it with voxels of {Number(it.VoxelMm)} mm, so nothing says how much the voxels matter. Give the check more time."
+        it.Difference is not { } difference ? $"It was only solved with voxels of {Number(it.VoxelMm)} mm, so nothing says how much the voxels matter.{(it.NotFiner is null ? "" : $" {it.NotFiner}")}"
             : difference > MostDifference || !double.IsFinite(difference) ? $"The number changes by {Number(100 * difference)}% between voxels of {Number(it.ComparedWithMm)} and {Number(it.VoxelMm)} mm, so it isn't exact." : null,
         it.IsExactAtWalls ? null : "The flow is fast for these voxels, which usually gives too high a number.");
 

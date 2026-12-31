@@ -62,7 +62,7 @@ public sealed record SolverOptions(
         if (size.Bytes > MostBytes)
             throw new SolverException(
                 Invariant($"This needs about {size.Bytes / 1e9:0.0##} GB of memory for {size.Elements:N0} voxels, and {MostBytes / 1e9:0.0##} GB is allowed. ") +
-                "Use larger voxels, or allow more memory.");
+                "Use larger voxels, or allow more memory.", SolverTrouble.Memory);
     }
 }
 
@@ -93,4 +93,17 @@ public interface IStressSolver
 }
 
 /// <summary>The solver has no answer. This says nothing about the design. The message is written for the user.</summary>
-public sealed class SolverException(string message) : Exception(message);
+public sealed class SolverException(string message, SolverTrouble trouble = SolverTrouble.Other) : Exception(message)
+{
+    /// <summary>For code that chose the voxels itself, so that the message's advice about them doesn't help its user.</summary>
+    public SolverTrouble Trouble => trouble;
+}
+
+public enum SolverTrouble
+{
+    Other,
+
+    /// <summary>A flow that can't be followed in voxels of this size, or doesn't settle in the steps allowed.</summary>
+    TooFast,
+    Memory,
+}

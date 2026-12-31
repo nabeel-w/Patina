@@ -244,7 +244,9 @@ internal sealed class FlowRun
             for (var i = 0; i < count; i++)
                 (rates[i], keeps[i]) = _atWall[start + i] ? (_wallRate, _wallKeeps) : (_oddRate, 0);
             var (some, squares, highest) = Meet(space, rates, keeps, force);
-            (sum, energy, most) = (sum + some, energy + squares, highest > most || float.IsNaN(highest) ? highest : most);
+            // The empty ones feel the force too.
+            var empty = (AtOnce - count) * (force / 2.0);
+            (sum, energy, most) = (sum + some - empty, energy + squares - (empty * (force / 2.0)), highest > most || float.IsNaN(highest) ? highest : most);
             for (var way = 0; way < Ways; way++)
                 space.Slice(way * AtOnce, count).CopyTo(_next.AsSpan((way * Open) + start, count));
         }

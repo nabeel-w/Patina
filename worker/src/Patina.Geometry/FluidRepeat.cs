@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Numerics;
 
 namespace Patina.Geometry;
@@ -90,14 +91,20 @@ internal sealed class FluidRepeat(FluidGrid grid, DistanceField solid)
 
     private const int MostSamples = 20_000;
 
+    // Of the fluid where the repeats begin, how much the inlet has to reach without going through them, and the same at the outlet. Pockets
+    // that the end of a lattice cuts off are a small part. Where a fluid turns round and comes back, it is half or less.
+    private const double OneWay = 0.8;
+
     /// <param name="inside">Every point of the fluid, noted as <see cref="FluidGrid.Inside"/>.</param>
     /// <param name="way">From the inlet to the outlet.</param>
-    /// <returns>Null if at least two repeats in a row aren't found.</returns>
-    public LatticeRepeat? Find(PointList inside, Vector3 way, CancellationToken cancel)
+    /// <param name="ins">Points of the fluid at its inlet.</param>
+    /// <param name="outs">The same at its outlet.</param>
+    /// <returns>No repeat if there aren't at least two in a row that the fluid goes straight through.</returns>
+    public (LatticeRepeat? Repeat, NoRepeat Why) Find(PointList inside, Vector3 way, IReadOnlyCollection<int> ins, IReadOnlyCollection<int> outs, CancellationToken cancel)
     {
         var axis = MathF.Abs(way.X) >= Along ? 0 : MathF.Abs(way.Y) >= Along ? 1 : MathF.Abs(way.Z) >= Along ? 2 : -1;
         if (axis < 0 || inside.Count == 0)
-            return null;
+            return default;
         var layers = new Layers(grid, inside, axis);
         var best = new int[(layers.Count / 2) + 1]; // How far each shift holds.
         Parallel.For(Shortest, best.Length, new ParallelOptions { CancellationToken = cancel }, shift =>
@@ -107,7 +114,7 @@ internal sealed class FluidRepeat(FluidGrid grid, DistanceField solid)
                 best[shift] = length + shift;
         });
         if (best.Max() is var most && most == 0)
-            return null;
+            return default;
         var first = Array.FindIndex(best, it => it >= 0.9 * most);
         cancel.ThrowIfCancellationRequested();
 
@@ -115,18 +122,55 @@ internal sealed class FluidRepeat(FluidGrid grid, DistanceField solid)
         var (start, count) = Longest(layers, first);
         var walls = Walls(inside, axis, layers.Low + start, count);
         if (walls.Count == 0)
-            return null;
+            return default;
         var period = Finest(shift => Off(walls, axis, shift), first - 2, first + 4, cancel);
         // A plain channel matches after any shift, and so would half of this one. It isn't a lattice, and its length would be a guess.
         if (Off(walls, axis, period) > MostOff || Off(walls, axis, period / 2) <= MostOff)
-            return null;
+            return default;
         (start, count) = Longest(layers, (int)Math.Round(period));
         if (count + 0.5 < period)
-            return null;
+            return default;
+
+        // Its first and last layer. The whole flow has to come in at one and go out at the other.
+        var (low, high) = (layers.Low + start, layers.Low + start + (int)Math.Round(count - 1 + period));
+        var (before, after) = way[axis] > 0 ? (ins, outs) : (outs, ins);
+        if (Reached(inside, before, axis, low, 1, cancel) < OneWay || Reached(inside, after, axis, high, -1, cancel) < OneWay)
+            return (null, NoRepeat.NotOneWay);
 
         // From the middle, where the ends matter least.
         var from = layers.Low + start + (int)((count - period) / 2);
-        return Take(inside, axis, from, period, count + period);
+        return (Take(inside, axis, from, period, count + period), default);
+    }
+
+    /// <summary>The share of a layer that a mouth reaches without going past it.</summary>
+    /// <param name="past">1 if the mouth is on the side of the lower layers, and -1 if it is on the other.</param>
+    private double Reached(PointList inside, IReadOnlyCollection<int> mouth, int axis, int layer, int past, CancellationToken cancel)
+    {
+        var seen = new BitArray(grid.What.Length);
+        var next = new Stack<int>();
+        var found = 0;
+        void See(int at)
+        {
+            var beyond = (grid.On(at, axis) - layer) * past;
+            if (beyond > 0 || seen[at] || (grid.Notes[at] & FluidGrid.Inside) == 0)
+                return;
+            seen[at] = true;
+            found += beyond == 0 ? 1 : 0;
+            next.Push(at);
+        }
+        foreach (var at in mouth)
+            See(at);
+        for (var steps = 0; next.TryPop(out var at); steps++)
+        {
+            if ((steps & 0xFFFFF) == 0)
+                cancel.ThrowIfCancellationRequested();
+            foreach (var way in grid.Faces)
+                See(at + way);
+        }
+        var all = 0;
+        foreach (var at in inside.Span)
+            all += grid.On(at, axis) == layer ? 1 : 0;
+        return found / (double)Math.Max(1, all);
     }
 
     /// <summary>The longest row of layers that look the same after a shift.</summary>

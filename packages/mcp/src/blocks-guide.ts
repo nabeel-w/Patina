@@ -123,6 +123,7 @@ For a gyroid core, all of that is one block. In counterflow:
 - pressure_drop and heat_transfer measure the channels on the finished part and put them into formulas. Straight, equal, round
   or rectangular channels at least 8 voxels across, all side by side, give the best number. For a bent channel or fins that end
   in the middle it is only a rough guide, and so is the heat in a lattice. The pressure drop of a lattice that repeats along x,
-  y or z comes from a simulated flow, without ports and headers, and can take the whole time limit. They are always "Inconclusive" for now, so never say that the part
-  meets them. estimate has the same formulas, to choose sizes before you build.
+  y or z comes from a simulated flow instead, without ports and headers, and can take the whole time limit. They are always
+  "Inconclusive" for now, so never say that the part meets them. estimate has the same formulas, to choose sizes before you
+  build.
 - At most 8 fluids and 32 openings.`;

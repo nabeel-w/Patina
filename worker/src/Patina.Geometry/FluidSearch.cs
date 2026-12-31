@@ -173,9 +173,12 @@ internal sealed class FluidSearch(DistanceField solid, IReadOnlyList<(string Nam
         {
             if (InTime(time => _channelSearch.Find(path.Fluid, inside, ins, outs, _channelSearch.Wetted(surface, FluidGrid.Maybe, time), time), cancel) is { } channels)
             {
-                _channels.Add(channels.Outline == ChannelOutline.Lattice
-                    ? channels with { Repeat = InTime(time => new FluidRepeat(_grid, solid).Find(inside, channels.Along, time), cancel) }
-                    : channels);
+                if (channels.Outline == ChannelOutline.Lattice)
+                {
+                    var (repeat, why) = InTime<(LatticeRepeat?, NoRepeat)?>(time => new FluidRepeat(_grid, solid).Find(inside, channels.Along, ins, outs, time), cancel) ?? (null, NoRepeat.OutOfTime);
+                    channels = channels with { Repeat = repeat, NoRepeat = why };
+                }
+                _channels.Add(channels);
             }
         }
 

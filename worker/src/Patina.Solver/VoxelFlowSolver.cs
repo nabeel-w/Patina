@@ -81,7 +81,7 @@ public sealed class VoxelFlowSolver
             found = Settle(run, window, settled, options.MostIterations, ref steps, progress, cancel);
         }
         if (found is not { } it || (!piece.HasLid && !(it.Force > 0)))
-            throw new SolverException("The flow is too fast for these voxels. Use smaller voxels.");
+            throw new SolverException("The flow is too fast for these voxels. Use smaller voxels.", SolverTrouble.TooFast);
 
         // Pressure for each metre, from steps and voxels back to seconds and metres.
         var scale = problem.DensityKgPerM3 * viscosity * viscosity / (thick * thick * side * side * side);
@@ -127,7 +127,7 @@ public sealed class VoxelFlowSolver
                     return ((first + second) / 2, false, swing);
             }
             if (steps >= mostSteps)
-                throw new SolverException(Invariant($"The flow didn't settle in {steps:N0} steps. Use smaller voxels, or a slower flow."));
+                throw new SolverException(Invariant($"The flow didn't settle in {steps:N0} steps. Use smaller voxels, or a slower flow."), SolverTrouble.TooFast);
             progress?.Report(new SolverProgress(steps, 1, Math.Min(0.99, means.Count / (double)LeastWindows)));
         }
     }

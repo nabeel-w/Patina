@@ -67,7 +67,7 @@ The request:
 
 /** Only for a problem that asks for one of these, so that the others keep the prompt they were measured with. */
 export const ABOUT_FLUIDS =
-  '- pressure_drop and heat_transfer come from formulas, and stay "Inconclusive" for now whatever the part is like. Keep changing the model while a number misses its limit. Once it is clearly within, being inconclusive is no reason to change anything.\n';
+  '- pressure_drop and heat_transfer come from formulas, or for the pressure drop of a lattice from a simulated flow, and stay "Inconclusive" for now whatever the part is like. Keep changing the model while a number misses its limit. Once it is clearly within, being inconclusive is no reason to change anything.\n';
 
 /** Whether the agent is told {@link ABOUT_FLUIDS} for this problem. */
 export const asksAboutFluids = ({ undecided }: Problem) => undecided.some((it) => checks[it]?.flow !== undefined);
