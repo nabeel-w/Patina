@@ -12,5 +12,6 @@ supports:
     source: "Screwed under the desk, from the request"
 requirements:
   - { check: safety_factor, min: 2, load: backpack, source: "From the request" }
+  - { check: distance, region: hook_end, from: screw_holes, along: x, min: 95, unit: mm, source: "100 mm from the request. With 5 mm of room for where the backpack is marked" }
   - { check: size, max: [120, 25, 6], unit: mm, source: "From the request" }
   - { check: single_body, source: "One printed part" }

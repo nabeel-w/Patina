@@ -73,12 +73,11 @@ const storeOf = (project: string) => new RequirementsStore(project, { materials:
 const AXES = ["x", "y", "z"] as const;
 
 /** One limit as the form shows it, in plain words. */
-function formOf({ index, check, unit, load, region, fluid, fields }: EditableLimit) {
+function formOf({ index, check, unit, load, region, from, along, fluid, fields }: EditableLimit) {
   const range = fields.some((it) => it.field === "min") && fields.some((it) => it.field === "max");
   const words = { min: range ? "from" : "at least", max: range ? "to" : "at most", count: "how many" } as const;
-  const about = [load && `under "${load}"`, region && `in ${region}`, fluid && `for "${fluid}"`]
-    .filter(Boolean)
-    .join(", ");
+  const where = region && (from ? `from ${from} to ${region} along ${along}` : `in ${region}`);
+  const about = [load && `under "${load}"`, where, fluid && `for "${fluid}"`].filter(Boolean).join(", ");
   return {
     index,
     name: plainName(check),

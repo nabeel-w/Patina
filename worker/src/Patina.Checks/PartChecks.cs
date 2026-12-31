@@ -34,6 +34,10 @@ public sealed record ThinPlace(
 /// <param name="ClearAreaMm2">As much of it as is more than about a voxel from its edge.</param>
 public sealed record CheckedRegion(string Name, double AreaMm2, double ClearAreaMm2);
 
+/// <summary>A place on the part that the model marked, as Patina measured it.</summary>
+/// <param name="MiddleMm">Of its surface, weighted by area.</param>
+public sealed record MarkedPlace(string Name, double AreaMm2, Vector3 MiddleMm);
+
 /// <summary>An underside flatter than an angle to the build plate.</summary>
 /// <param name="AngleDegrees">To the build plate. A tenth of the area is flatter.</param>
 /// <param name="WidthMm">Across its narrowest direction.</param>
@@ -73,6 +77,12 @@ public static class PartChecks
 
     // An edge widens until it reaches the limit. Something that stops short of it, by this share, is a thin wall.
     private const double LeastReach = 0.7;
+
+    /// <summary>
+    /// How much of the distance between two regions isn't certain, in voxels. Marks stay clear of the edges of a face, and end at whole
+    /// triangles, so each middle is a little off. Set before the first result (row 55 in docs/decisions.md): never raise it.
+    /// </summary>
+    public const double DistanceErrorVoxels = 1;
 
     // Angles on curved surfaces are read within about this much.
     private const double AngleErrorDegrees = 2;
@@ -150,6 +160,49 @@ public static class PartChecks
             .ToList();
         var explanation = $"The part is {string.Join(" × ", size.Select(Rounded))} mm.{string.Concat(over)}";
         return new("size", over.Count > 0 ? Outcome.Fail : Outcome.Pass, size, "mm", explanation, method);
+    }
+
+    /// <summary>How far the middle of one region is from the middle of another, along one of the part's axes, whichever way round.</summary>
+    /// <param name="axis">0, 1 or 2 for x, y or z.</param>
+    /// <param name="minMm">The least it may be, or null.</param>
+    /// <param name="maxMm">The most it may be, or null.</param>
+    public static CheckResult Distance(MarkedPlace region, MarkedPlace from, int axis, double voxelSizeMm, double? minMm, double? maxMm)
+    {
+        Limit(minMm, nameof(minMm));
+        Limit(maxMm, nameof(maxMm));
+        Limit(voxelSizeMm, nameof(voxelSizeMm));
+        if (minMm is null && maxMm is null)
+            throw new ArgumentException("A distance needs a limit.");
+        var along = "xyz"[axis];
+        // Says where they are, because the model marks them and could mark another place.
+        static string At(MarkedPlace it) => $"({string.Join(", ", new[] { it.MiddleMm.X, it.MiddleMm.Y, it.MiddleMm.Z }.Select(mm => Number(Math.Round(mm, 2) + 0.0)))})"; // Adding zero turns -0 into 0.
+        var method = $"Distance along {along} between the middles of two regions, weighted by area, on the exported part, built with {Number(voxelSizeMm)} mm " +
+            $"voxels. \"{region.Name}\" has {Rounded(region.AreaMm2)} mm² of surface, and \"{from.Name}\" {Rounded(from.AreaMm2)} mm². It is known to about {Number(DistanceErrorVoxels * voxelSizeMm)} mm.";
+        var mm = Math.Abs((double)region.MiddleMm[axis] - from.MiddleMm[axis]);
+        if (!double.IsFinite(mm) || !(region.AreaMm2 > 0 && from.AreaMm2 > 0))
+            return new("distance", Outcome.Inconclusive, [], "mm", "One of the regions has no surface that can be measured. Mark it on the part and build again.", method);
+
+        CheckResult Result(Outcome outcome, string about) => new(
+            "distance", outcome, [mm], "mm", $"The middle of \"{region.Name}\" is {Millimetres(mm)} from the middle of \"{from.Name}\" along {along}. They are at {At(region)} and {At(from)} mm.{about}", method)
+        {
+            Places = outcome == Outcome.Pass ? [] : CheckResult.Listed(new[] { region, from }.Select(it => new CheckPlace(it.MiddleMm, voxelSizeMm)), voxelSizeMm),
+        };
+        // How far inside each limit it is, and negative outside it.
+        var (overLeast, underMost) = (mm - (minMm ?? double.NegativeInfinity), (maxMm ?? double.PositiveInfinity) - mm);
+        var error = DistanceErrorVoxels * voxelSizeMm;
+        if (overLeast < -error)
+            return Result(Outcome.Fail, $" That is {Millimetres(-overLeast)} less than the least, {Number(minMm!.Value)} mm. Move them further apart.");
+        if (underMost < -error)
+            return Result(Outcome.Fail, $" That is {Millimetres(-underMost)} more than the most, {Number(maxMm!.Value)} mm. Move them closer together.");
+        if (overLeast > error && underMost > error)
+            return Result(Outcome.Pass, "");
+        var (limit, clear) = Math.Abs(overLeast) < Math.Abs(underMost) ? (minMm!.Value, Math.Abs(overLeast)) : (maxMm!.Value, Math.Abs(underMost));
+        return Result(Outcome.Inconclusive, $" That is too close to the limit of {Number(limit)} mm to be sure. Use smaller voxels, or move one of them so that there is more room.") with
+        {
+            // A little smaller than what is needed, because the distance itself changes a little with the voxels.
+            FinerVoxelSizeMm = NextVoxelSize(voxelSizeMm, Math.Floor(clear / DistanceErrorVoxels * 0.9 * 1000) / 1000),
+            Because = OpenBecause.Close,
+        };
     }
 
     /// <summary>Every loose piece fails, however small, because each one would come off the printer separately.</summary>

@@ -315,6 +315,41 @@ describe("errors point to the line and suggest a fix", () => {
     );
   });
 
+  test("a distance names two regions and a direction", () => {
+    const distance = (rest: string) => `requirements:\n  - { check: distance, ${rest}, unit: mm }\n`;
+    const value = parsed(distance("region: motor, from: holes, along: x, min: 7.5, max: 8.5").replace("mm", "cm"));
+    expect(value.requirements[0]).toMatchObject({ region: "motor", from: "holes", along: "x" });
+    expect([value.requirements[0]?.min?.working, value.requirements[0]?.max?.working]).toEqual([75, 85]);
+
+    const wrong: [string, string][] = [
+      ["region: motor, from: holes, min: 75", '"along" is missing'],
+      ["along: x, min: 75", '"region" and "from" are missing'],
+      ["region: motor, from: holes, along: up, min: 75", '"up" isn\'t a direction'],
+      ["region: motor, from: motor, along: x, min: 75", "can't be measured from itself"],
+      ["region: motor, from: holes, along: x, min: 75, max: 75", "nothing can be measured that exactly"],
+      ["region: motor, from: holes, along: x, min: 80, max: 75", "larger than the maximum"],
+      ["region: motor, from: holes, along: x, min: 0", "greater than zero"],
+    ];
+    for (const [rest, problem] of wrong) expect(only(distance(rest)).problem).toContain(problem);
+    expect(only("requirements:\n  - { check: distance, region: motor, from: holes, along: x }\n").problem).toContain(
+      "has no limit",
+    );
+    expect(only("requirements:\n  - { check: min_wall, min: 1, unit: mm, from: holes }\n").fix).toBe('Remove "from".');
+    // Each direction is its own requirement, but the distance back is the same one.
+    const twice = (second: string) =>
+      `${distance("region: motor, from: holes, along: x, min: 75")}  - { check: distance, ${second}, unit: mm }\n`;
+    parsed(twice("region: motor, from: holes, along: y, max: 2"));
+    expect(only(twice("region: holes, from: motor, along: x, max: 90")).problem).toContain("listed twice");
+  });
+
+  test("both regions of a distance can be held in place", () => {
+    const file = (region: string) =>
+      `regions:\n  - { region: ${region}, min_area_mm2: 10, within_mm: [[0, 0, 0], [5, 5, 5]] }\nrequirements:\n  - { check: distance, region: motor, from: holes, along: x, min: 75, unit: mm }\n`;
+    parsed(file("holes"));
+    parsed(file("motor"));
+    expect(errors(file("other"))).toHaveLength(1);
+  });
+
   const holes = (...lines: string[]) =>
     `requirements:\n${lines.map((it) => `  - { check: through_holes, ${it}, unit: mm }\n`).join("")}`;
 

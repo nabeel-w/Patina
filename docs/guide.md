@@ -106,6 +106,7 @@ An agent's own tools, such as its shell, run outside Patina's sandbox. **Read wh
 | **Size** (`size`) | Does it fit in the space you gave? | Whether it would fit if you turned it. Patina never turns the part |
 | **Single body** (`single_body`) | Is it one piece? | Whether two parts of it are joined strongly enough. A thin neck counts as joined |
 | **Through holes** (`through_holes`) | Are there enough round holes that go right through, of the right size? | **Whether they are in the right place,** or whether a screw head or a screwdriver fits. Threads, slots and blind holes aren't counted |
+| **Distance** (`distance`) | Is one place on the part as far from another as you need, along x, y or z? Such as a motor 80 mm out from the wall | Whether the model marked the right places. The result says where they are. It measures between their middles, so the middle of a hole counts as halfway through the plate |
 
 ### Can it be printed?
 

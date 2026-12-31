@@ -10,6 +10,7 @@
 | Load 245.17 N | 25 kg in the request × 9.80665 m/s² (standard gravity, defined by the 3rd CGPM, 1901) |
 | Pipe 25 mm across, centre 100 mm below the ceiling | The request |
 | Safety factor 3, mass, size, wall, overhang | The request |
+| The loop, 95 to 115 mm below the ceiling plate | The pipe's centre is 100 mm below the ceiling, from the request. The place that carries it can be its lower half, up to 12.5 mm lower, and the screw holes a few mm under the ceiling |
 
 ### Material
 

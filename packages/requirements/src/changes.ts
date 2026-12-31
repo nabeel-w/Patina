@@ -347,7 +347,7 @@ export function diffRequirements(before: Requirements, after: Requirements): Cha
   );
 
   const label = (requirement: Requirement) =>
-    `${requirement.check}${describeSizes(requirement)}${requirement.load ? ` for "${requirement.load}"` : ""}${requirement.region ? ` on ${requirement.region}` : ""}${requirement.fluid ? ` of ${requirement.fluid}` : ""}`;
+    `${requirement.check}${describeSizes(requirement)}${requirement.load ? ` for "${requirement.load}"` : ""}${requirement.region ? ` on ${requirement.region}` : ""}${requirement.from ? ` from ${requirement.from} along ${requirement.along}` : ""}${requirement.fluid ? ` of ${requirement.fluid}` : ""}`;
   // A check that counts can be listed for several sizes, so one that overlaps an old one is that one, changed.
   const sizeKey = (r: Requirement) =>
     r.count === undefined ? requirementKey(r) : `${requirementKey(r)}\u0000${r.min?.working} ${r.max?.working}`;

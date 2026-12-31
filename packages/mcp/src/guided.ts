@@ -432,6 +432,8 @@ const degreesOf = (down: number, out: number) => (Math.atan2(down, out) * 180) /
 /** To a tenth, so that what is named still fits. */
 const roundedDown = (mm: number) => Math.floor(Number((mm * 10).toFixed(6))) / 10;
 const roundedUp = (mm: number) => Math.ceil(Number((mm * 10).toFixed(6))) / 10;
+/** Whether a size is as large as it has to be. (30 - 21.6) / 2 is stored as a little less than 4.2, and has to count as 4.2 (#255). */
+const isAtLeast = (mm: number, least: number) => mm >= least - 1e-6;
 
 /**
  * What to change when the slope under a bracket's arm is flatter than an overhang limit, worked out from the pieces. Undefined if the slope
@@ -536,29 +538,42 @@ export function bracketPieces(it: Bracket): { pieces: Piece[]; notes: string[] }
   const beside = (width - armWidth) / 2;
   const free = top - arm - down;
   const spots: [number, number][] = [];
-  if (beside >= hole + 3 && height >= 5 * hole) {
+  const [fitsBeside, isHighEnough] = [isAtLeast(beside, hole + 3), isAtLeast(height, 5 * hole)];
+  if (fitsBeside && isHighEnough) {
     const [low, high] = [1.5 * hole, height - 2 * hole];
     const [left, right] = [beside / 2, width - beside / 2];
     spots.push([left, low], [right, high]);
     if (it.screws === 4) spots.push([right, low], [left, high]);
-  } else if (it.screws === 2 && width >= hole + 3 && free >= 3 * hole && height - top >= 3 * hole)
+  } else if (
+    it.screws === 2 &&
+    isAtLeast(width, hole + 3) &&
+    isAtLeast(free, 3 * hole) &&
+    isAtLeast(height - top, 3 * hole)
+  )
     spots.push([middle, 1.5 * hole], [middle, height - 1.75 * hole]);
   else {
-    // Only sizes that would work, because a small model takes them as they are.
-    const widest = width - 2 * (hole + 3);
+    // Only sizes that would work, because a small model takes them as they are. One of the two is always wrong here.
+    const widest = roundedDown(width - 2 * (hole + 3));
     const change: string[] = [];
-    if (height < 5 * hole) change.push(`height at least ${tidy(5 * hole)}, or screwDiameter smaller`);
-    if (armWidth > widest)
+    if (!isHighEnough) change.push(`height at least ${tidy(roundedUp(5 * hole))}, or screwDiameter smaller`);
+    if (!fitsBeside)
       change.push(
         widest >= 2
           ? `armWidth at most ${tidy(widest)}, so that they fit beside the arm`
-          : `width at least ${tidy(armWidth + 2 * (hole + 3))}, so that they fit beside the arm`,
+          : `width at least ${tidy(roundedUp(armWidth + 2 * (hole + 3)))}, so that they fit beside the arm`,
       );
-    const highest = height - 3 * hole;
+    // Above and below the arm there is also room if it is low enough, and short enough for its slope to end above the lower screw.
+    const highest = roundedDown(height - 3 * hole);
+    const under = Math.min(top, highest) - arm - 3 * hole;
+    const shorter = it.slope === false ? reach : Math.min(reach, roundedDown(wall + under / downFor(angle)));
+    const sizes = [
+      ...(top > highest ? [`armTop at most ${tidy(highest)}`] : []),
+      ...(shorter < reach ? [`reach at most ${tidy(shorter)}`] : []),
+    ];
     refuse(
       `There is no room for ${it.screws} screws. Make ${change.join(", and ")}.${
-        it.screws === 2 && width >= hole + 3 && highest > arm + 3 * hole
-          ? ` Or make room above and below it: armTop at most ${tidy(highest)}, and a shorter reach.`
+        it.screws === 2 && isAtLeast(width, hole + 3) && under > 0 && shorter > wall + arm && sizes.length
+          ? ` Or make room above and below it: ${sizes.join(" and ")}${shorter < reach ? ", if the user doesn't need it longer. Otherwise tell the user" : ""}.`
           : ""
       }`,
     );

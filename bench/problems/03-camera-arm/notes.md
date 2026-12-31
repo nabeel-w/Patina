@@ -10,6 +10,7 @@
 | Load 17.65 N | 0.6 kg × 3 in the request × 9.80665 m/s² (standard gravity, defined by the 3rd CGPM, 1901) |
 | Deflection 1 mm, safety factor, mass, size | The request |
 | Minimum wall 0.8 mm | The print bureau's limit, from the request |
+| The camera, 54 mm or more from the middle of the frame holes | 60 mm from the request, to the middle of the holes in the frame's plate, so less half of its thickness. With room for a plate up to 10 mm thick, and 1 mm to spare |
 
 ### Material
 

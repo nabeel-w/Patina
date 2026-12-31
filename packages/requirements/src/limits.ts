@@ -19,6 +19,8 @@ export interface EditableLimit {
   unit: string;
   load?: string;
   region?: string;
+  from?: string;
+  along?: "x" | "y" | "z";
   fluid?: string;
   fields: LimitField[];
 }
@@ -65,6 +67,8 @@ export function limitsOf(text: string, options: ParseOptions = {}): EditableLimi
         unit: (it.max ?? it.min)?.unit ?? "",
         ...(it.load ? { load: it.load } : {}),
         ...(it.region ? { region: it.region } : {}),
+        ...(it.from ? { from: it.from } : {}),
+        ...(it.along ? { along: it.along } : {}),
         ...(it.fluid ? { fluid: it.fluid } : {}),
         fields,
       },

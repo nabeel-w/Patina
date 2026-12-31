@@ -9,6 +9,7 @@
 | --- | --- |
 | Load 14.71 N | 1.5 kgf in the request. 1 kgf = 9.80665 N by definition |
 | Deflection 2 mm, safety factor, mass, size, wall | The request |
+| The motor, 144 mm or more from the middle of the centre plate holes | 150 mm from the request, to the middle of the holes in the flange, so less half of its thickness. With room for a flange up to 10 mm thick, and 1 mm to spare |
 
 ### Material
 

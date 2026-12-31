@@ -9,6 +9,7 @@
 | --- | --- |
 | Load 49.03 N | 5 kg in the request × 9.80665 m/s² (standard gravity, defined by the 3rd CGPM, 1901) |
 | Deflection 0.15 mm, safety factor, size | The request |
+| The weight, 95 mm or more from the wall plate | 100 mm from the request. With 5 mm of room for where the weight is marked |
 
 ### Material
 

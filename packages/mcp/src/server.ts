@@ -122,7 +122,15 @@ export interface Core {
 
 /** One requirement's result, as much of the worker's RequirementResult as code that tracks progress needs. */
 export type CheckResult = {
-  requirement: { check: string; count?: number; min?: number[]; max?: number[] };
+  requirement: {
+    check: string;
+    count?: number;
+    min?: number[];
+    max?: number[];
+    region?: string;
+    from?: string;
+    along?: "x" | "y" | "z";
+  };
   outcome: "pass" | "fail" | "inconclusive" | "not_checked";
   values: number[];
   voxelSizeMm: number;
@@ -1100,6 +1108,22 @@ function slopeFor({ requirement, outcome }: CheckResult, results: CheckResult[],
   return steeperSlope(pieces, degrees, Math.max(1, ...walls));
 }
 
+/** How to put a place where it has to be. The bracket marks all of its arm's top, whose middle is only halfway out. */
+function distanceAdvice({ requirement, values }: CheckResult, pieces: Piece[]): string {
+  const { region, from, along, min } = requirement;
+  const short = (values[0] ?? 0) < (min?.[0] ?? 0);
+  // Only outwards, because the middle of the arm is where it has to be the other two ways.
+  const isWholeArm =
+    along === "x" &&
+    pieces.some((it) => it.name === "arm" && it.block === "plate" && (it.region === region || it.region === from));
+  const move = `move the piece with ${region} ${short ? "away from" : "towards"} the one with ${from}, along ${along}.`;
+  return `distance: ${move}${
+    short && isWholeArm
+      ? " The bracket marks the whole top of its arm, so the middle of that place is only halfway out. Put the bracket again without loadRegion and with armTop 1 mm lower than now. Then put a small plate with the region on the arm where the load really is, 1 mm into the arm and up to where the top was."
+      : ""
+  } If it doesn't fit, tell the user. Never mark another place instead.`;
+}
+
 /**
  * Which size to change, in the guided mode: for each failure, and for a wall or a gap that is too close to its limit to
  * be sure about. Advice only: the results above say what is true.
@@ -1133,6 +1157,7 @@ function whatToChange(results: CheckResult[], pieces: Piece[]): string[] {
     if (["safety_factor", "max_stress", "deflection", "stiffness"].includes(check))
       return [`${check}: make armThickness and armWidth larger, and wallThickness too.`];
     if (check === "size") return ["size: make reach, width or height fit the limit exactly."];
+    if (check === "distance") return [distanceAdvice(result, pieces)];
     if (check === "overhang_angle")
       return [
         "overhang_angle: the results above say where the flat place is. If it is a slope, make it steeper, with a longer upright side or a shorter level one. If not, put a slope under it that is as wide as it.",
@@ -1331,10 +1356,8 @@ async function regionsNeeded(store: RequirementsStore): Promise<string[]> {
   const parsed = parseRequirements(text, store.options);
   if (!parsed.ok) return [];
   const { loads, supports, heat, requirements } = parsed.value;
-  const named = [...loads, ...supports, ...(heat ?? []), ...requirements].flatMap((it) =>
-    it.region ? [it.region] : [],
-  );
-  return [...new Set(named)];
+  const named = [...loads, ...supports, ...(heat ?? []), ...requirements].flatMap((it) => it.region ?? []);
+  return [...new Set([...named, ...requirements.flatMap((it) => it.from ?? [])])];
 }
 
 function registerGuided(

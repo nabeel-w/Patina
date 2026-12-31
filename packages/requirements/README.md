@@ -43,6 +43,7 @@ not_covered:                      # optional
 | `min_wall` | `min` | length | No | Yes |
 | `min_gap` | `min` | length | No | Yes |
 | `through_holes` | `count`, `min` and `max` | length | No | No |
+| `distance` | `min`, `max` | length | No | Needs two: `region` and `from`. Also `along`, which is x, y or z |
 | `overhang_angle` | `min`, over 0 and at most 90. Also `strip_mm` and `bridge_mm` | angle | No | No |
 | `trapped_powder` | none | | No | No |
 | `separate_fluids` | none | | No, but needs a fluid in [`fluids`](#fluids) | No |
@@ -56,6 +57,8 @@ not_covered:                      # optional
 | `heat_transfer` | `min` | heat flow | No, but needs [exactly two fluids that flow](#fluids) | No |
 
 This is what the file accepts. `through_holes` needs all three numbers: at least `count` [round holes that go right through](../../docs/verification.md#through-holes), each between `min` and `max` wide. It can be listed again for another size, as long as the sizes don't overlap.
+
+`distance` asks [how far one region is from another](../../docs/verification.md#distance-between-two-regions), as in `{ check: distance, region: motor_face, from: frame_holes, along: x, min: 75, unit: mm }`. It measures between their middles, whichever is further along.
 
 `overhang_angle` can also say how wide a flat strip may still be, always in mm: `strip_mm` if something holds it up, and `bridge_mm` if it is held up on two opposite sides. Left out, they are 0.5 and 2. A bridge is a flat strip too, so `bridge_mm` can't be less than `strip_mm`. `strip_mm: 0` allows neither. See [overhangs](../../docs/verification.md#overhangs).
 

@@ -145,6 +145,10 @@ export interface Requirement extends Sourced {
   /** Whether that load counts what the `heat` list does. Never written in the file itself. */
   heated?: true;
   region?: string;
+  /** The region that a distance is measured from. */
+  from?: string;
+  /** The direction of that distance. */
+  along?: Axis;
   /** The fluid that it is about, by its name in the file. */
   fluid?: string;
 }
@@ -222,6 +226,8 @@ const requirementKeys = [
   "bridge_mm",
   "load",
   "region",
+  "from",
+  "along",
   "fluid",
   "source",
 ];
@@ -1089,9 +1095,10 @@ function readRegions(
 ): RegionLock[] {
   const items = reader.list(node, root, "regions", "region entry");
   if (!items) return [];
-  const names = new Set(
-    [...used.loads, ...used.supports, ...used.heat, ...used.requirements].flatMap((it) => it.region ?? []),
-  );
+  const names = new Set([
+    ...[...used.loads, ...used.supports, ...used.heat, ...used.requirements].flatMap((it) => it.region ?? []),
+    ...used.requirements.flatMap((it) => it.from ?? []),
+  ]);
   const locks: RegionLock[] = [];
   const seen = new Set<string>();
   items.forEach((item, index) => {
@@ -1294,10 +1301,12 @@ function readRequirements(
         item,
         undefined,
         path,
-        `The "${check}" check is listed twice${requirement.load ? ` for "${requirement.load}"` : ""}${requirement.region ? ` on "${requirement.region}"` : ""}${requirement.fluid ? ` for "${requirement.fluid}"` : ""}.`,
+        `The "${check}" check is listed twice${requirement.load ? ` for "${requirement.load}"` : ""}${requirement.region ? ` on "${requirement.region}"` : ""}${requirement.from ? ` from "${requirement.from}" along ${requirement.along}` : ""}${requirement.fluid ? ` for "${requirement.fluid}"` : ""}.`,
         definition.flow === "one"
           ? "Keep one, or give each a different fluid."
-          : "Keep one, or give each a different load or region.",
+          : definition.between
+            ? "Keep one, with both limits if it has two, or give each other regions or another direction."
+            : "Keep one, or give each a different load or region.",
       );
       return;
     }
@@ -1435,6 +1444,15 @@ function readRequirement(
       const region = reader.name(fields.get("region"), item, `${path}.region`, "region", regions);
       if (region === undefined) valid = false;
       else requirement.region = region;
+    }
+  }
+  if (definition.between) {
+    if (!readFrom(reader, fields, item, path, check, requirement, regions)) valid = false;
+  } else {
+    for (const key of ["from", "along"].filter((name) => fields.has(name))) {
+      const problem = `The "${check}" check doesn't measure from one region to another.`;
+      reader.error(fields.get(key), item, `${path}.${key}`, problem, `Remove "${key}".`);
+      valid = false;
     }
   }
 
@@ -1608,19 +1626,62 @@ function readRequirement(
     );
     valid = false;
   }
-  if (definition.counted && min && max && min.working === max.working) {
+  if ((definition.counted || definition.between) && min && max && min.working === max.working) {
     reader.error(
       fields.get("max"),
       item,
       `${path}.max`,
-      "The smallest and largest size are the same, and nothing can be measured that exactly.",
-      'Leave some room between them, such as "min: 3.9, max: 4.3" for 4 mm.',
+      `The smallest and largest ${definition.between ? "distance" : "size"} are the same, and nothing can be measured that exactly.`,
+      definition.between
+        ? 'Leave some room between them, such as "min: 99, max: 101" for 100 mm.'
+        : 'Leave some room between them, such as "min: 3.9, max: 4.3" for 4 mm.',
     );
     valid = false;
   }
   if (min) requirement.min = min;
   if (max) requirement.max = max;
   return valid ? requirement : undefined;
+}
+
+/** Reads which two regions a distance is between, and along which axis. False if something is wrong, which is then reported. */
+function readFrom(
+  reader: Reader,
+  fields: Map<string, Node | null>,
+  item: Node,
+  path: string,
+  check: string,
+  requirement: Requirement,
+  regions: Set<string> | undefined,
+): boolean {
+  const before = reader.errors.length;
+  const missing = ["region", "from", "along"].filter((key) => !fields.has(key));
+  if (missing.length > 0) {
+    reader.error(
+      item,
+      undefined,
+      path,
+      `The "${check}" check needs two regions and a direction, and ${missing.map((key) => `"${key}"`).join(" and ")} ${missing.length === 1 ? "is" : "are"} missing.`,
+      "Write it as { check: distance, region: motor_face, from: frame_holes, along: x, min: 75, unit: mm }.",
+    );
+  }
+  if (fields.has("from")) {
+    const from = reader.name(fields.get("from"), item, `${path}.from`, "region", regions);
+    if (from !== undefined && from === requirement.region) {
+      const problem = `"${from}" can't be measured from itself.`;
+      reader.error(fields.get("from"), item, `${path}.from`, problem, "Name another region to measure from.");
+    }
+    if (from !== undefined) requirement.from = from;
+  }
+  if (fields.has("along")) {
+    const along = reader.text(fields.get("along"), item, `${path}.along`, "direction");
+    const axis = axes.find((it) => it === along);
+    if (axis) requirement.along = axis;
+    else if (along !== undefined) {
+      const fix = "Use x, y or z, the model's own directions. z is up.";
+      reader.error(fields.get("along"), item, `${path}.along`, `"${along}" isn't a direction.`, fix);
+    }
+  }
+  return reader.errors.length === before;
 }
 
 /** What a fluid in the file doesn't say yet, although a check needs it. */
@@ -1838,13 +1899,19 @@ function withSource(source: string | undefined): { source?: string } {
 /** Whether two requirements that count could both count the same one. Sizes that only touch are fine. */
 export function couldCountTheSame(a: Requirement, b: Requirement): boolean {
   const [aMin, aMax, bMin, bMax] = [a.min, a.max, b.min, b.max].map((it) => it?.working);
-  if (a.check !== b.check || typeof aMin !== "number" || typeof aMax !== "number") return false;
+  if (a.count === undefined || a.check !== b.check || typeof aMin !== "number" || typeof aMax !== "number")
+    return false;
   return typeof bMin === "number" && typeof bMax === "number" && aMin < bMax && bMin < aMax;
 }
 
-/** Identifies a requirement: one check per load case, region and fluid. Not enough for a check that counts. */
-export function requirementKey(requirement: Pick<Requirement, "check" | "load" | "region" | "fluid">): string {
-  return [requirement.check, requirement.load ?? "", requirement.region ?? "", requirement.fluid ?? ""].join("\u0000");
+/** Identifies a requirement: one check per load case, region, pair of regions and fluid. Not enough for a check that counts. */
+export function requirementKey(
+  it: Pick<Requirement, "check" | "load" | "region" | "from" | "along" | "fluid">,
+): string {
+  const places = [it.region ?? "", it.from ?? ""];
+  // The distance from a to b is the one from b to a.
+  if (it.from) places.sort();
+  return [it.check, it.load ?? "", ...places, it.along ?? "", it.fluid ?? ""].join("\u0000");
 }
 
 function firstLine(message: string): string {

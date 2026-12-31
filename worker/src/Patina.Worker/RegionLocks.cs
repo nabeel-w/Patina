@@ -25,7 +25,7 @@ internal static class RegionLocks
         if (requirements.Locks is not { Count: > 0 } locks)
             return null;
         // Every support acts together with each load, so one that moves changes the answer for all of them.
-        var used = new HashSet<string?> { asked.Region };
+        var used = new HashSet<string?> { asked.Region, asked.From };
         if (asked.Load is not null)
         {
             used.UnionWith((requirements.Loads ?? []).Where(it => it.Name == asked.Load).Select(it => it.Region));

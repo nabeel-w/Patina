@@ -9,6 +9,7 @@
 | --- | --- |
 | Load 58.84 N | 1.2 kg × 5 in the request × 9.80665 m/s² (standard gravity, defined by the 3rd CGPM, 1901) |
 | Deflection 0.2 mm, safety factor 3, mass, size, wall, overhang | The request |
+| The motor, 74 mm or more from the middle of the frame holes | 80 mm from the request, to the middle of the holes in the frame plate, so less half of its thickness. With room for a plate up to 10 mm thick, and 1 mm to spare |
 
 ### Material
 

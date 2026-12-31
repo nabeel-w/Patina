@@ -24,13 +24,29 @@ export function requirementsFrom(text: string, path: string): Requirements | und
   }
   const { material, requirements, loads, supports, heat, fluids, regions: limited } = parsed.value;
   const list = requirements.map(
-    ({ check, count, min, max, stripMm, bridgeMm, load, heated, region, fluid }): Requirement => {
+    ({ check, count, min, max, stripMm, bridgeMm, load, heated, region, from, along, fluid }): Requirement => {
       const limit = (it: typeof min) => (it ? [it.working].flat() : undefined);
-      return { check, count, min: limit(min), max: limit(max), stripMm, bridgeMm, load, heated, region, fluid };
+      return {
+        check,
+        count,
+        min: limit(min),
+        max: limit(max),
+        stripMm,
+        bridgeMm,
+        load,
+        heated,
+        region,
+        from,
+        along,
+        fluid,
+      };
     },
   );
   // The build fails if the model doesn't mark one of these, because a load on a place that isn't there means nothing.
-  const regions = [...loads, ...supports, ...heat, ...requirements].flatMap((it) => it.region ?? []);
+  const regions = [
+    ...[...loads, ...supports, ...heat, ...requirements].flatMap((it) => it.region ?? []),
+    ...requirements.flatMap((it) => it.from ?? []),
+  ];
   return {
     material,
     list,
@@ -187,7 +203,8 @@ export const LABELS: Record<Outcome, string> = {
 const plain = (value: number) => Number(value.toPrecision(6)).toString();
 
 /** What a requirement asks for, without its name. Empty for a check without a limit, such as single_body. */
-export function describeLimit({ check, count, min, max, stripMm, bridgeMm, load, region, fluid }: Requirement): string {
+export function describeLimit(asked: Requirement): string {
+  const { check, count, min, max, stripMm, bridgeMm, load, region, from, along, fluid } = asked;
   const dimension = checks[check]?.dimension;
   const grams = dimension === "mass";
   const unit = grams ? "g" : dimension ? workingUnits[dimension] : "";
@@ -204,7 +221,7 @@ export function describeLimit({ check, count, min, max, stripMm, bridgeMm, load,
     allowed("flat strips", stripMm),
     allowed("bridges", bridgeMm),
     load && `under "${load}"`,
-    region && `in ${region}`,
+    region && (from ? `from ${from} to ${region} along ${along}` : `in ${region}`),
     fluid && `for "${fluid}"`,
   ];
   return parts.filter(Boolean).join(", ");

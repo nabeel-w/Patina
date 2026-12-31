@@ -16,7 +16,8 @@ internal static class RequirementChecks
 {
     /// <summary>How many numbers each limit of a check has. Zero means that the check doesn't use that limit.</summary>
     /// <param name="Fluids">The fewest that the file has to list, for a check that follows them through the part.</param>
-    private sealed record Limits(int Min, int Max, bool Either = false, bool Counted = false, bool FlatStrips = false, bool Load = false, bool Region = false, bool Heat = false, bool Flow = false, bool Fluid = false, int Fluids = 0)
+    /// <param name="Between">Whether it measures from one region to another, along an axis.</param>
+    private sealed record Limits(int Min, int Max, bool Either = false, bool Counted = false, bool FlatStrips = false, bool Load = false, bool Region = false, bool Heat = false, bool Flow = false, bool Fluid = false, int Fluids = 0, bool Between = false)
     {
         public bool Simulated => Load || Heat;
     }
@@ -35,6 +36,7 @@ internal static class RequirementChecks
         ["min_wall"] = new(1, 0, Region: true),
         ["min_gap"] = new(1, 0, Region: true),
         ["through_holes"] = new(1, 1, Counted: true),
+        ["distance"] = new(1, 1, Either: true, Region: true, Between: true),
         ["overhang_angle"] = new(1, 0, FlatStrips: true),
         ["trapped_powder"] = new(0, 0),
         ["separate_fluids"] = new(0, 0, Fluids: 1),
@@ -133,6 +135,9 @@ internal static class RequirementChecks
         return it.Load is not null == limits.Load && it.Fluid is not null == limits.Fluid && Matches(it.Min, limits.Min) && Matches(it.Max, limits.Max)
             && !(limits.Either && it.Min is null && it.Max is null)
             && (limits.Counted ? it.Count >= 1 && (float)it.Min![0] < (float)it.Max![0] : it.Count is null)
+            && (limits.Between
+                ? it is { Region: { } region, From: { } from, Along: not null } && region != from && !(it.Min is not null && it.Max is not null && (float)it.Min[0] >= (float)it.Max[0])
+                : it.From is null && it.Along is null)
             && (limits.FlatStrips ? it.Min![0] <= 90 && IsWidth(it.StripMm) && IsWidth(it.BridgeMm) && it.BridgeMm >= it.StripMm : it.StripMm is null && it.BridgeMm is null);
     }
 
@@ -223,6 +228,8 @@ internal static class RequirementChecks
                     ? SimulatedHeat(it, part, simulation!, requirements)
                     : limits.Load
                     ? Simulated(it, part, size, simulation!, requirements)
+                    : limits.Between
+                    ? PartChecks.Distance(Placed(it.Region!), Placed(it.From!), (int)it.Along!.Value, part.VoxelSizeMm, it.Min?[0], it.Max?[0])
                     : Check(it, part, size, pieces, requirements.Material, Marked(it.Region)));
             }
             catch (PartException error)
@@ -230,6 +237,10 @@ internal static class RequirementChecks
                 return Unanswered(it, Outcome.Inconclusive, error.Message);
             }
         }
+
+        MarkedPlace Placed(string name) => (regions ?? []).FirstOrDefault(it => it.Name == name) is { MiddleMm: { } middle } found
+            ? new(name, found.AreaMm2, middle)
+            : throw new PartException($"The model doesn't mark the region \"{name}\" on the part's surface.");
 
         MarkedSurface? Marked(string? name)
         {
