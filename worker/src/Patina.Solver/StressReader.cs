@@ -127,6 +127,8 @@ public sealed class StressReader
     }
 
     /// <summary>How many places <see cref="AtCorners"/> gives.</summary>
+    public StressSolution Solution => _solution;
+
     public int Corners => _solution.Mesh.Nodes;
 
     /// <summary>

@@ -219,6 +219,27 @@ test("calls a design a candidate, never confirmed, while a requirement can't pas
   expect(text).not.toContain("Confirmed");
 });
 
+test("keeps the lowest frequency up, also where larger voxels can't decide it", async () => {
+  const file = join(folder, "requirements.yaml");
+  const asked = readFileSync(file, "utf8")
+    .replace(/loads: .*\n/, "carries: none\n")
+    .replace(/ {2}- \{ check: deflection.*\n/, "  - { check: min_frequency, min: 100, unit: Hz }\n");
+  await writeFile(file, asked);
+  // A strip shakes faster the thicker it is, whatever its width.
+  const hz = (thickness: number) => 21 * thickness;
+  const change = (checks: RequirementResult[], voxelSizeMm: number, [thickness = 0]: number[]) =>
+    checks.map((it): RequirementResult => {
+      if (it.requirement.check !== "min_frequency") return it;
+      const found = hz(thickness);
+      const common = { requirement: it.requirement, unit: "Hz", explanation: "", method: "By hand", voxelSizeMm };
+      if (voxelSizeMm > 0.25) return { ...common, values: [found], outcome: "inconclusive", dependsOnVoxels: true };
+      return { ...common, values: [found], outcome: found >= 110 ? "pass" : found <= 90 ? "fail" : "inconclusive" };
+    });
+  const found = await run(strip({ change }).build);
+  expect(found.kind).toBe("confirmed");
+  expect(found.volumeMm3?.to).toBe(lightest((thickness) => hz(thickness) >= 110));
+});
+
 test("a run that was stopped goes on to the same answer, without building again what it knows", async () => {
   const whole = strip();
   const expected = await run(whole.build);

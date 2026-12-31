@@ -19,6 +19,9 @@ export const BUILT_CHECKS = [
   "max_stress",
   "deflection",
   "stiffness",
+  "buckling_factor",
+  "fatigue_factor",
+  "min_frequency",
   "max_temperature",
   "pressure_drop",
   "heat_transfer",
@@ -67,6 +70,8 @@ function describeCheck(name: string): string {
   } else takes.push("no limit");
   if (check.flatStrips) takes.push("strip_mm (optional)", "bridge_mm (optional)");
   if (check.load === "required") takes.push("load");
+  if (check.repeated) takes.push("repeats (released or reversed)", "a fatigue entry in the file (see below)");
+  if (check.supports) takes.push("a supports list, and carries (see below)");
   if (check.heat) takes.push("a heat list (see below)");
   if (check.flow === "one") takes.push("fluid, by its name in the fluids list (see below)");
   if (check.flow === "both") takes.push("exactly two in the fluids list (see below)");
@@ -95,7 +100,8 @@ export function requirementsGuide(materials: string[]): string {
     "simulation can't be trusted, such as a stress beside a sharp inside corner or at the edge of a support:",
     ...BUILT_CHECKS.filter((name) => isSimulated(name) && !isNeverDecided({ check: name })).map(describeCheck),
     "",
-    'Patina simulates this one too, but it is always "Inconclusive" for now. Include it if the user needs it:',
+    "Patina simulates these too, but none can pass for now. buckling_factor can fail, and the others are always",
+    '"Inconclusive". Include them if the user needs them:',
     ...BUILT_CHECKS.filter((name) => isSimulated(name) && isNeverDecided({ check: name })).map(describeCheck),
     "",
     'Checks of what flows through the part. They are always "Inconclusive" for now. Their number comes from',
@@ -109,6 +115,17 @@ export function requirementsGuide(materials: string[]): string {
     "  of the box it has to stay in, along the model's x, y and z. Give a tenth less than the real area. If a region",
     "  breaks its limits, no result that depends on it can pass or fail. Give one for each region with a load, a support",
     "  or heat if the user said where it is. Otherwise leave it out: after a simulation, check gives the lines to propose.",
+    "- min_frequency is for a part that a motor, an engine or a vehicle shakes: propose it when the user names one, with a limit",
+    "  from the user. 3000 rpm is 50 Hz, and the lowest frequency should be well above what shakes the part. It needs supports, and a",
+    "  top-level carries that says what sits on the part: carries: [{ region: motor_face, mass: 1.2, unit: kg, offset: [0, 0, 25] }],",
+    "  or carries: none. offset is in mm, from the middle of the region to the middle of the mass, so for a motor about half its",
+    '  length out from the face. Ask the user for both and never make them up: without carries, the result stays "Inconclusive".',
+    "  The thinnest wall needs at least 6 voxels, which is 1.5 mm with 0.25 mm voxels.",
+    "- buckling_factor is for thin or slender parts that a load presses. It needs a load, like safety_factor.",
+    "- fatigue_factor is for a load that comes and goes many times. repeats is released if the load goes from nothing to all of it",
+    "  and back, or reversed if it goes as far the other way too. It needs a top-level entry such as fatigue: { strength: 200,",
+    "  unit: MPa, cycles: 10000000, source: the data sheet }: the stress that the material takes when it goes as far one way as",
+    "  the other, for this way of printing and this surface. Ask the user for it and where it comes from. Never make it up.",
     "- max_temperature needs a top-level heat list, with one entry per region and exactly one of: temperature (kept at",
     "  it), heat_flow (heat going in, negative takes it out) or convection with fluid and fluid_unit (air or a liquid",
     "  flowing past), such as { region: heater, heat_flow: 15, unit: W }, { region: base, temperature: 25, unit: degC }",

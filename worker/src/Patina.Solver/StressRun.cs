@@ -86,16 +86,20 @@ internal sealed class StressRun : ConjugateGradients
         }
     }
 
-    protected override void MultiplyRow(int row, double[] numbers, double[] product)
+    protected override void MultiplyRow(int row, double[] numbers, double[] product) => MultiplyRow(Mesh, _stiffness, row, numbers, product);
+
+    /// <summary>Adds the stiffness of each element in a row, times the movements of its nodes.</summary>
+    /// <param name="ofFull">The stiffness of a full voxel.</param>
+    internal static void MultiplyRow(ElementMesh mesh, double[] ofFull, int row, double[] numbers, double[] product)
     {
         Span<double> corners = stackalloc double[BrickElement.Size];
-        ref var stiffness = ref MemoryMarshal.GetArrayDataReference(_stiffness);
-        for (var element = Mesh.RowStarts[row]; element < Mesh.RowStarts[row + 1]; element++)
+        ref var stiffness = ref MemoryMarshal.GetArrayDataReference(ofFull);
+        for (var element = mesh.RowStarts[row]; element < mesh.RowStarts[row + 1]; element++)
         {
-            var edges = Mesh.FirstNodes.AsSpan(element * ElementMesh.Edges, ElementMesh.Edges);
+            var edges = mesh.FirstNodes.AsSpan(element * ElementMesh.Edges, ElementMesh.Edges);
             for (var edge = 0; edge < edges.Length; edge++)
                 numbers.AsSpan(edges[edge] * 3, 6).CopyTo(corners[(edge * 6)..]);
-            var share = Mesh.Fill[element] / (double)VoxelGrid.Full;
+            var share = mesh.Fill[element] / (double)VoxelGrid.Full;
             var (a, b, c) = (Vector256<double>.Zero, Vector256<double>.Zero, Vector256<double>.Zero);
             var (d, e, f) = (a, b, c);
             for (var i = 0; i < BrickElement.Size; i++)

@@ -31,6 +31,9 @@ Use only the headings you need, in this order:
 
 ### Added
 
+- `min_frequency` asks for the [lowest frequency](docs/verification.md#lowest-frequency) at which the held part shakes by itself, so that it stays clear of a motor's speed. It can pass or fail. `requirements.yaml` can say what the part carries, with `carries`, and needs to for a pass (#261).
+- `buckling_factor` asks [how many times a load can grow](docs/verification.md#buckling) before the part suddenly bends away sideways. It can fail, but not pass for now (#262).
+- `fatigue_factor` compares a load that comes and goes with a [fatigue strength that you give](docs/verification.md#loads-that-repeat). It shows a number, and is always inconclusive for now (#263).
 - [`patina optimise`](docs/simulation.md#the-optimiser) looks for the lightest sizes that keep to your requirements, by trying other values of the model's parameters, without any AI. It builds the best design again with fine voxels and gives you the command that saves it. It can be stopped and goes on where it was (#78).
 - The desktop app looks for lighter sizes too, with "Make it lighter…" under Sizes ([#259](https://github.com/nabeel-w/Patina/issues/259)). You choose which sizes may change and how far, see what it tries, and put what it proposes on the sliders. Nothing is saved until you save a version.
 - A check for the distance between two places on the part, such as a motor that has to sit 80 mm out from the wall: [`distance`](docs/verification.md#distance-between-two-regions). Before, a motor mount with an arm of 45.8 mm passed every check. Agents are told to propose it when you name a distance (#256).

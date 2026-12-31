@@ -52,6 +52,9 @@ not_covered:                      # optional
 | `max_stress` | `max` | stress | Yes | Yes |
 | `deflection` | `max` | length | Yes | Yes |
 | `stiffness` | `min` | stiffness | Yes | No |
+| `buckling_factor` | `min`, at least 1 | none | Yes | No |
+| `fatigue_factor` | `min`, at least 1 | none | Yes. Also `repeats`, and needs [`fatigue`](#loads-that-repeat) | No |
+| `min_frequency` | `min` | frequency: Hz, kHz or rpm | No, but needs `supports` and [`carries`](#what-the-part-carries) | No |
 | `max_temperature` | `max`, above absolute zero | temperature | No, but needs `heat` | Yes |
 | `pressure_drop` | `max` | pressure | No, but needs `fluid`, the name of [one that flows](#fluids) | No |
 | `heat_transfer` | `min` | heat flow | No, but needs [exactly two fluids that flow](#fluids) | No |
@@ -62,7 +65,41 @@ This is what the file accepts. `through_holes` needs all three numbers: at least
 
 `overhang_angle` can also say how wide a flat strip may still be, always in mm: `strip_mm` if something holds it up, and `bridge_mm` if it is held up on two opposite sides. Left out, they are 0.5 and 2. A bridge is a flat strip too, so `bridge_mm` can't be less than `strip_mm`. `strip_mm: 0` allows neither. See [overhangs](../../docs/verification.md#overhangs).
 
-**`max_temperature` can't pass yet.** It is [simulated](../../docs/simulation.md#reading-the-temperature), and always inconclusive for now. `pressure_drop` and `heat_transfer` can't either: they [show a number from formulas](../../docs/verification.md#pressure-drop-and-heat-transfer-of-a-part). The four above `max_temperature` are simulated too, and pass or fail [only where the simulation can be trusted](../../docs/verification.md#when-a-simulation-passes-or-fails). `min_wall` and `min_gap` can be limited to [one region](../../docs/verification.md#in-one-region). See [verification](../../docs/verification.md) and [simulation](../../docs/simulation.md) for when each is planned.
+**`max_temperature` can't pass yet.** It is [simulated](../../docs/simulation.md#reading-the-temperature), and always inconclusive for now. `pressure_drop` and `heat_transfer` can't either: they [show a number from formulas](../../docs/verification.md#pressure-drop-and-heat-transfer-of-a-part). `buckling_factor` [can fail but not pass](../../docs/verification.md#buckling), and `fatigue_factor` can do [neither](../../docs/verification.md#loads-that-repeat). `safety_factor`, `max_stress`, `deflection`, `stiffness` and `min_frequency` are simulated too, and pass or fail [only where the simulation can be trusted](../../docs/verification.md#when-a-simulation-passes-or-fails). `min_wall` and `min_gap` can be limited to [one region](../../docs/verification.md#in-one-region). See [verification](../../docs/verification.md) and [simulation](../../docs/simulation.md) for when each is planned.
+
+### What the part carries
+
+`min_frequency` asks how the held part shakes by itself, so it needs to know what sits on it:
+
+```yaml
+supports:
+  - { region: bolt_holes, fixed: all }
+carries:
+  - { region: motor_face, mass: 1.2, unit: kg, offset: [0, 0, 25], source: The motor's data sheet }   # source is optional
+requirements:
+  - { check: min_frequency, min: 60, unit: Hz }
+```
+
+- `offset` goes from the middle of the region to the middle of the mass, in mm. It is required, because a motor that sticks out makes the part shake more slowly. It can be `[0, 0, 0]`.
+- `carries: none` says that the part carries nothing. Without `carries` the check shows its number, and stays [inconclusive](../../docs/verification.md#lowest-frequency).
+- It counts only for how the part shakes. Its weight isn't a load: add one if it matters.
+- A lighter mass, or one that is removed, is looser, and the opposite stricter. A mass that moves is unclear.
+
+### Loads that repeat
+
+```yaml
+loads:
+  - { name: shelf, region: load_face, force: [0, 0, -30], unit: N }
+supports:
+  - { region: bolt_holes, fixed: all }
+fatigue: { strength: 200, unit: MPa, cycles: 10000000, source: "The printer's data sheet, machined surface" }
+requirements:
+  - { check: fatigue_factor, load: shelf, repeats: released, min: 1.5 }
+```
+
+- `strength` is the stress that the material takes again and again when it goes as far one way as the other, and `cycles` how many times. Both and `source` are required, because Patina has no such values of its own.
+- `repeats` is `released` if the load goes to nothing in between, or `reversed` if it goes as far the other way.
+- A load with `stress_free` can't be used, and not for `buckling_factor` either.
 
 ### Heat
 

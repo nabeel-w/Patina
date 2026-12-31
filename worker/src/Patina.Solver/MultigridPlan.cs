@@ -21,7 +21,8 @@ internal sealed class MultigridPlan
     /// <summary>The last level is solved directly, which takes the square of this in memory and time.</summary>
     private const int MostNodesAtLast = 200;
 
-    private const int FewNodes = 1000; // Conjugate gradients alone are quick enough.
+    /// <summary>A part with no more nodes than this doesn't need it for its stress.</summary>
+    public const int FewNodes = 1000; // Conjugate gradients alone are quick enough.
 
     private MultigridPlan(IReadOnlyList<(VoxelGrid, SolverEstimate)> levels, long bytes) => (Levels, Bytes) = (levels, bytes);
 
@@ -32,9 +33,10 @@ internal sealed class MultigridPlan
 
     /// <summary>Null if the part is too small to need it, or too large for the matrices of one level to fit in an array.</summary>
     /// <param name="nodes">How many the part has.</param>
-    public static MultigridPlan? Make(StressProblem problem, int nodes, CancellationToken cancel)
+    /// <param name="few">A part with no more than this is too small.</param>
+    public static MultigridPlan? Make(StressProblem problem, int nodes, CancellationToken cancel, int few = FewNodes)
     {
-        if (nodes <= FewNodes)
+        if (nodes <= few)
             return null;
         var levels = new List<(VoxelGrid Grid, SolverEstimate Size)>();
         var bytes = Multigrid.BytesOfPart(nodes);

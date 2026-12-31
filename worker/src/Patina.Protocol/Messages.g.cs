@@ -108,7 +108,18 @@ public enum Axis
     Z,
 }
 
-/// <summary>One line of requirements.yaml, in mm, kg, N, MPa, degrees, °C and W. A pressure drop is in Pa.</summary>
+/// <summary>Whether a load that repeats goes from nothing to all of it and back, or as far one way as the other.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<Repeats>))]
+public enum Repeats
+{
+    [JsonStringEnumMemberName("released")]
+    Released,
+
+    [JsonStringEnumMemberName("reversed")]
+    Reversed,
+}
+
+/// <summary>One line of requirements.yaml, in mm, kg, N, MPa, degrees, °C, W and Hz. A pressure drop is in Pa.</summary>
 public sealed record Requirement
 {
     [JsonPropertyName("check")]
@@ -141,6 +152,10 @@ public sealed record Requirement
     [JsonPropertyName("heated")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? Heated { get; init; }
+
+    [JsonPropertyName("repeats")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Repeats? Repeats { get; init; }
 
     [JsonPropertyName("region")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -192,6 +207,19 @@ public sealed record Support
     public required IReadOnlyList<Axis> Fixed { get; init; }
 }
 
+/// <summary>What the material takes again and again, as the file says. Patina has no such values of its own.</summary>
+public sealed record Fatigue
+{
+    [JsonPropertyName("strengthMpa")]
+    public required double StrengthMpa { get; init; }
+
+    [JsonPropertyName("cycles")]
+    public required double Cycles { get; init; }
+
+    [JsonPropertyName("source")]
+    public required string Source { get; init; }
+}
+
 /// <summary>A gas or a liquid flowing past a region.</summary>
 public sealed record Convection
 {
@@ -232,6 +260,19 @@ public sealed record Point
 
     [JsonPropertyName("z")]
     public required double Z { get; init; }
+}
+
+/// <summary>Something heavy on the part, such as a motor on a face. It counts for how the part shakes, and never as a load.</summary>
+public sealed record CarriedMass
+{
+    [JsonPropertyName("region")]
+    public required string Region { get; init; }
+
+    [JsonPropertyName("kg")]
+    public required double Kg { get; init; }
+
+    [JsonPropertyName("offsetMm")]
+    public required Point OffsetMm { get; init; }
 }
 
 /// <summary>What a region has to keep to. If it doesn't, no result that depends on the region can pass or fail.</summary>
@@ -327,6 +368,14 @@ public sealed record Requirements
     [JsonPropertyName("supports")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<Support>? Supports { get; init; }
+
+    [JsonPropertyName("carries")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<CarriedMass>? Carries { get; init; }
+
+    [JsonPropertyName("fatigue")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Fatigue? Fatigue { get; init; }
 
     [JsonPropertyName("heat")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

@@ -1,6 +1,6 @@
 # Simulation-driven design
 
-> **Status: being built, for milestone [M2](roadmap.md#m2-simulation). The [material list](#material-properties), the [stress solver](#the-stress-solver), the [heat solver](#the-heat-solver) and [loads and supports](#boundary-conditions) are built, and `patina check` [shows what the stress solver finds](#reading-stress-and-movement), and the [heat solver's highest temperature](#reading-the-temperature). A load can also count the [stress from temperature](#stress-from-temperature). Stress and movement [can pass or fail](verification.md#when-a-simulation-passes-or-fails). Temperature, and any load that counts it, can't yet.** The rest of this page is a plan. For what works today, see the [README](../README.md#what-works-today).
+> **Status: being built, for milestone [M2](roadmap.md#m2-simulation). The [material list](#material-properties), the [stress solver](#the-stress-solver), the [heat solver](#the-heat-solver) and [loads and supports](#boundary-conditions) are built, and `patina check` [shows what the stress solver finds](#reading-stress-and-movement), and the [heat solver's highest temperature](#reading-the-temperature). A load can also count the [stress from temperature](#stress-from-temperature). Stress and movement [can pass or fail](verification.md#when-a-simulation-passes-or-fails). Temperature, and any load that counts it, can't yet. Patina also finds [how a part shakes and buckles](#how-a-part-shakes-and-buckles): the lowest frequency can pass or fail, a buckling factor can only fail, and a load that repeats is always inconclusive.** The rest of this page is a plan. For what works today, see the [README](../README.md#what-works-today).
 
 Finite Element Analysis (FEA) divides a part into small elements and calculates how it responds to loads. This page plans how Patina will use FEA to improve a design, not only to approve or reject it.
 
@@ -100,7 +100,9 @@ On the benchmark's camera arm it found an arm 21.7% lighter in 5 minutes, but on
 | Stiffness | Load ÷ movement at the loaded region | M2 |
 | Maximum temperature | Highest value on the surface, overall or for a named region. **Built**, always inconclusive for now | M2 |
 | Stress from temperature | Stress and movement of a part that wants to grow as it gets warmer. **[Built](#stress-from-temperature)**, always inconclusive for now | M5 |
-| Buckling, vibration, fatigue | Separate analyses | Backlog |
+| Lowest frequency | The slowest way in which the held part shakes by itself, with what it carries. **[Built](#how-a-part-shakes-and-buckles)** | M5 |
+| Buckling | How many times the load can grow before the part bends away sideways. **[Built](#how-a-part-shakes-and-buckles)**, can fail but not pass for now | M5 |
+| Fatigue | Peak stress of a load that comes and goes ÷ a fatigue strength that the user gives. **[Built](verification.md#loads-that-repeat)**, always inconclusive for now | M5 |
 
 Mass, wall thickness and printability come from [level 1 checks](verification.md#level-1-geometry-and-printability). Every refinement is judged on all requirements, so fixing stress by doubling the mass still fails.
 
@@ -284,6 +286,55 @@ At 0.25 mm voxels the mesh was too coarse for this. What doesn't agree, and why:
 
 `worker/tools/Patina.CrossCheck` makes this comparison again, on Windows so far. It isn't part of CI. CalculiX and [fTetWild](https://github.com/wildmeshing/fTetWild), which makes the mesh, have to be installed by hand and are never shipped with Patina.
 
+## How a part shakes and buckles
+
+**Built** for `min_frequency` ([#261](https://github.com/nabeel-w/Patina/issues/261)) and `buckling_factor` ([#262](https://github.com/nabeel-w/Patina/issues/262)). Both look for the shapes in which a held part gives way most easily. They use the stress solver's voxels, supports and [larger voxels for guesses](#the-stress-solver).
+
+- **Shaking.** The part has its stiffness and its mass, and Patina finds the lowest frequency at which the two balance. A voxel that is half full has half the mass.
+- **What the part carries,** such as a motor, is one mass at the place that `requirements.yaml` gives. It follows the average movement and turning of its region, so it doesn't make the region stiffer. That the thing itself is hard to turn is left out, which makes the frequency a little too high: by 0.5% for a block of 20 mm on an arm of 100 mm.
+- **Buckling.** The stress of the load makes the part softer where it is pressed and stiffer where it is pulled. Patina finds how many times the load has to grow until the part has a way to bend that nothing holds back. It looks up to 1,000 times.
+- **The method** is LOBPCG ([Knyazev, 2001](https://doi.org/10.1137/S1064827500366124)). It improves four shapes at once, because one alone could settle on a higher frequency and miss the lowest. In 60 small random parts for each check, it found the same lowest answer as working out every one directly.
+
+These are problems with a known answer. The limit of 5% was set [before the first result](decisions.md) (rows 57 and 58). Every wall lies half a voxel beside the grid, which is the worst place for it.
+
+| Case | Voxels through its thickness | Off by | Limit |
+| --- | --- | --- | --- |
+| Beam, 20 times as long as deep | 4 | +9.1% | Too few voxels |
+| Beam, 20 times as long as deep | 6 | +4.3% | 5% |
+| Beam, 20 times as long as deep | 10 | +1.8% | 5% |
+| The same with its own weight at the end | 4 | +9.2% | Too few voxels |
+| The same with its own weight at the end | 6 | +4.3% | 5% |
+| The same with its own weight at the end | 10 | +1.8% | 5% |
+| Beam, 10 times as long as deep, with 10 times its weight beyond the end | 4 | +9.2% | Too few voxels |
+| Beam, 10 times as long as deep, with 10 times its weight beyond the end | 6 | +4.5% | 5% |
+| Beam, 10 times as long as deep, with 10 times its weight beyond the end | 10 | +1.9% | 5% |
+| Beam, 3 times as long as deep | 4 | +8.3% | Too few voxels |
+| Beam, 3 times as long as deep | 6 | +4.9% | 5% |
+| Beam, 3 times as long as deep | 10 | +2.8% | 5% |
+| Plate held along its edges | 4 | +8.7% | Too few voxels |
+| Plate held along its edges | 6 | +3.8% | 5% |
+| Plate held along its edges | 8 | +2.0% | 5% |
+| Column pressed at its end, buckling | 4 | +19.1% | Too few voxels |
+| Column pressed at its end, buckling | 6 | +8.7% | Too few voxels |
+| Column pressed at its end, buckling | 10 | +3.4% | 5% |
+| Column pressed at its end, buckling | 16 | +1.5% | 5% |
+| Plate pressed from two sides, buckling | 6 | +3.5% | Too few voxels |
+| Plate pressed from two sides, buckling | 10 | −1.5% | 5% |
+
+- **Walls of 4 voxels missed the limit,** with up to 9% too high a frequency and up to 19% for a column. A voxel that is partly full counts as softer all the way through, although only its inner side is solid. For a wall that bends, that makes the outside count too much. Exactly on the grid, the same walls were well within 5%.
+- **So Patina asks for more voxels, and the limit stayed.** A frequency passes or fails only if the thinnest wall is at least 6 voxels thick, which is 1.5 mm with 0.25 mm voxels. Below 10 voxels a buckling factor says that it can be too high. It can still fail, because too high a number can't make a good part fail.
+- **Most errors are on the unsafe side.** Nearly all numbers are too high, so a real part shakes more slowly and buckles earlier. The 10% to spare covers that.
+- **From a PicoGK model through the whole worker,** a bar of 60 × 10 × 10 mm shook 0.9% too slowly at 0.5 mm voxels, and 5.0% at 1 mm. With 0.5 kg at its end it was 0.8% and 4.4%. That is the safe side. The voxels at a held face are half full, so the part gives a little there. Movement under a load has the same error.
+
+What each is compared with:
+
+- **Beams:** Timoshenko's beam theory, solved exactly, with the mass at the end or a fifth of the beam's length beyond it. For a slender beam it gives the same as the usual formula with 1.8751.
+- **Plate held along its edges:** 35.99, from Leissa's *Vibration of Plates* (NASA SP-160). We couldn't open the original, so we worked the number out in another way, and got 35.985.
+- **Column:** Euler's formula, π² E I / (4 L²), with Engesser's correction for shear.
+- **Plate pressed from two sides:** the usual formula with k = 4, for a square plate that can turn at its edges.
+
+**Not tested:** neither was compared with CalculiX or on a printed part.
+
 ## Choosing a solver
 
 **Decided:** our own voxel solver first, with CalculiX as an independent comparison.
@@ -383,6 +434,16 @@ The first three are GitHub's computers, which are slower than most people's and 
 - **Stress needs more memory than it did.** At 0.25 mm it was 270 to 370 MB, about twice as much as before multigrid. In every run it was at most 13 MB more than the estimate.
 - **More threads soon stop helping.** With 3 or 4 threads the bracket at 0.5 mm was 1.5 to 1.9 times as fast as with one, and with 16 threads 2.9 times.
 - **Heat takes about as long as stress,** although it doesn't use multigrid. At 0.25 mm it took 7 to 13 s on GitHub's computers and 3 to 4 s on the PC, with 82 to 121 MB.
+
+**Shaking and buckling take longer,** because they improve four shapes at once. So far they were measured only on a Mac with an M-series chip and 10 threads:
+
+| At 0.25 mm voxels | Shaking | Buckling | Memory |
+| --- | --- | --- | --- |
+| Bracket | 5.1 s | 63 s | 1.1 GB |
+| Camera arm | 6.1 s | 40 s | 0.8 GB |
+| Lattice | 9.0 s | 18 s | 1.0 GB |
+
+At 0.5 mm shaking took at most 1.4 s and buckling 4.9 s. On a slower computer, buckling at 0.25 mm can run out of the usual 120 s. The result then says so, and the other checks keep theirs.
 
 **Decided: no GPU for now** ([decision 34](decisions.md)). A GPU makes each step faster, but takes as many.
 

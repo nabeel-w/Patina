@@ -12,7 +12,7 @@ This is the part of Patina that has to be right. Every check runs as ordinary, t
 | **Fail** | The limit is not met |
 | **Inconclusive** | The check ran but its answer can't be trusted, for example because it changed too much between voxel sizes |
 
-Simulated checks run at [two voxel sizes](simulation.md#when-a-number-cant-be-trusted). If the results differ by more than 10%, the check is inconclusive and Patina suggests a finer size. An inconclusive result never counts as a pass. Safety factor, stress, movement and stiffness [pass or fail only where they can be trusted](#when-a-simulation-passes-or-fails). `max_temperature` is always inconclusive for now, and so are [`pressure_drop` and `heat_transfer`](#pressure-drop-and-heat-transfer-of-a-part), which come from formulas.
+Simulated checks run at [two voxel sizes](simulation.md#when-a-number-cant-be-trusted). If the results differ by more than 10%, the check is inconclusive and Patina suggests a finer size. An inconclusive result never counts as a pass. Safety factor, stress, movement, stiffness and the lowest frequency [pass or fail only where they can be trusted](#when-a-simulation-passes-or-fails). [Buckling](#buckling) can fail but not pass for now. [Loads that repeat](#loads-that-repeat) and `max_temperature` are always inconclusive for now, and so are [`pressure_drop` and `heat_transfer`](#pressure-drop-and-heat-transfer-of-a-part), which come from formulas.
 
 ### Checking a part
 
@@ -786,7 +786,9 @@ PicoGK's voxels can be used directly as simulation elements, which removes the m
 
 **Partly built:** `patina check` simulates strength and movement, which can pass or fail, and temperature and the [stress that it causes](simulation.md#stress-from-temperature), which are always inconclusive for now. The solver interface, materials, loads and the way results guide the next design are described in [simulation](simulation.md).
 
-**Later:** buckling, vibration, and fluid flow.
+It also finds [how a part shakes and buckles](simulation.md#how-a-part-shakes-and-buckles).
+
+**Later:** fluid flow.
 
 ### When a simulation passes or fails
 
@@ -803,16 +805,47 @@ PicoGK's voxels can be used directly as simulation elements, which removes the m
 
 **A load that counts the [stress from temperature](simulation.md#stress-from-temperature) never passes or fails yet,** whatever its number ([decision 53](decisions.md)).
 
-**A pass says nothing about** how printed material varies, buckling, repeated loads or impact. The 10% covers only the simulation. For the rest, ask for a larger safety factor. A notch or a hole only a few voxels wide can also hide a higher stress than the one read, which can bend a small spot for good but hardly changes how far the part moves.
+**A pass says nothing about** how printed material varies, [buckling](#buckling), [repeated loads](#loads-that-repeat) or impact. The 10% covers only the simulation. For the rest, ask for a larger safety factor. A notch or a hole only a few voxels wide can also hide a higher stress than the one read, which can bend a small spot for good but hardly changes how far the part moves.
 
 Patina doesn't build a part again with smaller voxels only for a simulation, because that takes at least 8 times as many. The result says which size to try.
+
+### Lowest frequency
+
+**Built** as `min_frequency` ([#261](https://github.com/nabeel-w/Patina/issues/261), [decision 57](decisions.md)). It passes if the lowest frequency at which the held part shakes by itself is at least 10% above the limit, and fails if it is at least 10% below. All of these have to be true, or the result is inconclusive and says why:
+
+| Rule | Why |
+| --- | --- |
+| `requirements.yaml` says [what the part carries](../packages/requirements/README.md#what-the-part-carries), or that it carries nothing | A motor that nobody mentioned makes the real frequency lower |
+| The thinnest wall is at least 6 voxels thick | With 4 the frequency was [up to 9% too high](simulation.md#how-a-part-shakes-and-buckles), and with 6 at most 5% |
+| Two voxel sizes agree within 10% | As for stress |
+| Every held or carrying region keeps to its limits | A region that moved or shrank is another part |
+
+**Every result says that it takes the hold as rigid.** Screws and a wall that give a little make the real frequency lower, and so does a load that presses on the part. Patina can't know by how much, so ask for more than you need. The check says nothing about how far a part shakes, or about the frequencies above the lowest.
+
+### Buckling
+
+**Built** as `buckling_factor` ([#262](https://github.com/nabeel-w/Patina/issues/262), [decision 58](decisions.md)). It asks how many times a load can grow before the part suddenly bends away sideways. **It can fail, and never passes for now.**
+
+- **It fails** if the factor is at least 10% below the limit, two voxel sizes agree within 10%, the regions keep to their limits, and the part moves by at most 10% of its longest side under the load itself.
+- **It doesn't pass,** because the simulation takes the part as perfectly straight. A real one buckles earlier, and thin shells and lattices much earlier. So a number that is too low is safe to fail, and a good one isn't safe to pass.
+- **Below 10 voxels through the thinnest wall** the result says that the number can be too high.
+
+### Loads that repeat
+
+**Built** as `fatigue_factor` ([#263](https://github.com/nabeel-w/Patina/issues/263), [decision 59](decisions.md)), and **always inconclusive for now.** It compares the highest stress of a load that comes and goes with the fatigue strength that `requirements.yaml` gives:
+
+> 1 / factor = going up and down ÷ fatigue strength + middle ÷ yield strength
+
+If the load goes to nothing and back (`released`), half of the stress goes up and down around the other half. If it goes as far the other way (`reversed`), all of it goes up and down around zero. This is Soderberg's line, which is more careful than Goodman's, because it uses the yield strength and not the tensile strength. The formula gives the 1.88 of [Norton's example 6-5](https://www.me.psu.edu/sommer/me360/n06_fatigue.pdf) (*Machine Design*) within 1%, with the tensile strength that the example uses.
+
+**It never says how long a part lasts.** What is published for printed metal scatters widely with the surface and the heat treatment, and a small error in the stress is a large one in the life. So Patina ships no fatigue values of its own.
 
 ### Limits to be honest about
 
 - **Stepped surfaces.** Voxels turn slopes into stairs, which distorts stress at the surface. Peak values there are less reliable than overall stiffness.
 - **Sharp inside corners** have no finite peak stress in theory, so finer voxels keep raising the number. Patina reports these as inconclusive and suggests a fillet.
 - **Thin walls** need several voxels across them. Below four, stress results are inconclusive.
-- **Linear only.** No yielding, large movement, contact, fatigue or impact.
+- **Linear only.** No yielding, large movement, contact or impact.
 - **Printed material varies** with direction, machine and heat treatment. Material values carry a source, and users can enter their own test data.
 
 Version 1 ships a small set of common metals and plastics, with only the properties the checks need: density, stiffness, Poisson's ratio, yield strength, thermal conductivity and thermal expansion.

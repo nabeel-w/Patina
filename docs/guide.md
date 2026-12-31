@@ -157,15 +157,35 @@ These come from a simulation of the forces that you listed. They need a load, a 
 **What a pass leaves out:**
 
 - **How your print turned out.** Printed parts vary, and are weaker between layers. Patina treats the material as equally strong in every direction.
-- **Loads that come again and again,** such as shaking. A part can break at a small load after many of them.
+- **Loads that come again and again.** A part can break at a small load after many of them. [Repeated loads](#does-it-shake-or-buckle) shows a number for that.
 - **Knocks, [heat](#does-it-get-too-hot), sunlight and time.** Plastic under a steady load goes on bending for months.
-- **Long, thin parts that buckle,** which means that they suddenly fold to the side.
+- **Long, thin parts that buckle,** which means that they suddenly fold to the side. [Buckling](#does-it-shake-or-buckle) looks for that.
 - **The screws and the wall.**
 - **A load you didn't mention.**
 
 Ask for a larger safety factor to leave room for these.
 
 **Leave more room with PETG and PLA.** A simulation needs to know how much a material gets thinner when it is pulled, its Poisson's ratio. For both it was measured only within a layer, not across the layers. For PETG the five samples also differed a lot, which can change the stress by almost 10%.
+
+### Does it shake or buckle?
+
+These come from a simulation too, and need a place that is held.
+
+| Check | The question | Can it pass? |
+| --- | --- | --- |
+| **Lowest frequency** (`min_frequency`) | Does the held part shake by itself only well above the speed of your motor? | Yes, with 10% to spare |
+| **Buckling** (`buckling_factor`) | How many times larger can the load get before the part suddenly bends away sideways? | Not yet. It can fail |
+| **Repeated loads** (`fatigue_factor`) | How far is a load that comes and goes from the fatigue strength that you gave? | Not yet. It is always inconclusive |
+
+**Lowest frequency.** Everything shakes most easily at a speed of its own. If a motor runs near it, the part shakes hard, and can break. A motor at 3,000 rpm shakes at 50 Hz, so ask for clearly more than that.
+
+- **Say what sits on the part,** with its mass and where its middle is. A motor of 1 kg makes a part shake much more slowly, and more so if it sticks out. If the requirements don't say, the result stays inconclusive. If nothing sits on it, say that.
+- **Patina takes screws and walls as rigid.** Real ones give a little, so the real part shakes a little more slowly. Leave room for that.
+- **Thin walls need small voxels.** The thinnest wall has to be at least 6 voxels thick, which is 1.5 mm at 0.25 mm voxels.
+
+**Buckling.** Press on a ruler from its ends, and it suddenly bends to the side long before it breaks. If the number is too low, the check fails. If it is high enough, it stays inconclusive, because a real part is never perfectly straight and buckles earlier.
+
+**Repeated loads.** You give the stress that your material takes again and again, and where you have it from. Patina has no such values, because they depend on your printer, the surface and the heat treatment. The number says how much room there is, and nothing about how long the part lasts.
 
 ### Does it get too hot?
 

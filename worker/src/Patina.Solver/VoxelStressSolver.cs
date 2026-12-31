@@ -31,17 +31,23 @@ public sealed class VoxelStressSolver : IStressSolver
         return whole.Bytes > options.MostBytes ? (size, null) : (whole, plan);
     }
 
-    public StressSolution Solve(
-        StressProblem problem, SolverOptions? options = null, IProgress<SolverProgress>? progress = null,
-        CancellationToken cancel = default)
+    /// <summary>Throws <see cref="SolverException"/> if the elements can't stand for this material.</summary>
+    internal static void Check(ElasticMaterial material)
     {
-        options ??= new SolverOptions();
-        var (modulus, ratio) = problem.Material;
+        var (modulus, ratio) = material;
         if (!(modulus > 0) || !double.IsFinite(modulus))
             throw new SolverException(Invariant($"Young's modulus is {modulus} MPa. It has to be above 0."));
         // At 0.5 a material can't be squeezed at all, which this kind of element can't represent.
         if (!(ratio is > -1 and < 0.5))
             throw new SolverException(Invariant($"Poisson's ratio is {ratio}. It has to be above -1 and below 0.5."));
+    }
+
+    public StressSolution Solve(
+        StressProblem problem, SolverOptions? options = null, IProgress<SolverProgress>? progress = null,
+        CancellationToken cancel = default)
+    {
+        options ??= new SolverOptions();
+        Check(problem.Material);
         if (problem.Warming is { } warming)
         {
             if (!double.IsFinite(warming.ExpansionPerK) || !double.IsFinite(warming.StressFreeCelsius))
@@ -56,7 +62,7 @@ public sealed class VoxelStressSolver : IStressSolver
         options.Check(size);
         cancel.ThrowIfCancellationRequested();
         var mesh = new ElementMesh(problem.Part, size, cancel);
-        var element = new BrickElement(ratio);
+        var element = new BrickElement(problem.Material.PoissonsRatio);
         var run = new StressRun(problem, mesh, element, plan, options, cancel);
         run.Solve(progress, cancel);
         return new StressSolution(problem, mesh, element, run.Answer)

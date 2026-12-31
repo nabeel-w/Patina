@@ -42,7 +42,7 @@ describe("limits on regions", () => {
       return `${path}: ${problem} ${fix}`;
     };
     expect(wrong(limit("topp"))).toContain(
-      'regions[0].region: No load, support, heat entry or requirement is on "topp"',
+      'regions[0].region: No load, support, carried mass, heat entry or requirement is on "topp"',
     );
     expect(wrong(limit("topp"))).toContain('"top"');
     expect(wrong(limit("top", "0"))).toContain("The smallest area can't be 0.");
@@ -105,4 +105,12 @@ test("only a region that changes a simulated answer has to be held, and is open 
   expect(openRegions(read(base + limit() + web))).toEqual(["back", "web"]);
   const wall = `${asked}  - { check: min_wall, min: 2, unit: mm, region: web }\n`;
   expect(openRegions(read(base + limit() + wall))).toEqual(["back"]);
+});
+
+test("a frequency depends on what holds the part and on what it carries, and on no load", () => {
+  const shakes = "requirements:\n  - { check: min_frequency, min: 60, unit: Hz }\n";
+  const carries = "carries: [{ region: motor_face, mass: 1, unit: kg, offset: [0, 0, 9] }]\n";
+  expect(carryingRegions(read(base + shakes))).toEqual(["back"]);
+  expect(carryingRegions(read(base + carries + shakes))).toEqual(["back", "motor_face"]);
+  expect(carryingRegions(read(base + carries + asked))).toEqual(["top", "back"]);
 });

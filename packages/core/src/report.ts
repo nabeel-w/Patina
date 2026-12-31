@@ -86,8 +86,14 @@ function assumptionsOf(checks: RequirementResult[], voxelSizeMm: number): string
   const warmed = warm.some((it) => it.values.length > 0);
   const heated = warmed || ran("max_temperature");
   const stressed = checks.some(
-    (it) => it.method && isSimulated(it.requirement.check) && it.requirement.check !== "max_temperature",
+    (it) =>
+      it.method &&
+      isSimulated(it.requirement.check) &&
+      !["max_temperature", "min_frequency"].includes(it.requirement.check),
   );
+  const shakes = ran("min_frequency");
+  /** What no check of this part looked at. */
+  const [buckling, fatigue] = [ran("buckling_factor") ? "" : "buckling, ", ran("fatigue_factor") ? "" : "fatigue, "];
   return [
     `Every result is about the exported part, built with ${voxelSizeMm} mm voxels. A detail that is too small for the voxels is missing from the part, so no check can find it.`,
     "The part is printed exactly as exported. Shrinkage, warping, surface roughness and printing faults are not included.",
@@ -98,12 +104,26 @@ function assumptionsOf(checks: RequirementResult[], voxelSizeMm: number): string
           "The simulation of stress is linear: the material doesn't yield, and movements are small.",
           "The material is equally stiff and strong in every direction, with the values listed under Material.",
           "Each load acts alone, together with every support, and doesn't change over time.",
-          "Contact, bolt preload, buckling, vibration, fatigue, impact and stress left from printing are not included.",
+          `Contact, bolt preload, ${buckling}vibration, ${fatigue}impact and stress left from printing are not included in the stress and the movement.`,
           warmed
             ? "Stress from temperature is included only for the loads that say when the part has no stress. The material grows equally in every direction, and is as stiff and strong hot as cold, with the values listed under Material."
             : warm.length
               ? "Stress from temperature was asked for, but no load that counts it has a number. The results say why."
               : "Stress from temperature is not included.",
+        ]
+      : []),
+    ...(shakes
+      ? [
+          "For the lowest frequency, what holds the part is rigid and no load presses on it. Screws and walls that give a little make the real frequency lower.",
+          "Something heavy on the part is one mass at the place that the requirements give. Its own size is not included.",
+        ]
+      : []),
+    ...(ran("buckling_factor")
+      ? ["For buckling, the part is perfectly straight and its material doesn't yield. A real part buckles earlier."]
+      : []),
+    ...(ran("fatigue_factor")
+      ? [
+          "For a load that repeats, the fatigue strength is the one that the requirements give. How long the part lasts is not included.",
         ]
       : []),
     ...(heated

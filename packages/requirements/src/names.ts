@@ -87,6 +87,22 @@ export const PLAIN_CHECKS: Record<string, PlainCheck> = {
     asks: "How much force does it take to move it by 1 mm? Higher is stiffer.",
     misses: "Whether it breaks. A stiff part can still be weak.",
   },
+  buckling_factor: {
+    name: "Buckling",
+    asks: "How many times larger can the load get before the part suddenly bends away sideways?",
+    misses:
+      "Whether it passes. Patina can only show that a part buckles too early. A real part is never perfectly straight, and buckles earlier than this.",
+  },
+  fatigue_factor: {
+    name: "Repeated loads",
+    asks: "How far is a load that comes and goes from the fatigue strength that you gave?",
+    misses: "Whether it passes, and how long the part lasts. Printed metal varies too much to say that.",
+  },
+  min_frequency: {
+    name: "Lowest frequency",
+    asks: "Does the held part shake by itself only well above the speed of your motor?",
+    misses: "How much the screws and the wall give, and how far it shakes. Both can matter near a motor's speed.",
+  },
   max_temperature: {
     name: "Highest temperature",
     asks: "How hot does it get, once the heat in the file no longer changes it?",

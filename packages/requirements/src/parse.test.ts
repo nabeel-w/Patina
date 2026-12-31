@@ -958,3 +958,103 @@ describe("fluids", () => {
     expect(only(many(MOST_FLUIDS + 1)).problem).toBe("There are 9 fluids, and a part can have at most 8.");
   });
 });
+
+describe("what the part carries, and how it shakes", () => {
+  const file = (carries: string, check = "{ check: min_frequency, min: 3000, unit: rpm }") =>
+    `supports: [{ region: holes, fixed: all }]\n${carries}requirements:\n  - ${check}\n`;
+
+  test("a mass comes with where its middle is", () => {
+    const motor = '{ region: motor_face, mass: 1200, unit: g, offset: [0, 0, 25], source: "The data sheet" }';
+    const { carries, requirements } = parsed(file(`carries: [${motor}]\n`));
+    expect(carries).toMatchObject([
+      {
+        region: "motor_face",
+        offsetMm: [0, 0, 25],
+        source: "The data sheet",
+        line: 2,
+        mass: { value: 1200, unit: "g" },
+      },
+    ]);
+    expect(carries?.[0]?.mass.working).toBeCloseTo(1.2, 12);
+    expect(requirements[0]).toMatchObject({ check: "min_frequency", min: { value: 3000, unit: "rpm" } });
+    expect((requirements[0]?.min as { working: number } | undefined)?.working).toBeCloseTo(50, 12);
+  });
+
+  test("carrying nothing is not the same as not saying", () => {
+    expect(parsed(file("carries: none\n")).carries).toEqual([]);
+    expect(parsed(file(""))).not.toHaveProperty("carries");
+  });
+
+  test.each([
+    ["carries:\n", "doesn't say what the part carries"],
+    ["carries: []\n", "doesn't say what the part carries"],
+    ["carries: a motor\n", "doesn't say what the part carries"],
+    ["carries: [{ region: a, mass: 1, unit: kg }]\n", "doesn't say where the middle of the mass is"],
+    ["carries: [{ region: a, mass: 0, unit: kg, offset: [0, 0, 0] }]\n", "can't carry 0 kg"],
+    ["carries: [{ region: a, mass: -1, unit: kg, offset: [0, 0, 0] }]\n", "can't carry -1 kg"],
+    ["carries: [{ region: a, mass: 1, unit: N, offset: [0, 0, 0] }]\n", '"N"'],
+    ["carries: [{ region: a, mass: 1, unit: kg, offset: [0, 0, 1e9] }]\n", "too far away"],
+    ["carries: [{ region: a, mass: 1, unit: kg, offset: 25 }]\n", ""],
+  ])("refuses %s", (carries, problem) => {
+    expect(only(file(carries)).problem).toContain(problem);
+  });
+
+  test("a region carries one thing", () => {
+    const one = "{ region: a, mass: 1, unit: kg, offset: [0, 0, 0] }";
+    expect(only(file(`carries: [${one}, ${one}]\n`)).problem).toContain("carries two things");
+  });
+
+  test("needs to know what holds the part", () => {
+    const text = "carries: none\nrequirements:\n  - { check: min_frequency, min: 60, unit: Hz }\n";
+    expect(only(text).problem).toContain("what holds the part");
+    expect(only(file("", "{ check: min_frequency, min: 60, unit: Hz, load: a }")).problem).toContain("load");
+  });
+});
+
+describe("buckling and loads that repeat", () => {
+  const strength = "fatigue: { strength: 0.2, unit: GPa, cycles: 10000000, source: The data sheet }\n";
+  const repeating = "{ check: fatigue_factor, load: shelf load, repeats: released, min: 1.5 }";
+
+  test("a fatigue strength comes from the user", () => {
+    const { fatigue, requirements } = parsed(strength + withLoad(repeating));
+    expect(fatigue).toMatchObject({ cycles: 1e7, source: "The data sheet", strength: { working: 200 } });
+    expect(requirements[0]).toMatchObject({ check: "fatigue_factor", load: "shelf load", repeats: "released" });
+    expect(only(withLoad(repeating)).problem).toContain("the stress that the material takes again and again");
+  });
+
+  test.each([
+    [", source: The data sheet", "", "needs a source"],
+    ["0.2", "0", "can't be 0"],
+    ["10000000", "0.5", "can't be 0.5"],
+    ["GPa", "mm", '"mm"'],
+  ])("refuses a fatigue strength with %s changed to %s", (from, to, problem) => {
+    expect(only(strength.replace(from, to) + withLoad(repeating)).problem).toContain(problem);
+  });
+
+  test("says how the load repeats, and only that check can", () => {
+    const without = strength + withLoad(repeating.replace(" repeats: released,", ""));
+    expect(only(without).problem).toContain("doesn't say how the load comes and goes");
+    expect(only(strength + withLoad(repeating.replace("released", "daily"))).problem).toContain('"daily"');
+    const factor = "{ check: safety_factor, load: shelf load, repeats: released, min: 2 }";
+    expect(only(withLoad(factor)).problem).toContain("as if it came once");
+    // The same load both ways is two questions.
+    const both = withLoad(repeating) + withLoad(repeating.replace("released", "reversed")).split("requirements:\n")[1];
+    expect(parsed(strength + both).requirements).toHaveLength(2);
+  });
+
+  test("a factor below 1 and a load that counts the temperatures are refused", () => {
+    expect(only(withLoad("{ check: buckling_factor, load: shelf load, min: 0.5 }")).problem).toBeTruthy();
+    const warm = (check: string) =>
+      `${strength}heat: [{ region: hot, temperature: 90, unit: degC }]\n${withLoad(check).replace("unit: N }", "unit: N, stress_free: 20, stress_free_unit: degC }")}`;
+    for (const check of [repeating, "{ check: buckling_factor, load: shelf load, min: 3 }"])
+      expect(only(warm(check)).problem).toContain("can't take those into account yet");
+  });
+
+  test("Patina can't pass either yet, but a frequency can", () => {
+    expect(["buckling_factor", "fatigue_factor", "min_frequency"].map((check) => isNeverDecided({ check }))).toEqual([
+      true,
+      true,
+      false,
+    ]);
+  });
+});
