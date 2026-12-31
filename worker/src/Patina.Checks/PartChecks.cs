@@ -175,7 +175,7 @@ public static class PartChecks
             throw new ArgumentException("A distance needs a limit.");
         var along = "xyz"[axis];
         // Says where they are, because the model marks them and could mark another place.
-        static string At(MarkedPlace it) => $"({Rounded(it.MiddleMm.X)}, {Rounded(it.MiddleMm.Y)}, {Rounded(it.MiddleMm.Z)})";
+        static string At(MarkedPlace it) => $"({string.Join(", ", new[] { it.MiddleMm.X, it.MiddleMm.Y, it.MiddleMm.Z }.Select(mm => Number(Math.Round(mm, 2) + 0.0)))})"; // Adding zero turns -0 into 0.
         var method = $"Distance along {along} between the middles of two regions, weighted by area, on the exported part, built with {Number(voxelSizeMm)} mm " +
             $"voxels. \"{region.Name}\" has {Rounded(region.AreaMm2)} mm² of surface, and \"{from.Name}\" {Rounded(from.AreaMm2)} mm². It is known to about {Number(DistanceErrorVoxels * voxelSizeMm)} mm.";
         var mm = Math.Abs((double)region.MiddleMm[axis] - from.MiddleMm[axis]);

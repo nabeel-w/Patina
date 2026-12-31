@@ -596,7 +596,7 @@ public class PartChecksTests
     [Fact]
     public void A_distance_says_where_the_model_marked_the_two_places()
     {
-        var result = PartChecks.Distance(new("motor", 480, new(45.9f, 0, 15)), new("holes", 36.2, new(0.6f, 0, 15)), 0, 0.25, 75, null);
+        var result = PartChecks.Distance(new("motor", 480, new(45.9f, 0, 15)), new("holes", 36.2, new(0.6f, -0.004f, 15)), 0, 0.25, 75, null);
         Assert.Equal("The middle of \"motor\" is 45.3 mm from the middle of \"holes\" along x. They are at (45.9, 0, 15) and (0.6, 0, 15) mm. That is 29.7 mm less than the least, 75 mm. Move them further apart.", result.Explanation);
         Assert.Contains("\"motor\" has 480 mm² of surface, and \"holes\" 36.2 mm². It is known to about 0.25 mm.", result.Method);
     }
