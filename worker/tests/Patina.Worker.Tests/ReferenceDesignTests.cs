@@ -39,7 +39,7 @@ public sealed class ReferenceDesignTests : IDisposable
     private Geometry.FluidPaths Build()
     {
         var (vdb, marks) = (Path.Combine(_folder, "part.vdb"), Path.Combine(_folder, "marks.vdb"));
-        using (var library = new Library(Voxel))
+        using (var library = KernelLibrary.Open(Voxel))
         {
             var design = new WaterToWater();
             using var solid = design.Build(library);

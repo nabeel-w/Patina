@@ -172,7 +172,7 @@ public sealed class RegionWidthTests : IDisposable
     public void A_region_that_is_not_marked_is_inconclusive()
     {
         var path = Path.Combine(_folder, "part.vdb");
-        using (var lib = new Library(0.5f))
+        using (var lib = KernelLibrary.Open(0.5f))
             Base.Build(lib).SaveToVdbFile(path);
         using var part = PicoGKPart.Open(path, 0.5f);
         var result = Assert.Single(RequirementChecks.Run(part, part.Measure(), Need("min_wall", 2, "place")));
@@ -183,7 +183,7 @@ public sealed class RegionWidthTests : IDisposable
     private RequirementResult Check(string check, double limit, float voxel, Func<Library, Voxels> build, Func<Voxels, Library, Voxels>? mark = null)
     {
         var (path, regionsPath) = (Path.Combine(_folder, "part.vdb"), Path.Combine(_folder, "regions.vdb"));
-        using (var lib = new Library(voxel))
+        using (var lib = KernelLibrary.Open(voxel))
         {
             var voxels = build(lib);
             voxels.SaveToVdbFile(path);

@@ -156,6 +156,7 @@ Use only the headings you need, in this order:
 
 ### Fixed
 
+- A build that takes longer than 10 s no longer ends now and then with "The model ended its process before saving a part". PicoGK counted the memory of shapes while they were being changed, and Patina now stops it from doing that (#230).
 - The desktop app no longer keeps a message about a check after an approval or a newer check made it untrue, and offers smaller voxels only where they can help (#240).
 - The next step in the desktop app no longer says that 0.25 mm voxels are enough when a result may need smaller ones. Without a model, it says to ask the agent for one (#240).
 - When you look at an older version in the desktop app, or compare two, the requirements say that their results are about the latest check. The words about a first pass no longer show over a version that didn't pass (#240).

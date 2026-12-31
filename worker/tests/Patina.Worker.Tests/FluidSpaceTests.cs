@@ -61,7 +61,7 @@ public sealed class FluidSpaceTests : IDisposable
     private PartFluids Find(float voxel, Func<Library, Voxels> build, Action<Library, Fluids> mark)
     {
         var (vdb, marks) = (Path.Combine(_folder, $"{Guid.NewGuid():N}.vdb"), Path.Combine(_folder, $"{Guid.NewGuid():N}.vdb"));
-        using (var library = new Library(voxel))
+        using (var library = KernelLibrary.Open(voxel))
         {
             using var voxels = build(library);
             voxels.SaveToVdbFile(vdb);

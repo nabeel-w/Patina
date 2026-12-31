@@ -1,3 +1,4 @@
+using Patina.Geometry;
 using System.Numerics;
 using Patina.Protocol;
 using PicoGK;
@@ -80,7 +81,7 @@ public sealed class SimulationFileTests
         }
         Assert.Contains(result.Simulations, it => it.Doubts is not null);
 
-        using var library = new Library(1);
+        using var library = KernelLibrary.Open(1);
         using var file = new OpenVdbFile(library, pull.VdbPath!);
         Assert.Equal(["movement_mm", "part", "von_mises_mpa"], Enumerable.Range(0, file.nFieldCount()).Select(file.strFieldName).Order(StringComparer.Ordinal));
         using var part = file.voxGet("part");

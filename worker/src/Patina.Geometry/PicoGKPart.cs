@@ -21,7 +21,7 @@ public sealed class PicoGKPart : IPrintablePart, ISolidPart, IFluidPart
     public static PicoGKPart Open(string vdbPath, float voxelSizeMm)
     {
         NativeFiles.Load();
-        var library = new Library(voxelSizeMm);
+        var library = KernelLibrary.Open(voxelSizeMm);
         try
         {
             using var file = new OpenVdbFile(library, vdbPath);

@@ -78,7 +78,7 @@ public sealed class ChannelBlockTests : IDisposable
     [MemberData(nameof(Wrong))]
     public void A_size_that_cant_work_says_what_to_change(string advice, Action<Library> build)
     {
-        using var library = new Library(0.5f);
+        using var library = KernelLibrary.Open(0.5f);
         Assert.Contains(advice, Assert.Throws<ArgumentException>(() => build(library)).Message);
     }
 
@@ -355,7 +355,7 @@ public sealed class ChannelBlockTests : IDisposable
 
     private static double VolumeOf(float voxel, Func<Library, Voxels> build)
     {
-        using var library = new Library(voxel);
+        using var library = KernelLibrary.Open(voxel);
         using var shape = build(library);
         shape.CalculateProperties(out var volume, out _);
         return volume;
@@ -364,7 +364,7 @@ public sealed class ChannelBlockTests : IDisposable
     private (CheckResult Separate, CheckResult Wall, Patina.Checks.FluidPaths Paths, Patina.Geometry.FluidPaths Sizes) Follow(float voxel, Func<Library, Fluids, Voxels> build)
     {
         var (vdb, marks) = (Path.Combine(_folder, $"{Guid.NewGuid():N}.vdb"), Path.Combine(_folder, $"{Guid.NewGuid():N}.vdb"));
-        using (var library = new Library(voxel))
+        using (var library = KernelLibrary.Open(voxel))
         {
             var fluids = new Fluids();
             using var solid = build(library, fluids);

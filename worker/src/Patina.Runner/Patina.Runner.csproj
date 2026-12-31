@@ -8,6 +8,7 @@
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../Patina.Geometry/KernelLibrary.cs" />
     <Compile Include="../Patina.Geometry/NativeFiles.cs" />
     <ProjectReference Include="../Patina.Sdk/Patina.Sdk.csproj" />
   </ItemGroup>

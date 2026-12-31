@@ -68,7 +68,7 @@ public sealed class VoxelNotesTests
     [Fact]
     public void Nobody_can_set_what_PicoGK_stores_itself()
     {
-        using var lib = new Library(0.5f);
+        using var lib = KernelLibrary.Open(0.5f);
         using var voxels = new Voxels(lib);
         foreach (var name in new[] { "PicoGK.Version", "picogk.other", "file_delayed_load", "FILE_other", "class", "Name" })
         {

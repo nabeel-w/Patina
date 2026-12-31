@@ -8,6 +8,7 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Patina.Worker.Tests" />
+    <InternalsVisibleTo Include="Patina.CrossCheck" />
   </ItemGroup>
 
 </Project>

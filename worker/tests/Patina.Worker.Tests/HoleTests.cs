@@ -212,7 +212,7 @@ public sealed class HoleTests : IDisposable
     private PicoGKPart Part(float voxel, Func<Vector3, float> distance, bool tilted = false)
     {
         var vdb = Path.Combine(_folder, "part.vdb");
-        using (var library = new Library(voxel))
+        using (var library = KernelLibrary.Open(voxel))
         {
             var shape = new Implicit(p => distance(tilted ? Vector3.Transform(p - Moved, Tilt) : p));
             new Voxels(library, shape, new BBox3(new Vector3(-20), new Vector3(20))).SaveToVdbFile(vdb);

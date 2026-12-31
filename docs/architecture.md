@@ -471,6 +471,12 @@ So when the package's contents change, `.github/workflows/clean-computer.yml` al
 
 An ordinary container doesn't allow a sandbox inside it, so there Patina refuses to build, which the same job checks. For the build, the container gets the rights that a program has outside one. **Not tried:** a new Mac or a home edition of Windows.
 
+### PicoGK's memory timer
+
+PicoGK 2.4.1 counts the memory of every shape each 10 seconds, on another thread, and tells .NET, which then frees shapes that nobody uses. It also counts a shape that is being changed at that moment, and that can end the process. In CI, 6 of 186 repeated builds of one part ended like that, on macOS and Windows ([#230](https://github.com/nabeel-w/Patina/issues/230)). With the timer set to every 10 ms or less, all 12 tries of a test program on a Mac ended like that, and without it none of 6 did.
+
+So `KernelLibrary.cs` turns that timer off, for the models and for the worker. Every 2 seconds it tells .NET about the memory of the whole process instead, without touching a shape. In a test that made shapes for 30 seconds and kept none, the most memory in use was 1,251 MB, against 1,582 MB with PicoGK's timer and 1,653 MB with neither. That was one run each.
+
 ## Depending on PicoGK
 
 PicoGK 2.x has moved to [maintenance mode](https://github.com/leap71/PicoGK.Legacy). Its successor, [PicoGK.Core](https://github.com/leap71/PicoGK.Core), currently says "do not use yet". So:

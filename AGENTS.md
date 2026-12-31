@@ -74,6 +74,7 @@ Confirmed by running PicoGK 2.4.1 on Apple Silicon:
 
 - `using var lib = new Library(0.5f);` runs without a window. `Library.Go` opens the viewer, so don't use it here.
 - The number passed to `Library` is the voxel size in millimetres. Halving it means up to 8 times the voxels.
+- `new Library` starts a timer that counts the memory of every shape each 10 s, on another thread. While a shape was being changed, that ended 6 of 186 repeated builds in CI (#230), so open the library with `KernelLibrary.Open`, which turns the timer off and tells .NET about the memory in a safe way.
 - Pass `lib` to constructors, for example `new Voxels(lib, implicit, bounds)`.
 - `voxels.CalculateProperties(out float volume, out BBox3 bounds)` gives volume in mm³.
 - `BoolAdd`, `BoolSubtract`, `IntersectImplicit` and `Offset` change the object. Versions starting with `vox`, such as `voxOffset`, return a new one.
