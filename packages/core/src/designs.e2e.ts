@@ -1,6 +1,6 @@
 // The known design for each benchmark problem that can be solved, built and checked with the real worker. Building needs
 // the sandbox, so this is skipped where there is none. It needs "bun run build" first. See "designs" in scripts/dev.ts.
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, onTestFinished, test } from "bun:test";
 import { cp, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -36,17 +36,16 @@ test.each(mine.map((it) => [it.id]))(
     const started = performance.now();
     // Why a finer build stopped is said nowhere else, so a failure here needs it (#230).
     const said: string[] = [];
+    const say = (what: string) => said.push(`After ${Math.round((performance.now() - started) / 1000)} s: ${what}`);
+    onTestFinished(() => {
+      if (!isRight) console.log([`${id}, its builds:`, ...said].join("\n"));
+    });
+    let isRight = false;
     const { checks, voxelSizeMm } = await new ProjectVersions(project).check(
-      {
-        voxelSizeMm: FINE_VOXEL_MM,
-        signal,
-        refine: (message) => said.push(`After ${Math.round((performance.now() - started) / 1000)} s: ${message}`),
-      },
+      { voxelSizeMm: FINE_VOXEL_MM, signal, refine: say },
       (params) => runBuild(params, signal, () => {}),
     );
-    said.push(
-      `After ${Math.round((performance.now() - started) / 1000)} s: these results are for ${voxelSizeMm} mm voxels.`,
-    );
+    say(`these results are for ${voxelSizeMm} mm voxels.`);
     const notPassed = checks.filter((it) => it.outcome !== "pass");
     // Patina never decides these yet (row 48 in docs/decisions.md), so that they are inconclusive says nothing. Their numbers do.
     const byFormula = checks.filter(({ requirement }) => isNeverDecided(requirement));
@@ -66,9 +65,9 @@ test.each(mine.map((it) => [it.id]))(
     const unexpected = notPassed.filter(
       (it) => !byFormula.includes(it) && (it.outcome !== "inconclusive" || !byHand.includes(it.requirement.check)),
     );
-    if (unexpected.length) console.log([`${id}, its builds:`, ...said].join("\n"));
     expect(unexpected.map((it) => `${it.requirement.check}: ${it.outcome}. ${it.explanation}`)).toEqual([]);
     expect(checks.length).toBeGreaterThan(notPassed.length);
+    isRight = true;
   },
   300_000,
 );

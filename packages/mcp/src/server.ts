@@ -706,11 +706,11 @@ export function createServer({ project, core, guided = false }: ServerOptions): 
           await writing;
           const saved = await readParameters(project);
           const request = { voxelSizeMm: voxelSizeMm ?? DEFAULT_VOXEL_MM, parameters: parameters ?? {} };
+          // Now, because they can change during the check. A model that was edited by hand has no pieces to give advice about.
+          const pieces = guided ? ((await readPieces(project).catch(() => undefined))?.pieces ?? []) : undefined;
           const result = await core.check(request, progress(context), context.mcpReq.signal);
           if (!result.ok && guided) return reply([result.message, ...nextForPieces(result)], true);
           if (!result.ok) return describeBuild(result, saved, parameters ?? {});
-          // A model that was edited by hand has no pieces to give advice about.
-          const pieces = guided ? ((await readPieces(project).catch(() => undefined))?.pieces ?? []) : undefined;
           return describeCheck(result, request.voxelSizeMm, command, pieces);
         } finally {
           building = false;
@@ -1135,7 +1135,7 @@ function whatToChange(results: CheckResult[], pieces: Piece[]): string[] {
     if (check === "size") return ["size: make reach, width or height fit the limit exactly."];
     if (check === "overhang_angle")
       return [
-        "overhang_angle: keep the slope, as wide as the arm. The results above say where the flat place is. Put a slope under it.",
+        "overhang_angle: the results above say where the flat place is. If it is a slope, make it steeper, with a longer upright side or a shorter level one. If not, put a slope under it that is as wide as it.",
       ];
     if (check === "single_body") return ["single_body: move the loose piece so that it overlaps another by 1 mm."];
     return [];

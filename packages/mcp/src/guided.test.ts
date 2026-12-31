@@ -178,7 +178,7 @@ test("a slope that is too flat gets sizes that make it steep enough (#228)", () 
   const advice = steeperSlope(bracketPieces(long).pieces, 45);
   expect(advice).toStartWith("the slope under the arm is only 30.96°, and there is no room for 45°.");
   expect(advice).toContain("reach at most 49.1, if the user doesn't need it longer");
-  expect(advice).toContain("at least 81.5 high");
+  expect(advice).toContain("height at least 81.5, if the size limit allows it");
   // No arm is thin enough, and a shorter one may not be what was asked for.
   expect(advice).not.toContain("armThickness");
   expect(advice).toContain("If it has to reach 80 and can't be higher, tell the user");
@@ -193,7 +193,9 @@ test("a slope that is too flat gets sizes that make it steep enough (#228)", () 
     const said = steeperSlope(bracketPieces(it).pieces, 45) ?? "";
     const named = (what: RegExp) => Number(what.exec(said)?.[1]);
     expect(steeperSlope(bracketPieces({ ...it, reach: named(/reach at most ([\d.]+)/) }).pieces, 45)).toBeUndefined();
-    expect(steeperSlope(bracketPieces({ ...it, height: named(/at least ([\d.]+) high/) }).pieces, 45)).toBeUndefined();
+    expect(
+      steeperSlope(bracketPieces({ ...it, height: named(/height at least ([\d.]+)/) }).pieces, 45),
+    ).toBeUndefined();
   }
   expect(steeperSlope(bracketPieces({ ...near, armThickness: 3.9 }).pieces, 45)).toBeUndefined();
 
@@ -208,7 +210,24 @@ test("a slope that is too flat gets sizes that make it steep enough (#228)", () 
   ).toBeUndefined();
   expect(steeperSlope([], 45)).toBeUndefined();
   // A steeper limit than the bracket is made for.
-  expect(steeperSlope(pieces, 55)).toContain('Put the piece "slope" again with secondLength 59.8.');
+  expect(steeperSlope(pieces, 55)).toContain("Put the bracket again with its slope and slopeAngle 55.");
+  expect(steeperSlope(bracketPieces({ ...GUIDED_EXAMPLE, slopeAngle: 55 }).pieces, 55)).toBeUndefined();
+  const steep = { ...GUIDED_EXAMPLE, reach: 60, height: 80 };
+  expect(steeperSlope(bracketPieces(steep).pieces, 60)).toContain("with slopeAngle 60, and reach at most 47");
+  expect(steeperSlope(bracketPieces({ ...steep, reach: 47, slopeAngle: 60 }).pieces, 60)).toBeUndefined();
+
+  // An arm below the top of the wall plate has room above it.
+  const low = { ...GUIDED_EXAMPLE, reach: 80, height: 120, armTop: 50 };
+  const raised = steeperSlope(bracketPieces(low).pieces, 45);
+  expect(raised).toContain("armTop at least 81.6, or reach at most 49");
+  expect(raised).not.toContain("height");
+  expect(raised).not.toContain("tell the user");
+  expect(steeperSlope(bracketPieces({ ...low, armTop: 81.6 }).pieces, 45)).toBeUndefined();
+  expect(steeperSlope(bracketPieces({ ...low, height: 60 }).pieces, 45)).toContain("height and armTop at least 81.6");
+
+  // A slope that the model put itself, longer than the arm. Its own length would make it too flat again.
+  const own = pieces.map((it) => (it.block === "rib" ? { ...it, firstLength: 60, secondLength: 40 } : it));
+  expect(steeperSlope(own, 45)).toContain('Put the piece "slope" again with firstLength 41 and secondLength 41.9.');
   expect(steeperSlope(bracketPieces({ ...GUIDED_EXAMPLE, slope: false }).pieces, 45)).toContain("with its slope");
 });
 

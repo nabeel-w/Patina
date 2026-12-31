@@ -23,13 +23,11 @@ Use only the headings you need, in this order:
 ### Check results
 
 - `heat_transfer` now counts the metal between neighbouring channels, into which a thick wall [spreads heat](docs/verification.md#heat-through-the-metal-between-channels). Before, only the metal straight between the channels counted. That changes little where the channels are close together: less than 1% more heat in three benchmark problems. In a thick plate with fine channels it was up to 43% too low. The result still says so where Patina can't cut across the channels, as in a gyroid (#247).
-- `safety_factor`, `max_stress`, `deflection` and `stiffness` now have an answer for PLA and for AlSi10Mg, as built and stress relieved. Before, they were always inconclusive for these materials, because the list had no Poisson's ratio for them: it is now 0.3289, 0.337 and 0.340, each measured on printed material. They can now pass or fail under the same rules as for other materials. PETG and heat-treated Ti-6Al-4V still have none (#227).
+- `safety_factor`, `max_stress`, `deflection` and `stiffness` now have an answer for PLA, for AlSi10Mg, as built and stress relieved, and for heat-treated Ti-6Al-4V. Before, they were always inconclusive for these materials, because the list had no Poisson's ratio for them: it is now 0.3289, 0.337, 0.340 and 0.30, each measured on printed material. They can now pass or fail under the same rules as for other materials. Of the materials in the list, only PETG still [has none](docs/simulation.md#material-properties) (#227).
 - `safety_factor`, `max_stress`, `deflection` and `stiffness` can now pass or fail. Before, they were always inconclusive. The limit has to be met or missed with 10% to spare, and the simulation has to be [trusted](docs/verification.md#when-a-simulation-passes-or-fails) there, so a stress beside a sharp inside corner or a held screw hole stays inconclusive. `max_temperature` still can't pass or fail (#218).
 - `min_wall` and `min_gap` can be limited to one named region, such as a thicker wall behind a load face. The result names the region and its area. These requirements were listed as "Not checked" before (#170).
 - The volume of a part with a sealed void no longer counts the void as solid. A 10 mm radius sphere with a 6 mm radius void measured 27% too high (#101).
 - Volume is now measured on the exported surface, so other parts measure slightly lower, by 0.1% to 0.6% for a sphere, cube or 2 mm plate at 0.5 mm voxels, and by up to about 4% for parts or walls only a few voxels thick. `patina rebuild` says so for versions saved earlier (#101).
-
-- `safety_factor`, `max_stress`, `deflection` and `stiffness` now have an answer for heat-treated Ti-6Al-4V. Before, they were always inconclusive for it, because the list had no Poisson's ratio: it is now 0.30, measured on printed and annealed samples. Of the materials in the list, only PETG still [has none](docs/simulation.md#material-properties) (#227).
 
 ### Added
 
