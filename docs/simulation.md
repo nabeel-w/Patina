@@ -431,6 +431,29 @@ The error allowed was [set before the solver was written](decisions.md). The lim
 - **"Measured" is the formula that the authors fitted through all their speeds.** At this speed the pressure is only about 2% of the highest one, so the formula is uncertain here. G3 and G4 show it: in the paper's figure 7 their points lie on top of each other, but their formulas differ by 10%.
 - **At higher speeds the calculation needs finer voxels.** For G3 at a Reynolds number of 450, it was 28% too high with 32 voxels in a cell, and 24% with 48. This isn't part of the tests.
 
+### On a finished part
+
+**Built**, for a `pressure_drop` requirement on a lattice ([#80](https://github.com/nabeel-w/Patina/issues/80)). `patina check` and `patina save` run it.
+
+1. **It looks for the repeat on the part,** not in what a block or the model says. It shifts the fluid's space along x, y or z until it covers itself, at least twice in a row. A plain channel matches after any shift, so that doesn't count as a lattice.
+2. **It cuts out one repeat** and solves it at the fluid's average temperature, with about 12 voxels across the channels and then with about 18. If the two differ by more than 10%, the result says so.
+3. **The pressure drop is for the length that repeats,** and the result says how long that is. Headers, ports and bends come on top of it, and can lose more than the lattice does.
+
+**Without a simulated number, the result shows the formula for a pipe as before,** with the reason: no repeat, too few voxels across, or no time or memory left. Every fluid is solved with the larger voxels first, so that one can't take all the time. The flow comes after every other check, because it can't pass.
+
+- **Compared with the drawing:** we solved both fluids of three built `GyroidCore` blocks, and the same pieces taken straight from the function that draws them. All six were within 4%, with a limit of 5%. The repeat was found to within 0.1%.
+- **Time and memory:** `patina check` on the benchmark's [gyroid cooler](../bench/problems/16-gyroid-cooler/notes.md), with water on both sides and 0.25 mm voxels, on a Mac with an M5 chip:
+
+| Water on each side | Whole check | Largest process | Voxels |
+| --- | --- | --- | --- |
+| 0.1 L/min | 58 s | 0.5 GB | Both sizes, for both fluids |
+| 0.3 L/min | 97 s | 0.5 GB | Both sizes for one fluid, and only the larger ones for the other |
+| 1 L/min | 97 s | 0.5 GB | Only the larger ones |
+
+- **At 1 L/min the numbers are likely to be too high,** because the flow is fast for such voxels. The result says so. More time in `patina.yaml` (`limits`, `time_seconds`) allows the smaller voxels.
+- **It leaves out** rough printed walls, a lattice whose cells change along the way or don't lie along x, y or z, and turbulence.
+- **Heat transfer** still uses the formula for a pipe ([#267](https://github.com/nabeel-w/Patina/issues/267)).
+
 ## Choosing a solver
 
 **Decided:** our own voxel solver first, with CalculiX as an independent comparison.
@@ -540,6 +563,16 @@ The first three are GitHub's computers, which are slower than most people's and 
 | Lattice | 1,019,808 | 10 s | 17 s | 0.6 GB |
 
 At 0.5 mm shaking took at most 1.6 s and buckling 5.5 s. **Buckling can run out of the usual 120 s at 0.25 mm,** on a slower computer or with a larger part. It did on the Mac for the [example bracket](../examples/bracket/README.md) with a solid web, which has 3.8 million elements. The result then says so. Buckling runs after every other check, so that those keep their time.
+
+**Flow through a lattice** was measured on a Mac with an M5 chip and 10 threads: one of the two channels of a gyroid with 8 mm cells, two cells wide and three high.
+
+| Water | Reynolds number | 24 voxels in a cell | 36 voxels in a cell |
+| --- | --- | --- | --- |
+| 0.006 L/min | 2 | 0.7 s | 1.3 s |
+| 0.12 L/min | 50 | 1.0 s | 4.0 s |
+| 0.6 L/min, which never settles | 250 | 5.5 s | 24 s |
+
+It needed at most 30 MB. The estimate was up to 5 MB lower.
 
 **Decided: no GPU for now** ([decision 34](decisions.md)). A GPU makes each step faster, but takes as many.
 

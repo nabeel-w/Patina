@@ -128,7 +128,7 @@ Every build shows the volume of each space, as far as the part leaves it empty, 
 
 **Whether the fluids stay apart is a check of its own,** which `requirements.yaml` has to ask for. [`separate_fluids`](verification.md#leaks-between-fluids) finds leaks, blocked channels and openings that don't lead out of the part, and `min_fluid_wall` the thinnest wall between two fluids. Neither trusts the marks. `FluidSearch.cs` in `Patina.Geometry` follows each fluid through the empty points of the part, `FluidSky.cs` says how far into a mouth the outside reaches, `FluidMouths.cs` checks that each is one simple mouth, `FluidRoutes.cs` finds dead ends, and `FluidWalls.cs` measures the walls. `FluidChannels.cs` [measures the channels](verification.md#measuring-channels), only when a requirement needs them. `FluidChecks.cs` in `Patina.Checks` decides what passes.
 
-**What nothing checks yet:** whether channels that no fluid names are left open, if no marked fluid reaches them, and whether the flow shares evenly between channels. `requirements.yaml` can say [what flows](../packages/requirements/README.md#fluids), how much and how warm. [The checks that use it](verification.md#pressure-drop-and-heat-transfer-of-a-part) show a number from formulas, and are always inconclusive for now. What a space holds outside the part counts in its volume too.
+**What nothing checks yet:** whether channels that no fluid names are left open, if no marked fluid reaches them, and whether the flow shares evenly between channels. `requirements.yaml` can say [what flows](../packages/requirements/README.md#fluids), how much and how warm. [The checks that use it](verification.md#pressure-drop-and-heat-transfer-of-a-part) show a number from formulas, or for the pressure drop of a lattice from a simulated flow, and are always inconclusive for now. What a space holds outside the part counts in its volume too.
 
 ## The geometry worker
 
@@ -290,7 +290,7 @@ Each result records the PicoGK version, voxel size, solver version and a hash of
 
 ## Simulation (being built)
 
-The [stress solver](simulation.md#the-stress-solver) and the [heat solver](simulation.md#the-heat-solver) exist, in `Patina.Solver`, and so do [loads and supports](simulation.md#boundary-conditions). `patina check` [reads stress and movement](simulation.md#reading-stress-and-movement) from the first, which [can pass or fail](verification.md#when-a-simulation-passes-or-fails), and [the highest temperature](simulation.md#reading-the-temperature) from the second, always as inconclusive for now.
+The [stress solver](simulation.md#the-stress-solver) and the [heat solver](simulation.md#the-heat-solver) exist, in `Patina.Solver`, and so do [loads and supports](simulation.md#boundary-conditions). `patina check` [reads stress and movement](simulation.md#reading-stress-and-movement) from the first, which [can pass or fail](verification.md#when-a-simulation-passes-or-fails), and [the highest temperature](simulation.md#reading-the-temperature) from the second, always as inconclusive for now. A third solver follows [the flow through a lattice](simulation.md#flow-through-lattices), for its pressure drop.
 
 FEA runs in the geometry worker, next to the voxels it needs. Generated code never runs in the same process as the solver.
 

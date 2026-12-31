@@ -180,6 +180,36 @@ public class HeatChecksTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void A_simulated_flow_through_a_lattice_decides_nothing_either()
+    {
+        var lattice = Water("cold", 0.02, 20, Pipes with { Kind = ChannelKind.Lattice });
+        var flow = new LatticeFlow(123, 30, 8, 0.2, 0.3, 0.04, true, true, 150, "Test flow solver 1");
+        // Far below the limit and far above it.
+        foreach (var max in new[] { 1e9, 1e-3 })
+        {
+            var it = HeatChecks.PressureDrop(lattice, 20, max, flow);
+            // Without a reason, or an agent would take it as coming closer (docs/decisions.md, rows 54 and 61).
+            Assert.Equal((Outcome.Inconclusive, null), (it.Outcome, it.Because));
+            Assert.Equal([123], it.Values);
+            Assert.Contains("can never pass or fail a requirement", it.Explanation);
+            Assert.Contains("compared with 0.3 mm", it.Method);
+            Assert.DoesNotContain("changes by", it.Explanation);
+        }
+        string Said(LatticeFlow it) => HeatChecks.PressureDrop(lattice, 20, 1, it) is var found ? found.Explanation + found.Method : "";
+        Assert.Contains("changes by 11%", Said(flow with { Difference = 0.11 }));
+        Assert.Contains("only time or memory", Said(flow with { Difference = null }));
+        Assert.Contains("fast for these voxels", Said(flow with { IsExactAtWalls = false }));
+        Assert.Contains("average over time", Said(flow with { IsSteady = false }));
+
+        // Why there is none comes with the rough guide, and a pipe never uses such a number.
+        var rough = HeatChecks.PressureDrop(lattice, 20, 1, notSolved: "It took too long.");
+        Assert.Contains("It took too long.", rough.Explanation);
+        Assert.Contains("only a rough guide", rough.Explanation);
+        Assert.NotEqual([123], HeatChecks.PressureDrop(Water("cold", 0.02, 20), 20, 1, flow).Values);
+        Assert.Empty(HeatChecks.PressureDrop(lattice, 20, 1, flow with { PressureDropPa = double.NaN }).Values);
+    }
+
+    [Fact]
     public void Says_what_speaks_against_the_number()
     {
         // 0.2 kg/s in 20 pipes of 2 mm at 20 °C: Re is about 6,400.

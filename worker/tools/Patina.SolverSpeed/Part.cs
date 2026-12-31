@@ -37,6 +37,22 @@ internal sealed record Part(
         return (Math.Abs((sinX * cosY) + (sinY * cosZ) + (sinZ * cosX)) / (1.5 * turn)) - 0.8;
     }
 
+    /// <summary>Water at 20 °C through one of the two channels of a gyroid with cells of 8 mm and walls of about 1 mm, two cells wide and three high.</summary>
+    public static FlowProblem Flow(int cell, double m3PerS)
+    {
+        var (wide, high, size) = ((2 * cell) + 2, (3 * cell) + 2, 8.0 / cell);
+        var depths = new float[cell * wide * high];
+        for (var i = 0; i < depths.Length; i++)
+        {
+            var (x, y, z) = ((i % cell) + 0.5, (i / cell % wide) - 0.5, (i / cell / wide) - 0.5);
+            var turn = 2 * Math.PI / cell;
+            var inside = Math.Min(cell - Math.Abs(y - cell), (1.5 * cell) - Math.Abs(z - (1.5 * cell)));
+            var value = (Math.Sin(x * turn) * Math.Cos(y * turn)) + (Math.Sin(y * turn) * Math.Cos(z * turn)) + (Math.Sin(z * turn) * Math.Cos(x * turn));
+            depths[i] = (float)Math.Min(inside, (value / (1.5 * turn)) - (0.5 / size));
+        }
+        return new FlowProblem(new FlowPiece(cell, wide, high, size, depths), m3PerS, 998.2, 1.002e-3);
+    }
+
     public VoxelGrid Grid(double size)
     {
         var (countX, countY, countZ) = ((int)(SizeMm.X / size), (int)(SizeMm.Y / size), (int)(SizeMm.Z / size));

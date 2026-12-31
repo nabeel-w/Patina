@@ -172,7 +172,11 @@ internal sealed class FluidSearch(DistanceField solid, IReadOnlyList<(string Nam
         if (surface is not null && !HasTrouble(path.Fluid))
         {
             if (InTime(time => _channelSearch.Find(path.Fluid, inside, ins, outs, _channelSearch.Wetted(surface, FluidGrid.Maybe, time), time), cancel) is { } channels)
-                _channels.Add(channels);
+            {
+                _channels.Add(channels.Outline == ChannelOutline.Lattice
+                    ? channels with { Repeat = InTime(time => new FluidRepeat(_grid, solid).Find(inside, channels.Along, time), cancel) }
+                    : channels);
+            }
         }
 
         NoteRims(own, maybe, air);

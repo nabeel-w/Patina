@@ -219,7 +219,19 @@ internal static class RequirementChecks
         foreach (var (index, it) in InOrder(requirements))
             results[index] = Result(it);
         simulation?.SaveFields();
+        SolveLattices();
         return results;
+
+        // Last of all, because it takes long and can't pass, so it must never take the time of a check that can. Until here these have the rough guide.
+        void SolveLattices()
+        {
+            if (paths?.Found is not { } found)
+                return;
+            var flows = new LatticeFlows(() => simulation?.BytesLeft(), simulation?.Deadline ?? default);
+            foreach (var alsoFine in new[] { false, true })
+                foreach (var (index, it) in requirements.List.Index().Where(it => FlowingFluids.IsLattice(it.Item, found) && results[it.Index].Values.Count > 0))
+                    results[index] = Answer(it, FlowingFluids.Check(it, requirements, found, spread, part.VoxelSizeMm, lattice => flows.Solve(lattice, alsoFine)));
+        }
 
         // Then the part is built again, and that needs the time more. The core doesn't do it if something failed.
         string? FinerFirst()

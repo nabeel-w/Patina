@@ -3,6 +3,17 @@ using Patina.Checks.Formulas;
 
 namespace Patina.Checks;
 
+/// <summary>The flow through a lattice, solved on the finished part (#80).</summary>
+/// <param name="PressureDropPa">Over all of the length that repeats.</param>
+/// <param name="LengthMm">How long that is.</param>
+/// <param name="PeriodMm">How long one repeat is.</param>
+/// <param name="ComparedWithMm">The size of the larger voxels that it was solved with too.</param>
+/// <param name="Difference">How far apart the two answers are, as a share. Null if only the larger voxels gave one, and <see cref="VoxelMm"/> is theirs.</param>
+/// <param name="IsSteady">Whether the flow settled. If not, the number is an average over time.</param>
+/// <param name="IsExactAtWalls">Whether the speed allowed the most exact way to treat walls.</param>
+public sealed record LatticeFlow(
+    double PressureDropPa, double LengthMm, double PeriodMm, double VoxelMm, double ComparedWithMm, double? Difference, bool IsSteady, bool IsExactAtWalls, double Reynolds, string Solver);
+
 /// <summary>
 /// Holds the numbers of <see cref="HeatExchanger"/> against the limits in requirements.yaml (#73). For now every result is
 /// inconclusive: it shows the number and the limit, and the maintainer decides what may pass or fail once the formulas have been
@@ -15,6 +26,9 @@ public static class HeatChecks
 
     private const string RoughGuide =
         " That is only a rough guide, because the formulas are for pipes and rectangular channels, and Patina has none for this shape. It can never pass or fail a requirement.";
+
+    private const string OnlySimulated =
+        " It can never pass or fail a requirement: printed gyroids that were 55 to 70% open lost up to three times more pressure than Patina calculated.";
 
     private const string NoNumber = "The formulas gave no usable number. Check the sizes, the flow and the fluid's properties.";
 
@@ -31,7 +45,9 @@ public static class HeatChecks
     public static bool HasFormulas(ChannelKind kind) => kind is ChannelKind.Round or ChannelKind.Rectangular;
 
     /// <param name="meanCelsius">The fluid's average temperature, from <see cref="HeatExchanger.Solve"/>, or its temperature at the inlet if nothing else is known.</param>
-    public static CheckResult PressureDrop(FluidStream stream, double meanCelsius, double maxPa)
+    /// <param name="solved">For a lattice, the flow that was solved on it. Then the pipe's formula isn't used.</param>
+    /// <param name="notSolved">Why there is none, as a sentence, or null if nothing tried.</param>
+    public static CheckResult PressureDrop(FluidStream stream, double meanCelsius, double maxPa, LatticeFlow? solved = null, string? notSolved = null)
     {
         const string check = "pressure_drop";
         if (HeatExchanger.Problem(stream) is { } problem)
@@ -40,8 +56,18 @@ public static class HeatChecks
             return NoAnswer(check, NoNumber);
         var flow = HeatExchanger.Flow(stream, meanCelsius);
         var channels = stream.Channels;
+        if (solved is not null && channels.Kind == ChannelKind.Lattice)
+        {
+            return Decided(
+                check, "Pa", solved.PressureDropPa, [channels.Kind], Join(Doubt(solved), Narrow(channels), HeatExchanger.Range(stream, meanCelsius, "is at")),
+                $"The simulated flow of \"{stream.Name}\" loses {Number(solved.PressureDropPa)} Pa in the lattice, over {Number(solved.LengthMm)} mm that repeat every {Number(solved.PeriodMm)} mm, of about {Number(channels.LengthMm)} mm in all. " +
+                $"At most {Number(maxPa)} Pa is asked for. Ports, headers and the rest of the way come on top of it, and can lose more than the lattice does.",
+                $"{solved.Solver}, through one repeat of the finished part, on voxels of {Number(solved.VoxelMm)} mm{(solved.Difference is null ? "" : $", compared with {Number(solved.ComparedWithMm)} mm")}. " +
+                $"Reynolds number {Number(solved.Reynolds)}, at {Number(meanCelsius)} degC, for {stream.Fluid.Description}." + (solved.IsSteady ? "" : " The flow doesn't settle, so this is its average over time."),
+                OnlySimulated);
+        }
         return Decided(
-            check, "Pa", flow.PressureDropPa, [channels.Kind], Join(channels.Doubt, Narrow(channels), flow.FlowDoubt),
+            check, "Pa", flow.PressureDropPa, [channels.Kind], Join(notSolved, channels.Doubt, Narrow(channels), flow.FlowDoubt),
             $"The formulas give a pressure drop of {Number(flow.PressureDropPa)} Pa for \"{stream.Name}\", through {Channels(channels)}. " +
             $"At most {Number(maxPa)} Pa is asked for. Bends, openings and headers come on top of it{Elsewhere(channels)}.",
             $"Friction in straight, smooth channels{(flow.Reynolds < HeatFormulas.MostLaminar ? ", with what the flow loses on top until it has settled" : "")}. Reynolds number {Number(flow.Reynolds)}, at {Number(meanCelsius)} degC, for {stream.Fluid.Description}.");
@@ -87,17 +113,26 @@ public static class HeatChecks
     /// The only place where one of these numbers could become a pass or a fail, and for now none does. A kind of channel without
     /// formulas has to stay the first question here.
     /// </summary>
+    /// <param name="rough">Why a number for a shape without formulas decides nothing.</param>
     private static CheckResult Decided(
-        string check, string unit, double value, IReadOnlyList<ChannelKind> kinds, string? doubt, string found, string method)
+        string check, string unit, double value, IReadOnlyList<ChannelKind> kinds, string? doubt, string found, string method, string rough = RoughGuide)
     {
         if (!double.IsFinite(value))
             return NoAnswer(check, NoNumber);
         var hasFormulas = kinds.All(HasFormulas);
-        var why = (doubt is null ? "" : $" {doubt}") + (hasFormulas ? NotDecidedYet : RoughGuide);
+        var why = (doubt is null ? "" : $" {doubt}") + (hasFormulas ? NotDecidedYet : rough);
         return new(check, Outcome.Inconclusive, [value], unit, found + why, method) { Because = hasFormulas && doubt is null ? OpenBecause.Undecided : null };
     }
 
     private static string? Join(params string?[] doubts) => doubts.Any(it => it is not null) ? string.Join(' ', doubts.Where(it => it is not null).Distinct()) : null;
+
+    // Two sizes further apart than this are a doubt, as for a stress.
+    private const double MostDifference = 0.1;
+
+    private static string? Doubt(LatticeFlow it) => Join(
+        it.Difference is not { } difference ? $"There was only time or memory to solve it with voxels of {Number(it.VoxelMm)} mm, so nothing says how much the voxels matter. Give the check more time."
+            : difference > MostDifference || !double.IsFinite(difference) ? $"The number changes by {Number(100 * difference)}% between voxels of {Number(it.ComparedWithMm)} and {Number(it.VoxelMm)} mm, so it isn't exact." : null,
+        it.IsExactAtWalls ? null : "The flow is fast for these voxels, which usually gives too high a number.");
 
     private static string? Doubt(FluidStream it) => it.Channels.Doubt is { } doubt ? $"For \"{it.Name}\": {doubt}" : null;
 

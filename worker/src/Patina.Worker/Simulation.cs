@@ -373,7 +373,7 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
         };
     }
 
-    private long? BytesLeft()
+    internal long? BytesLeft()
     {
         if (limits is null)
             return null;
