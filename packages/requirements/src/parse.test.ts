@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse as parseYaml } from "yaml";
-import { FLAT_STRIP_DEFAULTS, SIMULATION_SPARE } from "./checks.ts";
+import { FLAT_STRIP_DEFAULTS, isNeverDecided, SIMULATION_SPARE } from "./checks.ts";
 import {
   formatErrors,
   MOST_FLUIDS,
@@ -563,6 +563,61 @@ describe("what no check covers", () => {
     expect(!colon.ok && colon.errors[0]?.fix).toContain("in quotes");
     expect(needs('not_covered:\n  - "Screw holes: two M4"\n')).toEqual(["Screw holes: two M4"]);
     expect(needs('not_covered: ["a\\nWhat changes:"]\n')?.[0]).toContain("line breaks");
+  });
+});
+
+describe("loads that count the temperatures (#75)", () => {
+  const heat = "heat:\n  - { region: hot, temperature: 90, unit: degC }\n";
+  const file = (load: string, check = "{ check: max_stress, max: 90, unit: MPa, load: warm }", list = heat) =>
+    `loads:\n  - ${load}\nsupports:\n  - { region: base, fixed: all }\n${list}requirements:\n  - ${check}\n`;
+  const alone = "{ name: warm, stress_free: 68, stress_free_unit: degF }";
+
+  test("can be of temperature alone, or have a force or a pressure too", () => {
+    const value = parsed(file(alone));
+    expect(value.loads).toEqual([
+      {
+        name: "warm",
+        kind: "heat",
+        stressFree: { value: 68, unit: "degF", working: expect.closeTo(20, 9) },
+        line: 2,
+      },
+    ]);
+    expect(value.requirements[0]?.heated).toBe(true);
+    for (const push of ["force: [0, 0, -5], unit: N", "pressure: 2, unit: MPa"]) {
+      const text = file(`{ name: warm, region: top, ${push}, stress_free: 20, stress_free_unit: degC }`);
+      expect(parsed(text).loads[0]).toMatchObject({ region: "top", stressFree: { working: 20 } });
+    }
+    const [cold] = parsed(file("{ name: warm, region: top, pressure: 2, unit: MPa }")).requirements;
+    expect(cold).not.toHaveProperty("heated");
+  });
+
+  test("never pass or fail yet, and the same check without the temperatures can", () => {
+    expect(isNeverDecided({ check: "max_stress", heated: true })).toBe(true);
+    expect(isNeverDecided({ check: "max_stress" })).toBe(false);
+    expect(isNeverDecided({ check: "max_temperature" })).toBe(true);
+  });
+
+  test.each([
+    ["{ name: warm, stress_free: 20 }", "The unit of the temperature without stress is missing"],
+    ["{ name: warm, stress_free: 20, stress_free_unit: MPa }", "unit of stress or pressure"],
+    ["{ name: warm, stress_free: -300, stress_free_unit: degC }", "colder than absolute zero"],
+    ["{ name: warm, stress_free: cold, stress_free_unit: degC }", "isn't a number"],
+    [
+      "{ name: warm, stress_free: 20, stress_free_unit: degC, region: top }",
+      '"region" is only for a load with a force',
+    ],
+    ["{ name: warm, stress_free: 20, stress_free_unit: degC, unit: N }", '"unit" is only for a load with a force'],
+    ["{ name: warm, region: top, force: [0, 0, -5], unit: N, stress_free_unit: degC }", "but no temperature"],
+    ["{ name: warm, region: top }", "no force or pressure"],
+  ])("%s", (load, problem) => {
+    expect(only(file(load)).problem).toContain(problem);
+  });
+
+  test("need a heat list, and can't be used for a stiffness", () => {
+    expect(only(file(alone, undefined, "")).problem).toContain("nothing says where heat goes in and out");
+    const stiffness = only(file(alone, "{ check: stiffness, min: 5, unit: N/mm, load: warm }"));
+    expect(stiffness.problem).toContain("so it has no stiffness");
+    expect(stiffness.fix).toContain('"deflection"');
   });
 });
 

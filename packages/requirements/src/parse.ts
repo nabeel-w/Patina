@@ -39,23 +39,37 @@ interface Sourced {
   line: number;
 }
 
-export interface ForceLoad extends Sourced {
+interface NamedLoad extends Sourced {
   name: string;
+  /**
+   * The temperature at which the part has no stress, in °C once converted. When given, the load also counts how much the
+   * part wants to grow or shrink because of the `heat` list.
+   */
+  stressFree?: Quantity;
+}
+
+export interface ForceLoad extends NamedLoad {
   region: string;
   kind: "force";
   /** Total force on the region, in N once converted. */
   force: VectorQuantity;
 }
 
-export interface PressureLoad extends Sourced {
-  name: string;
+export interface PressureLoad extends NamedLoad {
   region: string;
   kind: "pressure";
   /** Pressure into the surface, in MPa once converted. A negative pressure pulls the surface outwards, like suction. */
   pressure: Quantity;
 }
 
-export type Load = ForceLoad | PressureLoad;
+/** Nothing but the part's own temperatures. It acts on the whole part. */
+export interface HeatLoad extends NamedLoad {
+  region?: undefined;
+  kind: "heat";
+  stressFree: Quantity;
+}
+
+export type Load = ForceLoad | PressureLoad | HeatLoad;
 
 export interface Support extends Sourced {
   region: string;
@@ -128,6 +142,8 @@ export interface Requirement extends Sourced {
   /** The same for strips held up on two opposite sides. 0 if `stripMm` is, because the check then allows none. */
   bridgeMm?: number;
   load?: string;
+  /** Whether that load counts what the `heat` list does. Never written in the file itself. */
+  heated?: true;
   region?: string;
   /** The fluid that it is about, by its name in the file. */
   fluid?: string;
@@ -174,7 +190,7 @@ export interface ParseOptions {
 export type ParseResult = { ok: true; value: Requirements } | { ok: false; errors: RequirementsError[] };
 
 const topLevelKeys = ["material", "loads", "supports", "heat", "fluids", "regions", "requirements", "not_covered"];
-const loadKeys = ["name", "region", "force", "pressure", "unit", "source"];
+const loadKeys = ["name", "region", "force", "pressure", "unit", "stress_free", "stress_free_unit", "source"];
 const supportKeys = ["region", "fixed", "source"];
 const heatKeys = ["region", "temperature", "heat_flow", "convection", "unit", "fluid", "fluid_unit", "source"];
 const fluidKeys = [
@@ -480,7 +496,9 @@ export function parseRequirements(text: string, options: ParseOptions = {}): Par
 
   // Names of every load written, including any with errors, so requirements naming them aren't reported twice.
   const declaredLoads = new Set<string>();
-  result.loads = readLoads(reader, top.get("loads"), root, regions, declaredLoads);
+  const heatNode = top.get("heat");
+  const heatWritten = isSeq(heatNode) && heatNode.items.length > 0;
+  result.loads = readLoads(reader, top.get("loads"), root, regions, declaredLoads, heatWritten);
   const supportsNode = top.get("supports");
   result.supports = readSupports(reader, supportsNode, root, regions);
   const supportsWritten = isSeq(supportsNode) && supportsNode.items.length > 0;
@@ -494,9 +512,7 @@ export function parseRequirements(text: string, options: ParseOptions = {}): Par
     );
   }
 
-  const heatNode = top.get("heat");
   result.heat = readHeat(reader, heatNode, root, regions);
-  const heatWritten = isSeq(heatNode) && heatNode.items.length > 0;
 
   const errorsBeforeFluids = reader.errors.length;
   result.fluids = readFluids(reader, top.get("fluids"), root);
@@ -564,6 +580,7 @@ function readLoads(
   root: Node,
   regions: Set<string> | undefined,
   names: Set<string>,
+  heatWritten: boolean,
 ): Load[] {
   const items = reader.list(node, root, "loads", "load");
   if (!items) return [];
@@ -575,7 +592,12 @@ function readLoads(
     // After an unknown key, the rest of this entry would only give confusing follow-on errors.
     if (!fields || reader.errors.length > before) return;
     const name = reader.text(fields.get("name"), item, `${path}.name`, "load name");
-    const region = reader.name(fields.get("region"), item, `${path}.region`, "region", regions);
+    const hasForce = fields.has("force");
+    const hasPressure = fields.has("pressure");
+    const isHeatAlone = fields.has("stress_free") && !hasForce && !hasPressure;
+    const region = isHeatAlone
+      ? undefined
+      : reader.name(fields.get("region"), item, `${path}.region`, "region", regions);
     const source = optionalText(reader, fields, item, path);
     if (name !== undefined && names.has(name)) {
       reader.error(
@@ -588,8 +610,21 @@ function readLoads(
     }
     if (name !== undefined) names.add(name);
 
-    const hasForce = fields.has("force");
-    const hasPressure = fields.has("pressure");
+    const stressFree = readStressFree(reader, fields, item, path, heatWritten);
+    const line = reader.lines.linePos(item.range?.[0] ?? 0).line;
+    if (isHeatAlone) {
+      const extra = ["region", "unit"].find((key) => fields.has(key));
+      if (extra) {
+        const problem = `"${extra}" is only for a load with a force or a pressure. The part's temperatures act on all of it.`;
+        reader.error(fields.get(extra), item, `${path}.${extra}`, problem, `Remove "${extra}", or add the force.`);
+        return;
+      }
+      if (name === undefined || !stressFree) return;
+      loads.push({ name, kind: "heat", stressFree, ...withSource(source), line });
+      return;
+    }
+    if (stressFree === null) return;
+    const warmth = stressFree ? { stressFree } : {};
     if (hasForce === hasPressure) {
       reader.error(
         item,
@@ -598,13 +633,12 @@ function readLoads(
         hasForce ? "A load can't have both a force and a pressure." : "The load has no force or pressure.",
         hasForce
           ? "Split it into two loads with different names."
-          : 'Add "force: [x, y, z]" with "unit: N", or "pressure: …" with "unit: MPa".',
+          : 'Add "force: [x, y, z]" with "unit: N", or "pressure: …" with "unit: MPa". For stress from temperature alone, add "stress_free: 20" with "stress_free_unit: degC".',
       );
       return;
     }
     const dimension: Dimension = hasForce ? "force" : "stress";
     const unit = readUnit(reader, fields, item, path, dimension, "The load");
-    const line = reader.lines.linePos(item.range?.[0] ?? 0).line;
 
     if (hasForce) {
       const value = reader.vector(fields.get("force"), item, `${path}.force`);
@@ -626,6 +660,7 @@ function readLoads(
         region,
         kind: "force",
         force: { value, unit: unit.unit, working },
+        ...warmth,
         ...withSource(source),
         line,
       });
@@ -648,11 +683,45 @@ function readLoads(
       region,
       kind: "pressure",
       pressure: { value, unit: unit.unit, working: value * unit.factor },
+      ...warmth,
       ...withSource(source),
       line,
     });
   });
   return loads;
+}
+
+/** The temperature at which the part has no stress. Undefined if the load doesn't give one, and null if it has an error. */
+function readStressFree(
+  reader: Reader,
+  fields: Map<string, Node | null>,
+  item: Node,
+  path: string,
+  heatWritten: boolean,
+): Quantity | null | undefined {
+  const [key, unitKey] = ["stress_free", "stress_free_unit"] as const;
+  if (!fields.has(key)) {
+    if (!fields.has(unitKey)) return undefined;
+    const problem = `"${unitKey}" is there, but no temperature.`;
+    reader.error(fields.get(unitKey), item, `${path}.${unitKey}`, problem, `Add "${key}", or remove "${unitKey}".`);
+    return null;
+  }
+  const value = reader.number(fields.get(key), item, `${path}.${key}`);
+  const unit = readUnit(reader, fields, item, path, "temperature", "The value", unitKey);
+  if (value === undefined || unit === undefined) return null;
+  const quantity: Quantity = { value, unit: unit.unit, working: value * unit.factor + unit.offset };
+  if (!aboveAbsoluteZero(reader, quantity, fields.get(key), item, `${path}.${key}`)) return null;
+  if (!heatWritten) {
+    reader.error(
+      fields.get(key),
+      item,
+      `${path}.${key}`,
+      "The load counts the part's temperatures, but nothing says where heat goes in and out.",
+      'Add a "heat" list, such as { region: hot_side, temperature: 90, unit: degC } and { region: cold_side, temperature: 20, unit: degC }.',
+    );
+    return null;
+  }
+  return quantity;
 }
 
 function readSupports(
@@ -1164,6 +1233,7 @@ function readRequirements(
     return [];
   }
   const loadNames = loads.map((load) => load.name);
+  const heatedLoads = new Set(loads.filter((load) => load.stressFree).map((load) => load.name));
   const result: Requirement[] = [];
   const seen = new Set<string>();
   items.forEach((item, index) => {
@@ -1196,6 +1266,7 @@ function readRequirements(
       check,
       definition,
       loadNames,
+      heatedLoads,
       declaredLoads,
       heatWritten,
       fluids,
@@ -1244,6 +1315,7 @@ function readRequirement(
   check: string,
   definition: CheckDefinition,
   loadNames: string[],
+  heatedLoads: Set<string>,
   declaredLoads: Set<string>,
   heatWritten: boolean,
   fluids: Fluid[] | undefined,
@@ -1286,6 +1358,19 @@ function readRequirement(
         valid = false;
       } else {
         requirement.load = load;
+        if (heatedLoads.has(load)) {
+          requirement.heated = true;
+          if (check === "stiffness") {
+            reader.error(
+              fields.get("load"),
+              item,
+              `${path}.load`,
+              `The load "${load}" counts the part's temperatures, which also move it without a force, so it has no stiffness.`,
+              'Use "deflection", or a load without "stress_free".',
+            );
+            valid = false;
+          }
+        }
       }
     }
   } else if (fields.has("load")) {
@@ -1644,6 +1729,13 @@ function readWidth(
   return undefined;
 }
 
+const unitNames = {
+  unit: "unit",
+  fluid_unit: "fluid's unit",
+  inlet_temperature_unit: "inlet temperature's unit",
+  stress_free_unit: "unit of the temperature without stress",
+};
+
 function readUnit(
   reader: Reader,
   fields: Map<string, Node | null>,
@@ -1651,7 +1743,7 @@ function readUnit(
   path: string,
   dimension: Dimension,
   subject: "The load" | "The limit" | "The value",
-  key: "unit" | "fluid_unit" | "inlet_temperature_unit" = "unit",
+  key: keyof typeof unitNames = "unit",
 ): { unit: string; factor: number; offset: number } | undefined {
   const node = fields.get(key);
   if (dimension === "ratio") {
@@ -1667,7 +1759,7 @@ function readUnit(
       item,
       undefined,
       path,
-      `The ${key === "unit" ? "unit" : key === "fluid_unit" ? "fluid's unit" : "inlet temperature's unit"} is missing. ${subject} is ${dimensionNames[dimension]}.`,
+      `The ${unitNames[key]} is missing. ${subject} is ${dimensionNames[dimension]}.`,
       `Add "${key}: ${workingUnits[dimension]}", or another of: ${units.join(", ")}.`,
     );
     return undefined;

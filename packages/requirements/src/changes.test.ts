@@ -476,6 +476,47 @@ requirements:
   });
 });
 
+describe("changes to loads that count the temperatures", () => {
+  const file = (load: string, celsius = 90) =>
+    `loads:\n  - ${load}\nsupports:\n  - { region: base, fixed: all }\nheat:\n  - { region: hot, temperature: ${celsius}, unit: degC }\nrequirements:\n  - { check: max_stress, max: 90, unit: MPa, load: warm }\n`;
+  const push = (newtons: number, rest = "") =>
+    `{ name: warm, region: top, force: [0, 0, -${newtons}], unit: N${rest} }`;
+  const warm = (celsius: number) => `, stress_free: ${celsius}, stress_free_unit: degC`;
+  const alone = "{ name: warm, stress_free: 20, stress_free_unit: degC }";
+  const changes = (before: string, after: string) =>
+    diffRequirements(read(before), read(after)).map((it) => [it.description, it.direction]);
+
+  test("nobody can say which way they go", () => {
+    expect(changes(file(push(5)), file(push(5, warm(20))))).toEqual([
+      ['Load "warm": now counts the heat list, without stress at 20 degC', "unclear"],
+    ]);
+    expect(changes(file(push(5, warm(20))), file(push(5)))).toEqual([
+      ['Load "warm": no longer counts what the heat list does', "unclear"],
+    ]);
+    expect(changes(file(push(5, warm(20))), file(push(5, warm(60))))).toEqual([
+      ['Load "warm": temperature without stress changed from 20 degC to 60 degC', "unclear"],
+    ]);
+    // A smaller force would be looser without the heat, which it may work against.
+    expect(changes(file(push(5, warm(20))), file(push(4, warm(20))))[0]?.[1]).toBe("unclear");
+    expect(changes(file(alone), file(push(5)))).toEqual([
+      [
+        'Load "warm": changed from what the heat list does to a part without stress at 20 degC to force [0, 0, -5] N on top',
+        "unclear",
+      ],
+    ]);
+  });
+
+  test("a colder place is looser only where nothing counts the stress it causes", () => {
+    expect(changes(file(alone), file(alone, 80))[0]?.[1]).toBe("unclear");
+    expect(changes(file(push(5)), file(push(5), 80))[0]?.[1]).toBe("looser");
+  });
+
+  test("the same temperature in another unit has no direction", () => {
+    const kelvin = "{ name: warm, stress_free: 293.15, stress_free_unit: K }";
+    expect(changes(file(alone), file(kelvin))[0]?.[1]).toBeUndefined();
+  });
+});
+
 describe("fluid changes", () => {
   const file = (...fluids: string[]) => `fluids: [${fluids.join(", ")}]\nrequirements:\n  - { check: single_body }\n`;
   const [hot, cold] = ["{ name: hot, inlet: hot_in, outlet: hot_out }", "{ name: cold, inlet: c1, outlet: c2 }"];

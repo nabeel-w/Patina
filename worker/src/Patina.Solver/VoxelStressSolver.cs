@@ -42,6 +42,14 @@ public sealed class VoxelStressSolver : IStressSolver
         // At 0.5 a material can't be squeezed at all, which this kind of element can't represent.
         if (!(ratio is > -1 and < 0.5))
             throw new SolverException(Invariant($"Poisson's ratio is {ratio}. It has to be above -1 and below 0.5."));
+        if (problem.Warming is { } warming)
+        {
+            if (!double.IsFinite(warming.ExpansionPerK) || !double.IsFinite(warming.StressFreeCelsius))
+                throw new SolverException("The thermal expansion or the temperature without stress isn't a usable number.");
+            // The nodes of both are counted in the same way, so a temperature is found by its node's number.
+            if (!ReferenceEquals(warming.Temperatures.Part, problem.Part))
+                throw new ArgumentException("The temperatures have to be of the same voxels.", nameof(problem));
+        }
 
         var clock = Stopwatch.StartNew();
         var (size, plan) = Plan(problem, options, cancel);

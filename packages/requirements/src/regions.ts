@@ -10,7 +10,7 @@ export function carryingRegions({ loads, supports, heat, requirements }: Require
     ...loads.filter((it) => asked.has(it.name)),
     // Every support acts together with each load.
     ...(simulated.some((it) => it.load !== undefined) ? supports : []),
-    ...(simulated.some((it) => checks[it.check]?.heat) ? heat : []),
+    ...(simulated.some((it) => it.heated || checks[it.check]?.heat) ? heat : []),
     // Where the answer is read.
     ...simulated,
   ];

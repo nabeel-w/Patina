@@ -27,9 +27,10 @@ public static class LoadCase
 
     /// <summary>Throws <see cref="SolverException"/> if the load or a support can't be placed. The solver checks that the part is held.</summary>
     /// <param name="originMm">Where node (0, 0, 0) is.</param>
+    /// <param name="load">Null for a part that only its temperatures load.</param>
     public static StressProblem Create(
         VoxelGrid part, Vector3 originMm, ElasticMaterial material, IReadOnlyList<SurfaceRegion> regions,
-        IReadOnlyList<RegionSupport> supports, RegionLoad load)
+        IReadOnlyList<RegionSupport> supports, RegionLoad? load)
     {
         var held = new Dictionary<Node, int>();
         foreach (var support in supports)
@@ -40,6 +41,18 @@ public static class LoadCase
                     held[node] = held.GetValueOrDefault(node) | axes;
         }
 
+        var forces = load is null ? [] : Forces(part, originMm, regions, load, held);
+        return new StressProblem(
+            part, material,
+            [.. held.OrderBy(it => (it.Key.Z, it.Key.Y, it.Key.X)).Select(it => new NodeSupport(
+                it.Key, (it.Value & 1) != 0 ? 0 : null, (it.Value & 2) != 0 ? 0 : null, (it.Value & 4) != 0 ? 0 : null))],
+            [.. forces.OrderBy(it => (it.Key.Z, it.Key.Y, it.Key.X)).Select(it => new NodeForce(it.Key, it.Value.X, it.Value.Y, it.Value.Z))]);
+    }
+
+    /// <summary>The share of a load that each node carries.</summary>
+    private static Dictionary<Node, Vector3d> Forces(
+        VoxelGrid part, Vector3 originMm, IReadOnlyList<SurfaceRegion> regions, RegionLoad load, Dictionary<Node, int> held)
+    {
         var region = RegionPlaces.Find(regions, load.Region);
         if (load.PressureMPa is not null)
             region = region.WithEdges;
@@ -68,11 +81,7 @@ public static class LoadCase
             throw new SolverException(
                 Invariant($"{onSupport / all * 100:0}% of the load \"{load.Name}\" pushes on a place that a support holds still, so it would not load the part. ") +
                 "Mark the load and the support on different places. If they only meet along an edge, use smaller voxels.");
-        return new StressProblem(
-            part, material,
-            [.. held.OrderBy(it => (it.Key.Z, it.Key.Y, it.Key.X)).Select(it => new NodeSupport(
-                it.Key, (it.Value & 1) != 0 ? 0 : null, (it.Value & 2) != 0 ? 0 : null, (it.Value & 4) != 0 ? 0 : null))],
-            [.. forces.OrderBy(it => (it.Key.Z, it.Key.Y, it.Key.X)).Select(it => new NodeForce(it.Key, it.Value.X, it.Value.Y, it.Value.Z))]);
+        return forces;
     }
 
     private static Vector3d Total(IEnumerable<SurfacePatch> patches) =>

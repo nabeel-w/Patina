@@ -13,7 +13,7 @@ public sealed class ValidationTests
 
     private sealed record Case(string Name, double Limit, Func<int, (double Off, double Difference)> Solve, bool IsPeak = false);
 
-    // The limits are from docs/decisions.md, row 32. Never raise one.
+    // The limits are from docs/decisions.md, rows 32 and 53. Never raise one.
     private static readonly Case[] Cases =
     [
         new("Patch test, stress", 0.0001, it => (ValidationCases.Patch(it), 0)),
@@ -22,6 +22,10 @@ public sealed class ValidationTests
         new("Plate with a hole, highest stress", 0.1, ValidationCases.PlateWithHole, IsPeak: true),
         new("Thick cylinder, highest stress", 0.1, ValidationCases.ThickCylinder, IsPeak: true),
         new("Flat wall, temperature", 0.01, it => (ValidationCases.FlatWall(it), 0)),
+        // Row 53.
+        new("Warm bar that can't get longer, stress", 0.0001, it => (ValidationCases.HeldBar(it), 0)),
+        new("Warm bar that is free, stress", 0.0001, it => (ValidationCases.FreeBar(it), 0)),
+        new("Warm cylinder, highest stress", 0.1, ValidationCases.WarmCylinder, IsPeak: true),
     ];
 
     /// <summary>The first table under the heading, without its two header rows.</summary>

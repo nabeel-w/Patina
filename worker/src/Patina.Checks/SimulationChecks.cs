@@ -8,7 +8,17 @@ namespace Patina.Checks;
 /// <param name="Load">Its name in requirements.yaml.</param>
 /// <param name="VoxelSizeMm">The size of the smaller voxels it ran on. It also ran on voxels twice that size.</param>
 /// <param name="Solver">The name and version of the solver, for the report.</param>
-public sealed record SimulatedLoad(string Load, double VoxelSizeMm, string Solver);
+public sealed record SimulatedLoad(string Load, double VoxelSizeMm, string Solver)
+{
+    /// <summary>What the temperatures of the part add, or null if the load leaves them out. No result with this passes or fails.</summary>
+    public SimulatedWarmth? Warmth { get; init; }
+}
+
+/// <summary>What a load took into account of the part's temperatures.</summary>
+/// <param name="StressFreeCelsius">The temperature at which the part has no stress, from requirements.yaml.</param>
+/// <param name="Material">The name of the material.</param>
+/// <param name="HeatSolver">The name and version of what found the temperatures.</param>
+public sealed record SimulatedWarmth(double StressFreeCelsius, string Material, SourcedValue Expansion, string HeatSolver);
 
 /// <summary>A number from both runs.</summary>
 /// <param name="Fine">With the smaller voxels. This is the answer.</param>
@@ -194,7 +204,8 @@ public enum OpenBecause
 
 /// <summary>
 /// The checks that need a simulation. A number passes or fails only where it can be trusted, and only with
-/// <see cref="Spare"/>: see decision 40. A temperature is always inconclusive for now. docs/simulation.md shows how far off they
+/// <see cref="Spare"/>: see decision 40. A temperature, and any stress or movement that it causes, is always inconclusive for now:
+/// see decision 53. docs/simulation.md shows how far off they
 /// can be.
 /// </summary>
 public static class SimulationChecks
@@ -248,6 +259,12 @@ public static class SimulationChecks
     private const string NotDecidedYet =
         " Patina can't say yet whether that is enough, because its simulation is still being tested. Don't rely on this number.";
 
+    private const string WarmthNotDecidedYet =
+        "Patina can't say yet whether that is enough, because how it simulates stress from temperature is still being tested. Don't rely on this number.";
+
+    /// <summary>For numbers of such a load that are shown without a requirement.</summary>
+    public const string WarmthDoubt = "How Patina simulates stress from temperature is still being tested, so don't rely on these numbers.";
+
     public static double WallsToFind(double voxelSizeMm) => (LeastVoxelsAcross - WallErrorVoxels) * voxelSizeMm;
 
     public static double GapsToFind(double voxelSizeMm) => LeastVoxelsApart * voxelSizeMm;
@@ -262,6 +279,9 @@ public static class SimulationChecks
         if (Doubt(on, peak) is { } doubt)
             return Inconclusive(check, "", doubt, method);
         var factor = yield / peak.MPa.Fine;
+        // A part that is as warm everywhere as when it has no stress.
+        if (on.Warmth is not null && !double.IsFinite(factor))
+            return Inconclusive(check, "", $"Under the load \"{on.Load}\", the simulation gives no stress at all, so there is no safety factor. Check that the heat in requirements.yaml makes the part warmer or colder than that.", method);
         return Decided(on, check, "", factor, min, isMost: false, whole, Reason(on, peak),
             $"Under the load \"{on.Load}\", the simulation gives a safety factor of {Number(factor)}, with a stress of {Number(peak.MPa.Fine)} MPa at " +
             $"{At(peak.MPa.PositionMm)}. At least {Number(min)} is asked for.", method) with
@@ -325,13 +345,16 @@ public static class SimulationChecks
         (Outcome, string, OpenBecause?) Decide()
         {
             if (doubt is not null)
-                return (Outcome.Inconclusive, $"{doubt} Don't rely on this number.", null);
+                return (Outcome.Inconclusive, on.Warmth is null ? $"{doubt} Don't rely on this number." : doubt + NotYet, null);
             if (!double.IsFinite(whole.MovedMm) || !(whole.LongestSideMm > 0))
                 return (Outcome.Inconclusive, "How far the whole part moves isn't known. Build the part again.", null);
             if (whole.MovedMm > whole.LongestSideMm * MostMovement)
                 return (Outcome.Inconclusive,
                     $"The part moves by {Number(whole.MovedMm)} mm, more than {Number(MostMovement * 100)}% of its longest side of {Number(whole.LongestSideMm)} mm. The simulation " +
                     "assumes small movements, so this number can't be trusted. Make the part stiffer.", OpenBecause.Bends);
+            // Before anything can pass or fail, until the maintainer decides that (decision 53).
+            if (on.Warmth is not null)
+                return (Outcome.Inconclusive, WarmthNotDecidedYet, null);
             // Written so that a number that isn't one never passes or fails.
             var passes = isMost ? value * Spare <= limit : value >= limit * Spare;
             var fails = isMost ? value >= limit * Spare : value * Spare <= limit;
@@ -498,7 +521,11 @@ public static class SimulationChecks
         places.Where(it => it.IsParallel && it.AreaMm2 >= it.TypicalMm * it.TypicalMm).MinBy(it => it.TypicalMm);
 
     private static string Method(SimulatedLoad on) =>
-        $"Linear elastic simulation on voxels of {Number(on.VoxelSizeMm)} mm, compared with {Number(on.VoxelSizeMm * 2)} mm ({on.Solver}).";
+        $"Linear elastic simulation on voxels of {Number(on.VoxelSizeMm)} mm, compared with {Number(on.VoxelSizeMm * 2)} mm ({on.Solver}).{(on.Warmth is { } warmth ? Method(warmth) : "")}";
+
+    private static string Method(SimulatedWarmth it) =>
+        $" With what the heat in requirements.yaml does, by steady heat conduction on the same voxels ({it.HeatSolver}), and no stress at {Number(it.StressFreeCelsius)} degC. " +
+        $"Thermal expansion of {it.Material}: {Number(it.Expansion.Value)} × {it.Expansion.Unit}, the same at every temperature and in every direction ({it.Expansion.Condition}. {it.Expansion.Source}).";
 
     private static CheckResult Inconclusive(string check, string unit, string why, string method, params double[] values) =>
         new(check, Outcome.Inconclusive, values, values.Length == 0 ? "" : unit, why, method);

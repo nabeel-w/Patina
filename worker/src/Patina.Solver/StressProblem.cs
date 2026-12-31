@@ -6,7 +6,21 @@ namespace Patina.Solver;
 /// <param name="Supports">Nodes that can't move freely. A direction may be given once for each node.</param>
 /// <param name="Forces">Forces on nodes. Several on one node are added up.</param>
 public sealed record StressProblem(
-    VoxelGrid Part, ElasticMaterial Material, IReadOnlyList<NodeSupport> Supports, IReadOnlyList<NodeForce> Forces);
+    VoxelGrid Part, ElasticMaterial Material, IReadOnlyList<NodeSupport> Supports, IReadOnlyList<NodeForce> Forces)
+{
+    /// <summary>What the part's temperatures do, or null if it is as warm everywhere as when it has no stress.</summary>
+    public Warming? Warming { get; init; }
+}
+
+/// <summary>A part that is warmer or colder than when it has no stress, and wants to grow or shrink.</summary>
+/// <param name="Temperatures">Of the same voxels as the stress.</param>
+/// <param name="ExpansionPerK">How much longer the material gets for each kelvin, as a share. The same in every direction and at every temperature.</param>
+/// <param name="StressFreeCelsius">Where nothing pushes or pulls, even if the part is held.</param>
+public sealed record Warming(HeatSolution Temperatures, double ExpansionPerK, double StressFreeCelsius)
+{
+    /// <summary>How much longer it would get at a node if it were free, as a share.</summary>
+    internal double Growth(int node) => ExpansionPerK * (Temperatures.Celsius(node) - StressFreeCelsius);
+}
 
 /// <summary>A material that behaves the same in every direction, and springs back when it is unloaded.</summary>
 public sealed record ElasticMaterial(double YoungsModulusMPa, double PoissonsRatio);

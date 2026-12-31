@@ -66,9 +66,12 @@ export const isSimulated = (check: string): boolean =>
 /** How many times worse a simulated number may be and still pass. A copy of Spare in SimulationChecks.cs, which a test compares. */
 export const SIMULATION_SPARE = 1.1;
 
-/** Whether Patina can't pass or fail this check yet, whatever the part is like, although it accepts it. */
-export const isNeverDecided = (check: string): boolean =>
-  checks[check]?.heat === true || checks[check]?.flow !== undefined;
+/**
+ * Whether Patina can't pass or fail this requirement yet, whatever the part is like, although it accepts it: any temperature, any
+ * flow, and any stress or movement under a load that counts the temperatures.
+ */
+export const isNeverDecided = ({ check, heated }: { check: string; heated?: boolean | undefined }): boolean =>
+  heated === true || checks[check]?.heat === true || checks[check]?.flow !== undefined;
 
 const positive: Bound = { lowest: 0, lowestAllowed: false, reason: "it must be greater than zero" };
 

@@ -81,7 +81,8 @@ const table = (head: string[], widths: number[], rows: string[][]): Block => ({
 /** What every result takes for granted. Only what applies to the checks that ran. */
 function assumptionsOf(checks: RequirementResult[], voxelSizeMm: number): string[] {
   const ran = (...names: string[]) => checks.some((it) => it.method && names.includes(it.requirement.check));
-  const heated = ran("max_temperature");
+  const warmed = checks.some((it) => it.method && it.requirement.heated);
+  const heated = warmed || ran("max_temperature");
   const stressed = checks.some(
     (it) => it.method && isSimulated(it.requirement.check) && it.requirement.check !== "max_temperature",
   );
@@ -95,7 +96,10 @@ function assumptionsOf(checks: RequirementResult[], voxelSizeMm: number): string
           "The simulation of stress is linear: the material doesn't yield, and movements are small.",
           "The material is equally stiff and strong in every direction, with the values listed under Material.",
           "Each load acts alone, together with every support, and doesn't change over time.",
-          "Contact, bolt preload, buckling, vibration, fatigue, impact, stress from temperature and stress left from printing are not included.",
+          "Contact, bolt preload, buckling, vibration, fatigue, impact and stress left from printing are not included.",
+          warmed
+            ? "Stress from temperature is included only for the loads that say when the part has no stress. The material grows equally in every direction, and is as stiff and strong hot as cold, with the values listed under Material."
+            : "Stress from temperature is not included.",
         ]
       : []),
     ...(heated
@@ -202,10 +206,14 @@ export function reportOf(version: SavedVersion, { image, noImage, approvedNow }:
           [0.2, 0.2, 0.3, 0.3],
           asked.loads.map((it) => [
             it.name,
-            it.region,
-            it.kind === "force"
-              ? `(${it.force.working.join(", ")}) N in x, y and z, in total`
-              : `${it.pressure.working} MPa into the surface`,
+            it.region ?? "The whole part",
+            [
+              it.kind === "force" && `(${it.force.working.join(", ")}) N in x, y and z, in total`,
+              it.kind === "pressure" && `${it.pressure.working} MPa into the surface`,
+              it.stressFree && `The heat below, without stress at ${it.stressFree.working} degC`,
+            ]
+              .filter(Boolean)
+              .join(". "),
             it.source ?? "Not stated",
           ]),
         ),

@@ -119,6 +119,25 @@ const draws: Draw = async ({ stlPath, outputFolder, views }) => {
 };
 const signal = new AbortController().signal;
 
+test("says which loads count the temperatures, and what that takes for granted", async () => {
+  const warm = REQUIREMENTS.replace(
+    "supports:",
+    `  - { name: warm, stress_free: 68, stress_free_unit: degF }
+heat:
+  - { region: load_face, temperature: 90, unit: degC }
+supports:`,
+  );
+  const without = await markdown(undefined, warm);
+  expect(without).toContain("Stress from temperature is not included.");
+  const text = await markdown(undefined, warm.replace("load: shelf }", "load: warm }"));
+  expect(text).toContain("| warm | The whole part | The heat below, without stress at 20 degC | Not stated |");
+  expect(text).toContain(
+    "Stress from temperature is included only for the loads that say when the part has no stress.",
+  );
+  expect(text).toContain("The temperatures are the ones that no longer change.");
+  expect(text).not.toContain("Stress from temperature is not included.");
+});
+
 test("lists every requirement with its result, method, voxel size, source and what it assumes", async () => {
   const text = await markdown();
   for (const [index, name, label] of [

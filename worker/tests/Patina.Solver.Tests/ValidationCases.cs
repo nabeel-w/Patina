@@ -5,7 +5,7 @@ namespace Patina.Solver.Tests;
 
 /// <summary>
 /// Problems with a known answer, solved and read the way Patina does it for a real part. Each gives how far off the answer is, as a
-/// share of the known one. The limits were set before the first result (docs/decisions.md, row 32) and are never loosened.
+/// share of the known one. The limits were set before the first result (docs/decisions.md, rows 32 and 53) and are never loosened.
 /// A highest stress also comes with how much it differs from the answer of voxels twice the size, as Patina compares them.
 /// </summary>
 internal static class ValidationCases
@@ -126,6 +126,82 @@ internal static class ValidationCases
         var solution = new VoxelHeatSolver().Solve(new HeatProblem(part, 15,
             [.. Parts.Nodes(part).Where(it => it.X == 0 || it.X == voxelsThrough).Select(it => new NodeTemperature(it, it.X == 0 ? 100 : 20))], [], []));
         return Parts.Nodes(part).Max(it => Math.Abs(solution.Celsius(it)!.Value - (100 - (80.0 * it.X / voxelsThrough)))) / 80;
+    }
+
+    // As for 316L in the material list. The answers are shares of E α ΔT, so the numbers themselves don't matter.
+    private const double PerK = 1.572e-5;
+
+    private static double Held(double kelvin) => Parts.Steel.YoungsModulusMPa * PerK * kelvin;
+
+    /// <summary>The temperatures of a box that is as warm as given at both ends along x, with a straight line between them.</summary>
+    private static HeatSolution Warmth(VoxelGrid part, double from, double to) => new VoxelHeatSolver().Solve(new HeatProblem(part, 15,
+        [.. Parts.Nodes(part).Where(it => it.X == 0 || it.X == part.CountX).Select(it => new NodeTemperature(it, it.X == 0 ? from : to))], [], []));
+
+    /// <summary>The largest error of any stress in a warm bar that can't get longer but can get thicker, which has −E α ΔT along it.</summary>
+    public static double HeldBar(int voxelsThick)
+    {
+        const double kelvin = 80;
+        var part = Parts.Box(4 * voxelsThick, voxelsThick, voxelsThick, 10.0 / voxelsThick);
+        var solution = new VoxelStressSolver().Solve(new StressProblem(part, Parts.Steel, [.. Parts.Nodes(part)
+            .Where(it => it.X == 0 || it.X == part.CountX || it.Y == 0 || it.Z == 0)
+            .Select(it => new NodeSupport(it, it.X == 0 || it.X == part.CountX ? 0 : null, it.Y == 0 ? 0 : null, it.Z == 0 ? 0 : null))], [])
+        { Warming = new(Warmth(part, 100, 100), PerK, 100 - kelvin) });
+        return MostOff(solution, -Held(kelvin)) / Held(kelvin);
+    }
+
+    /// <summary>
+    /// The highest stress in a bar that is held only so far that it can't slide or turn. It is evenly warm, or warmer at one end. Both are
+    /// free of stress, because a temperature that changes along a straight line only bends the sides. As a share of the same bar held.
+    /// </summary>
+    public static double FreeBar(int voxelsThick)
+    {
+        const double kelvin = 80;
+        var part = Parts.Box(4 * voxelsThick, voxelsThick, voxelsThick, 10.0 / voxelsThick);
+        return new[] { 100.0, 20 }.Max(other => MostOff(new VoxelStressSolver().Solve(new StressProblem(part, Parts.Steel,
+            [Parts.Fixed(new(0, 0, 0)), new(new(part.CountX, 0, 0), null, 0, 0), new(new(0, part.CountY, 0), null, null, 0)], [])
+        { Warming = new(Warmth(part, 100, other), PerK, 100 - kelvin) }), 0)) / Held(kelvin);
+    }
+
+    /// <summary>The largest error of any stress anywhere in the elements, when there is only one, along x.</summary>
+    private static double MostOff(StressSolution solution, double alongX) => (
+        from element in Enumerable.Range(0, solution.Elements)
+        from at in new[] { (0.0, 0.0, 0.0), (-1, -1, -1), (1, -1, 1), (0.5, 1, -0.5) }
+        let it = solution.StressMPa(element, at.Item1, at.Item2, at.Item3)
+        from off in new[] { it.XX - alongX, it.YY, it.ZZ, it.XY, it.YZ, it.ZX }
+        select Math.Abs(off)).Max();
+
+    /// <summary>
+    /// The highest stress inside a long pipe that is 1 °C colder inside than outside, case VM32 of the Ansys verification manual, after
+    /// Timoshenko, Strength of Materials, part II, page 234. It is free to get longer, but its ends stay flat. The temperatures come from the
+    /// heat solver, and the pipe's radii are 0.1875 and 0.625 inches.
+    /// </summary>
+    public static (double Off, double Difference) WarmCylinder(int voxelsThrough)
+    {
+        const double inch = 25.4, inner = 0.1875 * inch, outer = 0.625 * inch, perK = 1.435e-5, inside = -1;
+        const double psi = 0.006894757293168;
+        var material = new ElasticMaterial(30e6 * psi, 0.3);
+        var size = (outer - inner) / voxelsThrough;
+        var count = (int)Math.Ceiling(2 * outer / size) + 4;
+        var (x0, y0) = ((count / 2.0 + Aside.X) * size, (count / 2.0 + Aside.Y) * size);
+        var part = Parts.Shape(count, count, 4, size, (x, y) =>
+            Math.Abs(Math.Sqrt(((x - x0) * (x - x0)) + ((y - y0) * (y - y0))) - ((inner + outer) / 2)) - ((outer - inner) / 2));
+        SurfaceRegion All(string name, double radius, int facing) => new(name, [.. Enumerable.Range(0, 4)
+            .SelectMany(layer => Round((float)x0, (float)y0, radius, size, (layer + 0.5) * size)).Select(it => it with { AreaMm2 = it.AreaMm2 * facing })]);
+        SurfaceRegion[] regions = [All("inside", inner, 1), All("outside", outer, -1)];
+
+        // The ends stay flat and nothing pulls on them, so it gets longer by the average of its temperature.
+        var ratio = Math.Log(outer / inner);
+        var average = inside * ((1 / (2 * ratio)) - (inner * inner / ((outer * outer) - (inner * inner))));
+        StressProblem Warmed(VoxelGrid it)
+        {
+            var temperatures = new VoxelHeatSolver().Solve(HeatCase.Create(it, Vector3.Zero, 15, regions,
+                [new("inside", inside, null, null), new("outside", 0, null, null)]));
+            var longer = perK * average * it.CountZ * it.SizeMm;
+            return new StressProblem(it, material,
+                [.. Flat(it).Select(held => held.Node.Z == it.CountZ && held.ZMm is not null ? held with { ZMm = longer } : held)], [])
+            { Warming = new(temperatures, perK, 0) };
+        }
+        return Peak(part, Warmed, Round((float)x0, (float)y0, inner, size, 2 * size), 420.42 * psi);
     }
 
     private static double Off(double found, double expected) => (found - expected) / expected;

@@ -110,6 +110,12 @@ materials:
         condition: "As built, ±0.8, porosity below 1%, flash diffusivity with specific heat taken from literature"
         source: "Simmons et al., \"Local Thermal Conductivity Mapping of Selective Laser Melted 316L Stainless Steel\", Solid Freeform Fabrication Symposium 2018, conclusion"
         url: https://utw10945.utweb.utexas.edu/sites/default/files/2018/140%20LocalThermalConductivityMappingofSelectiveLa.pdf
+      thermal_expansion:
+        value: 15.72
+        unit: 10^-6/K
+        condition: "Average from 25 to 100 °C, ASTM E228. The source doesn't say whether the sample was as built or heat treated. It gives 16.75 up to 200 °C, 17.27 up to 300 °C and 17.70 up to 400 °C"
+        source: "EOS StainlessSteel 316L data sheet, page 4"
+        url: https://www.eos.info/05-datasheet-images/Assets_MDS_Metal/EOS_StainlessSteel_316l/material_datasheet_eos_stainlesssteel_316l_en_web.pdf
 
   - id: ti-6al-4v-lpbf-as-built
     name: "Ti-6Al-4V, laser powder bed fusion, as built"

@@ -31,7 +31,7 @@ public class MaterialListTests
             SourcedValue?[] values =
             [
                 material.Density, material.YoungsModulus, material.PoissonsRatio, material.YieldStrength,
-                material.ThermalConductivity,
+                material.ThermalConductivity, material.ThermalExpansion,
             ];
             Assert.All(values.OfType<SourcedValue>(), value =>
             {
@@ -47,6 +47,8 @@ public class MaterialListTests
     {
         Assert.Null(MaterialList.Starter.Find("petg-fdm")!.PoissonsRatio);
         Assert.Null(MaterialList.Starter.Find("ti-6al-4v-lpbf-heat-treated")!.PoissonsRatio);
+        // docs/simulation.md says what was found for the others.
+        Assert.Equal(["316l-lpbf-as-built"], MaterialList.Starter.Materials.Where(it => it.ThermalExpansion is not null).Select(it => it.Id));
     }
 
     [Theory]
@@ -80,6 +82,8 @@ public class MaterialListTests
         // 150 W/(m K) through a metre is 0.15 W/K for each millimetre.
         Assert.Equal(0.15, AddWith("thermal_conductivity", Value("150", "W/(m K)")).ThermalConductivityWPerMmK!.Value, 12);
         Assert.Null(AddWith("yield_strength", Value("250", "MPa")).DensityKgPerMm3);
+        // A metre gets 16 µm longer for each kelvin.
+        Assert.Equal(1.6e-5, AddWith("thermal_expansion", Value("16", "10^-6/K")).ThermalExpansionPerK!.Value, 1e-15);
     }
 
     [Fact]

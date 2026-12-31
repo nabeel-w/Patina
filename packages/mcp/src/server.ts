@@ -1033,7 +1033,7 @@ function nextWhenInconclusive(
 /** How many of the inconclusive results that can be settled come from a simulation. */
 function simulatedAmong({ results = [] }: Checked): "none" | "some" | "all" {
   const unsure = results
-    .filter((it) => it.outcome === "inconclusive" && !isNeverDecided(it.requirement.check))
+    .filter((it) => it.outcome === "inconclusive" && !isNeverDecided(it.requirement))
     .map((it) => isSimulated(it.requirement.check));
   return !unsure.includes(true) ? "none" : unsure.includes(false) ? "some" : "all";
 }
@@ -1164,7 +1164,7 @@ function describeCheck(result: Checked, askedMm: number, command: string, guided
   const fine = result.voxelSizeMm <= FINE_VOXEL_MM;
   const advice = guided ? whatToChange(result.results ?? []) : [];
   const othersOpen = result.results?.some(
-    (it) => it.outcome === "inconclusive" && !isNeverDecided(it.requirement.check) && !isTooCloseToLimit(it),
+    (it) => it.outcome === "inconclusive" && !isNeverDecided(it.requirement) && !isTooCloseToLimit(it),
   );
   if (passed && !fine)
     lines.push(

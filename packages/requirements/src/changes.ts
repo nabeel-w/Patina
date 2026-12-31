@@ -305,6 +305,7 @@ export function diffRequirements(before: Requirements, after: Requirements): Cha
     { added: "looser", removed: "stricter" },
     changes,
   );
+  const causesStress = [...before.loads, ...after.loads].some((load) => load.stressFree);
   // Heat added or taken away anywhere can warm one place and cool another, so only a simulation could tell.
   compareLists(
     before.heat,
@@ -313,7 +314,8 @@ export function diffRequirements(before: Requirements, after: Requirements): Cha
     "heat on",
     "heat",
     describeHeat,
-    heatDifferences,
+    // A colder place can mean more stress, if the rest stays warm.
+    (a, b) => (causesStress ? unclear(heatDifferences(a, b)) : heatDifferences(a, b)),
     { added: "unclear", removed: "unclear" },
     changes,
   );
@@ -509,18 +511,28 @@ function compareLists<T>(
 }
 
 function describeLoad(load: Load): string {
-  return load.kind === "force"
-    ? `force ${formatQuantity(load.force)} on ${load.region}`
-    : `pressure ${formatQuantity(load.pressure)} on ${load.region}`;
+  const heat =
+    load.stressFree && `what the heat list does to a part without stress at ${formatQuantity(load.stressFree)}`;
+  if (load.kind === "heat") return heat as string;
+  const push =
+    load.kind === "force"
+      ? `force ${formatQuantity(load.force)} on ${load.region}`
+      : `pressure ${formatQuantity(load.pressure)} on ${load.region}`;
+  return heat ? `${push}, with ${heat}` : push;
 }
+
+/** For changes that nobody can judge without a simulation. One that changes nothing but words stays as it is. */
+const unclear = (differences: Difference[]): Difference[] =>
+  differences.map((it) => (it.direction ? { ...it, direction: "unclear" } : it));
 
 /**
  * A smaller load in the same direction is looser and a larger one stricter. A load that moves, turns or changes kind
- * is unclear: it may make the part easier to pass, which is how a design could pass by changing the problem.
+ * is unclear: it may make the part easier to pass, which is how a design could pass by changing the problem. So is any
+ * change to a load that counts the temperatures, because a force can work against what they do.
  */
 function loadDifferences(a: Load, b: Load): Difference[] {
   const result: Difference[] = [];
-  if (a.region !== b.region) {
+  if (a.kind === b.kind && a.region !== b.region) {
     result.push({ text: `region changed from ${a.region} to ${b.region}`, direction: "unclear" });
   }
   if (a.kind !== b.kind) {
@@ -545,8 +557,19 @@ function loadDifferences(a: Load, b: Load): Difference[] {
       ...(direction ? { direction } : {}),
     });
   }
+  const [from, to] = [a.stressFree, b.stressFree];
+  if (a.kind === b.kind && !(from && to ? sameQuantity(from, to) : from === to)) {
+    const text = !from
+      ? `now counts the heat list, without stress at ${formatQuantity(to as Quantity)}`
+      : !to
+        ? "no longer counts what the heat list does"
+        : `temperature without stress changed from ${formatQuantity(from)} to ${formatQuantity(to)}`;
+    // The same temperature in another unit changes nothing.
+    const isSame = from !== undefined && to !== undefined && nearlyEqual(from.working, to.working);
+    result.push({ text, ...(isSame ? {} : { direction: "unclear" as const }) });
+  }
   if (a.source !== b.source) result.push({ text: `source changed from ${quoted(a.source)} to ${quoted(b.source)}` });
-  return result;
+  return from || to ? unclear(result) : result;
 }
 
 function forceDirection(a: Vector, b: Vector): Change["direction"] {

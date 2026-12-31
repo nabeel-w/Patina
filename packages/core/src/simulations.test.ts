@@ -110,6 +110,15 @@ test("an easier load, another support or another material can't look like progre
       'safety_factor under "shelf": not compared, because its load, the supports or the material changed',
     );
   }
+  // Heat matters only to a load that counts it.
+  const colder = { ...asked, heat: [{ region: "top", celsius: 5 }] };
+  expect(describeProgress({ ...before, requirements: colder }, measured(2.6))[0]).toContain("1.3 → 2.6");
+  const heated = result("safety_factor", 1.3, {
+    requirement: { check: "safety_factor", min: [2], load: "shelf", heated: true },
+  });
+  expect(
+    describeProgress({ ...before, checks: [heated], requirements: colder }, measured(0, { checks: [heated] }))[0],
+  ).toBe('safety_factor under "shelf": not compared, because its load, the supports, the heat or the material changed');
   // A load that this requirement doesn't use makes no difference.
   const elsewhere = { ...asked, loads: [shelf, { ...other, forceN: [0, 99, 0] }] };
   expect(describeProgress({ ...before, requirements: elsewhere }, measured(2.6))[0]).toContain("1.3 → 2.6");

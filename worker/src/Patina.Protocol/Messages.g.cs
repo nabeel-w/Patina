@@ -9,7 +9,7 @@ namespace Patina.Protocol;
 
 public static class ProtocolVersion
 {
-    public const int Current = 15;
+    public const int Current = 16;
 }
 
 public static class Methods
@@ -124,6 +124,10 @@ public sealed record Requirement
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Load { get; init; }
 
+    [JsonPropertyName("heated")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Heated { get; init; }
+
     [JsonPropertyName("region")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Region { get; init; }
@@ -133,14 +137,15 @@ public sealed record Requirement
     public string? Fluid { get; init; }
 }
 
-/// <summary>One load on a region. It has either a force or a pressure.</summary>
+/// <summary>One load. It has a region with either a force or a pressure, a temperature without stress, or both.</summary>
 public sealed record Load
 {
     [JsonPropertyName("name")]
     public required string Name { get; init; }
 
     [JsonPropertyName("region")]
-    public required string Region { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Region { get; init; }
 
     [JsonPropertyName("forceN")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -149,6 +154,10 @@ public sealed record Load
     [JsonPropertyName("pressureMpa")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? PressureMpa { get; init; }
+
+    [JsonPropertyName("stressFreeCelsius")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? StressFreeCelsius { get; init; }
 }
 
 /// <summary>An axis of the part. Z is up.</summary>

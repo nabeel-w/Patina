@@ -204,8 +204,8 @@ export function projectCore(
           stopped,
           outcomes: result.checks.map((it) => it.outcome),
           unconfirmed: result.checks
-            .filter((it) => it.outcome === "inconclusive" && isNeverDecided(it.requirement.check))
-            .map((it) => it.requirement.check),
+            .filter((it) => it.outcome === "inconclusive" && isNeverDecided(it.requirement))
+            .map(({ requirement: { check, load } }) => (load ? `${check} under "${load}"` : check)),
           results: result.checks,
           requirementsSha256: result.requirementsSha256,
           notCovered: result.notCovered,

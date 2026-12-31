@@ -31,7 +31,8 @@ internal static class RegionLocks
             used.UnionWith((requirements.Loads ?? []).Where(it => it.Name == asked.Load).Select(it => it.Region));
             used.UnionWith((requirements.Supports ?? []).Select(it => it.Region));
         }
-        if (usesHeat)
+        // What the heat does to a load that counts it depends on where it goes in and out.
+        if (usesHeat || (asked.Load is not null && (requirements.Loads ?? []).Any(it => it.Name == asked.Load && it.StressFreeCelsius is not null)))
             used.UnionWith((requirements.Heat ?? []).Select(it => it.Region));
         var problems = locks.Where(it => used.Contains(it.Region)).Select(it => Problem(it, marked, wholeAreaMm2, voxelSizeMm)).OfType<string>().ToList();
         return problems.Count == 0 ? null
@@ -41,7 +42,7 @@ internal static class RegionLocks
 
     /// <summary>The regions with a load, a support or heat on them, and those that a requirement is limited to.</summary>
     public static IEnumerable<string> Carrying(Requirements requirements) =>
-        (requirements.Loads ?? []).Select(it => it.Region)
+        (requirements.Loads ?? []).Select(it => it.Region).OfType<string>()
             .Concat((requirements.Supports ?? []).Select(it => it.Region))
             .Concat((requirements.Heat ?? []).Select(it => it.Region))
             .Concat(requirements.List.Select(it => it.Region).OfType<string>()).Distinct();

@@ -61,6 +61,10 @@
             "name": "wind",
             "region": "shelf_face",
             "pressureMpa": -0.01
+          },
+          {
+            "name": "warm",
+            "stressFreeCelsius": 20
           }
         ],
         "supports": [

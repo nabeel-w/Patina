@@ -90,11 +90,11 @@ export function countTries(run: Run, tries: Try[], problems: string[]): Counts {
 export const isUnchecked = (it: {
   outcome: string;
   because?: string | undefined;
-  requirement: { check: string };
+  requirement: { check: string; heated?: boolean | undefined };
 }): boolean =>
   it.outcome === "not_checked" ||
   (it.outcome === "inconclusive" &&
-    (isSimulated(it.requirement.check) || isNeverDecided(it.requirement.check)) &&
+    (isSimulated(it.requirement.check) || isNeverDecided(it.requirement)) &&
     !it.because);
 
 /** The requirements that Patina couldn't decide in at least one try, such as safety_factor. */

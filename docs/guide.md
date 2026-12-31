@@ -135,7 +135,7 @@ These come from a simulation of the forces that you listed. They need a load, a 
 
 - **How your print turned out.** Printed parts vary, and are weaker between layers. Patina treats the material as equally strong in every direction.
 - **Loads that come again and again,** such as shaking. A part can break at a small load after many of them.
-- **Knocks, heat, sunlight and time.** Plastic under a steady load goes on bending for months.
+- **Knocks, [heat](#does-it-get-too-hot), sunlight and time.** Plastic under a steady load goes on bending for months.
 - **Long, thin parts that buckle,** which means that they suddenly fold to the side.
 - **The screws and the wall.**
 - **A load you didn't mention.**
@@ -147,6 +147,8 @@ Ask for a larger safety factor to leave room for these.
 ### Does it get too hot?
 
 **Highest temperature** (`max_temperature`) simulates how heat spreads through the part. It shows a number, but is **always inconclusive** for now, because we haven't decided yet when it can be trusted.
+
+**Stress from heat.** Things grow as they get warmer. Where a part can't grow freely, or one side is hotter than the other, that causes stress, even without any load. A load can count this if it says at which temperature your part has no stress, which is often the one it is mounted at. Highest stress, safety factor and movement then show a number, but are **always inconclusive** for now. Only 316L steel (`316l-lpbf-as-built`) can be simulated this way, because for the other materials we found no expansion that was measured on printed material and that we could check.
 
 ### Does it keep its fluids apart?
 

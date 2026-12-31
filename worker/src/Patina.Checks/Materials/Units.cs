@@ -12,6 +12,10 @@ internal static class Units
     public static readonly IReadOnlyDictionary<string, double> Conductivity =
         new Dictionary<string, double> { ["W/(m K)"] = 1e-3 };
 
+    /// <summary>How much longer something gets for each kelvin, as a share of its length.</summary>
+    public static readonly IReadOnlyDictionary<string, double> Expansion =
+        new Dictionary<string, double> { ["10^-6/K"] = 1e-6 };
+
     public static readonly IReadOnlyDictionary<string, double> Ratio =
         new Dictionary<string, double> { ["none"] = 1 };
 
