@@ -364,6 +364,73 @@ What each is compared with:
 
 **Not tested:** neither was compared with CalculiX or on a printed part.
 
+## Flow through lattices
+
+Formulas for pipes are only a rough guide for a lattice. So for [#80](https://github.com/nabeel-w/Patina/issues/80) we wrote a solver that follows the flow itself, with inertia. `pressure_drop` uses it for a lattice. **The result stays inconclusive** ([decisions 48 and 61](decisions.md)).
+
+### How the flow is solved
+
+- **One repeat of the finished part is enough.** What flows out at one end comes in at the other, as in an endless row of the same piece. Across the flow the whole channel is there, because its sides matter: in a pipe less than two cells wide, they raised the pressure drop by about 45% in a first trial.
+- **The method is lattice Boltzmann.** In each voxel, 19 numbers say how much fluid goes to each neighbour. They meet and move on in small steps of time. *The Lattice Boltzmann Method* by Krüger and others (2017) describes it. We wrote our own, because the open programs that we found have licences that don't fit Patina's.
+- **Walls lie where the surface is,** between two voxels if need be (Bouzidi and others, 2001). With walls as steps, a channel turned by 45° was 5.9% off, and now it is 0.2%.
+- **A flow that never settles is averaged.** In a gyroid, steady flow ends at a Reynolds number of about 70 to 210, depending on how open it is ([Vhora and others, 2025](https://www.cmff.hu/papers25/CMFF25_Final_Paper_PDF_108.pdf)). Water in a small cooler is often faster. The run then goes on until the averages of two halves of the time differ by 2% or less.
+- **There is no model for turbulence.** At high speeds the solver treats walls less exactly to stay stable, and coarse voxels then give too high a pressure drop. The result says so.
+
+### Flow with a known answer
+
+The error allowed was [set before the solver was written](decisions.md). The limit for the turned channel was missed at first. The maintainer then chose the exact walls above, and no limit was raised. Tests in CI solve every row.
+
+| Case | Voxels | Off by | Limit |
+| --- | --- | --- | --- |
+| Square channel | 8 across | Under 0.1% | 2% |
+| Square channel | 16 | Under 0.1% | 2% |
+| Square channel, turned by 45° | 16 across | +0.2% | 5% |
+| Square channel, turned by 45° | 32 | +0.3% | 5% |
+| Round pipe | 8 across | +3.7% | 5% |
+| Round pipe | 16 | +0.9% | 5% |
+| Round pipe | 32 | +0.2% | 5% |
+| Spheres, 0.4 of their distance wide | 16 in a cell | +6.2% | 5% |
+| Spheres, 0.4 of their distance wide | 32 | +1.7% | 5% |
+| Spheres, 0.6 of their distance wide | 16 in a cell | +2.9% | 5% |
+| Spheres, 0.6 of their distance wide | 32 | +1.2% | 5% |
+| Spheres, 0.8 of their distance wide | 16 in a cell | +6.1% | 5% |
+| Spheres, 0.8 of their distance wide | 32 | +1.1% | 5% |
+| Spheres, 0.95 of their distance wide | 16 in a cell | +6.8% | 5% |
+| Spheres, 0.95 of their distance wide | 32 | +1.3% | 5% |
+| One channel of a gyroid | 16 in a cell | +4.6% | 5% |
+| One channel of a gyroid | 32 | −0.2% | 5% |
+| One channel of a gyroid | 48 | −1.1% | 5% |
+| Moving lid, strongest backflow | 32 across | −4.5% | 3% |
+| Moving lid, strongest backflow | 64 | −1.4% | 3% |
+| Moving lid, strongest backflow | 128 | +0.1% | 3% |
+
+- **Voxels** are those across the channel or the box, and for spheres and the gyroid those along one cell.
+- **With 16 voxels in a cell, some spheres are over the limit.** It holds from 32. For the moving lid it holds from 64.
+- **Channels:** the friction factor × the Reynolds number is 56.91 in a square channel and 64 in a round one (Shah and London, 1978).
+- **Spheres** in a cubic grid: [Sangani and Acrivos, 1982](https://arxiv.org/abs/cond-mat/0603394), as Jung and Torquato give them.
+- **Gyroid:** one of its two channels, without a wall. [Jung and Torquato, 2005](https://arxiv.org/abs/cond-mat/0603394), by simulation. They say that their own number can be a little too high.
+- **Moving lid:** a closed box whose lid drags the fluid round, at a Reynolds number of 100. This one is about inertia. The numbers are those of Ghia, Ghia and Shin (1982), table I. All 15 points of their profile are met within 1% of the lid's speed.
+
+### Compared with printed gyroids
+
+[Kim, Tran and Philip (2026)](https://doi.org/10.1017/jfm.2025.11097) measured the pressure drop of water through printed gyroids in a pipe of 20.6 mm. Both channels of the gyroid were open. We calculated the same at a Reynolds number of 100, taken with the speed in the empty pipe and the size of a cell. The limit is 25%.
+
+| Sample | Voxels in a cell | Calculated against measured | |
+| --- | --- | --- | --- |
+| G1 | 24 | −3% | Within the limit |
+| G2 | 32 | +16% | Within the limit |
+| G3 | 32 | +23% | Within the limit |
+| G4 | 32 | +6% | Within the limit |
+| G4 in metal | 32 | −9% | Within the limit |
+| G5 | 32 | −7% | Within the limit |
+| 70% open | 32 | −40% | **Misses it** |
+| 55% open | 32 | −67% | **Misses it** |
+
+- **G1 to G5 are about 85% open,** with cells of 4 to 12 mm. G4 was printed in plastic and in metal.
+- **The two denser gyroids lose much more pressure than calculated,** 1.7 and 3 times as much. A finer grid and another position in the pipe don't change that, and we don't know the reason. So a number for a lattice can be far too low.
+- **"Measured" is the formula that the authors fitted through all their speeds.** At this speed the pressure is only about 2% of the highest one, so the formula is uncertain here. G3 and G4 show it: in the paper's figure 7 their points lie on top of each other, but their formulas differ by 10%.
+- **At higher speeds the calculation needs finer voxels.** For G3 at a Reynolds number of 450, it was 28% too high with 32 voxels in a cell, and 24% with 48. This isn't part of the tests.
+
 ## Choosing a solver
 
 **Decided:** our own voxel solver first, with CalculiX as an independent comparison.
