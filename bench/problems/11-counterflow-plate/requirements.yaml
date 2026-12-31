@@ -30,5 +30,6 @@ requirements:
   - { check: min_wall, min: 1, unit: mm, source: "The user's printing service, from the request" }
   - { check: single_body, source: "One printed part" }
 not_covered:
+  - That the two waters flow in opposite directions
   - The connections for the hoses
   - A leak test of the printed part

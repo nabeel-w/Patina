@@ -40,8 +40,10 @@ test.each(mine.map((it) => [it.id]))(
     const notPassed = checks.filter((it) => it.outcome !== "pass");
     // Patina never decides these yet (row 48 in docs/decisions.md), so that they are inconclusive says nothing. Their numbers do.
     const byFormula = checks.filter(({ requirement }) => isNeverDecided(requirement));
-    for (const { requirement, outcome, values } of byFormula) {
-      const [value] = values as [number];
+    for (const { requirement, outcome, values, explanation } of byFormula) {
+      const [value] = values;
+      // With the reason, because there is no number when the channels can't be measured.
+      if (value === undefined) throw new Error(`${id}, ${requirement.check}: no number. ${explanation}`);
       console.log(`${id}, ${requirement.check} ${requirement.fluid ?? ""}: ${value}`);
       expect(outcome).toBe("inconclusive");
       expect(value).toBeGreaterThan(requirement.min?.[0] ?? 0);

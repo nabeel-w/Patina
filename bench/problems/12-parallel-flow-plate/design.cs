@@ -7,7 +7,7 @@ using PicoGK;
 public sealed class ParallelFlowPlate : IDesign
 {
     [Param("Channels for each water", Min = 3, Max = 6)] public int Count = 6;
-    [Param("Channel width", Unit = "mm", Min = 3, Max = 6)] public float Width = 5.5f;
+    [Param("Channel width", Unit = "mm", Min = 3, Max = 5.75)] public float Width = 5.5f;
     [Param("Channel height", Unit = "mm", Min = 2, Max = 3)] public float Height = 2.5f;
     [Param("Walls inside", Unit = "mm", Min = 1.2, Max = 1.5)] public float Wall = 1.25f;
 

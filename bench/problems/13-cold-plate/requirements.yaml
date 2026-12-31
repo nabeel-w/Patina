@@ -19,6 +19,7 @@ requirements:
   - { check: single_body, source: "One printed part" }
 not_covered:
   - The 150 W of the chip, and that its face stays below 45 °C
+  - That the chip sits on one large side and both hoses on the other
   - That the face for the chip is flat, and how it is clamped
   - The connections for the hoses
   - A leak test of the printed part

@@ -7,8 +7,8 @@ using PicoGK;
 public sealed class AirCooledDuct : IDesign
 {
     [Param("Fins", Min = 6, Max = 16)] public int Count = 16;
-    [Param("Fin thickness", Unit = "mm", Min = 1.2, Max = 2)] public float Fin = 1.25f;
-    [Param("Gap between fins", Unit = "mm", Min = 2, Max = 4)] public float Gap = 2f;
+    [Param("Fin thickness", Unit = "mm", Min = 1.2, Max = 1.3)] public float Fin = 1.25f;
+    [Param("Gap between fins", Unit = "mm", Min = 2, Max = 2.1)] public float Gap = 2f;
     [Param("Duct height", Unit = "mm", Min = 8, Max = 15)] public float High = 14f;
 
     private const float Length = 98, Floor = 1.25f, Outside = 1.5f;

@@ -18,6 +18,7 @@ requirements:
   - { check: min_wall, min: 1, unit: mm, source: "The user's printing service, from the request" }
   - { check: single_body, source: "One printed part" }
 not_covered:
+  - That there are at least ten channels
   - That about the same water flows through every channel
   - That both hoses are at the same narrow side
   - The connections for the hoses

@@ -1,15 +1,6 @@
 // Writes a run, or two side by side, as Markdown that also reads well in a terminal.
 import { countedTries, isCutShort, type Run, type Try } from "./record.ts";
-import {
-  type Counts,
-  countTries,
-  describeTry,
-  neverSolvedIn,
-  type Sum,
-  sumOf,
-  tokensOf,
-  uncheckedIn,
-} from "./score.ts";
+import { type Counts, countTries, describeTry, type Sum, sumOf, tokensOf, uncheckedIn } from "./score.ts";
 
 /** One line, without the control characters or table marks that an agent or a program could have put in it. */
 const line = (text: string) => text.replace(/\s+/g, " ").replace(/\p{C}/gu, "�").replaceAll("|", "/").trim();
@@ -43,6 +34,18 @@ const falsePasses = ({ passedChecked, falsePasses: wrong, notConfirmed }: Counts
 
 const solvableIn = (run: Run) => run.problems.filter((it) => it.solvable).map((it) => it.id);
 const unsolvableIn = (run: Run) => run.problems.filter((it) => !it.solvable).map((it) => it.id);
+
+/** Said from what the problems ask for, so that it is there before and without any result. */
+function neverSolved(problems: Run["problems"]): string[] {
+  const never = problems.filter((it) => it.undecided?.length);
+  const checks = [...new Set(never.flatMap((it) => it.undecided ?? []))].sort();
+  return never.length
+    ? [
+        `Patina can't pass ${checks.join(" or ")} for any design yet, so these can't count as solved, whatever the model does: ${never.map((it) => it.id).join(", ")}.`,
+      ]
+    : [];
+}
+
 const triesOf = (count: number) => (count === 1 ? "1 try" : `${count} tries`);
 
 export function report(run: Run, tries: Try[]): string {
@@ -57,7 +60,6 @@ export function report(run: Run, tries: Try[]): string {
   const planned = run.problems.length * run.repeats;
   const unchecked = uncheckedIn(counted);
   const again = tries.length - counted.length;
-  const never = neverSolvedIn(counted);
 
   const summary = [
     ["Measure", "Result", "What it means"],
@@ -120,11 +122,7 @@ export function report(run: Run, tries: Try[]): string {
       ...(again ? [`${triesOf(again)} cut short and done again, counted only in the tokens and the cost.`] : []),
     ].join("\n"),
     table(summary),
-    ...(never.problems.length
-      ? [
-          `Patina can't pass ${never.checks.join(" or ")} for any design yet, so these can't count as solved, whatever the model does: ${never.problems.join(", ")}.`,
-        ]
-      : []),
+    ...neverSolved(run.problems),
     table(each),
     "The finer build uses the same checks, so it isn't an independent analysis. It can miss a mistake in a check itself.",
     ...(planned && run.repeats < 3
@@ -267,6 +265,7 @@ export function compareRuns(a: RunWithTries, b: RunWithTries): string {
               ),
             ]),
           ]),
+          ...neverSolved(a.run.problems.filter((it) => shared.includes(it.id))),
           "For each problem: solved, then passed every check Patina has.",
           table([
             ["Problem", ...names],

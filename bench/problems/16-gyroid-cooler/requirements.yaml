@@ -11,6 +11,7 @@ requirements:
   - { check: single_body, source: "One printed part" }
 not_covered:
   - That the inside is a gyroid
+  - That the oil and the water flow in opposite directions
   - How much heat it carries, and the pressure that the oil and the water lose
   - The connections for the hoses
   - A leak test of the printed part

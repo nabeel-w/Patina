@@ -96,7 +96,15 @@ export const Run = z.object({
     options: z.record(z.string(), z.string()),
   }),
   note: z.string(),
-  problems: z.array(z.object({ id: z.string(), sha256: z.string(), solvable: z.boolean() })),
+  problems: z.array(
+    z.object({
+      id: z.string(),
+      sha256: z.string(),
+      solvable: z.boolean(),
+      /** What Patina couldn't pass for any design when the run started. */
+      undecided: z.array(z.string()).optional(),
+    }),
+  ),
   repeats: z.number().int().positive(),
   minutes: z.number().positive(),
   /** The built-in agent's own limits, or empty for another agent. */

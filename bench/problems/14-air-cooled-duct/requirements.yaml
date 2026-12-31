@@ -35,5 +35,6 @@ requirements:
   - { check: min_wall, min: 1, unit: mm, source: "The user's printing service, from the request" }
   - { check: single_body, source: "One printed part" }
 not_covered:
+  - That the air flows against the water
   - How the fan and the hoses are joined to it
   - A leak test of the printed part

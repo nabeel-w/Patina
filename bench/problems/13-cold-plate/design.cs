@@ -7,9 +7,9 @@ using PicoGK;
 public sealed class ColdPlate : IDesign
 {
     [Param("Channels", Min = 6, Max = 12)] public int Count = 12;
-    [Param("Channel width", Unit = "mm", Min = 2, Max = 3)] public float Width = 2.25f;
+    [Param("Channel width", Unit = "mm", Min = 2, Max = 2.75)] public float Width = 2.25f;
     [Param("Channel height", Unit = "mm", Min = 3, Max = 5)] public float Height = 4f;
-    [Param("Metal under the chip", Unit = "mm", Min = 1.5, Max = 4)] public float Lid = 2f;
+    [Param("Metal under the chip", Unit = "mm", Min = 1.5, Max = 3.5)] public float Lid = 2f;
 
     private const float Length = 40, Header = 7, Port = 7, Wall = 1.25f, Outside = 1.5f;
 

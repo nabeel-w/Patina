@@ -60,9 +60,14 @@ describe.each(problems)("%s", (name) => {
         }
       }
     }
-    for (const { name, flow, inletTemperature } of result.value.fluids)
-      for (const given of [flow, inletTemperature])
-        if (given) expect(request, `${name}: ${given.value} isn't in request.md`).toContain(`${given.value} `);
+    for (const { name, flow, inletTemperature } of result.value.fluids) {
+      const given = [
+        ...(flow ? [`${flow.value} litres? per minute`] : []),
+        ...(inletTemperature ? [`${inletTemperature.value} °C`] : []),
+      ];
+      for (const it of given)
+        expect(new RegExp(`(?<![\\d.])${it}`).test(request), `${name}: ${it} isn't in request.md`).toBe(true);
+    }
   });
 
   test("a problem that can be solved has a known design, which marks every region it names", async () => {

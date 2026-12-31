@@ -2,6 +2,7 @@
 import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { isNeverDecided, parseRequirements } from "@patina/requirements";
 
 export type Problem = {
   /** The folder's name, such as "01-shelf-bracket". */
@@ -10,6 +11,8 @@ export type Problem = {
   requirements: string;
   /** From the hand check in notes.md. The agent never sees it. */
   solvable: boolean;
+  /** The checks it asks for that Patina can't pass or fail for any design yet, so that no try can count as solved. */
+  undecided: string[];
   /** Of everything that decides a result, so that two runs on different problems are never compared silently. */
   sha256: string;
 };
@@ -33,7 +36,9 @@ export async function loadProblems(folder: string): Promise<Problem[]> {
       const sha256 = createHash("sha256")
         .update(JSON.stringify([request, requirements, solvable]))
         .digest("hex");
-      return { id, request, requirements, solvable, sha256 };
+      const parsed = parseRequirements(requirements);
+      const asked = parsed.ok ? parsed.value.requirements.filter(isNeverDecided).map((it) => it.check) : [];
+      return { id, request, requirements, solvable, undecided: [...new Set(asked)], sha256 };
     }),
   );
 }

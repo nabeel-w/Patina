@@ -24,6 +24,7 @@ export {
 } from "./reviewer.ts";
 export {
   ABOUT_FLUIDS,
+  asksAboutFluids,
   type BenchAgent,
   type EndedEarly,
   INSTRUCTIONS,

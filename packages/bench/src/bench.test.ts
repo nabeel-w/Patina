@@ -244,24 +244,18 @@ describe("comparing", () => {
   });
 
   test("the report names the problems that no design can solve yet, because of what Patina can't pass", () => {
+    const kept = (from: Problem[]) =>
+      from.map(({ id, sha256, solvable, undecided }) => ({ id, sha256, solvable, undecided }));
+    const said =
+      "Patina can't pass heat_transfer or pressure_drop for any design yet, so these can't count as solved, whatever the model does: 11-counterflow-plate, 12-parallel-flow-plate, 13-cold-plate, 14-air-cooled-duct, 15-battery-cooler, 17-two-kilowatt-plate.";
+    // Also before anything was tried, and when nothing built.
+    expect(report(aRun({ problems: kept(real) }), [])).toContain(said);
+    const brackets = kept(real.slice(0, 10));
+    expect(report(aRun({ problems: brackets }), [])).not.toContain("for any design yet");
     const [counterflow] = real.filter((it) => it.id.startsWith("11"));
-    const { id, sha256, solvable } = counterflow as Problem;
-    const run = aRun({ problems: [{ id, sha256, solvable }] });
-    const judged = (check: string) =>
-      attempt({
-        problem: id,
-        judged: {
-          kind: "built",
-          voxelSizeMm: 0.25,
-          checks: [result(check, "inconclusive")],
-          passed: false,
-          passedChecked: true,
-        },
-      });
-    expect(report(run, [judged("heat_transfer")])).toContain(
-      `can't pass heat_transfer for any design yet, so these can't count as solved, whatever the model does: ${id}.`,
-    );
-    expect(report(run, [judged("safety_factor")])).not.toContain("for any design yet");
+    const run = aRun({ problems: kept([counterflow as Problem]) });
+    const tries = [attempt({ problem: "11-counterflow-plate" })];
+    expect(compareRuns({ run, tries }, { run, tries })).toContain("whatever the model does: 11-counterflow-plate.");
   });
 });
 
