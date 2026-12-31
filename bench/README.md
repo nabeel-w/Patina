@@ -2,7 +2,7 @@
 
 `patina bench` gives an AI model the design problems in [problems](problems/README.md), with nobody at the keyboard, and reports what Patina measured. It shows whether a change to the instructions, the tools or the model helps.
 
-**Status:** built, and tested with stand-ins for the models. One problem runs with the real geometry worker in CI, on macOS, Windows and Linux. **One small local model has been measured on the ten brackets, [in the guided mode](#result-in-the-guided-mode), and solved none of the eight that can be solved.** No cloud model has been measured yet, and no model at all on the seven heat exchangers ([#77](https://github.com/nabeel-w/Patina/issues/77)).
+**Status:** built, and tested with stand-ins for the models. One problem runs with the real geometry worker in CI, on macOS, Windows and Linux. **One small local model has been measured on the ten brackets, [in the guided mode](#result-in-the-guided-mode), and solved none of the eight that can be solved.** No cloud model has been measured yet, and no model at all on the seven heat exchangers ([#253](https://github.com/nabeel-w/Patina/issues/253)).
 
 ```sh
 bun run patina bench --model qwen3 --problem 01                 # a local model, one problem
