@@ -1,5 +1,5 @@
-using Patina.Geometry;
 using System.Numerics;
+using Patina.Geometry;
 using Patina.Protocol;
 using PicoGK;
 using Xunit;

@@ -6,6 +6,7 @@ using Xunit;
 namespace Patina.Worker.Tests;
 
 /// <summary>PicoGK's memory timer reads shapes while others change them, which ended 6 of 186 repeated builds in CI (#230).</summary>
+[Collection(typeof(UsesPicoGKDirectly))]
 public sealed class KernelLibraryTests
 {
     [Fact]

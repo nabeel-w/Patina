@@ -366,7 +366,7 @@ internal static class RequirementChecks
             if (simulation.TooFine is { } tooFine)
                 return SimulationChecks.NoAnswer(it.Check, tooFine);
             var solved = simulation.Solve(requirements, it.Load!, elastic, warmed);
-            var on = new SimulatedLoad(it.Load!, Rounded(part.VoxelSizeMm), solved.Solver) { Warmth = solved.Warmth };
+            var on = new SimulatedLoad(it.Load!, Rounded(part.VoxelSizeMm), solved.Solver) { Warmth = solved.Warmth, Material = material };
             var sides = size.MaxMm - size.MinMm;
             var highest = simulation.HighestStress(solved);
             var whole = new WholePart(

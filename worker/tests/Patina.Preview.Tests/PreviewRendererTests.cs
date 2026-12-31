@@ -1,4 +1,5 @@
 using System.Numerics;
+using Patina.Geometry;
 using PicoGK;
 using Xunit;
 
@@ -122,7 +123,7 @@ public sealed class PreviewRendererTests : IDisposable
     public void Draws_a_real_PicoGK_part()
     {
         var stl = Path.Combine(_folder, "sphere.stl");
-        using (var library = new Library(0.5f))
+        using (var library = KernelLibrary.Open(0.5f))
             Voxels.voxSphere(library, new Vector3(5, 0, 0), 10f).mshAsMesh().SaveToStlFile(stl);
 
         var whole = PreviewRenderer.Render(stl, new() { View = View.Top });

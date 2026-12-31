@@ -137,6 +137,15 @@ public sealed class SimulatedCheckTests
     }
 
     [Fact]
+    public async Task A_result_says_how_the_stiffness_was_measured_and_how_much_it_varied()
+    {
+        var result = Assert.Single(await Check(Asked(Need("deflection", max: 1)) with { Material = "petg-fdm" }, 1));
+
+        Assert.Contains("Young's modulus 1.4 GPa (Printed upright", result.Method);
+        Assert.Matches(@"Poisson's ratio 0\.33 \(.*samples from 0\.23 to 0\.42", result.Method);
+    }
+
+    [Fact]
     public void A_material_value_without_a_source_is_never_guessed()
     {
         var known = Checks.Materials.MaterialList.Starter.Find("petg-fdm")!;

@@ -6,7 +6,7 @@ using System.Runtime.InteropServices;
 using Patina.Geometry;
 using PicoGK;
 
-using var library = new Library(0.5f);
+using var library = KernelLibrary.Open(0.5f);
 var lattice = new Lattice(library);
 lattice.AddSphere(Vector3.Zero, 10f);
 new Voxels(lattice).CalculateProperties(out var volume, out _);
