@@ -23,7 +23,7 @@ Use only the headings you need, in this order:
 ### Check results
 
 - `heat_transfer` now counts the metal between neighbouring channels, into which a thick wall [spreads heat](docs/verification.md#heat-through-the-metal-between-channels). Before, only the metal straight between the channels counted. That changes little where the channels are close together: less than 1% more heat in three benchmark problems. In a thick plate with fine channels it was up to 43% too low. The result still says so where Patina can't cut across the channels, as in a gyroid (#247).
-- `safety_factor`, `max_stress`, `deflection` and `stiffness` now have an answer for PLA and for AlSi10Mg, as built and stress relieved. Before, they were always inconclusive for these materials, because the list had no Poisson's ratio for them: it is now 0.3289, 0.337 and 0.340, each measured on printed material. They can now pass or fail under the same rules as for other materials. PETG and heat-treated Ti-6Al-4V still have none (#227).
+- `safety_factor`, `max_stress`, `deflection` and `stiffness` now have an answer for PLA, PETG, heat-treated Ti-6Al-4V, and AlSi10Mg as built and stress relieved. Before, they were always inconclusive for these materials, because the list had no Poisson's ratio for them: it is now 0.3289, 0.33, 0.30, 0.337 and 0.340, each measured on printed material. They can now pass or fail under the same rules as for other materials. The one for PETG [varied a lot](docs/simulation.md#material-properties) between samples, so leave more room there. Each simulated result now says how the stiffness was measured (#227).
 - `safety_factor`, `max_stress`, `deflection` and `stiffness` can now pass or fail. Before, they were always inconclusive. The limit has to be met or missed with 10% to spare, and the simulation has to be [trusted](docs/verification.md#when-a-simulation-passes-or-fails) there, so a stress beside a sharp inside corner or a held screw hole stays inconclusive. `max_temperature` still can't pass or fail (#218).
 - `min_wall` and `min_gap` can be limited to one named region, such as a thicker wall behind a load face. The result names the region and its area. These requirements were listed as "Not checked" before (#170).
 - The volume of a part with a sealed void no longer counts the void as solid. A 10 mm radius sphere with a 6 mm radius void measured 27% too high (#101).
@@ -31,7 +31,7 @@ Use only the headings you need, in this order:
 
 ### Added
 
-- AlSi10Mg, Ti-6Al-4V and PLA have a thermal expansion measured on printed material, so a load can count the stress from temperature for AlSi10Mg, as-built Ti-6Al-4V and PLA too. Heat-treated Ti-6Al-4V still lacks other values, and for PETG and PA12 we [found none](docs/simulation.md#material-properties) that we could trust (#248).
+- AlSi10Mg, Ti-6Al-4V and PLA have a thermal expansion measured on printed material, so a load can count the stress from temperature for AlSi10Mg, as-built Ti-6Al-4V and PLA too. Heat-treated Ti-6Al-4V still lacks a thermal conductivity, and for PETG and PA12 we [found none](docs/simulation.md#material-properties) that we could trust (#248).
 - Agents now see whether a design comes closer to a limit for heat, pressure drop and temperature, although those results stay inconclusive. Before, Patina's own agent stopped after three checks, however much better its design got. A number that Patina has a doubt about doesn't count, and no result changes (#251).
 - `patina bench` has seven heat exchanger problems beside the ten brackets, and a run without `--problem` now does all seventeen. Six of the new ones ask for heat or a pressure drop, which Patina can't pass or fail yet, so they can't count as solved, and the report names them. The guided mode can't do heat exchangers (#77).
 - A load in `requirements.yaml` can count the [stress from temperature](docs/simulation.md#stress-from-temperature): a part that gets warmer wants to grow, and gets stress where it can't. It needs the `heat` list and the temperature at which the part has no stress. `safety_factor`, `max_stress` and `deflection` then show a number, and are always inconclusive for now. Only 316L has a thermal expansion with a source so far (#75).
@@ -142,6 +142,7 @@ Use only the headings you need, in this order:
 
 ### Changed
 
+- In the guided mode, Patina now says how far an arm may reach, how thin it may be or how high the wall plate must be when the slope under it is too flat or too close to its limit. Before, it only said to make the reach smaller (#228).
 - The desktop app shows when an agent is building or checking the part, whichever tab is open (#240).
 - After a check that passed, agents point to **Save a version** in the desktop app before the command for a terminal (#240).
 - The desktop app is easier to read: requirements in plain words with rounded values, which open for the exact number and how it was found, versions as pictures, a review that takes the whole window, and settings that start from what you have (#235).
@@ -155,6 +156,7 @@ Use only the headings you need, in this order:
 
 ### Fixed
 
+- A build that takes longer than 10 s no longer ends now and then with "The model ended its process before saving a part". PicoGK counted the memory of shapes while they were being changed, and Patina now stops it from doing that (#230).
 - The desktop app no longer keeps a message about a check after an approval or a newer check made it untrue, and offers smaller voxels only where they can help (#240).
 - The next step in the desktop app no longer says that 0.25 mm voxels are enough when a result may need smaller ones. Without a model, it says to ask the agent for one (#240).
 - When you look at an older version in the desktop app, or compare two, the requirements say that their results are about the latest check. The words about a first pass no longer show over a version that didn't pass (#240).

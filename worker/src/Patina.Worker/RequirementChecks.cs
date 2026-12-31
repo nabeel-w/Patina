@@ -338,14 +338,20 @@ internal static class RequirementChecks
         };
     }
 
+    /// <summary>What the stress solver needs to know about a material, or which value has no source. Patina never guesses one.</summary>
+    internal static (ElasticMaterial? Known, string? Problem) Elastic(Material material) => (material.YoungsModulusMPa, material.PoissonsRatio) switch
+    {
+        (null, _) => (null, $"{material.Name} has no Young's modulus with a source. Add one to a material file."),
+        (_, null) => (null, $"{material.Name} has no Poisson's ratio with a source, and Patina doesn't guess one. Ask the user whether another material would do."),
+        ({ } modulus, { } ratio) => (new(modulus, ratio.Value), null),
+    };
+
     private static CheckResult Simulated(Requirement it, IPrintablePart part, PartSize size, Simulation simulation, Requirements requirements)
     {
         if (requirements.Material is null || MaterialList.Starter.Find(requirements.Material) is not { } material)
             return SimulationChecks.NoAnswer(it.Check, "requirements.yaml names no material that Patina knows, so its stiffness isn't known. Add one, such as \"material: ti-6al-4v-lpbf-as-built\".");
-        if (material.YoungsModulusMPa is not { } modulus)
-            return SimulationChecks.NoAnswer(it.Check, $"{material.Name} has no Young's modulus with a source. Add one to a material file.");
-        if (material.PoissonsRatio is not { } ratio)
-            return SimulationChecks.NoAnswer(it.Check, $"{material.Name} has no Poisson's ratio with a source, and Patina doesn't guess one. Ask the user whether another material would do.");
+        if (Elastic(material) is not ({ } elastic, _))
+            return SimulationChecks.NoAnswer(it.Check, Elastic(material).Problem!);
         WarmedMaterial? warmed = null;
         if (CountsHeat(it, requirements))
         {
@@ -359,8 +365,8 @@ internal static class RequirementChecks
         {
             if (simulation.TooFine is { } tooFine)
                 return SimulationChecks.NoAnswer(it.Check, tooFine);
-            var solved = simulation.Solve(requirements, it.Load!, new ElasticMaterial(modulus, ratio.Value), warmed);
-            var on = new SimulatedLoad(it.Load!, Rounded(part.VoxelSizeMm), solved.Solver) { Warmth = solved.Warmth };
+            var solved = simulation.Solve(requirements, it.Load!, elastic, warmed);
+            var on = new SimulatedLoad(it.Load!, Rounded(part.VoxelSizeMm), solved.Solver) { Warmth = solved.Warmth, Material = material };
             var sides = size.MaxMm - size.MinMm;
             var highest = simulation.HighestStress(solved);
             var whole = new WholePart(

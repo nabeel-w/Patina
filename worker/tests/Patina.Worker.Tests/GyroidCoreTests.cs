@@ -39,7 +39,7 @@ public sealed class GyroidCoreTests : IDisposable
 
         var (vdb, marks) = (Path.Combine(_folder, "part.vdb"), Path.Combine(_folder, "marks.vdb"));
         (double Volume, double Area) first, second;
-        using (var library = new Library(Voxel))
+        using (var library = KernelLibrary.Open(Voxel))
         {
             var fluids = new Fluids();
             using var solid = core.Build(library);
@@ -130,7 +130,7 @@ public sealed class GyroidCoreTests : IDisposable
     [Fact]
     public void Sizes_that_cant_be_built_say_what_to_change()
     {
-        using var library = new Library(0.5f);
+        using var library = KernelLibrary.Open(0.5f);
         var (min, max) = (Vector3.Zero, new Vector3(50, 24, 30));
         string Refused(GyroidCore core) => Assert.Throws<ArgumentException>(() => core.Build(library)).Message;
         Assert.Contains("wall of a gyroid core needs to be at least 1.5 mm", Refused(new(min, max, 10, 1)));

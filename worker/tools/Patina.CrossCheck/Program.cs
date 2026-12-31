@@ -50,7 +50,7 @@ foreach (var case_ in Case.All.Where(it => args.Length < 4 || args[3] == "all" |
     var edges = args.Length > 5 ? [.. args[5].Split(',').Select(double.Parse)] : case_.EdgesMm;
     var files = Directory.CreateDirectory(Path.Combine(folder, $"{case_.Name}-{voxelMm}")).FullName;
     var (vdb, marks, stl) = (Path.Combine(files, "part.vdb"), Path.Combine(files, "regions.vdb"), Path.Combine(files, "part.stl"));
-    using (var library = new Library(voxelMm))
+    using (var library = KernelLibrary.Open(voxelMm))
     {
         var design = case_.Design();
         design.Build(library).SaveToVdbFile(vdb);

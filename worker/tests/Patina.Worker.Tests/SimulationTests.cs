@@ -142,7 +142,7 @@ public sealed class SimulationTests : IDisposable
     private PicoGKPart Plate(float voxel)
     {
         var (vdb, marks) = (Path.Combine(_folder, "part.vdb"), Path.Combine(_folder, "regions.vdb"));
-        using (var library = new Library(voxel))
+        using (var library = KernelLibrary.Open(voxel))
         {
             var plate = new Plate(new(0, 0, 0), new(40, 30, 5));
             var hole = new BoltHole(new(10, 15, 0), Vector3.UnitZ, 6, 5);

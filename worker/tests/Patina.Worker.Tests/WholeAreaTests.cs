@@ -252,7 +252,7 @@ public sealed class WholeAreaTests : IDisposable
     private double Area(float voxel, Func<Library, Voxels> build, Func<Voxels, Library, Voxels> mark, Vector3? facing = null, bool whole = true, float from = 0)
     {
         var (vdb, marks) = (Path.Combine(_folder, "part.vdb"), Path.Combine(_folder, "regions.vdb"));
-        using (var library = new Library(voxel))
+        using (var library = KernelLibrary.Open(voxel))
         {
             using var made = build(library);
             made.SaveToVdbFile(vdb);

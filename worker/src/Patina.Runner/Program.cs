@@ -44,7 +44,7 @@ try
         field.SetValue(design, Convert.ChangeType(value, field.FieldType));
     }
 
-    using var library = new Library(job.VoxelSizeMm);
+    using var library = KernelLibrary.Open(job.VoxelSizeMm);
     var part = design.Build(library) ?? throw new InvalidOperationException("Build returned null instead of a part.");
     if (part.fVoxelSize != library.fVoxelSize)
         throw new InvalidOperationException("Build must use the Library it is given, not create its own.");

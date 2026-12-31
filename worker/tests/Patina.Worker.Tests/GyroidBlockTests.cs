@@ -66,7 +66,7 @@ public sealed class GyroidBlockTests : IDisposable
     [InlineData(30, 8, 1, 0, "above 0 mm")]
     public void Refuses_sizes_that_cannot_work(float side, float cell, float wall, float drain, string expected)
     {
-        using var library = new Library(0.5f);
+        using var library = KernelLibrary.Open(0.5f);
         var block = new GyroidBlock(Vector3.Zero, new Vector3(side), cell, wall == 0 ? 1 : wall) { Drain = drain };
 
         Assert.Contains(expected, Assert.Throws<ArgumentException>(() => block.Build(library)).Message);
@@ -75,7 +75,7 @@ public sealed class GyroidBlockTests : IDisposable
     private PicoGKPart Build(Vector3 min, Vector3 inside, float cell, float wall, int drainAxis, float voxelSizeMm)
     {
         var vdb = Path.Combine(_folder, $"{Guid.NewGuid():N}.vdb");
-        using (var library = new Library(voxelSizeMm))
+        using (var library = KernelLibrary.Open(voxelSizeMm))
         {
             using var voxels = new GyroidBlock(min, min + inside + new Vector3(4), cell, wall) { DrainAxis = drainAxis }.Build(library);
             voxels.SaveToVdbFile(vdb);

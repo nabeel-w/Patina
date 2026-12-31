@@ -29,6 +29,7 @@ import {
   putPiece,
   readPieces,
   removePiece,
+  steeperSlope,
 } from "./guided.ts";
 import {
   type ParameterValues,
@@ -705,10 +706,12 @@ export function createServer({ project, core, guided = false }: ServerOptions): 
           await writing;
           const saved = await readParameters(project);
           const request = { voxelSizeMm: voxelSizeMm ?? DEFAULT_VOXEL_MM, parameters: parameters ?? {} };
+          // Now, because they can change during the check. A model that was edited by hand has no pieces to give advice about.
+          const pieces = guided ? ((await readPieces(project).catch(() => undefined))?.pieces ?? []) : undefined;
           const result = await core.check(request, progress(context), context.mcpReq.signal);
           if (!result.ok && guided) return reply([result.message, ...nextForPieces(result)], true);
           if (!result.ok) return describeBuild(result, saved, parameters ?? {});
-          return describeCheck(result, request.voxelSizeMm, command, guided);
+          return describeCheck(result, request.voxelSizeMm, command, pieces);
         } finally {
           building = false;
         }
@@ -1086,11 +1089,24 @@ const missesUndecided = ({ requirement: { min, max }, outcome, values, because }
     (value, index) => value > (max?.[index] ?? max?.[0] ?? Infinity) || value < (min?.[index] ?? min?.[0] ?? -Infinity),
   );
 
+/** Sizes for a bracket whose slope is what an overhang check is about. Undefined if the slope isn't too flat. */
+function slopeFor({ requirement, outcome }: CheckResult, results: CheckResult[], pieces: Piece[]): string | undefined {
+  const degrees = requirement.min?.[0];
+  if (requirement.check !== "overhang_angle" || degrees === undefined) return undefined;
+  if (outcome !== "fail" && outcome !== "inconclusive") return undefined;
+  const walls = results.flatMap(({ requirement: { check, min }, voxelSizeMm }) =>
+    check === "min_wall" && min?.[0] !== undefined ? [clearOf(min[0], voxelSizeMm)] : [],
+  );
+  return steeperSlope(pieces, degrees, Math.max(1, ...walls));
+}
+
 /**
  * Which size to change, in the guided mode: for each failure, and for a wall or a gap that is too close to its limit to
  * be sure about. Advice only: the results above say what is true.
+ *
+ * @param pieces What the part is made of, so that sizes for a slope can be worked out.
  */
-function whatToChange(results: CheckResult[]): string[] {
+function whatToChange(results: CheckResult[], pieces: Piece[]): string[] {
   const advice = results.flatMap((result) => {
     const { requirement, outcome, values, voxelSizeMm } = result;
     const { check, max } = requirement;
@@ -1106,6 +1122,8 @@ function whatToChange(results: CheckResult[]): string[] {
           ]
         : [`min_gap: ${why}Make that gap or hole at least ${enough} mm wide.`];
     }
+    const slope = slopeFor(result, results, pieces);
+    if (slope) return [`overhang_angle: ${slope}`];
     if (outcome !== "fail") return [];
     const [value, limit] = [values[0], max?.[0]];
     if (check === "mass" && value && limit !== undefined && value > limit) {
@@ -1116,14 +1134,17 @@ function whatToChange(results: CheckResult[]): string[] {
       return [`${check}: make armThickness and armWidth larger, and wallThickness too.`];
     if (check === "size") return ["size: make reach, width or height fit the limit exactly."];
     if (check === "overhang_angle")
-      return ["overhang_angle: keep the slope, as wide as the arm. If it is under 45°, make reach smaller."];
+      return [
+        "overhang_angle: the results above say where the flat place is. If it is a slope, make it steeper, with a longer upright side or a shorter level one. If not, put a slope under it that is as wide as it.",
+      ];
     if (check === "single_body") return ["single_body: move the loose piece so that it overlaps another by 1 mm."];
     return [];
   });
   return advice.length ? ["What would help:", ...new Set(advice.map((it) => `- ${it}`))] : [];
 }
 
-function describeCheck(result: Checked, askedMm: number, command: string, guided = false): CallToolResult {
+function describeCheck(result: Checked, askedMm: number, command: string, pieces?: Piece[]): CallToolResult {
+  const guided = pieces !== undefined;
   const lines = [result.described, "", result.summary, ...result.notes];
   if (result.regions.length)
     lines.push("Regions that the model marks, as Patina measured them:", ...result.regions.map((it) => `- ${it}`));
@@ -1180,9 +1201,14 @@ function describeCheck(result: Checked, askedMm: number, command: string, guided
   const unsure = result.outcomes.filter((it) => it === "inconclusive").length > (result.unconfirmed?.length ?? 0);
   // Patina's own rule, decided by code when a version is saved: only a check this fine can pass one.
   const fine = result.voxelSizeMm <= FINE_VOXEL_MM;
-  const advice = guided ? whatToChange(result.results ?? []) : [];
-  const othersOpen = result.results?.some(
-    (it) => it.outcome === "inconclusive" && !isNeverDecided(it.requirement) && !isTooCloseToLimit(it),
+  const results = result.results ?? [];
+  const advice = pieces ? whatToChange(results, pieces) : [];
+  const othersOpen = results.some(
+    (it) =>
+      it.outcome === "inconclusive" &&
+      !isNeverDecided(it.requirement) &&
+      !isTooCloseToLimit(it) &&
+      !slopeFor(it, results, pieces ?? []),
   );
   if (passed && !fine)
     lines.push(

@@ -1,5 +1,5 @@
 // The panels in a document, clicked as a person would. happy-dom stands in for the window's web view, only in this file.
-import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, jest, mock, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type {
   ChatEvent,
@@ -31,7 +31,17 @@ afterEach(async () => {
   await act(async () => root?.unmount());
   root = undefined;
   document.body.innerHTML = "";
+  holdClock(false);
 });
+
+let clockHeld = false;
+/** Held, no time passes for the window except what a test asks for, however slow the computer is (#210). */
+function holdClock(held: boolean) {
+  if (held === clockHeld) return;
+  clockHeld = held;
+  if (held) jest.useFakeTimers();
+  else jest.useRealTimers();
+}
 
 async function show(element: React.ReactElement) {
   const { act } = await import("react");
@@ -51,7 +61,7 @@ async function click(container: HTMLElement, label: string) {
   );
   if (!button) throw new Error(`No button "${label}" in: ${container.textContent}`);
   await act(async () => button.click());
-  await act(async () => new Promise((done) => setTimeout(done, 5)));
+  await wait(clockHeld ? 0 : 5);
 }
 
 const steps: ReviewList = {
@@ -341,11 +351,16 @@ async function setValue(element: HTMLInputElement | HTMLTextAreaElement, text: s
 
 const wait = async (ms: number) => {
   const { act } = await import("react");
-  await act(async () => new Promise((done) => setTimeout(done, ms)));
+  await act(async () => {
+    if (clockHeld) jest.advanceTimersByTime(ms);
+    else await new Promise((done) => setTimeout(done, ms));
+  });
 };
 
 type Read = Result<"parameters.read">;
+/** Holds the clock, because the window waits before it starts work. */
 function designApi(first: Slider[] | { problem: string }) {
+  holdClock(true);
   const started: [WorkKind, Record<string, number>, string | undefined, boolean | undefined][] = [];
   let listener: ((notice: WorkNotice) => void) | undefined;
   let now = first;
@@ -432,8 +447,11 @@ test("moving a slider builds roughly, checks once it settles, and sends only wha
   expect(container.textContent).toContain("The model gives no limits for this one, so type a value.");
 
   await setValue(slider, "7");
+  await wait(DELAYS.previewMs - 1);
   await setValue(slider, "8");
-  await wait(15);
+  await wait(DELAYS.previewMs - 1);
+  expect(started).toEqual([]);
+  await wait(1);
   expect(started).toEqual([["preview", { Thickness: 8 }, undefined, undefined]]);
   expect(container.textContent).toContain("was 6 mm");
   expect(container.textContent).toContain("Not saved yet: Plate thickness.");

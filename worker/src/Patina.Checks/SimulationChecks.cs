@@ -12,6 +12,9 @@ public sealed record SimulatedLoad(string Load, double VoxelSizeMm, string Solve
 {
     /// <summary>What the temperatures of the part add, or null if the load leaves them out. No result with this passes or fails.</summary>
     public SimulatedWarmth? Warmth { get; init; }
+
+    /// <summary>The material, so that a result says how its stiffness was measured and how much that varied.</summary>
+    public Material? Material { get; init; }
 }
 
 /// <summary>What a load took into account of the part's temperatures.</summary>
@@ -551,7 +554,11 @@ public static class SimulationChecks
         places.Where(it => it.IsParallel && it.AreaMm2 >= it.TypicalMm * it.TypicalMm).MinBy(it => it.TypicalMm);
 
     private static string Method(SimulatedLoad on) =>
-        $"Linear elastic simulation on voxels of {Number(on.VoxelSizeMm)} mm, compared with {Number(on.VoxelSizeMm * 2)} mm ({on.Solver}).{(on.Warmth is { } warmth ? Method(warmth) : "")}";
+        $"Linear elastic simulation on voxels of {Number(on.VoxelSizeMm)} mm, compared with {Number(on.VoxelSizeMm * 2)} mm ({on.Solver}).{(on.Material is { } material ? Stiffness(material) : "")}{(on.Warmth is { } warmth ? Method(warmth) : "")}";
+
+    private static string Stiffness(Material it) => it is { YoungsModulus: { } modulus, PoissonsRatio: { } ratio }
+        ? $" Stiffness of {it.Name}: Young's modulus {Number(modulus.Value)} {modulus.Unit} ({modulus.Condition}), Poisson's ratio {Number(ratio.Value)} ({ratio.Condition})."
+        : "";
 
     private static string Method(SimulatedWarmth it) =>
         $" With what the heat in requirements.yaml does, by steady heat conduction on the same voxels ({it.HeatSolver}), and no stress at {Number(it.StressFreeCelsius)} degC. " +

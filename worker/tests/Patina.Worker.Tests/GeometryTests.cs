@@ -31,7 +31,7 @@ public sealed class GeometryTests : IDisposable
     public void Measures_a_saved_sphere_without_opening_a_window()
     {
         var vdb = Path.Combine(_folder, "sphere.vdb");
-        using (var library = new Library(0.5f))
+        using (var library = KernelLibrary.Open(0.5f))
             Voxels.voxSphere(library, new Vector3(5, 0, 0), 10f).SaveToVdbFile(vdb);
 
         using var part = PicoGKPart.Open(vdb, 0.5f);
@@ -591,7 +591,7 @@ public sealed class GeometryTests : IDisposable
     private PicoGKPart Reopen(float voxelSizeMm, Func<Library, Voxels> create)
     {
         var vdb = Path.Combine(_folder, "part.vdb");
-        using (var library = new Library(voxelSizeMm))
+        using (var library = KernelLibrary.Open(voxelSizeMm))
             create(library).SaveToVdbFile(vdb);
         return PicoGKPart.Open(vdb, voxelSizeMm);
     }
@@ -621,7 +621,7 @@ public sealed class GeometryTests : IDisposable
     public void Refuses_voxels_of_another_size()
     {
         var vdb = Path.Combine(_folder, "sphere.vdb");
-        using (var library = new Library(1f))
+        using (var library = KernelLibrary.Open(1f))
             Voxels.voxSphere(library, Vector3.Zero, 10f).SaveToVdbFile(vdb);
 
         Assert.Throws<PartException>(() => PicoGKPart.Open(vdb, 0.5f));

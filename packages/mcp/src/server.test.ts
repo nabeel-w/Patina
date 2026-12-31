@@ -1721,5 +1721,25 @@ test("the guided mode offers blocks instead of C#, and the same rules", async ()
   expect(await width("min_wall", "inconclusive", 1.95, 2, 0.5)).not.toContain(none);
   expect(await width("min_wall", "inconclusive", 0.5, 0.6, 0.25, 0.2)).not.toContain(none);
   expect((await put("put_bracket", GUIDED_EXAMPLE)).text).toContain("slope: rib");
+  // Sizes for a slope come from the pieces, and only if the slope is what is too flat (#228).
+  const overhang = async (outcome: Outcome) => {
+    core.checkResult = async () => ({
+      ...CHECKED,
+      described: "THE RESULT",
+      outcomes: [outcome],
+      results: [{ requirement: { check: "overhang_angle", min: [45] }, outcome, values: [44], voxelSizeMm: 0.25 }],
+    });
+    return (await put("check")).text;
+  };
+  expect(await overhang("fail")).not.toContain("reach at most");
+  expect(await overhang("inconclusive")).not.toContain(none);
+  await put("remove_piece", { name: "base" });
+  await put("put_bracket", { ...GUIDED_EXAMPLE, height: 44 });
+  for (const outcome of ["fail", "inconclusive"] as const) {
+    const said = await overhang(outcome);
+    expect(said).toStartWith("THE RESULT");
+    expect(said).toContain("reach at most 43.2");
+    expect(said).not.toContain("other inconclusive results");
+  }
   await guided.close();
 });

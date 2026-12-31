@@ -94,7 +94,7 @@ public sealed class FluidPathTests : IDisposable
         var corners = Enumerable.Range(0, 8).Select(i =>
             (Vector3.Transform(new((i & 1) == 0 ? it.Min.X : it.Max.X, (i & 2) == 0 ? it.Min.Y : it.Max.Y, (i & 4) == 0 ? it.Min.Z : it.Max.Z), turn) * Voxel) + move).ToList();
         var bounds = new BBox3(corners.Aggregate(Vector3.Min) - new Vector3(8 * Voxel), corners.Aggregate(Vector3.Max) + new Vector3(8 * Voxel));
-        using (var library = new Library(Voxel))
+        using (var library = KernelLibrary.Open(Voxel))
         {
             Voxels Make(Shape shape) => new(library, new Function(shape, turn, move), bounds);
             using var solid = Make(it.Solid);
@@ -882,7 +882,7 @@ public sealed class FluidPathTests : IDisposable
         {
             var path = Path.Combine(_folder, $"{Guid.NewGuid():N}.vdb");
             Shape solid = p => Max(Box(p, new(-40, -40, -60), new(40, 40, 0)), -Bar(p, new(0, 0, -50), new(0, 0, 9), 2 * radius));
-            using (var library = new Library(Voxel))
+            using (var library = KernelLibrary.Open(Voxel))
             using (var voxels = new Voxels(library, new Function(solid, turn, default), new BBox3(new Vector3(-95 * Voxel), new Vector3(95 * Voxel))))
                 voxels.SaveToVdbFile(path);
             using var part = PicoGKPart.Open(path, Voxel);

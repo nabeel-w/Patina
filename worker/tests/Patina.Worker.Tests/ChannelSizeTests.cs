@@ -247,7 +247,7 @@ public sealed class ChannelSizeTests : IDisposable
     private ChannelSizes Measure(float voxel, Func<Library, Fluids, Voxels> build)
     {
         var (vdb, marks) = (Path.Combine(_folder, $"{Guid.NewGuid():N}.vdb"), Path.Combine(_folder, $"{Guid.NewGuid():N}.vdb"));
-        using (var library = new Library(voxel))
+        using (var library = KernelLibrary.Open(voxel))
         {
             var fluids = new Fluids();
             using var solid = build(library, fluids);

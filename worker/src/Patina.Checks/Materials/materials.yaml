@@ -185,6 +185,12 @@ materials:
         condition: "800 °C for 4 h in argon, along Z, typical, ±15 GPa, ISO 6892-1, room temperature"
         source: "EOS Titanium Ti64 400W material data sheet, 07.2022, page 4"
         url: https://www.eos.info/05-datasheet-images/Assets_MDS_Metal/EOS_Titanium_Ti64/Material_DataSheet_EOS_Titanium_Ti64_EOSM290_EOSM300-4_EOSM400_EOSM400-4_en.pdf
+      poissons_ratio:
+        value: 0.30
+        unit: none
+        condition: "800 °C for 2 h, cooled in the furnace, room temperature, laser ultrasound, direction not stated. Read from a graph: 0.293 to 0.304 over 27 sets of printing parameters"
+        source: "Applied Sciences 16 (2026) 4652, \"The Influence of SLM Process Parameters on Young's Modulus, Poisson's Ratio, and Impact Toughness of Ti6Al4V\", Figure 12 and section 2.1"
+        url: https://doi.org/10.3390/app16104652
       yield_strength:
         value: 860
         unit: MPa
@@ -253,6 +259,12 @@ materials:
         condition: "Printed upright, along Z, 100% infill, 0.2 mm layers, Original Prusa i3 MK3, ISO 527-1, ±0.1 GPa"
         source: "Prusament PETG technical data sheet, page 2"
         url: https://cdn.shopify.com/s/files/1/1745/6181/files/PETG_TechSheet_ENG.pdf
+      poissons_ratio:
+        value: 0.33
+        unit: none
+        condition: "Within a layer, printed flat, 100% infill, 0.2 mm layers, lines at 0° and 90°, ASTM D638, optical extensometer. Mean of 5 samples from 0.23 to 0.42, ±0.08"
+        source: "W. F. dos Santos et al., \"Analysis of a novel 3D-printed mechanical metamaterial with tension-induced undulation: Experimental and numerical investigations\", International Journal of Solids and Structures 317 (2025) 113402, Tables 4 and 5"
+        url: https://doi.org/10.1016/j.ijsolstr.2025.113402
       yield_strength:
         value: 30
         unit: MPa

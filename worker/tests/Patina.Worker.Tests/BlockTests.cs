@@ -175,7 +175,7 @@ public sealed class BlockTests : IDisposable
     public void Gyroid_infill_has_the_volume_of_its_walls_and_leaves_the_shape_alone(float cell, float wall, float voxel)
     {
         var shape = new Plate(At, At + new Vector3(2 * cell));
-        using var library = new Library(voxel);
+        using var library = KernelLibrary.Open(voxel);
         using var solid = shape.Build(library);
         using var filled = new GyroidInfill(cell, wall) { Origin = At }.Fill(solid);
 
@@ -336,7 +336,7 @@ public sealed class BlockTests : IDisposable
     [MemberData(nameof(Refused))]
     public void Sizes_outside_the_valid_range_are_refused_with_advice(string what, Func<Library, Voxels> build, string advice)
     {
-        using var library = new Library(0.5f);
+        using var library = KernelLibrary.Open(0.5f);
 
         var error = Assert.Throws<ArgumentException>(() => build(library));
 
@@ -371,7 +371,7 @@ public sealed class BlockTests : IDisposable
     private PicoGKPart Open(float voxel, Func<Library, Voxels> build, params Known[] regions)
     {
         var vdb = Path.Combine(_folder, $"{Guid.NewGuid():N}.vdb");
-        using (var library = new Library(voxel))
+        using (var library = KernelLibrary.Open(voxel))
         {
             using var voxels = build(library);
             voxels.SaveToVdbFile(vdb);
