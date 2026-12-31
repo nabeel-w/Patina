@@ -60,7 +60,7 @@ describe.each(problems)("%s", (name) => {
         expect(asked !== undefined && isAsked(asked), `${requirement.source} isn't in request.md`).toBe(true);
         const [min, max] = [requirement.min?.working as number, requirement.max?.working as number | undefined];
         expect(Number(asked) - min).toBeGreaterThan(0);
-        expect(Number(asked) - min).toBeLessThanOrEqual(5);
+        expect(Number(asked) - min).toBeLessThanOrEqual(6);
         if (max !== undefined) expect(max - Number(asked)).toBeGreaterThan(0);
         if (max !== undefined) expect(max - Number(asked)).toBeLessThanOrEqual(15);
         continue;

@@ -274,7 +274,7 @@ The voxel was decided before the first result (row 55 in [decisions](decisions.m
 
 **What it doesn't cover**
 
-- **Whether the model marked the right place.** Only the name comes from the requirements. Every result says where both middles are, and how large each region is. Marking the whole arm of a bracket puts the middle halfway out, which is too short and fails.
+- **Whether the model marked the right place.** Only the name comes from the requirements. Every result says where both middles are, and how large each region is. Unlike for a load, Patina doesn't suggest limits that hold them in place, but you can [give them](simulation.md#holding-a-region-in-place). Marking the whole arm of a bracket puts the middle halfway out, which is too short and fails.
 - **A distance at an angle.** Give one line for each direction that matters.
 - **The gap between two places.** It measures between middles, not between the nearest edges.
 

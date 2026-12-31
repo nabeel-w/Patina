@@ -292,6 +292,7 @@ test("A size that a refusal names is accepted, and no refusal is without one", (
               expect(refusal(followed(asked, beside))).toBeUndefined();
               if (!over) continue;
               above++;
+              if (over.includes("reach")) expect(over).toContain("if the user doesn't need it longer");
               expect(refusal(followed(asked, over))).toBeUndefined();
             }
   expect(refused).toBeGreaterThan(50);

@@ -1112,13 +1112,14 @@ function slopeFor({ requirement, outcome }: CheckResult, results: CheckResult[],
 function distanceAdvice({ requirement, values }: CheckResult, pieces: Piece[]): string {
   const { region, from, along, min } = requirement;
   const short = (values[0] ?? 0) < (min?.[0] ?? 0);
-  const isWholeArm = pieces.some(
-    (it) => it.name === "arm" && it.block === "plate" && (it.region === region || it.region === from),
-  );
+  // Only outwards, because the middle of the arm is where it has to be the other two ways.
+  const isWholeArm =
+    along === "x" &&
+    pieces.some((it) => it.name === "arm" && it.block === "plate" && (it.region === region || it.region === from));
   const move = `move the piece with ${region} ${short ? "away from" : "towards"} the one with ${from}, along ${along}.`;
   return `distance: ${move}${
     short && isWholeArm
-      ? " The bracket marks the whole top of its arm, so the middle of that place is only halfway out. Put the bracket again without loadRegion, then put a small plate with the region where the load really is, 1 mm higher than the arm."
+      ? " The bracket marks the whole top of its arm, so the middle of that place is only halfway out. Put the bracket again without loadRegion and with armTop 1 mm lower than now. Then put a small plate with the region on the arm where the load really is, 1 mm into the arm and up to where the top was."
       : ""
   } If it doesn't fit, tell the user. Never mark another place instead.`;
 }
@@ -1355,10 +1356,8 @@ async function regionsNeeded(store: RequirementsStore): Promise<string[]> {
   const parsed = parseRequirements(text, store.options);
   if (!parsed.ok) return [];
   const { loads, supports, heat, requirements } = parsed.value;
-  const named = [...loads, ...supports, ...(heat ?? []), ...requirements].flatMap((it) =>
-    it.region ? [it.region] : [],
-  );
-  return [...new Set(named)];
+  const named = [...loads, ...supports, ...(heat ?? []), ...requirements].flatMap((it) => it.region ?? []);
+  return [...new Set([...named, ...requirements.flatMap((it) => it.from ?? [])])];
 }
 
 function registerGuided(

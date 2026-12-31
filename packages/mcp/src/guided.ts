@@ -573,7 +573,7 @@ export function bracketPieces(it: Bracket): { pieces: Piece[]; notes: string[] }
     refuse(
       `There is no room for ${it.screws} screws. Make ${change.join(", and ")}.${
         it.screws === 2 && isAtLeast(width, hole + 3) && under > 0 && shorter > wall + arm && sizes.length
-          ? ` Or make room above and below it: ${sizes.join(" and ")}.`
+          ? ` Or make room above and below it: ${sizes.join(" and ")}${shorter < reach ? ", if the user doesn't need it longer. Otherwise tell the user" : ""}.`
           : ""
       }`,
     );

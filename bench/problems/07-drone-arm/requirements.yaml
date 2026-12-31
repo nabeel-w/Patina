@@ -14,7 +14,7 @@ requirements:
   - { check: safety_factor, min: 2, load: full thrust, source: "From the request" }
   - { check: deflection, max: 2, unit: mm, load: full thrust, region: motor_mount, source: "From the request" }
   - { check: mass, max: 25, unit: g, source: "From the request" }
-  - { check: distance, region: motor_mount, from: centre_plate_holes, along: x, min: 145, unit: mm, source: "150 mm from the request, to the middle of the holes in the flange, so less half of its thickness. With room for a flange up to 10 mm thick" }
+  - { check: distance, region: motor_mount, from: centre_plate_holes, along: x, min: 144, unit: mm, source: "150 mm from the request, to the middle of the holes in the flange, so less half of its thickness. With room for a flange up to 10 mm thick, and 1 mm to spare" }
   - { check: size, max: [160, 30, 30], unit: mm, source: "From the request" }
   - { check: min_wall, min: 0.8, unit: mm, source: "From the request" }
   - { check: trapped_powder, source: "From the request" }

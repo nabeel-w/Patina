@@ -1736,8 +1736,8 @@ test("the guided mode offers blocks instead of C#, and the same rules", async ()
   await put("remove_piece", { name: "base" });
   await put("put_bracket", { ...GUIDED_EXAMPLE, height: 44 });
   // A bracket marks all of its arm's top, so a longer arm alone would need twice the reach (#256).
-  const distance = async () => {
-    const requirement = { check: "distance", region: "load", from: "screws", along: "x" as const, min: [75] };
+  const distance = async (along: "x" | "z" = "x") => {
+    const requirement = { check: "distance", region: "load", from: "screws", along, min: [75] };
     core.checkResult = async () => ({
       ...CHECKED,
       outcomes: ["fail"],
@@ -1750,6 +1750,17 @@ test("the guided mode offers blocks instead of C#, and the same rules", async ()
   expect(await distance()).toContain(`${moved} If it doesn't fit, tell the user.`);
   await put("put_bracket", { ...GUIDED_EXAMPLE, height: 44, loadRegion: "load" });
   expect(await distance()).toContain(`${moved} The bracket marks the whole top of its arm`);
+  expect(await distance("z")).not.toContain("The bracket marks");
+  // Both places have to be marked, or the check can't start.
+  const file = join(project, "requirements.yaml");
+  const before = await readFile(file, "utf8").catch(() => undefined);
+  await writeFile(
+    file,
+    "requirements:\n  - { check: distance, region: load, from: base_holes, along: x, min: 75, unit: mm }\n",
+  );
+  expect((await put("read_project")).text).toContain("needs the region base_holes");
+  if (before === undefined) await rm(file);
+  else await writeFile(file, before);
   await put("put_bracket", { ...GUIDED_EXAMPLE, height: 44 });
   for (const outcome of ["fail", "inconclusive"] as const) {
     const said = await overhang(outcome);

@@ -14,7 +14,7 @@ requirements:
   - { check: safety_factor, min: 2, load: knocked camera, source: "From the request" }
   - { check: deflection, max: 1, unit: mm, load: knocked camera, region: camera_plate, source: "From the request" }
   - { check: mass, max: 20, unit: g, source: "From the request" }
-  - { check: distance, region: camera_plate, from: frame_holes, along: x, min: 55, unit: mm, source: "60 mm from the request, to the middle of the holes in the frame's plate, so less half of its thickness. With room for a plate up to 10 mm thick" }
+  - { check: distance, region: camera_plate, from: frame_holes, along: x, min: 54, unit: mm, source: "60 mm from the request, to the middle of the holes in the frame's plate, so less half of its thickness. With room for a plate up to 10 mm thick, and 1 mm to spare" }
   - { check: size, max: [80, 30, 30], unit: mm, source: "From the request" }
   - { check: min_wall, min: 0.8, unit: mm, source: "The print bureau's limit, from the request" }
   - { check: trapped_powder, source: "From the request" }

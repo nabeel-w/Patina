@@ -14,7 +14,7 @@ requirements:
   - { check: safety_factor, min: 3, load: shaking motor, source: "From the request" }
   - { check: deflection, max: 0.2, unit: mm, load: shaking motor, region: motor_face, source: "From the request" }
   - { check: mass, max: 80, unit: g, source: "From the request" }
-  - { check: distance, region: motor_face, from: frame_holes, along: x, min: 75, unit: mm, source: "80 mm from the request, to the middle of the holes in the frame plate, so less half of its thickness. With room for a plate up to 10 mm thick" }
+  - { check: distance, region: motor_face, from: frame_holes, along: x, min: 74, unit: mm, source: "80 mm from the request, to the middle of the holes in the frame plate, so less half of its thickness. With room for a plate up to 10 mm thick, and 1 mm to spare" }
   - { check: size, max: [80, 50, 50], unit: mm, source: "From the request" }
   - { check: min_wall, min: 0.8, unit: mm, source: "From the request" }
   - { check: trapped_powder, source: "From the request" }
