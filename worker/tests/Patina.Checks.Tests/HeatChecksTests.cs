@@ -145,7 +145,12 @@ public class HeatChecksTests(ITestOutputHelper output)
                 Assert.Contains("is asked for", result.Explanation);
                 Assert.NotEmpty(result.Method);
                 Assert.Null(result.FinerVoxelSizeMm);
+                // Only says that there is no doubt about the number.
+                Assert.Equal(HeatChecks.HasFormulas(kind) ? OpenBecause.Undecided : null, result.Because);
             }
+            var doubted = hot with { Channels = channels with { Doubt = "They are too narrow." } };
+            Assert.Null(HeatChecks.PressureDrop(doubted, 50, limit).Because);
+            Assert.Null(HeatChecks.HeatTransfer(doubted, cold, Wall, FlowDirection.Counterflow, limit).Because);
             Assert.Equal(("pressure_drop", "Pa"), (drop.Check, drop.Unit));
             Assert.Equal(("heat_transfer", "W"), (heat.Check, heat.Unit));
         }

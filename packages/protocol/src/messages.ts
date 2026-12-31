@@ -6,7 +6,7 @@
 import { z } from "zod";
 
 /** Both sides must use the same version. `initialize` checks it. */
-export const PROTOCOL_VERSION = 16;
+export const PROTOCOL_VERSION = 17;
 
 /** Checks have no method of their own. They run as part of a build, on the same part that it saves. */
 export const METHODS = {
@@ -258,8 +258,8 @@ export type ResultPlace = z.infer<typeof ResultPlace>;
 
 export const OpenBecause = define(
   "OpenBecause",
-  "What about the design leaves a simulated result open: it is too close to its limit, or the part may bend for good or moves too far.",
-  z.enum(["close", "bends"]),
+  "Why a result with a number that can be trusted is open: it is too close to its limit, the part may bend for good or moves too far, or Patina found nothing wrong with the number but can't pass or fail this check for any part yet.",
+  z.enum(["close", "bends", "undecided"]),
 );
 export type OpenBecause = z.infer<typeof OpenBecause>;
 
@@ -279,7 +279,7 @@ export const RequirementResult = define(
       .optional()
       .describe("The size to try next, if it is inconclusive only because the voxels are too large."),
     because: OpenBecause.optional().describe(
-      "Only for an inconclusive simulated result that the design has to settle. Missing if Patina couldn't tell.",
+      "Only for an inconclusive result whose number can be trusted. Missing if there is a doubt about it. It never changes the outcome.",
     ),
     places: z
       .array(ResultPlace)

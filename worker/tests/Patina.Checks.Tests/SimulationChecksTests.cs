@@ -62,7 +62,8 @@ public sealed class SimulationChecksTests
         Assert.All(All(warm), it =>
         {
             Assert.Equal(Outcome.Inconclusive, it.Outcome);
-            Assert.Null(it.Because);
+            // Only says that there is no doubt about the number (decision 54).
+            Assert.Equal(OpenBecause.Undecided, it.Because);
             Assert.Single(it.Values);
             Assert.Contains("stress from temperature is still being tested. Don't rely on this number.", it.Explanation);
             Assert.Contains("no stress at 20 degC. Thermal expansion of Easy metal: 16 × 10^-6/K", it.Method);
@@ -452,7 +453,7 @@ public sealed class SimulationChecksTests
         foreach (var limit in new[] { 10.0, 1000 })
         {
             var result = SimulationChecks.MaxTemperature(on, hottest, limit);
-            Assert.Equal(Outcome.Inconclusive, result.Outcome);
+            Assert.Equal((Outcome.Inconclusive, OpenBecause.Undecided), (result.Outcome, result.Because));
             Assert.Equal([70.0], result.Values);
             Assert.Equal("degC", result.Unit);
             Assert.Contains("a temperature of 70 degC at (60, 5, 5) mm", result.Explanation);
@@ -467,6 +468,7 @@ public sealed class SimulationChecksTests
         Assert.Contains("differs by up to 20%", rough.Explanation);
         var alone = SimulationChecks.MaxTemperature(on, hottest with { RiseK = new TwoSizes(50, null, default, 0, "Too small.") }, 100);
         Assert.Contains("couldn't be compared with 1 mm voxels", alone.Explanation);
+        Assert.Equal((null, null), (rough.Because, alone.Because));
 
         var thin = SimulationChecks.MaxTemperature(on, hottest with { UnreadShare = 0.2 }, 100);
         Assert.Empty(thin.Values);

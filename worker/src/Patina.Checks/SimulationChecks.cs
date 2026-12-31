@@ -193,7 +193,7 @@ public sealed record WholePart(
     double HighestMPa, Vector3 HighestAtMm, double UnreadShare, double MovedMm, double LongestSideMm, double? YieldMPa,
     Func<double, IReadOnlyList<ThinPlace>> WallsThinnerThan);
 
-/// <summary>What about the design leaves a simulated result open. Smaller voxels wouldn't settle it.</summary>
+/// <summary>Why a result with a number that can be trusted is open. Smaller voxels wouldn't settle it.</summary>
 public enum OpenBecause
 {
     /// <summary>The number is too close to its limit.</summary>
@@ -201,6 +201,12 @@ public enum OpenBecause
 
     /// <summary>The part may bend for good, or moves further than the simulation can follow.</summary>
     Bends,
+
+    /// <summary>
+    /// Patina found nothing wrong with the number, but may not pass or fail any part by it until the maintainer decides that. It only
+    /// lets an agent see that a design comes closer (decision 54).
+    /// </summary>
+    Undecided,
 }
 
 /// <summary>
@@ -366,7 +372,7 @@ public static class SimulationChecks
             }
             // Before anything can pass or fail, until the maintainer decides that (decision 53).
             if (on.Warmth is not null)
-                return (Outcome.Inconclusive, WarmthNotDecidedYet, null);
+                return (Outcome.Inconclusive, WarmthNotDecidedYet, OpenBecause.Undecided);
             // Written so that a number that isn't one never passes or fails.
             var passes = isMost ? value * Spare <= limit : value >= limit * Spare;
             var fails = isMost ? value >= limit * Spare : value * Spare <= limit;
@@ -431,7 +437,10 @@ public static class SimulationChecks
         return Inconclusive(check, "degC",
             $"With the heat in requirements.yaml, the simulation gives a temperature of {Number(hottest.Celsius)} degC at {At(hottest.RiseK.PositionMm)}. " +
             $"At most {Number(maxCelsius)} degC is asked for.{Why(on, hottest)}", method, hottest.Celsius) with
-        { Places = CheckResult.Listed([new CheckPlace(hottest.RiseK.PositionMm, PlaceVoxels * on.VoxelSizeMm)], on.VoxelSizeMm) };
+        {
+            Places = CheckResult.Listed([new CheckPlace(hottest.RiseK.PositionMm, PlaceVoxels * on.VoxelSizeMm)], on.VoxelSizeMm),
+            Because = Reason(on, hottest) is null ? OpenBecause.Undecided : null,
+        };
     }
 
     /// <inheritdoc cref="StressDoubt"/>
