@@ -147,6 +147,8 @@ export interface Core {
 export type CheckResult = {
   requirement: {
     check: string;
+    /** Its load counts the stress from the temperatures. */
+    heated?: boolean;
     count?: number;
     min?: number[];
     max?: number[];
@@ -434,7 +436,7 @@ export function createServer({ project, core, guided = false, fixedRequirements 
         ? GUIDED_INSTRUCTIONS
         : "Patina designs parts as C# models that use PicoGK. Start with read_project, which shows the model and the " +
           "requirements the project already has. Before writing a new model, call read_docs with " +
-          `"template"${fixedRequirements ? "" : ', and with "requirements" before proposing any'}. Then: write_model, build, read the numbers, change the model or set_params, and build again. ` +
+          `"template"${fixedRequirements ? "" : ', and with "requirements" before proposing any'}. Then: write_model, build, read the numbers, change the model or set_params, and build again. Then check, and go on while a check fails and the last change brought it closer. ` +
           (fixedRequirements
             ? "The user approved the requirements, and they can't be changed here. Only Patina's checks can pass a design."
             : "Requirements change only when the user approves a proposal, and only Patina's checks can pass a design."),
@@ -1265,6 +1267,68 @@ function whatToChange(results: CheckResult[], pieces: Piece[], up = "z"): string
   return advice.length ? ["What would help:", ...new Set(advice.map((it) => `- ${it}`))] : [];
 }
 
+/** Checks whose number a change moves in proportion, so that a share says more than where the part is wrong. */
+const STRENGTH = ["safety_factor", "max_stress", "deflection", "stiffness", "min_frequency", "buckling_factor"];
+/** How many times its limit a safety factor has to read before it is worth a word. The number is often one that can't be trusted. */
+const STRENGTH_TO_SPARE = 2;
+/** How much of the allowed mass a part may use and still have room for more. */
+const MASS_WITH_ROOM = 0.8;
+const short = (value: number) => Number(value.toPrecision(3));
+
+/**
+ * How far off each number is, and where there is room to change, so that an agent doesn't stop with a failure that it could
+ * still fix (#288). Advice only: the results above say what is true, and the next check decides.
+ */
+function howFarOff(results: CheckResult[]): string[] {
+  const numbers = results.map((result) => {
+    const { requirement, values } = result;
+    const [value, min, max] = [values?.[0], requirement.min?.[0], requirement.max?.[0]];
+    return { ...result, check: requirement.check, value, min, max };
+  });
+  const failed = numbers.filter((it) => it.outcome === "fail");
+  const shown = (check: string, value: number) => (check === "mass" ? `${short(value * 1000)} g` : `${short(value)}`);
+  const lines = failed.flatMap(({ check, value, min, max }) => {
+    if ((check !== "mass" && !STRENGTH.includes(check)) || !value || value < 0) return [];
+    if (max !== undefined && value > max)
+      return [
+        `${check}: ${shown(check, value)} has to come down by ${short((1 - max / value) * 100)}%, to ${shown(check, max)}.`,
+      ];
+    if (min !== undefined && value < min)
+      return [
+        `${check}: ${shown(check, value)} has to go up by ${short((min / value - 1) * 100)}%, to ${shown(check, min)}.`,
+      ];
+    return [];
+  });
+  const isTooWeak = failed.some((it) => STRENGTH.includes(it.check));
+  const mass = numbers.find((it) => it.check === "mass" && it.max !== undefined);
+  const factors = numbers.filter((it) => it.check === "safety_factor");
+  // One that Patina can't decide yet, as with the stress from heat, counts only without a doubt about its number (decision 54).
+  const isStrong = (it: (typeof factors)[number]) =>
+    it.value !== undefined &&
+    it.min !== undefined &&
+    it.value >= STRENGTH_TO_SPARE * it.min &&
+    comparedUndecided(it) !== "doubted";
+  if (mass?.outcome === "fail" && !isTooWeak && factors.length && factors.every(isStrong)) {
+    const read = factors
+      .map(({ value = 0, min = 0 }) => `${short(value)} where ${short(min)} is asked for`)
+      .join(", and ");
+    lines.push(
+      `There may be room to use less material: safety_factor reads ${read}. That is a hint and not a result, so take material away where the stress is low, and check again.`,
+    );
+  }
+  if (isTooWeak && mass?.outcome === "pass" && mass.value && mass.max && mass.value <= MASS_WITH_ROOM * mass.max)
+    lines.push(
+      `There is room for more material: the part is ${shown("mass", mass.value)}, and ${shown("mass", mass.max)} is allowed.`,
+    );
+  return lines.length ? ["How far off it is:", ...lines.map((it) => `- ${it}`)] : [];
+}
+
+/** What another agent needs to hear, because it decides by itself when it is done. */
+const GO_ON =
+  "Go on like this while a check fails and the last change brought it closer. If three changes in a row don't help, stop and tell the user what is in the way.";
+const NOT_FOR_STRESS =
+  "But don't go on only for a simulated result that stays inconclusive at the edge of a support or beside a corner.";
+
 function describeCheck(
   result: Checked,
   askedMm: number,
@@ -1357,8 +1421,10 @@ function describeCheck(
     );
   else if (has("fail"))
     lines.push(
-      ...advice,
-      `Next: ${guided ? "put the pieces that must change again, with new sizes," : "change the model or parameters"} to fix what failed, using the numbers above, then check again.${unchecked}`,
+      ...(guided ? advice : howFarOff(results)),
+      guided
+        ? `Next: put the pieces that must change again, with new sizes, to fix what failed, using the numbers above, then check again.${unchecked}`
+        : `Next: change the model or parameters to fix what failed, using the numbers above, then check again. ${GO_ON}${simulatedAmong(result) === "none" ? "" : ` ${NOT_FOR_STRESS}`}${unchecked}`,
     );
   else if (advice.length)
     lines.push(
