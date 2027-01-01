@@ -98,7 +98,7 @@ Decided in [decision 66](decisions.md), for the desktop window and for the part'
 - **Only the light is smoothed, never the shape.** Voxels leave a surface that wobbles a little, which metal shows as ripples. The direction of each triangle is evened out with its neighbours for the light, but not across an edge, and no corner moves.
 - **The edges get finer when the part rests.** Then 16 pictures, each moved by less than a pixel, are averaged. After that, nothing is drawn until something changes.
 - **A cut shows solid material as solid,** with the slanted lines of an engineering drawing. While the part has a simulation's colours, its face is grey, because nothing was simulated there.
-- **The grid is in millimetres,** with numbered lines at 1, 2 or 5 times a power of ten. It lies under the part's lowest point. The lines through the origin are brighter, and arrows show x, y and z at the origin itself, faintly where the part hides them. For a part far from the origin, the caption says how far it is instead.
+- **The grid is in millimetres,** with numbered lines at 1, 2 or 5 times a power of ten. It lies under the part's lowest point, and never crosses the part: seen from below, the part hides it, and its numbers move to the far edges. The lines through the origin are brighter, and arrows show x, y and z at the origin itself, faintly where the part hides them. For a part far from the origin, the caption says how far it is instead.
 - **Its colours are neutral,** not the usual red, green and blue, because red and green are only for results.
 
 ## Terminal

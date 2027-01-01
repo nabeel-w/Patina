@@ -33,7 +33,7 @@ Use only the headings you need, in this order:
 ### Added
 
 - `patina view`, and Ctrl+G or `/view` in the terminal app, open the last part built in a window of its own, to turn it, cut it open and see a simulation's colours. It shows each new build by itself. It needs the desktop app. Without it, or over SSH, Ctrl+G draws the part in the terminal as before, and `/picture` always does (#276).
-- The part stands on a grid in millimetres, with its origin and the directions of x, y and z. A button hides them (#276).
+- The part stands on a grid in millimetres, with its origin and the directions of x, y and z. Seen from below, the part hides the grid. A button hides both (#276, #278).
 - `requirements.yaml` can say [which way up the part is printed](docs/verification.md#another-way-up), with `build_direction`. The overhang check looks at the part that way, and a 3MF file has it that way up. Before, up was always z, and you had to turn the model with its loads. You approve it like any other change (#84).
 - [`patina print-estimate`](docs/guide.md#print-it) shows how much space supports would fill under a saved version, and a time and a cost for a metal powder bed printer, from your own numbers in `printer.yaml`. It is an estimate and never a result: in five jobs that others timed, it was 2% to 27% too low (#84). The desktop app has it under **Printing…** (#272).
 - `patina slice` opens a saved version in PrusaSlicer, OrcaSlicer or Bambu Studio, if you have one of them. So does the desktop app, under **Export or report…** (#269).

@@ -4,7 +4,7 @@
 import { COLOURS } from "@patina/ui";
 import type * as Three from "three";
 import { GROUND_REACH } from "./shade.ts";
-import { type Box, centreOf, type Grid, gridFor, gridNumbers, radiusOf } from "./view.ts";
+import { type Box, centreOf, edgesForNumbers, type Grid, gridFor, gridNumbers, radiusOf } from "./view.ts";
 
 export class Ground {
   readonly #board: Three.Mesh<Three.PlaneGeometry, Three.ShaderMaterial>;
@@ -38,12 +38,17 @@ export class Ground {
           grid: { value: 0 },
           line: { value: new three.Color(COLOURS.ash) },
           zero: { value: new three.Color(COLOURS.bone) },
+          below: { value: 0 },
         },
-        vertexShader: `varying vec2 vAt;
+        vertexShader: `uniform float below;
+varying vec2 vAt;
 void main() {
   vec4 at = modelMatrix * vec4(position, 1.0);
   vAt = at.xy;
   gl_Position = projectionMatrix * viewMatrix * at;
+  // Seen from below, the ground is nearer than the part and its lines would cross it. So it is drawn as if it were
+  // behind everything, and the part hides it.
+  if (below > 0.5) gl_Position.z = gl_Position.w * 0.999999;
 }`,
         fragmentShader: `uniform sampler2D light;
 uniform vec2 middle;
@@ -134,14 +139,14 @@ void main() {
     this.#marks.visible = shown;
   }
 
-  /** Puts the numbers along the two edges nearest to the person, so that the part never hides them. */
+  /** Keeps the grid and its numbers off the part, wherever the person looks from. */
   face(camera: Three.Camera) {
     const grid = this.#grid;
     if (!grid || !this.#shown) return;
+    const from = camera.position.toArray();
+    (this.#board.material.uniforms.below as { value: number }).value = from[2] < grid.z ? 1 : 0;
     const beside = this.#tall * 1.5;
-    const edge = (axis: 0 | 1) =>
-      camera.position.getComponent(axis) < (grid.min[axis] + grid.max[axis]) / 2 ? grid.min[axis] : grid.max[axis];
-    const edges = [edge(0), edge(1)] as const;
+    const edges = edgesForNumbers(grid, from);
     for (const { sprite, axis, at } of this.#numbers) {
       const across = axis === 0 ? 1 : 0;
       const near = edges[across];
