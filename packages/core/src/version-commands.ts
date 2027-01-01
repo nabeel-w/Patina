@@ -21,6 +21,7 @@ import {
   openRegionsIn,
   summarise,
 } from "./requirements.ts";
+import { openInSlicer, SLICERS } from "./slicers.ts";
 import {
   approvalOf,
   type Comparison,
@@ -42,6 +43,8 @@ export const VERSION_USAGE = `       patina check [--voxel <mm>] [--param <Name=
                                        Write a version's part, with its results where the format has room
        patina report <n> [--format md|pdf] [--out <file>]
                                        Write what was required, what was found and how, for another engineer
+       patina slice <n> [--with prusaslicer|orcaslicer|bambustudio]
+                                       Open a version in a slicer that you installed
        patina print-estimate <n> [--copies <n>]
                                        Estimate the supports, time and cost in a metal powder bed printer, with the
                                        numbers in the project's printer.yaml
@@ -60,6 +63,7 @@ const COMMANDS = [
   "export",
   "report",
   "print-estimate",
+  "slice",
 ] as const;
 type Command = (typeof COMMANDS)[number];
 
@@ -133,6 +137,7 @@ function parse(args: string[]) {
         format: { type: "string" },
         out: { type: "string" },
         copies: { type: "string" },
+        with: { type: "string" },
       },
     });
   } catch (error) {
@@ -150,6 +155,7 @@ const ALLOWED: Record<Command, { numbers: number; options: string[] }> = {
   export: { numbers: 1, options: ["format", "out"] },
   report: { numbers: 1, options: ["format", "out"] },
   "print-estimate": { numbers: 1, options: ["copies"] },
+  slice: { numbers: 1, options: ["with"] },
 };
 
 export function parseVersionCommand(command: Command, args: string[]) {
@@ -178,9 +184,12 @@ export function parseVersionCommand(command: Command, args: string[]) {
     );
   if (values.copies !== undefined && !/^0*[1-9]\d{0,3}$/.test(values.copies))
     throw new UsageError(`--copies must be a whole number from 1 to 9999, not "${values.copies}".`);
+  if (values.with !== undefined && !SLICERS.some((it) => it.id === values.with))
+    throw new UsageError(`--with must be ${SLICERS.map((it) => it.id).join(", ")}, not "${values.with}".`);
   return {
     project,
     versions,
+    slicer: values.with,
     copies: Number(values.copies ?? 1),
     voxelSizeMm,
     /** A size that the user chose is used as it is. */
@@ -315,6 +324,16 @@ export async function runVersionCommand(command: Command, args: string[]): Promi
         console.log(printable(`Checks  ${summarise(version.results.checks)}`));
         console.log(printable(`\n${describeVerdict(verdictOfVersion(version))}`));
         if (missing) console.log(missing);
+        return 0;
+      }
+      case "slice": {
+        const version = await project.read(first);
+        const { slicer, path } = await interruptible((signal) =>
+          openInSlicer(project, version, options.slicer, signal),
+        );
+        console.log(printable(`Wrote   ${path}`));
+        console.log(`Opened  in ${slicer.name}, which knows your printer's settings, supports and time.`);
+        console.log(printable(`\n${describeVerdict(verdictOfVersion(version))}`));
         return 0;
       }
       case "print-estimate": {

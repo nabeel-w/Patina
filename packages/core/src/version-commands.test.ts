@@ -44,6 +44,8 @@ test.each([
   ["print-estimate", ["1", "--copies", "0"], "from 1 to 9999"],
   ["print-estimate", ["1", "--copies", "2.5"], "from 1 to 9999"],
   ["export", ["1", "--copies", "2"], "has no option --copies"],
+  ["slice", ["1", "--with", "/tmp/evil"], "prusaslicer, orcaslicer, bambustudio"],
+  ["slice", ["1", "--out", "x.3mf"], "has no option --out"],
   ["versions", ["--project", "/no/such/folder"], "There is no folder"],
 ] as const)("refuses patina %s %p", (command, args, reason) => {
   expect(() => parseVersionCommand(command, [...args])).toThrow(UsageError);
