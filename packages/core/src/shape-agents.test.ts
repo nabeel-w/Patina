@@ -43,6 +43,8 @@ const deps = (model: Model, build = passing()): ShapeAgentsDeps => ({
   sandbox: async () => undefined,
 });
 const live = () => new AbortController().signal;
+/** Far longer than an agent takes to start, even on a busy computer. */
+const MOST_WAIT_MS = 20_000;
 
 /** The bytes of everything in the project that isn't Patina's own. */
 async function contents() {
@@ -240,9 +242,21 @@ describe("several agents", () => {
     const most = async (provider: Asked["provider"]) => {
       let now = 0;
       let highest = 0;
+      let allAsked = () => {};
+      const together = new Promise<void>((done) => {
+        allAsked = done;
+      });
+      // One limit for all three, so that agents which wrongly take turns fail the test instead of hanging it.
+      let atMost: Promise<void> | undefined;
       const made = maker(async () => {
         highest = Math.max(highest, ++now);
-        await Bun.sleep(5);
+        if (now === IDEAS.length) allAsked();
+        if (provider === "local") await Bun.sleep(5);
+        // Each waits for the others, because one can take long to start: it copies the project first (#290).
+        else {
+          atMost ??= Bun.sleep(MOST_WAIT_MS);
+          await Promise.race([together, atMost]);
+        }
         now--;
         return reply("Nothing to make.");
       });
@@ -252,7 +266,7 @@ describe("several agents", () => {
     };
     expect(await most("local")).toBe(1);
     expect(await most("anthropic")).toBe(3);
-  });
+  }, 60_000);
 
   test("the limit in dollars holds for all of them together, with the request for ideas", async () => {
     const endless = (_: string, step: number, request: Request): Reply | undefined =>
