@@ -83,6 +83,12 @@ export function notes(text, version) {
   return body;
 }
 
+/** The notes for a release's page, where a link such as docs/guide.md leads nowhere: to the files of that version. */
+export function releaseNotes(text, version) {
+  const files = `${REPO}/blob/${SEMVER.test(version) ? `v${version}` : "main"}`;
+  return notes(text, version).replace(/\]\((?![a-z]+:|#)([^)\s]+)\)/gi, `](${files}/$1)`);
+}
+
 /** What each release up to `version` says under "Check results", the newest first, for the list of updates (#65). */
 export function resultsChanges(text, version, section = version) {
   const sections = parse(text);
@@ -112,7 +118,7 @@ export function release(text, version, date) {
     .filter((l) => !LINK.test(l))
     .join("\n")
     .trimEnd();
-  return `${body.replace(/^## \[Unreleased\]\s*$/m, `## [Unreleased]\n\n## [${version}] - ${date}`)}\n\n${links.join("\n")}\n`;
+  return `${body.replace(/^## \[Unreleased\][ \t]*$/m, `## [Unreleased]\n\n## [${version}] - ${date}`)}\n\n${links.join("\n")}\n`;
 }
 
 function main([command, version]) {
@@ -122,7 +128,7 @@ function main([command, version]) {
     if (errors.length) throw new Error(errors.join("\n"));
     console.log("CHANGELOG.md is valid.");
   } else if (command === "notes" && version) {
-    console.log(notes(text, version));
+    console.log(releaseNotes(text, version));
   } else if (command === "release" && version) {
     const next = release(text, version, new Date().toISOString().slice(0, 10));
     const errors = check(next);
