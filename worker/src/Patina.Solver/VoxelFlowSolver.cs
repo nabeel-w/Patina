@@ -90,6 +90,7 @@ public sealed class VoxelFlowSolver
         return new FlowSolution(it.Force * scale, it.IsSteady, it.Swing, care == 1, reynolds, across, piece.OpenVoxels / (double)piece.Depths.Length, size, steps, clock.Elapsed)
         {
             Speed = (x, y, z) => run.SpeedAt(x, y, z) / own,
+            Velocities = () => run.Velocities(own),
         };
     }
 

@@ -224,6 +224,26 @@ internal sealed class FlowRun
         return sum;
     }
 
+    /// <summary>
+    /// The speed in each open voxel along x, y and z, one after the other, divided by <paramref name="scale"/>. The voxels are numbered as in
+    /// <see cref="FlowHeatRun"/>: those of <see cref="FlowPiece.Depths"/> above 0, in order.
+    /// </summary>
+    public float[] Velocities(double scale)
+    {
+        var all = new float[3 * Open];
+        for (var number = 0; number < Open; number++)
+        {
+            var (x, y, z) = (_force / 2, 0.0, 0.0);
+            for (var way = 1; way < Ways; way++)
+            {
+                var it = _now[_from[(way * Open) + number]];
+                (x, y, z) = (x + (Way[way].X * it), y + (Way[way].Y * it), z + (Way[way].Z * it));
+            }
+            (all[3 * number], all[(3 * number) + 1], all[(3 * number) + 2]) = ((float)(x / scale), (float)(y / scale), (float)(z / scale));
+        }
+        return all;
+    }
+
     private (double Sum, double Energy, float Most) Meet(int from, int to, float force)
     {
         Span<float> space = stackalloc float[Ways * AtOnce], rates = stackalloc float[AtOnce], keeps = stackalloc float[AtOnce];

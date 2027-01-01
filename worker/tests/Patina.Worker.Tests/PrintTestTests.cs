@@ -9,6 +9,7 @@ namespace Patina.Worker.Tests;
 /// Each piece of examples/print-test alone, measured by Patina's own checks (#271). What a printer makes of them is compared with these sizes,
 /// so they have to be right, within the margins that docs/verification.md gives for each check.
 /// </summary>
+[Collection(typeof(UsesPicoGKDirectly))]
 public sealed class PrintTestTests : IDisposable
 {
     private const float VoxelMm = 0.1f;
