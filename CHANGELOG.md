@@ -34,7 +34,7 @@ Use only the headings you need, in this order:
 
 ### Added
 
-- Patina has a [website](https://nabeel-w.github.io/Patina/) with its documents, screenshots and the downloads of the newest release, a search through every page that also marks the words on them, and a part to make pass yourself. It is made from the same files as the documents here (#241).
+- Patina has a [website](https://nabeel-w.github.io/Patina/) with its documents, screenshots and the downloads of the newest release, a search through every page that also marks the words on them, and a part to make pass yourself. A [tour in pictures](docs/tour.md) shows the window and the terminal app step by step. It is made from the same files as the documents here (#241).
 - [Heat and flow](docs/heat.md) follows heat and fluids from the requirements to the number, with every miss in one table, and [Tests](docs/testing.md) lists every test and what it proves (#241).
 - `requirements.yaml` can say [which way up the part is printed](docs/verification.md#another-way-up), with `build_direction`. The overhang check looks at the part that way, and a 3MF file has it that way up. Before, up was always z, and you had to turn the model with its loads. You approve it like any other change (#84).
 - [`patina print-estimate`](docs/guide.md#print-it) shows how much space supports would fill under a saved version, and a time and a cost for a metal powder bed printer, from your own numbers in `printer.yaml`. It is an estimate and never a result: in five jobs that others timed, it was 2% to 27% too low (#84). The desktop app has it under **Printing…** (#272).

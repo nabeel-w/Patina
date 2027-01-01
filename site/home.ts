@@ -184,12 +184,14 @@ export function home(release: Release | undefined, pictures: Map<string, Picture
     return `<figure><a href="${it.large}"><img src="${it.large}" srcset="${it.small} 800w, ${it.large} ${it.width}w" sizes="${sizes}" width="${it.width}" height="${it.height}" alt="${alt}"${first ? ' fetchpriority="high"' : ' loading="lazy"'}></a><figcaption>${caption}</figcaption></figure>`;
   };
   const half = "(min-width: 800px) 560px, 100vw";
+  const full = "(min-width: 1180px) 1140px, 100vw";
   return `<main id="main" class="home">
 <section class="hero">
 <h1>Describe a part. Get geometry that has been checked.</h1>
 <p class="lede">Patina is an open-source AI workbench for 3D-printed parts. An agent writes the model, and ordinary code builds it, measures it, simulates it and compares it with the requirements that you approved.</p>
 ${downloads(release)}
 ${figure("docs/assets/window.png", "Patina's window: the chat on the left, a lattice bracket green with patina in the centre, its four passed requirements on the right, and four saved versions below", "A shelf bracket that passed its four checks, on macOS. Whether it holds the shelf isn't checked here, and the window says so.", "(min-width: 1180px) 1140px, (max-width: 640px) 200vw, 100vw", true)}
+<p>${page("tour", "Take the tour in pictures")}, from the first approval to a finished part.</p>
 </section>
 
 ${counts()}
@@ -209,6 +211,17 @@ ${puzzle()}
 <div class="pair">
 ${figure("site/screens/review-windows.png", "The review of a change that an agent suggested: three stricter limits, and Skip, Reject and Approve", "An agent can only suggest a requirement. You approve it, in this review.", half)}
 ${figure("site/screens/inconclusive-windows.png", "The example bracket: mass, size and single body passed, and the safety factor is inconclusive", "Three passed and one is open: the safety factor can't be trusted beside the screw holes.", half)}
+${figure("docs/assets/window-failed.webp", "A print test with a thin rib marked in red: its thinnest wall is 0.298 mm and has to be at least 1 mm", "A fail says where. One press turns the part to the rib that is too thin.", half)}
+${figure("docs/assets/window-passed.webp", "A saved shelf, green with patina, with 4 of 4 requirements passed", "A saved version that meets every requirement gets its patina.", half)}
+</div>
+</section>
+
+<section>
+<h2 class="cobalt">${icon("file-sliders")}Change it yourself, without any AI</h2>
+<p>The sizes in a model become sliders. Patina builds and checks the part again when you move one. It can also look for lighter sizes, or compare several shapes for the same job, all on your own computer.</p>
+<div class="pair">
+${figure("docs/assets/window-sizes.webp", "A bracket cut open to show the lattice inside, with sliders for the plate, the screw hole and the lattice", "Four sliders, and the bracket cut open.", half)}
+${figure("docs/assets/window-shapes.webp", "Estimates for 150 designs of four shapes, by mass and movement, with one of them chosen and shown", "150 designs of four shapes. The points are estimates, never results.", half)}
 </div>
 </section>
 
@@ -227,6 +240,10 @@ ${voxels()}
 <section>
 <h2 class="cobalt">${icon("thermometer")}Heat and flow, with the misses</h2>
 <p>Patina finds how hot a part gets, the stress that heat causes, how much heat goes from one fluid to another, and the pressure that each fluid loses. It measures the channels on the finished part, and follows the flow through a gyroid. <strong>These results are always inconclusive for now,</strong> and this table shows why. ${page("heat", "Heat and flow, from start to finish")}.</p>
+<div class="pair">
+${figure("docs/assets/window-temperature.webp", "A heat sink from below, coloured by temperature from 42 to 152 °C, brightest in the middle where the chip is", "A heat sink in steel above a chip of 25 W. 152 °C is too hot, and still only inconclusive.", half)}
+${figure("docs/assets/window-exchanger.webp", "A heat exchanger cut open to show its fine channels, with no leaks, and pressure drops and heat transfer that are inconclusive", "The channels of a heat exchanger, measured on the finished part.", half)}
+</div>
 ${rowsOf("docs/heat.md", "## How far off it is")}
 </section>
 
@@ -248,8 +265,17 @@ ${rowsOf("docs/heat.md", "## How far off it is")}
 ${figure("site/screens/claude-code-windows.png", "Claude Code in its own tab beside a mounting plate that passed four of four requirements", "Claude Code in Patina's window, on Windows. It is your own copy, with your own sign-in.", half)}
 ${figure("docs/assets/window-compare.png", "Version 3, which didn't pass, beside version 4, which did, with each requirement's result", "Two versions side by side. Only a version that passed turns green.", half)}
 </div>
-${figure("docs/assets/terminal.png", "The terminal app with the bracket's requirements, their results and its versions", "The same bracket in the terminal app.", "(min-width: 1180px) 1140px, 100vw")}
 <p>${page("agent", "Connect Claude Code, a ChatGPT plan, an API key or a local model")}. ${page("mcp", "Use Patina's tools from any agent over MCP")}.</p>
+</section>
+
+<section>
+<h2 class="mallow">${icon("square-terminal")}Or stay in the terminal</h2>
+<p>The terminal app opens the same projects. Talk to an agent there, or leave it open beside another one to see each result as it comes.</p>
+${figure("docs/assets/terminal-chat.webp", "A conversation in the terminal: the agent changed sizes, Patina says that every requirement passed, and a stricter limit that the agent suggested waits for you", "The line beside the agent's words keeps them apart from Patina's. Here the agent follows a script. The tools and their results are real.", full)}
+<div class="pair">
+${figure("docs/assets/terminal-part.webp", "The shelf bracket drawn in grey blocks in the terminal", "The part, in any terminal.", half)}
+${figure("docs/assets/terminal-watch.webp", "Three results passed, and the safety factor is inconclusive with its reason", "Watching a project while another agent works.", half)}
+</div>
 </section>
 
 <section id="install">

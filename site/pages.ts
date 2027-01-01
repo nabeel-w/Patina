@@ -38,6 +38,15 @@ export const groups: Group[] = [
           "Download Patina for macOS on Apple Silicon, Windows x64 or Linux x64, check the signature, and get past the warning that your computer shows.",
       },
       {
+        slug: "tour",
+        icon: "app-window",
+        file: "docs/tour.md",
+        name: "A tour in pictures",
+        title: "A tour of Patina in pictures: desktop and terminal",
+        description:
+          "Screenshots of Patina at work: approving requirements, results on the part, stress and heat in colour, versions side by side, and the terminal app.",
+      },
+      {
         slug: "guide",
         icon: "book-open",
         file: "docs/guide.md",

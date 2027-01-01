@@ -23,6 +23,7 @@ bun site/serve.ts # look at it on http://localhost:4321/Patina/
 
 - **A broken link, a missing picture or a diagram that can't be drawn stops the build.**
 - **A new document** isn't shown until it is in `pages.ts`. A test says so if one in `docs/` is missing.
+- **A screenshot** goes into `docs/assets` as WebP, at most 1600 pixels wide, and is then shown as it is. Fewer colours make a PNG small, but tint words in a result's colour. Look for private paths and names in it first.
 - **Visitors load nothing from other sites.** No fonts, no counting, no cookies.
 
 - **It works on a phone.** At 320, 390, 768, 1024 and 1280 pixels no page is wider than the screen, looked at in Chrome. It hasn't been tried on a real phone or in another browser.

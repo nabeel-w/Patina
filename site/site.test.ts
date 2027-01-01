@@ -114,6 +114,16 @@ test("every picture says what it shows, and no page loads anything from another 
   expect(readFileSync(join(out, "site.css"), "utf8")).not.toMatch(/url\(|@import/);
 });
 
+test("a picture in a document opens at its full size, and one that is ready is copied as it is", () => {
+  const tour = files.get("tour/index.html") as string;
+  const shown = [...tour.matchAll(/<a class="enlarge" href="([^"]+)"><img [^>]*src="([^"]+)"[^>]*><\/a>/g)];
+  expect(shown.length).toBeGreaterThan(20);
+  expect(shown.length).toBe(tour.match(/<img [^>]*images\//g)?.length ?? 0);
+  for (const [, large, source] of shown) expect(large).toBe(source);
+  const name = "terminal-chat.webp";
+  expect(readFileSync(join(out, "images", name)).equals(readFileSync(join(root, "docs/assets", name)))).toBe(true);
+});
+
 test("the menu for small screens leads to every page, and needs no JavaScript", () => {
   for (const [name, text] of html()) {
     const menu = /<nav class="drawer" id="menu" popover[\s\S]*?<\/nav>/.exec(text)?.[0] ?? "";

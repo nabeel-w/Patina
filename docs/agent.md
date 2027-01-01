@@ -166,6 +166,8 @@ Each waiting proposal shows the reason, the whole file, and every change. Those 
 bun run patina watch --project /path/to/project
 ```
 
+![The terminal app without a conversation: three results passed, and the safety factor is inconclusive with its reason](assets/terminal-watch.webp)
+
 It shows the requirements with the latest results, and the saved versions, and looks for changes every second. `patina chat` shows the same beside the conversation. When an agent proposes a change, the bottom line says so. Ctrl+R opens it, and you type `reject` or `skip`, or approve it in the desktop app. The rules are the same as for `patina review`. The screen never opens by itself, so what you type for an agent can't answer it.
 
 - **Results belong to one part.** If the model, a parameter or the requirements changed since the latest check, the panel says "Out of date" and shows no pass.
@@ -261,6 +263,8 @@ bun run patina chat --provider anthropic --model claude-sonnet-5-6 --max-cost 2 
 bun run patina keys list                    # which providers have a key, never the key itself
 bun run patina keys remove anthropic
 ```
+
+![A conversation in the terminal app, with the requirements and versions beside it. A script stands in for the model here, and the checks are real](assets/terminal-chat.webp)
 
 - **Picking the model.** Without `--model`, the app lists the models Ollama has, the cloud models for each key added with `patina keys set`, with their prices where Patina knows them, and your ChatGPT plan once you're signed in. `/model` or Ctrl+O changes the model during a conversation, which carries on as `--resume` does. The next conversation starts with the model picked last. That is kept with the keys, not in the project, because a project can come from someone else and must not choose where messages go. Lines of text (`--plain`) still need `--model`.
 - **The same tools as other agents.** It uses Patina's own MCP server, in the same process, so every rule that the tools enforce holds.

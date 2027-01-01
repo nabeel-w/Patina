@@ -2,6 +2,8 @@
 
 This takes you from installing Patina to a part that has been checked, and explains what each check can and can't tell you. No engineering degree is needed, but **Patina doesn't replace an engineer.** If a part could hurt someone when it breaks, have a qualified person look at it, and test a real one.
 
+Would you rather look first? There is a [tour in pictures](tour.md).
+
 > [!NOTE]
 > **Patina is in beta.** The app has been used by hand on one Mac and one Windows PC, and on Linux only by automatic tests, so expect rough edges. No printed part has been measured yet.
 
@@ -68,6 +70,8 @@ An agent's own tools, such as its shell, run outside Patina's sandbox. **Read wh
 - **What is under "not covered"?** Those are things that you have to look at yourself.
 - **Are the places held?** `regions` says where the load and the screws have to be, so that the AI can't move them to get a better result.
 
+![The review of a change that an agent suggested: the mass from at most 70 g to at most 60 g, marked as stricter](assets/window-review-change.webp)
+
 **Let it work.** The agent writes the model, checks it and changes it. That usually takes a few rounds.
 
 **Look at the part.** Turn it in the 3D view and cut it open. Are the holes where your screws go? Does it look like what you asked for? A part can pass every check and still be the wrong shape.
@@ -88,6 +92,8 @@ An agent's own tools, such as its shell, run outside Patina's sandbox. **Read wh
 | ✕ **Fail** | It doesn't. The result says by how much and where | Change the part, or decide whether the limit was right |
 | ? **Inconclusive** | Patina looked and can't be sure. **It isn't a pass** | Read the reason. It says what would settle it, if anything can |
 | – **Not checked** | Patina has no check for this yet | Find another way to make sure |
+
+![A result that is open: the safety factor is inconclusive, because a wall is too thin for voxels of 0.5 mm](assets/window-result.webp)
 
 - **A version passes only if every requirement passed.** One inconclusive result is enough to stop that. You can still use the part, if you know why it is open and can judge that yourself.
 - **Results belong to one part.** If you change anything, the old results no longer count, and the app says "Out of date".
@@ -125,6 +131,8 @@ A rib, a solid web or a lattice can do the same job. Patina can show which is li
 3. The agent writes each shape and keeps it. This part uses your model or subscription, and the next one doesn't.
 4. Tick the shapes and press **Compare shapes**. Patina tries sizes of each one and draws every design as a point.
 5. Choose a point to see that part. **Use this design** puts it in your project, keeps a copy of what it replaces, and checks it. Nothing is kept as a version until you save one.
+
+![Estimates for 150 designs of four shapes, by mass and movement, with one chosen](assets/window-shapes.webp)
 
 In a terminal, `patina explore --project ~/my-bracket` does step 4 and prints a table.
 
@@ -208,6 +216,8 @@ These come from a simulation too, and need a place that is held.
 
 **Highest temperature** (`max_temperature`) simulates how heat spreads through the part. It shows a number, but is **always inconclusive** for now, because we haven't decided yet when it can be trusted.
 
+![A heat sink from below, coloured by temperature, brightest where the chip is](assets/window-temperature.webp)
+
 **Stress from heat.** Things grow as they get warmer. Where a part can't grow freely, or one side is hotter than the other, that causes stress, even without any load. A load can count this if it says at which temperature your part has no stress, which is often the one it is mounted at. Highest stress, safety factor and movement then show a number, but are **always inconclusive** for now. PETG, PA12 and heat-treated Ti-6Al-4V can't be simulated this way yet, because we found no value measured on printed material that we could check. PLA softens at about 60 °C, so don't trust it for a part that gets that warm.
 
 ### Does it keep its fluids apart?
@@ -265,7 +275,9 @@ These numbers are made up. **Expect it to take longer than the estimate:** in fi
 
 **Compare a scan of the print.** `patina compare-scan 3 scan.stl` lays a scan over the version and says where there is more or less material than there should be. The app colours the part by it: blue is less, copper is more, and dark places weren't scanned. Save the scan as STL in mm, without the table it stood on. Patina can't tell a bad scan from a bad print, so [compare the numbers](verification.md#compared-with-a-scan) with how exact your scanner is.
 
-**Find out what your printer can do.** The [print test](../examples/print-test) is a small plate with slopes, bridges, ledges, walls and gaps in steps.
+**Find out what your printer can do.** The [print test](../examples/print-test) is a small plate with slopes, bridges, ledges, walls and gaps in steps. It fails its checks on purpose, and the window shows where:
+
+![The print test with its thinnest rib marked in red](assets/window-failed.webp)
 
 ## Examples to look at
 

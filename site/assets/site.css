@@ -116,7 +116,8 @@ kbd {
 }
 .bar nav {
   display: flex;
-  gap: 20px;
+  /* Every link fits from where the menu button goes away. */
+  gap: clamp(12px, 2vw - 6px, 20px);
   margin-left: auto;
   overflow-x: auto;
   scrollbar-width: none;
@@ -484,6 +485,10 @@ th {
 .page article img {
   border: 1px solid var(--seam);
   border-radius: 6px;
+}
+.enlarge {
+  display: block;
+  cursor: zoom-in;
 }
 .page article img[src$=".svg"] {
   border: 0;

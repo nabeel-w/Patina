@@ -62,7 +62,7 @@ ${head.data.map((it) => `<script type="application/ld+json">${json(it)}</script>
 <header class="bar">
 <button class="menu" type="button" popovertarget="menu">${icon("menu")}Menu</button>
 <a class="brand" href="${BASE}/"><img src="${BASE}/logo.svg" width="26" height="26" alt="">Patina</a>
-<nav aria-label="Main">${link("guide", "Guide")}${link("simulation", "Simulation")}${link("heat", "Heat and flow")}${link("tests", "Tests")}${link("wiki", "All pages")}<a href="${REPO}">${icon("code-xml")}GitHub</a></nav>
+<nav aria-label="Main">${link("tour", "Tour")}${link("guide", "Guide")}${link("simulation", "Simulation")}${link("heat", "Heat and flow")}${link("tests", "Tests")}${link("wiki", "All pages")}<a href="${REPO}">${icon("code-xml")}GitHub</a></nav>
 <button class="find" type="button" data-search aria-label="Search" aria-keyshortcuts="/ Control+K Meta+K">${icon("search")}<span>Search</span><kbd>/</kbd></button>
 </header>
 ${drawer(head.path)}

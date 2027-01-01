@@ -31,17 +31,21 @@ async function copyPictures(out: string): Promise<Map<string, Picture>> {
   await mkdir(join(out, "images"), { recursive: true });
   for (const folder of ["docs/assets", "site/screens"])
     for (const file of (await readdir(join(root, folder))).sort()) {
-      if (!file.endsWith(".png") || file.startsWith("mockup-") || file === "logo-exploration.png") continue;
+      if (!/\.(png|webp)$/.test(file) || file.startsWith("mockup-") || file === "logo-exploration.png") continue;
       const path = join(root, folder, file);
       const { width, height } = await new Bun.Image(path).metadata();
-      const name = file.slice(0, -4);
+      const name = file.replace(/\.\w+$/, "");
+      if ([...pictures.values()].some((it) => it.large === `${BASE}/images/${name}.webp`))
+        throw new Error(`Two pictures are called ${name}. Rename one, because the site keeps them in one folder.`);
       const large = Math.min(width, 1600);
       const write = (wide: number, as: string) =>
         new Bun.Image(path)
           .resize(wide)
           .webp({ quality: 88 })
           .write(join(out, "images", as));
-      await write(large, `${name}.webp`);
+      // One that is ready already would only get worse.
+      if (file.endsWith(".webp") && width === large) await cp(path, join(out, "images", file));
+      else await write(large, `${name}.webp`);
       await write(Math.min(width, 800), `${name}-800.webp`);
       pictures.set(`${folder}/${file}`, {
         large: `${BASE}/images/${name}.webp`,

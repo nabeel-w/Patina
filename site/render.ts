@@ -115,6 +115,9 @@ export function render(page: Page, pictures: Map<string, Picture>): Rendered {
           it.setAttribute("sizes", "(min-width: 800px) 760px, 100vw");
           it.setAttribute("width", String(picture.width));
           it.setAttribute("height", String(picture.height));
+          // A whole window is small in a column, so it opens at its full size, as on GitHub.
+          it.before(`<a class="enlarge" href="${picture.large}">`, { html: true });
+          it.after("</a>", { html: true });
         } else if (file.endsWith(".svg")) it.setAttribute("src", `${BASE}/${file.split("/").pop()}`);
         else throw new Error(`${page.file} shows ${file}, which the site doesn't copy.`);
         it.setAttribute("loading", "lazy");

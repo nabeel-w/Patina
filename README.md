@@ -14,6 +14,7 @@
 
 <p align="center">
   <a href="https://nabeel-w.github.io/Patina/">Website</a> ·
+  <a href="docs/tour.md">Tour in pictures</a> ·
   <a href="docs/guide.md">User guide</a> ·
   <a href="docs/product.md">Product</a> ·
   <a href="docs/architecture.md">Architecture</a> ·
@@ -143,6 +144,7 @@ macOS on Apple Silicon, Windows x64 and Linux x64. These are the platforms PicoG
 
 | Document | What it covers |
 | --- | --- |
+| [Tour in pictures](docs/tour.md) | The window and the terminal app, step by step |
 | [User guide](docs/guide.md) | From installing to a checked bracket, and each check in plain words |
 | [Product](docs/product.md) | Who it is for, features, and what is out of scope |
 | [Installing](docs/installing.md) | Each system, checking a download, and removing it |
