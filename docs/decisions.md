@@ -73,6 +73,7 @@ These are not final. Each is confirmed or changed when its work begins.
 | Proposal | Reason | Confirm by |
 | --- | --- | --- |
 | MFEM is the first fallback | Its BSD licence allows us to include it | After speed tests in M2 |
+| For a lattice, `heat_transfer` uses a film coefficient from a simulated temperature (lattice Boltzmann) in the same repeat as the flow of row 61, with one wall temperature for each fluid. It stays inconclusive (row 48) and doesn't count as coming closer (row 54). The errors allowed: the Nusselt number of plates and of a square and a round channel within 5% at 8 voxels across and 2% at 16, for a wall with one temperature and for one with the same heat along it (Shah and London, 1978); a gyroid and spheres within 10% with 32 voxels in a cell, against a simulation of one cell by another method; the gyroid of Iyer and others (2022) within 25% for Reynolds numbers from 25 to 250; and the heat in and out of a repeat within 0.1% | The pipe formula with the hydraulic diameter is about 1.6 times too low for one channel of a gyroid at slow flow (#267). Wang, Shang and Zhang (2017) give the method for one repeat, and Li, Mei and Klausner (2013) the curved wall. The limits were proposed before this solver was run on a solved flow | Before the first result of #267 |
 
 ## Alternatives we set aside
 
