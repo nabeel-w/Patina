@@ -1,6 +1,6 @@
 # Agent
 
-> **Status:** mostly planned. The [PicoGK reference](#helping-models-write-picogk-code) and the [list of what a model can use](#what-a-model-can-use) are built, [other agents](#connecting-other-agents) can connect over ACP, and all twelve [tools](#tools) are offered over MCP by `patina mcp` ([packages/mcp](../packages/mcp/README.md)). You can [connect your own Claude Code](#connecting-your-own-claude-code) with one command. The rest is not. See [what works today](../README.md#what-works-today).
+> **Status:** built. Patina's [own agent](#patinas-own-agent), [your own Claude Code](#connecting-your-own-claude-code) and [other agents](#connecting-other-agents) all use the same [tools](#tools), which `patina mcp` offers ([packages/mcp](../packages/mcp/README.md)). Each section says what has been tried with a real model, and what only with a stand-in. See [what works today](../README.md#what-works-today).
 
 ## The loop
 
@@ -61,7 +61,7 @@ Other agents, such as your own Claude Code, have no `/concerns`, because Patina 
 | `write_model` | Creates or edits model code. To replace a whole model, the agent must give the revision it read |
 | `build` | Compiles and voxelises, returning errors or measurements |
 | `render` | Returns images from chosen angles and section cuts, for models that accept images |
-| `check` | Runs the checks for every approved requirement and returns each outcome with its values. Locations on the part are planned |
+| `check` | Runs the checks for every approved requirement and returns each outcome with its values, the reason, and where on the part a problem is |
 | `set_params` | Changes parameters without editing code |
 | `restore_best` | Goes back to the best design so far. What it replaces is kept |
 | `keep_concept` | Keeps the current model as one of the shapes that you will [compare](simulation.md#comparing-shapes). It can't choose or use one, or start the comparison |
@@ -113,11 +113,11 @@ An ACP adapter for Claude exists, but it wraps the Agent SDK, which Anthropic's 
 
 ### ChatGPT
 
-OpenAI [documents](https://developers.openai.com/siwc) plan usage for open-source and locally hosted apps. Another of its pages says the program is limited to selected partners, so we need to confirm access before relying on it. If it isn't available to us, ChatGPT users can connect Codex over ACP or MCP, where Codex handles its own login.
+OpenAI [documents](https://developers.openai.com/siwc) plan usage for open-source and locally hosted apps. Another of its pages says the program is limited to selected partners. One account could sign in and use its plan on 1 January 2027, but OpenAI hasn't confirmed to us that everyone can. If it doesn't work for you, connect Codex over ACP or MCP, where Codex handles its own login.
 
 OpenAI's rules include the "Continue with ChatGPT" button label, a notice while plan usage is active, and a link to manage usage. Tokens must be stored so that only the user can read them.
 
-**Built**, as `patina chatgpt` in the terminal, and tested only against a stand-in for OpenAI's service. No real account has signed in yet, so whether OpenAI lets Patina in is still open.
+**Built**, as `patina chatgpt` in the terminal and in the desktop app's settings. Tried on macOS with one real account on 1 January 2027: it signed in from the settings, and then held conversations with `gpt-6-luna` in the terminal app. A day later it did so in the desktop app, and ran [three agents at once](#one-agent-for-each-shape).
 
 ```sh
 bun run patina chatgpt sign-in      # Continue with ChatGPT, in your browser
@@ -133,7 +133,7 @@ bun run patina chatgpt sign-out     # revokes the sign-in at OpenAI, then clears
 - **When plan usage isn't available,** for your account, workspace or region, Patina says so and offers `patina agent codex` or an OpenAI API key. It never switches to a key by itself. At a usage limit, it stops at once, without asking again, and gives the link to manage usage.
 - **There is no cost limit,** because usage counts against your plan.
 
-Not tested yet: a real ChatGPT account, OpenAI's real sign-in pages, and Windows' keychain with real tokens.
+Not tried with a real account: signing out, a refresh of the access token, a usage limit, a workspace or region where plan usage isn't available, and Windows or Linux.
 
 ### What this means for the design
 
@@ -169,6 +169,8 @@ Each waiting proposal shows the reason, the whole file, and every change. Those 
 ```sh
 bun run patina watch --project /path/to/project
 ```
+
+![The terminal app without a conversation: three results passed, and the safety factor is inconclusive with its reason](assets/terminal-watch.webp)
 
 It shows the requirements with the latest results, and the saved versions, and looks for changes every second. `patina chat` shows the same beside the conversation. When an agent proposes a change, the bottom line says so. Ctrl+R opens it, and you type `reject` or `skip`, or approve it in the desktop app. The rules are the same as for `patina review`. The screen never opens by itself, so what you type for an agent can't answer it.
 
@@ -252,7 +254,7 @@ Not tested yet: a design with OpenCode or Gemini CLI on macOS.
 
 ### Patina's own agent
 
-**Built**, as a [terminal app](../apps/tui/README.md), and tried on Windows with a small local model. It works with a local model, through [Ollama](https://ollama.com) or any server that speaks OpenAI's chat API, or with your own API key for Anthropic, OpenAI, Amazon Bedrock, OpenRouter or Vercel AI Gateway, which has been tested only with stand-in providers, or on your [ChatGPT plan](#chatgpt), which has been tested only against a stand-in.
+**Built**, as a [terminal app](../apps/tui/README.md), and tried on Windows with a small local model. It works with a local model, through [Ollama](https://ollama.com) or any server that speaks OpenAI's chat API, or with your own API key for Anthropic, OpenAI, Amazon Bedrock, OpenRouter or Vercel AI Gateway, which has been tested only with stand-in providers, or on your [ChatGPT plan](#chatgpt), which was tried on macOS with one account.
 
 ```sh
 ollama pull qwen3
@@ -268,6 +270,8 @@ bun run patina keys list                    # which providers have a key, never 
 bun run patina keys remove anthropic
 ```
 
+![A conversation in the terminal app, with the requirements and versions beside it. It is a real one, on a ChatGPT plan](assets/terminal-chat.webp)
+
 - **Picking the model.** Without `--model`, the app lists the models Ollama has, the cloud models for each key added with `patina keys set`, with their prices where Patina knows them, and your ChatGPT plan once you're signed in. `/model` or Ctrl+O changes the model during a conversation, which carries on as `--resume` does. The next conversation starts with the model picked last. That is kept with the keys, not in the project, because a project can come from someone else and must not choose where messages go. Lines of text (`--plain`) still need `--model`.
 - **The same tools as other agents.** It uses Patina's own MCP server, in the same process, so every rule that the tools enforce holds.
 - **Code decides when to stop**, as [the loop](#the-loop) describes. The limits are in [packages/agent](../packages/agent/README.md).
@@ -282,13 +286,19 @@ bun run patina keys remove anthropic
 - **`--max-cost` sets a limit in US dollars** for the whole conversation, resumed parts included. Patina stops before a reply that would likely go past it, judging by what the last reply cost. The first reply of a new conversation isn't checked, because nothing has been spent yet. It is refused for a model whose cost Patina can't estimate, and a reply whose cost it can't tell stops the conversation. The token limit always applies.
 - **Images aren't sent** to a model yet, because most local models can't read them. The tool reply says how many were made.
 - **The model's words are marked,** so the model can't write a line that looks like a result. The app draws a line beside them, and plain text starts each of them with `agent>` and Patina's own with `[Patina]`.
-- **The desktop app has the same conversation in a panel of its own** ([decision 45](decisions.md)): the same tools, limits and saved conversations, with a list to pick the model from, and buttons to stop, to ask for a second look and to start again. The model's Markdown is drawn without HTML or links, and never in a result's colours. Tried on macOS with a stand-in for a model, never with a real one.
+- **The desktop app has the same conversation in a panel of its own** ([decision 45](decisions.md)): the same tools, limits and saved conversations, with a list to pick the model from, and buttons to stop, to ask for a second look and to start again. The model's Markdown is drawn without HTML or links, and never in a result's colours. Tried on macOS with `gpt-6-luna` on a ChatGPT plan, as below.
 - **It fills the screen at a terminal.** Replies appear as they are written, each tool step is one line that opens, and `Ctrl+K` lists every command. With `--plain`, or when its input or output isn't a terminal, it prints lines of text.
 - **Ollama's context is short by default,** and it drops the start of a long conversation without saying so. Patina's instructions and tools alone need several thousand tokens, so start Ollama with a longer one, such as `OLLAMA_CONTEXT_LENGTH=32768 ollama serve`.
 
 Tried on Windows 11 in December 2026 with `qwen3:4b`, a 2.5 GB model, on a graphics card with 8 GB. It proposed the right requirements on its first try. In a test with the example bracket, where it could change only the parameters, it brought the mass from 109 g to 87 g, under a limit of 95 g, in 5 minutes. Both limits that were tried stopped it. Its advice after a stop was partly wrong, such as thicker walls to save mass.
 
-Not tested yet: any real API key or cloud model, and building C# that a real model wrote. Smaller models may not manage that at all, which is what the [guided mode](#local-models) is for.
+Tried on macOS on 1 January 2027 with `gpt-6-luna`, on a ChatGPT plan, and the [light block](../examples/light-block). Asked to make it lighter, it changed only the sizes, and went from 55.1 g to 53.1 g in under a minute, with every requirement still passed. One of its builds failed on the way, and it put that right by itself. Asked for a stricter limit on the mass "with a little room to spare", it proposed 55 g in one conversation. In another it proposed 50 g, which its own design wouldn't meet. So read what an agent proposes before you approve it.
+
+On 2 January 2027 the same model worked in the desktop app's chat, on a variation of the [example bracket](../examples/bracket). Asked "Can you make it lighter and still keep every limit?", it took the bracket from 106 g to 85.4 g in about 40 seconds and 32,979 tokens, and all four requirements passed at 0.25 mm. Asked what somebody should still look at, it said that no check covers the shelf's load, which is right.
+
+![The conversation in the desktop app: the agent's steps, Patina's own words about the result, and the agent's answer about what it changed. The bracket is still copper, because it isn't saved](assets/window-chat.webp)
+
+Not tested yet: any real API key. Smaller models may not manage that at all, which is what the [guided mode](#local-models) is for.
 
 ### One agent for each shape
 
@@ -313,7 +323,15 @@ bun run patina shapes --model qwen3 --idea "Two ribs: they carry the load to the
 - **`patina shapes` needs a person at the terminal,** so that another agent doesn't start more by accident. That is no security boundary, because an agent with a shell can imitate a terminal.
 - The guided mode isn't offered here, so the model has to write C# itself. The conversations of these agents aren't kept: the copies are removed when the agents end. If Patina itself is ended first, as when you close the window while they work, they are removed the next time it opens a project or starts agents.
 
-Tried on macOS with a stand-in for the model and real builds, from the command and in the desktop app's page. **Not tested:** any real model, API key or ChatGPT plan, so nobody knows yet how different the shapes get, or what they cost.
+![Three agents at work on a small shelf: one has kept its shape, one builds and one checks. Together they have used 155,034 tokens of a ChatGPT plan](assets/window-agents.webp)
+
+**Tried once with a real model,** on macOS on 2 January 2027, with `gpt-6-luna` on a ChatGPT plan, in the desktop app. The part was a small shelf that bent too much. The model suggested two diagonal ribs, a web of triangles and a closed box. Three agents wrote them, and each had kept its shape after about a minute, with 177,865 tokens together, of the 1,500,000 that they were allowed.
+
+- **The shapes were really different,** and so was [how good they are](simulation.md#comparing-shapes). The ribs beat every good design of the other two.
+- **A kept shape isn't a good one.** Patina couldn't say how much the closed box bends at any of the 53 sizes that it tried. One of them, looked at by itself, had a gap of 0.25 mm in a corner under the shelf, which is too narrow to simulate. And the open web came out as three small ribs.
+- **That is one run.** It shows that it works, not how well.
+
+**Not tested:** an API key, or a local model. The command `patina shapes`, and stopping agents, were tried only with a stand-in for the model and real builds.
 
 ### Local models
 

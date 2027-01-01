@@ -56,7 +56,7 @@ The benchmark never gives a design or the notes to an agent. An agent with file 
 
 ## What hasn't been done
 
-- **No strength or movement check of the known designs by Patina.** That needs the solver ([#5](https://github.com/nabeel-w/Patina/issues/5)).
+- **No proof by Patina that the known designs are strong enough.** The tests simulate them, and none may fail. But a safety factor or a movement may stay inconclusive, because Patina [often can't decide](../../docs/simulation.md#when-a-number-cant-be-trusted). The hand checks stand for those.
 - **Not reviewed by an engineer.** The loads and materials were chosen to be realistic for home and light workshop use, but no person has reviewed them, or the known designs.
 - **One convention for directions:** z is up and is also the build direction, so the overhang limit is measured from the xy plane. x points away from the wall or frame. Regions are named here, and a model has to mark each one before it can be checked.
 - **No real model has tried the heat exchangers yet.** The brackets have been tried by [one small local model](../README.md#result-in-the-guided-mode).

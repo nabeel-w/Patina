@@ -7,7 +7,13 @@ import { root } from "./tools.ts";
 
 type Row = { target: string; parts: string; designs?: string; check?: boolean; build?: boolean };
 type Step = { uses?: string; with?: { path?: string; key?: string } };
-type Job = { needs?: string; steps: Step[]; strategy?: { matrix: { include: Row[] } } };
+type Job = {
+  if?: string;
+  environment?: string;
+  needs?: string;
+  steps: Step[];
+  strategy?: { matrix: { include: Row[] } };
+};
 
 const read = (path: string) => readFileSync(join(root, path), "utf8");
 const jobs = (file: string) =>
@@ -31,6 +37,15 @@ test.each(["macos-arm64", "windows-x64", "linux-x64"])("CI runs every part of th
 test("the job that main requires waits for all the others", () => {
   const { checks, ...others } = jobs("ci.yml");
   expect([checks?.needs].flat()).toEqual(Object.keys(others));
+});
+
+test("only a version tag publishes a release, and a branch only rehearses one", () => {
+  const { publish, rehearse, ...others } = jobs("release.yml");
+  expect(publish?.if).toBe("github.ref_type == 'tag'");
+  expect(rehearse?.if).toBe("github.ref_type != 'tag'");
+  // The signing key is in this environment, and no other job may ask for it.
+  expect(publish?.environment).toBe("release");
+  expect(Object.values({ rehearse, ...others }).filter((it) => it?.environment)).toEqual([]);
 });
 
 test("every end-to-end test is in a part", () => {

@@ -1,6 +1,6 @@
 # Design
 
-> **Status:** the logo and colours are final. The screens are mock-ups. Of these, the [terminal app](../apps/tui/README.md) is built: the conversation, requirements, versions and previews. The [desktop app](../apps/desktop/README.md) has its window, colours, requirements, part viewer with the stress overlay, sliders and version comparison so far, but not the conversation. See [what works today](../README.md#what-works-today).
+> **Status:** built. The logo and colours are final, and the [desktop app](../apps/desktop/README.md) and the [terminal app](../apps/tui/README.md) follow this page. The first mock-ups are kept, with what changed since. See [what works today](../README.md#what-works-today).
 
 Patina is the film that forms on metal as it ages: copper turning green, iron turning to rust. The interface is dark and warm, and uses colour sparingly so that a failed check stands out.
 
@@ -33,14 +33,16 @@ Keep clear space of at least a quarter of the logo's width. Don't recolour, outl
 | Verdigris | `#5DAE98` | Pass, and nothing else | 7.2 |
 | Crimson | `#EF5B5B` | Fail | 5.7 |
 | Amber | `#D9A441` | Inconclusive, warnings | 8.4 |
-| Cobalt | `#4C8FDB` | A shape in a comparison, never text | 5.7 |
-| Mallow | `#C2609C` | A shape in a comparison, never text | 4.9 |
+| Cobalt | `#4C8FDB` | A shape in a comparison, code on the website, never text | 5.7 |
+| Mallow | `#C2609C` | A shape in a comparison, agents on the website, never text | 4.9 |
 
 All text colours exceed the 4.5 minimum for normal text on Soot, Iron and Slag. The logo uses a slightly deeper verdigris, `#4F9E89`.
 
 Rust and crimson are close, so **a result is never shown by colour alone**. It always has an icon and a word: ✓ Pass, ✕ Fail, ? Inconclusive.
 
 Shapes that are compared take copper, cobalt and mallow in turn, and each has a marker of its own, such as a circle or a square, with its name beside it. So no shape is known by its colour alone, and none wears the colour of a result.
+
+The [website](../site/README.md#colour) uses the same three for who does what: copper for the person, mallow for agents and cobalt for code. Only icons, lines and bars take them, with the word beside them.
 
 Stress and temperature maps use a perceptually even scale such as Inferno. Rainbow scales, like the one in the mock-up, create false edges and are hard to read for colour-blind users.
 
@@ -65,7 +67,7 @@ Decided in [decision 46](decisions.md). Animation shows that something is runnin
 
 ## Desktop
 
-![Patina's window: the chat on the left, a lattice bracket green with patina in the centre, its four passed requirements on the right, and four versions below](assets/window.png)
+![Patina's window: a conversation with an agent on the left, a lattice bracket green with patina in the centre, its four passed requirements on the right, and its versions below](assets/window.png)
 
 - **Top:** the project, the four steps (describe, approve, check, save), and one line with what comes next and the button for it
 - **Left:** conversation, with tool steps collapsed to one line each, and Claude Code in a second tab

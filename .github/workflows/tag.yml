@@ -1,0 +1,47 @@
+name: Tag
+
+# Starts a release by itself: when a pull request that gives CHANGELOG.md a new version is merged, this tags the merged
+# commit and runs release.yml for the tag. So merging that pull request publishes the release.
+on:
+  push:
+    branches: [main]
+    paths: [CHANGELOG.md]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tag
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    name: Tag a new version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # Creates the tag.
+      actions: write # Starts the release.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: node scripts/changelog.mjs check
+      - name: Tag the newest version in the changelog, unless it has a tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          version="$(node scripts/changelog.mjs newest)"
+          [ -n "$version" ] || { echo "The changelog has no version yet."; exit 0; }
+          tag="v$version"
+          tags="$(gh api --paginate "repos/$GH_REPO/git/matching-refs/tags/$tag" --jq '.[].ref')"
+          if grep -qxF "refs/tags/$tag" <<< "$tags"; then
+            echo "$tag exists already, so there is nothing to release."
+            exit 0
+          fi
+          object="$(gh api "repos/$GH_REPO/git/tags" -f tag="$tag" -f message="Patina $version" -f object="$GITHUB_SHA" -f type=commit --jq .sha)"
+          gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/$tag" -f sha="$object" --silent
+          # GitHub starts no workflow for a tag that a workflow made, so this has to.
+          gh workflow run release.yml --ref "$tag"
+          echo "Tagged $GITHUB_SHA as $tag, and started its release." | tee -a "$GITHUB_STEP_SUMMARY"

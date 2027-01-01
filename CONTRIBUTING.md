@@ -1,11 +1,11 @@
 # Contributing
 
-Patina is at the design stage, so the most useful contributions right now are ideas, corrections and test cases.
+Patina is in beta, so the most useful contributions right now are trying it, corrections and test cases.
 
 - **Found an error in a formula or a limit?** Open an issue with a source. Mistakes in [verification](docs/verification.md) matter more than any other kind.
 - **Found a security problem?** [Report it privately](SECURITY.md), not in an issue.
 - **Disagree with a choice?** Check [decisions](docs/decisions.md) first. If your reason isn't covered there, open an issue.
-- **Have a part with a known answer?** Tested parts, textbook problems and measured prints all make good validation cases.
+- **Have a part with a known answer?** Tested parts, textbook problems and measured prints all make good validation cases. [Tests](docs/testing.md) lists what there is.
 
 ## How work is organised
 
@@ -51,20 +51,18 @@ If you work with a coding agent, it should read [AGENTS.md](AGENTS.md) first.
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a minor version may contain breaking changes. A change that alters check results is never a patch release.
 
 1. On a branch, run `node scripts/changelog.mjs release 0.1.0`. This moves **Unreleased** into a dated version.
-2. Open a pull request and merge it.
-3. Tag the merged commit and push the tag:
+2. Open a pull request with it. Rehearse the release from that branch, as described below.
+3. Merge it. **That publishes the release:** [tag.yml](.github/workflows/tag.yml) tags the merged commit and starts the release workflow.
 
-   ```sh
-   git switch main && git pull
-   git tag -a v0.1.0 -m "Patina 0.1.0"
-   git push origin v0.1.0
-   ```
-
-The [release workflow](.github/workflows/release.yml) then makes the installers, installs and uses each one, adds checksums, signs every file, records where they were built, and publishes a GitHub release using the changelog as its notes. Versions such as `0.1.0-beta.1` are marked as pre-releases.
+The [release workflow](.github/workflows/release.yml) makes the installers, installs and uses each one, adds checksums, signs every file, records where they were built, and publishes a GitHub release using the changelog as its notes. Versions such as `0.1.0-beta.1` are marked as pre-releases.
 
 Patina's window then offers it as an [update](docs/architecture.md#updates), except a pre-release. It shows what **Check results** in the changelog says before anything else, so write every change to a result there.
 
-To rehearse without publishing, run the workflow by hand from the Actions tab. It signs with a key that it makes and throws away.
+If a step fails, nothing is published. Run the failed jobs again from the Actions tab. If the code has to change, release it as the next version, because a tag stays where it is.
+
+To rehearse without publishing, run the workflow by hand from the Actions tab, **for a branch**. For a version tag it publishes. A rehearsal signs with a key that it makes and throws away.
+
+At the end, the workflow publishes the [website](site/README.md) again, so that its download links lead to the new files.
 
 ## Ground rules
 

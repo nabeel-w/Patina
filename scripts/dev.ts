@@ -51,8 +51,9 @@ const buildLauncher = () => run(["cargo", "build", "--locked", "--release"], san
  */
 export const testParts: Record<string, () => Promise<void>> = {
   async code() {
-    await run(["node", "--test", "scripts/changelog.test.mjs"]);
-    await run(["bun", "test", "packages", "apps", "./scripts/ci.test.ts", "./scripts/licences.test.ts"]);
+    await run(["node", "--test", "scripts/changelog.test.mjs", "scripts/latest.test.mjs"]);
+    const others = ["ci", "licences", "tests-listed"].map((it) => `./scripts/${it}.test.ts`);
+    await run(["bun", "test", "packages", "apps", "./site/site.test.ts", ...others]);
   },
   async builds() {
     await buildLauncher(); // These tests start it.

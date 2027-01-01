@@ -1,7 +1,7 @@
 # Installing Patina
 
 > [!NOTE]
-> **Nothing has been released yet,** so there is nothing to download. The installers are built and tested, and this page describes them. Until the first release, [run Patina from source](../README.md#try-it).
+> **The first release, 0.1.0-beta.1, is a pre-release.** Get it from the [releases page](https://github.com/nabeel-w/Patina/releases), where each version has its files under "Assets". Tests install and use every installer on all three systems. As far as we know, few people have, so please [tell us](https://github.com/nabeel-w/Patina/issues) what goes wrong. You can also [run Patina from source](../README.md#try-it).
 
 The files are called `patina-cad`, because other projects already use the name Patina. The app is called Patina, and the command is `patina`.
 
@@ -78,6 +78,7 @@ The first time it starts, Patina asks whether it may look for a new version each
 - **On Linux,** Patina downloads and checks the package, then shows the `apt` command, because installing it needs your password.
 - **On Windows,** close other programs that use Patina first, such as Claude Code connected to it. Windows can't replace a program that is running, and Patina says so.
 - **Pre-releases** such as `0.1.0-beta.1` aren't offered. Install those by hand, over the old version.
+- **On macOS, a new version may have to ask for your keys.** macOS treats it as another program, and asks whether it may use the keys and the ChatGPT sign-in that the old one kept. Enter your Mac password and choose **Always Allow**. If macOS won't accept that, which happened to us once, open the Keychain Access app, search for `dev.patina`, delete those entries, and add the keys or sign in again.
 
 To remove Patina:
 

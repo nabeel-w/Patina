@@ -2,8 +2,10 @@
 
 This takes you from installing Patina to a part that has been checked, and explains what each check can and can't tell you. No engineering degree is needed, but **Patina doesn't replace an engineer.** If a part could hurt someone when it breaks, have a qualified person look at it, and test a real one.
 
+Would you rather look first? There is a [tour in pictures](tour.md).
+
 > [!NOTE]
-> **Nothing has been released yet,** so for now you [set Patina up from source](../README.md#try-it) and [start the app from there](../apps/desktop/README.md#running-it). The app has been tried on one Mac, and on Windows and Linux only by automatic tests, so expect rough edges.
+> **Patina is in beta.** The app has been used by hand on one Mac and one Windows PC, and on Linux only by automatic tests, so expect rough edges. No printed part has been measured yet.
 
 ## How it works
 
@@ -28,7 +30,7 @@ This guide writes commands as `patina …`. From source, that is `bun run patina
 
 ![Patina's window with a bracket that passed](assets/window.png)
 
-The line at the top always says what comes next, with a button for it.
+The line at the top always says what comes next, with a button for it. In this picture somebody has talked to an agent, on the left. The example needs none.
 
 1. Open Patina. Under **Look around first**, choose **Try the example**.
 2. Press **Read it over**. Read the requirements, then press **Approve**.
@@ -46,7 +48,7 @@ The safety factor will say "Inconclusive". That isn't an error: the bracket's la
 | --- | --- | --- |
 | **A Claude plan** | Install [Claude Code](https://code.claude.com) and sign in to it. In Patina, open the **Claude Code** tab and choose **Start Claude Code**. Or run `patina connect claude`, then start Claude Code in the project's folder | Patina uses your own Claude Code and never sees your login |
 | **A ChatGPT plan** | Install Codex and its adapter, `codex-acp`, and sign in to Codex. Then run `patina agent codex` | Tried on macOS with a real plan |
-| | Or choose **Settings → A ChatGPT plan → Sign in**, for the **Chat** tab | Not tried with a real account yet. OpenAI may not allow it for Patina |
+| | Or choose **Settings → A ChatGPT plan → Sign in**, for the **Chat** tab | Tried on macOS with one account. OpenAI may not allow it for everyone |
 | **A GitHub Copilot plan** | Install Copilot CLI and sign in to it, then run `patina agent copilot` | Tried on macOS |
 | **An API key** | **Settings → An API key**, then add yours | You pay for each use. Not tried with a real key yet |
 | **None of these** | [A model on your own computer](agent.md#local-models) | Free and private, but much weaker |
@@ -68,6 +70,10 @@ An agent's own tools, such as its shell, run outside Patina's sandbox. **Read wh
 - **What is under "not covered"?** Those are things that you have to look at yourself.
 - **Are the places held?** `regions` says where the load and the screws have to be, so that the AI can't move them to get a better result.
 
+![The review of a change that an agent suggested: the mass from at most 70 g to at most 50 g, marked as stricter](assets/window-review-change.webp)
+
+Here the agent's reason is wrong. It calls 50 g "about 3.14 g of margin" for a block that weighs 53.14 g, so its own design would fail. That is why you read it first.
+
 **Let it work.** The agent writes the model, checks it and changes it. That usually takes a few rounds.
 
 **Look at the part.** Turn it in the 3D view and cut it open. In a terminal, Ctrl+G or `patina view` opens it in a window. Are the holes where your screws go? Does it look like what you asked for? A part can pass every check and still be the wrong shape.
@@ -76,7 +82,7 @@ An agent's own tools, such as its shell, run outside Patina's sandbox. **Read wh
 
 **Compare.** Press a version to see its results and sizes, or put two side by side:
 
-![Two versions side by side: version 3 didn't pass and is bare copper, version 4 passed and is green](assets/window-compare.png)
+![Two versions side by side: version 3 didn't pass and is bare copper, version 5 passed and is green](assets/window-compare.png)
 
 **Use it.** Choose **Export or report…**. **3MF** is the file for your slicer, as `patina export 1` writes. **Report, PDF** is what `patina report 1 --format pdf` writes: it puts down what was asked, what was found and how, for someone else to check. To print it, go on with [Print it](#print-it).
 
@@ -88,6 +94,8 @@ An agent's own tools, such as its shell, run outside Patina's sandbox. **Read wh
 | ✕ **Fail** | It doesn't. The result says by how much and where | Change the part, or decide whether the limit was right |
 | ? **Inconclusive** | Patina looked and can't be sure. **It isn't a pass** | Read the reason. It says what would settle it, if anything can |
 | – **Not checked** | Patina has no check for this yet | Find another way to make sure |
+
+![A result that is open: the safety factor is inconclusive, because a wall is too thin for voxels of 0.5 mm](assets/window-result.webp)
 
 - **A version passes only if every requirement passed.** One inconclusive result is enough to stop that. You can still use the part, if you know why it is open and can judge that yourself.
 - **Results belong to one part.** If you change anything, the old results no longer count, and the app says "Out of date".
@@ -126,6 +134,8 @@ A rib, a solid web or a lattice can do the same job. Patina can show which is li
 4. Tick the shapes and press **Compare shapes**. Patina tries sizes of each one and draws every design as a point.
 5. Choose a point to see that part. **Use this design** puts it in your project, keeps a copy of what it replaces, and checks it. Nothing is kept as a version until you save one.
 
+![Estimates for 150 designs of four shapes, by mass and movement, with one chosen](assets/window-shapes.webp)
+
 In a terminal, `patina explore --project ~/my-bracket` does step 4 and prints a table.
 
 - **The points are estimates.** They come from rough builds. A filled marker looks good enough and an empty one doesn't, but only a check and a save tell.
@@ -141,6 +151,8 @@ An agent that makes several shapes tends to repeat itself. Patina can start one 
 2. Pick the model for all of them. It can be a local model, one with your API key, or your ChatGPT plan, but not your Claude plan. Where Patina knows the prices, you can set a limit in dollars for all agents together.
 3. Press **Suggest ideas**. Change the ideas as you like, or remove one.
 4. Press **Start**. **Shapes** then shows what each agent is doing. You can stop one or all, and what they kept stays.
+
+![Three ideas that a model suggested for a small shelf, each with a name and a text to change, and below them the limits and where your data goes](assets/window-ideas.webp)
 
 Your design and your requirements don't change. An agent can end without a shape, and then it says why. In a terminal, `patina shapes --model <name> --project ~/my-bracket` does the same.
 
@@ -219,6 +231,8 @@ These come from a simulation too, and need a place that is held.
 
 **Highest temperature** (`max_temperature`) simulates how heat spreads through the part. It shows a number, but is **always inconclusive** for now, because we haven't decided yet when it can be trusted.
 
+![A heat sink from below, coloured by temperature, brightest where the chip is](assets/window-temperature.webp)
+
 **Stress from heat.** Things grow as they get warmer. Where a part can't grow freely, or one side is hotter than the other, that causes stress, even without any load. A load can count this if it says at which temperature your part has no stress, which is often the one it is mounted at. Highest stress, safety factor and movement then show a number, but are **always inconclusive** for now. PETG, PA12 and heat-treated Ti-6Al-4V can't be simulated this way yet, because we found no value measured on printed material that we could check. PLA softens at about 60 °C, so don't trust it for a part that gets that warm.
 
 ### Does it keep its fluids apart?
@@ -276,7 +290,9 @@ These numbers are made up. **Expect it to take longer than the estimate:** in fi
 
 **Compare a scan of the print.** `patina compare-scan 3 scan.stl` lays a scan over the version and says where there is more or less material than there should be. The app colours the part by it: blue is less, copper is more, and dark places weren't scanned. Save the scan as STL in mm, without the table it stood on. Patina can't tell a bad scan from a bad print, so [compare the numbers](verification.md#compared-with-a-scan) with how exact your scanner is.
 
-**Find out what your printer can do.** The [print test](../examples/print-test) is a small plate with slopes, bridges, ledges, walls and gaps in steps.
+**Find out what your printer can do.** The [print test](../examples/print-test) is a small plate with slopes, bridges, ledges, walls and gaps in steps. It fails its checks on purpose, and the window shows where:
+
+![The print test with its thinnest rib marked in red](assets/window-failed.webp)
 
 ## Examples to look at
 

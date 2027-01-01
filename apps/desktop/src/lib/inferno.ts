@@ -2,7 +2,7 @@
 // docs/design.md asks for it. These are its colours at eight evenly spaced points, from matplotlib's table (CC0), between
 // which the scale is drawn straight.
 
-const STOPS = [
+export const STOPS = [
   [0, 0, 4],
   [40, 11, 84],
   [101, 21, 110],

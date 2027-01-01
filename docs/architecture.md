@@ -1,6 +1,6 @@
 # Architecture
 
-> **Status:** mostly planned. `patina build` and the [geometry worker](#the-geometry-worker) can build a model, and [preview images](#preview-images) can be drawn from the result. The other parts below are skeletons or not started, unless a section says otherwise. See [what works today](../README.md#what-works-today).
+> **Status:** built, apart from what a section calls planned. Generated code runs in a sandbox on macOS, Windows and Linux. See [what works today](../README.md#what-works-today).
 
 ## Overview
 
@@ -323,9 +323,9 @@ Each result records the PicoGK version, voxel size, solver version and a hash of
 - **Restoring** brings back the model and parameters. It refuses if that would lose changes that no version has. It **never changes `requirements.yaml`**, because only the user can change a requirement. It says so when the version was made for different ones.
 - **Git.** The first save adds lines to `.gitignore` and `.gitattributes`. Voxels are left out because they are large, at 2 MB and 14 MB for the example, and so is the surface. `patina rebuild` puts both back. Line ending conversion is turned off for saved files, or every version would look edited on Windows.
 
-## Simulation (being built)
+## Simulation
 
-The [stress solver](simulation.md#the-stress-solver) and the [heat solver](simulation.md#the-heat-solver) exist, in `Patina.Solver`, and so do [loads and supports](simulation.md#boundary-conditions). `patina check` [reads stress and movement](simulation.md#reading-stress-and-movement) from the first, which [can pass or fail](verification.md#when-a-simulation-passes-or-fails), and [the highest temperature](simulation.md#reading-the-temperature) from the second, always as inconclusive for now. A third solver follows [the flow through a lattice](simulation.md#flow-through-lattices), for its pressure drop.
+**Built.** The [stress solver](simulation.md#the-stress-solver) and the [heat solver](simulation.md#the-heat-solver) are in `Patina.Solver`, and so are [loads and supports](simulation.md#boundary-conditions). `patina check` [reads stress and movement](simulation.md#reading-stress-and-movement) from the first, which [can pass or fail](verification.md#when-a-simulation-passes-or-fails), and [the highest temperature](simulation.md#reading-the-temperature) from the second, always as inconclusive for now. A third solver follows [the flow through a lattice](simulation.md#flow-through-lattices), for its pressure drop.
 
 FEA runs in the geometry worker, next to the voxels it needs. Generated code never runs in the same process as the solver.
 
@@ -455,7 +455,7 @@ API keys are stored in the system keychain and never reach the geometry worker.
 
 ### Installers
 
-**Built** ([#64](https://github.com/nabeel-w/Patina/issues/64)), and not released yet. `bun run installer` makes the one for the system it runs on: a `.dmg`, a setup `.exe` or a `.deb`. [Installing](installing.md) is the page for users.
+**Built** ([#64](https://github.com/nabeel-w/Patina/issues/64)). `bun run installer` makes the one for the system it runs on: a `.dmg`, a setup `.exe` or a `.deb`. [Installing](installing.md) is the page for users.
 
 | Inside | What it is |
 | --- | --- |
@@ -478,7 +478,7 @@ The three are made at the same time. The [cache workflow](../.github/workflows/c
 
 ### Updates
 
-**Built** ([#65](https://github.com/nabeel-w/Patina/issues/65)), and not used yet, because nothing is released. [Installing](installing.md#updating-and-removing) says what the person sees, and row 42 in [decisions](decisions.md) why.
+**Built** ([#65](https://github.com/nabeel-w/Patina/issues/65)), and not used for a real update yet: the first release is a pre-release, which isn't offered as one. [Installing](installing.md#updating-and-removing) says what the person sees, and row 42 in [decisions](decisions.md) why.
 
 - **The list.** After signing, `release.yml` writes `latest.json` with `scripts/latest.mjs`: the version, its notes, each file's signature, and what every release so far says under "Check results" in the changelog. The window reads it from GitHub's newest release that isn't a pre-release.
 - **The check.** `updates.rs` in the window's shell uses Tauri's updater, with the key in `minisign.pub`. It requires the version in the signature's signed comment, so an old release can't be passed off as a new one. The list itself isn't signed: someone who could change it at GitHub could change the notes, but not install anything of theirs.
@@ -527,7 +527,7 @@ PicoGK 2.x has moved to [maintenance mode](https://github.com/leap71/PicoGK.Lega
 
 [picovoxel](https://github.com/taucad/picovoxel), a community build of PicoGK in WebAssembly, is worth watching. It could bring ARM support and stronger isolation, but it is new, unofficial and does not include the C# ShapeKernel library.
 
-## Planned repository layout
+## Repository layout
 
 ```text
 apps/desktop/        Tauri and Next.js
@@ -540,6 +540,9 @@ packages/app-protocol/ messages between the interfaces and the core
 packages/ui/         shadcn components and theme
 worker/              C# worker, checks and solver
 sandbox/             Rust launcher
-bench/               design problems and validation cases
+bench/               design problems for the benchmark
+examples/            five projects to try
+scripts/             setup, builds, packages and releases
+site/                the website, made from these documents
 docs/
 ```

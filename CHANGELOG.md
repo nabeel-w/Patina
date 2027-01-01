@@ -20,6 +20,8 @@ Use only the headings you need, in this order:
 
 ## [Unreleased]
 
+## [0.1.0-beta.1] - 2027-01-02
+
 ### Check results
 
 - `pressure_drop` in a gyroid or another lattice now comes from a [simulated flow](docs/simulation.md#flow-through-lattices) through the finished part, if the lattice repeats along the way. Before, it was the formula for a pipe, which can be far too low: 13.5 Pa instead of about 286 Pa in one gyroid cooler with 1 L/min of water. The check can take the whole time limit now. The result is still always inconclusive, leaves out ports and headers, and can be up to three times too low in a dense gyroid (#80).
@@ -33,6 +35,8 @@ Use only the headings you need, in this order:
 
 ### Added
 
+- Patina has a [website](https://nabeel-w.github.io/Patina/) with its documents, screenshots and the downloads of the newest release, a search through every page that also marks the words on them, and a part to make pass yourself. A [tour in pictures](docs/tour.md) shows the window and the terminal app step by step. It is made from the same files as the documents here (#241).
+- [Heat and flow](docs/heat.md) follows heat and fluids from the requirements to the number, with every miss in one table, and [Tests](docs/testing.md) lists every test and what it proves (#241).
 - Patina can start [one agent for each shape](docs/agent.md#one-agent-for-each-shape) that you want to compare, so that no shape is led by another. The model suggests an idea for each, and you can change them first. Press **One agent for each…** under **Ask for shapes…** in the desktop app, or run `patina shapes`. It works with an API key, a local model or a ChatGPT plan. One limit on tokens holds for all agents together, and one on cost if you set it. Your design and your requirements stay as they are (#265).
 - `patina view`, and Ctrl+G or `/view` in the terminal app, open the last part built in a window of its own, to turn it, cut it open and see a simulation's colours. It shows each new build by itself. It needs the desktop app. Without it, or over SSH, Ctrl+G draws the part in the terminal as before, and `/picture` always does (#276).
 - The part stands on a grid in millimetres, with its origin and the directions of x, y and z. Seen from below, the part hides the grid. A button hides both (#276, #278).
@@ -212,3 +216,6 @@ Use only the headings you need, in this order:
 - On Windows, somebody else's project could run a program of its own outside the sandbox when you connected Claude Code, opened its panel or started another agent there, if that agent was installed with npm. Patina now starts agents so that Windows doesn't look for programs in the project. On every system, it also ignores folders such as `.` on the PATH (#63).
 - When Patina runs from source, agents no longer load a project's `bunfig.toml` and `.env` with Patina's tools, which could run code that the project chose. The compiled `patina` never did. If you connected an agent by hand, connect it again with the [new command](packages/mcp/README.md) (#63).
 - `patina connect claude` and the desktop app warn when a project already has instructions for Claude that Patina didn't write, and the lists of saved conversations no longer print control characters or line breaks from a project (#63).
+
+[Unreleased]: https://github.com/nabeel-w/Patina/compare/v0.1.0-beta.1...HEAD
+[0.1.0-beta.1]: https://github.com/nabeel-w/Patina/releases/tag/v0.1.0-beta.1

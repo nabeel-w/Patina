@@ -18,7 +18,7 @@ A check that gives a wrong result isn't a security problem, although it matters 
 
 ## Which versions get fixes
 
-Only the newest release, and `main`. Nothing has been released yet. The desktop app can [look for updates](docs/installing.md#updating-and-removing), and each file is [signed](docs/installing.md#check-the-download-first).
+Only the newest release, and `main`. The desktop app can [look for updates](docs/installing.md#updating-and-removing), and each file is [signed](docs/installing.md#check-the-download-first).
 
 ## What counts
 
