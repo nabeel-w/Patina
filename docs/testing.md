@@ -179,7 +179,7 @@ TypeScript, next to the code that each one tests.
 | Folder | Files | What they prove |
 | --- | --- | --- |
 | `apps/desktop/src/components` | `components.test.tsx`, `interaction.test.tsx`, `markdown.test.tsx`, `updates.test.tsx` | A result always has an icon and a word, only a passed version turns green, and a model's text can't look like a result |
-| `apps/desktop/src/lib` | `view.test.ts`, `window.test.ts`, `session.test.ts`, `sliders.test.ts`, `typed.test.ts`, `terminal.test.ts`, `search.test.ts`, `explore.test.ts`, `difference.test.ts`, `inferno.test.ts`, `normals.test.ts`, `shade.test.ts`, `dress.test.ts` | What the window draws and says, and how it follows the core. The grid's numbers and the origin are right wherever a part lies, and no light changes a simulation's colours |
+| `apps/desktop/src/lib` | `view.test.ts`, `window.test.ts`, `session.test.ts`, `sliders.test.ts`, `typed.test.ts`, `terminal.test.ts`, `search.test.ts`, `explore.test.ts`, `difference.test.ts`, `inferno.test.ts`, `normals.test.ts`, `shade.test.ts`, `dress.test.ts`, `ground.test.ts` | What the window draws and says, and how it follows the core. The grid's numbers and the origin are right wherever a part lies, the grid never crosses the part, and no light changes a simulation's colours |
 | `apps/desktop/scripts` | `sidecar.test.ts` | The compiled core never loads a project's settings |
 | `apps/desktop/src-tauri/src` | `approval.rs`, `core.rs`, `lib.rs`, `projects.rs`, `terminal.rs`, `updates.rs` | The shell approves only what was shown, runs only programs from a fixed list, and installs only signed updates |
 | `apps/tui/src` | `app.test.ts`, `markdown.test.ts`, `preview.test.ts`, `logo.test.ts` | The terminal app at several widths, and that it can't approve |
