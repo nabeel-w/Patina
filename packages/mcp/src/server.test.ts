@@ -959,6 +959,18 @@ describe("build", () => {
     expect(text).not.toContain("real PicoGK names");
   });
 
+  test("says to write the line another way when a vector's element is set by its index", async () => {
+    core.next = async () => ({
+      ok: false,
+      message: "Bracket.cs:4:9: PATINA009: a model can't set an element of a Vector3 by its index.",
+      kind: "compile",
+      codes: ["PATINA009", "PATINA009"],
+    });
+    const { text } = await call("build");
+    expect(text).toContain("Next: write these lines as the message says, with write_model. Then build again.");
+    expect(text).not.toContain("IDesign");
+  });
+
   test("names params.json when a saved value no longer fits the model", async () => {
     await writeFile(join(project, "params.json"), JSON.stringify({ Plate: 8 }));
     core.next = async () => ({

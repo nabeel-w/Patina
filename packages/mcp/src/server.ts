@@ -309,6 +309,8 @@ export const MODEL_GUIDE = [
   "  the collections and Patina.Sdk. So System.Text.Json and System.Text.RegularExpressions are refused.",
   "- Refused with the error PATINA006: files, the network, other programs, threads, reflection, raw memory, system",
   "  libraries, Environment, reading from Console, the date and time, PicoGK's viewer and a second Library.",
+  "- Never set an element of a vector by its index, as in v[axis] = value: it is refused with the error PATINA009,",
+  "  because .NET can set X instead. Write v.Z = value, or a new Vector3 with all three. Reading v[axis] is fine.",
 ].join("\n");
 
 const NOT_CHECKED =
@@ -1429,6 +1431,8 @@ function nextAfterFailure(
   if (result.kind === "compile") {
     if (result.codes.includes("PATINA006"))
       return ['Next: use only what a model may use, which read_docs "template" lists. Then build again.'];
+    if (result.codes.length && result.codes.every((code) => code === "PATINA009"))
+      return ["Next: write these lines as the message says, with write_model. Then build again."];
     if (result.codes.length && result.codes.every((code) => code.startsWith("PATINA")))
       return [
         'Next: follow the rules for IDesign, [MaxSize], [Param], Regions and Fluids in read_docs "template", then build again.',
