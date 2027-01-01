@@ -87,6 +87,8 @@ PicoGK is a small, specialised library, so we expect models to invent methods th
 | `System.Numerics`, `System.Linq`, `System.Text`, `System.Globalization` and the collections | Files, network, other programs, threads, reflection and system libraries |
 | `Patina.Sdk` | The rest of Patina |
 
+One thing in `System.Numerics` is refused too, with the error `PATINA009`: setting an element of a vector by its index, as in `v[axis] = 1`. [A fault in .NET 10](https://github.com/dotnet/runtime/issues/140155) can set X instead, without an error, and the part would have another shape than its code says. The error says what to write instead. Reading `v[axis]` is fine.
+
 This saves the agent a wasted build. The [sandbox](architecture.md#running-generated-code-safely) is what keeps the user safe.
 
 ## Connecting an AI model

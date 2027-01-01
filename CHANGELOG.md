@@ -172,6 +172,7 @@ Use only the headings you need, in this order:
 
 ### Fixed
 
+- A model that sets an element of a vector by its index, as in `v[axis] = 1`, no longer builds. The error names the line and [says what to write instead](docs/agent.md#what-a-model-can-use). A fault in .NET 10 could set x instead of the axis, and give the part another shape without a word (#279).
 - A building block can no longer refuse a correct direction, or mark the wrong side, because of a fault in .NET 10. It was seen only in a long test, where a plate refused to give its bottom face (#207).
 - The part drawn in the terminal app no longer covers the ends of the conversation's lines beside it (#276).
 - The guided mode for small models no longer refuses a bracket with a size that it named itself, and always says what to change (#255).
