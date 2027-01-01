@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Built, Checked, CheckResult, Core } from "@patina/mcp";
 import { canLinkFiles } from "../../requirements/src/test-links.ts";
-import { Agent, type AgentEvent, type Limits } from "./loop.ts";
+import { BudgetSpent } from "./budget.ts";
+import { Agent, type AgentEvent, type AgentOptions, type Limits } from "./loop.ts";
 import type { Model, Reply, Request, ToolCall } from "./model.ts";
 import { improves, passesFinely, scoreOf } from "./progress.ts";
 import { SESSION_FILE, SessionStore } from "./sessions.ts";
@@ -110,7 +111,13 @@ function scripted(replies: (Reply | ((request: Request) => Reply))[]): Model & {
   };
 }
 
-async function start(model: Model, core: Core, limits: Partial<Limits> = {}, sessionId?: number) {
+async function start(
+  model: Model,
+  core: Core,
+  limits: Partial<Limits> = {},
+  sessionId?: number,
+  more: Partial<AgentOptions> = {},
+) {
   store = new SessionStore(project);
   const events: AgentEvent[] = [];
   const agent = await Agent.start({
@@ -121,6 +128,7 @@ async function start(model: Model, core: Core, limits: Partial<Limits> = {}, ses
     limits,
     onEvent: (event) => events.push(event),
     ...(sessionId ? { sessionId } : {}),
+    ...more,
   });
   return { agent, events };
 }
@@ -278,6 +286,71 @@ describe("the loop", () => {
       const second = await start(endless(), fakeCore([150]), { tokens: 45 });
       expect(await second.agent.send("Make three", live(), { shapes: 3 })).toMatchObject({ kind: "tokens" });
       await second.agent.close();
+    });
+  });
+
+  describe("an agent that works alone", () => {
+    const keep = () => reply("", [call("keep_concept", { name: "Ribs", idea: "Another way" })]);
+    const alone = (model: Model, core = fakeCore([90]), limits: Partial<Limits> = {}) =>
+      start(model, core, limits, undefined, { alone: { agents: 3 } });
+
+    test("goes on after a pass until its shape is kept, and then ends", async () => {
+      const model = scripted([reply("", [check()]), keep(), reply("Never asked.")]);
+      const { agent } = await alone(model);
+      expect(await agent.send("Make ribs", live())).toEqual({ kind: "shapes", message: "The shape is kept." });
+      expect(model.requests).toHaveLength(2);
+      expect(JSON.stringify(model.requests[1]?.messages)).toContain("Keep it with keep_concept");
+      await agent.close();
+    });
+
+    test("has no tool for the requirements, and isn't told to propose any", async () => {
+      const proposal = call("propose_requirements", { text: "requirements: []", reason: "Easier" });
+      const model = scripted([reply("", [proposal]), keep()]);
+      const { agent, events } = await alone(model);
+      await agent.send("Make ribs", live());
+      const { system, tools } = model.requests[0] as Request;
+      expect(tools.map((it) => it.name)).not.toContain("propose_requirements");
+      expect(tools.map((it) => it.name)).toContain("write_model");
+      expect(system).not.toContain("propos");
+      expect(events.find((it) => it.type === "result")).toMatchObject({ isError: true });
+      await agent.close();
+    });
+
+    test("is told once that nobody can answer, and ends if it only talks again", async () => {
+      const model = scripted([reply("Which material?"), reply("Please say."), reply("Never asked.")]);
+      const { agent } = await alone(model);
+      expect(await agent.send("Make ribs", live())).toEqual({ kind: "answered" });
+      expect(model.requests).toHaveLength(2);
+      expect(JSON.stringify(model.requests[1]?.messages)).toContain("nobody is there to answer");
+      await agent.close();
+    });
+
+    test("may still keep a shape whose checks are used up, or leave it", async () => {
+      const checks = () => reply("", [check(), check(), check(), check()]);
+      const first = await alone(scripted([checks(), keep()]), fakeCore([150]));
+      expect(await first.agent.send("Make ribs", live())).toMatchObject({ kind: "shapes" });
+      await first.agent.close();
+      store.close();
+      const model = scripted([checks(), reply("It isn't good enough."), reply("Never asked.")]);
+      const second = await alone(model, fakeCore([150]));
+      expect(await second.agent.send("Make ribs", live())).toMatchObject({ kind: "no_improvement" });
+      expect(model.requests).toHaveLength(2);
+      await second.agent.close();
+    });
+
+    test("ends at the limit that it shares, in Patina's words", async () => {
+      const model: Model = {
+        name: "spent",
+        generate: async () => {
+          throw new BudgetSpent("cost", "The limit for all agents together.");
+        },
+      };
+      const { agent } = await alone(model);
+      expect(await agent.send("Make ribs", live())).toEqual({
+        kind: "cost",
+        message: "The limit for all agents together.",
+      });
+      await agent.close();
     });
   });
 

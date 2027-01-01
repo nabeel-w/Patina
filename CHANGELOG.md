@@ -32,6 +32,7 @@ Use only the headings you need, in this order:
 
 ### Added
 
+- Patina can start [one agent for each shape](docs/agent.md#one-agent-for-each-shape) that you want to compare, so that no shape is led by another. The model suggests an idea for each, and you can change them first. Press **One agent for each…** under **Ask for shapes…** in the desktop app, or run `patina shapes`. It works with an API key, a local model or a ChatGPT plan. One limit on tokens holds for all agents together, and one on cost if you set it. Your design and your requirements stay as they are (#265).
 - `patina view`, and Ctrl+G or `/view` in the terminal app, open the last part built in a window of its own, to turn it, cut it open and see a simulation's colours. It shows each new build by itself. It needs the desktop app. Without it, or over SSH, Ctrl+G draws the part in the terminal as before, and `/picture` always does (#276).
 - The part stands on a grid in millimetres, with its origin and the directions of x, y and z. Seen from below, the part hides the grid. A button hides both (#276, #278).
 - `requirements.yaml` can say [which way up the part is printed](docs/verification.md#another-way-up), with `build_direction`. The overhang check looks at the part that way, and a 3MF file has it that way up. Before, up was always z, and you had to turn the model with its loads. You approve it like any other change (#84).

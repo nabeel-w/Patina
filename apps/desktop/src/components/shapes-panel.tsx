@@ -4,8 +4,10 @@ import { askForShapes, MOST_ASKED_SHAPES } from "@patina/app-protocol";
 import { Button, Dialog, IconButton } from "@patina/ui";
 import { Trash2 } from "lucide-react";
 import { useState } from "react";
+import { AgentsAtWork } from "@/components/agents.tsx";
 import { Marker } from "@/components/explore-panel.tsx";
 import { type ExploreForm, exploreFrom, FIRST_FORM } from "@/lib/explore.ts";
+import type { Agents } from "@/lib/use-agents.ts";
 import type { Chat } from "@/lib/use-chat.ts";
 import type { Design } from "@/lib/use-design.ts";
 import type { ShapesState } from "@/lib/use-shapes.ts";
@@ -17,20 +19,29 @@ const FIELD = "rounded-md border border-seam bg-slag px-2 py-1 text-sm text-bone
  * because Patina never types into that terminal.
  */
 export function AskShapesDialog({
+  first,
   chat,
   ready,
   close,
   toChat,
   toClaude,
+  toAgents,
+  agentsWork,
 }: {
+  /** What it starts with, so that nothing typed is lost on the way back. */
+  first: { count: number; wishes: string };
   chat: Pick<Chat, "opened" | "running" | "guided" | "send">;
   ready: boolean;
   close: () => void;
   toChat: () => void;
   toClaude: () => void;
+  /** Goes on to one agent for each shape (#265), which Patina starts itself. */
+  toAgents: (count: number, wishes: string) => void;
+  /** Whether such agents are working already. */
+  agentsWork: boolean;
 }) {
-  const [count, setCount] = useState(3);
-  const [wishes, setWishes] = useState("");
+  const [count, setCount] = useState(first.count);
+  const [wishes, setWishes] = useState(first.wishes);
   const [problem, setProblem] = useState<string>();
   const words = askForShapes(count, wishes);
   const cant = !chat.opened
@@ -71,6 +82,9 @@ export function AskShapesDialog({
               Cancel
             </Button>
             <Button onClick={() => void copy()}>Copy for Claude Code</Button>
+            <Button disabled={!ready || agentsWork} onClick={() => toAgents(count, wishes)}>
+              One agent for each…
+            </Button>
             <Button variant="primary" disabled={!ready || cant !== undefined} onClick={send}>
               Send to Patina&apos;s agent
             </Button>
@@ -81,7 +95,8 @@ export function AskShapesDialog({
       <div className="flex flex-col gap-4 text-sm">
         <p>
           The agent writes and checks each shape, and keeps it here. That uses your AI model, once for each shape or
-          more. Comparing them afterwards doesn&apos;t.
+          more. Comparing them afterwards doesn&apos;t. With one agent for each shape, they don&apos;t influence each
+          other, and together they cost more.
         </p>
         <label className="flex items-center gap-2">
           How many
@@ -117,11 +132,13 @@ export function AskShapesDialog({
 export function ShapesPanel({
   state,
   design,
+  agents,
   ready,
   ask,
 }: {
   state: ShapesState;
   design: Design;
+  agents: Agents;
   ready: boolean;
   /** Opens the dialog that asks an agent for more. */
   ask: () => void;
@@ -139,9 +156,16 @@ export function ShapesPanel({
     state.begin(explore);
     void design.start("explore", undefined, undefined, undefined, { explore });
   };
-  if (!shapes) return <p className="text-sm text-ash">{state.problem ?? "Reading the shapes…"}</p>;
+  if (!shapes)
+    return (
+      <div className="flex flex-col gap-4">
+        <AgentsAtWork agents={agents} />
+        <p className="text-sm text-ash">{state.problem ?? "Reading the shapes…"}</p>
+      </div>
+    );
   return (
     <div className="flex flex-col gap-4">
+      <AgentsAtWork agents={agents} />
       <p className="text-xs text-ash">
         See what a stiffer or a lighter part costs, and which shape is better where. Patina tries sizes of each one,
         without any AI. Your project stays as it is until you use a design.

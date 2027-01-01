@@ -27,6 +27,7 @@ import {
   RequirementsStore,
   withLimits,
 } from "@patina/requirements";
+import { agentsFor } from "./app-agents.ts";
 import { type ChatDeps, chatFor } from "./app-chat.ts";
 import { readShapes, readSliders, shownFolder, workFor } from "./app-work.ts";
 import { runBuild, UsageError } from "./build.ts";
@@ -113,6 +114,7 @@ export function handlersFor(
   let watcher: ReturnType<typeof watcherOf> | undefined;
   const work = workFor(project, notify, build, async () => watcher?.look());
   const chat = chatFor(project, (event) => notify(notificationLine("chat.event", event)), chatDeps);
+  const agents = agentsFor(project, (state) => notify(notificationLine("agents.changed", state)), chatDeps);
   const pictures = picturesFor(project, (number, png) =>
     notify(notificationLine("version.picture", { number, png: png.toString("base64") })),
   );
@@ -275,6 +277,12 @@ export function handlersFor(
       chat.stop(session);
       return {};
     },
+    "agents.suggest": (asked) => agents.suggest(asked),
+    "agents.start": ({ team, ideas, wishes }) => agents.start(team, ideas, wishes),
+    "agents.stop": async ({ agent }) => {
+      agents.stop(agent);
+      return {};
+    },
     "chat.sessions": async () => ({ sessions: chat.sessions() }),
     "settings.read": async () => readSettings(project, settingsDeps()),
     "settings.defaults": async ({ defaults }) => {
@@ -309,12 +317,13 @@ export function handlersFor(
   };
   return {
     handlers,
+    stopAsking: agents.stopAsking,
     stop: async () => {
       watcher?.stop();
       work.stop();
       pictures.stop();
       stopEstimate?.abort();
-      await chat.close();
+      await Promise.all([chat.close(), agents.close()]);
     },
   };
 }
@@ -363,7 +372,7 @@ export async function runServe(
   // Standard output carries only messages, so anything else the core prints goes to standard error.
   const restore = keepStdoutForMessages();
   const write = io?.write ?? restore.write;
-  const { handlers, stop } = handlersFor(project, write);
+  const { handlers, stopAsking, stop } = handlersFor(project, write);
   const answer = server(handlers);
   // Answers go out in the order the requests came, so a slow one holds up those after it.
   let queue = Promise.resolve();
@@ -386,6 +395,7 @@ export async function runServe(
       } else queue = queue.then(() => reply(line));
     }
     await queue;
+    stopAsking();
     await Promise.all(slow);
     return 0;
   } finally {

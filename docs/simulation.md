@@ -94,7 +94,7 @@ On the benchmark's camera arm it found an arm 21.7% lighter in 5 minutes, but on
 
 **Built** ([#79](https://github.com/nabeel-w/Patina/issues/79)), as `patina explore` and under **Shapes** in the desktop app. The optimiser finds the best sizes of one shape. This shows which of several shapes is better, and what a stiffer or lighter part costs.
 
-1. **An agent makes the shapes,** in a conversation that you start. It keeps each one with `keep_concept`, at most 8, in `.patina/concepts/`. Your present design is compared too.
+1. **An agent makes the shapes,** in a conversation that you start. It keeps each one with `keep_concept`, at most 8, in `.patina/concepts/`. Patina can also start [one agent for each shape](agent.md#one-agent-for-each-shape). Your present design is compared too.
 2. **Patina tries sizes of each shape,** without any AI, with 0.5 mm voxels unless the project says otherwise, or 0.25 mm where that answers more requirements. The shapes take turns, and one gets no more designs when others beat all that it has shown after four turns, which are 28 designs. One without a good design yet gets more turns before it is left out.
 3. **You get the designs that no other one beats in both numbers.** One is mass. The other is a number that your approved requirements already ask for, such as stiffness.
 

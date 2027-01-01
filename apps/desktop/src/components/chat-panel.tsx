@@ -40,7 +40,7 @@ function Seconds({ since }: { since: number }) {
   return seconds >= 2 ? <span className="font-mono">{seconds} s</span> : null;
 }
 
-const STEPS = {
+export const STEPS = {
   running: { icon: LoaderCircle, word: "Working" },
   done: { icon: Check, word: "Done" },
   failed: { icon: CircleAlert, word: "Didn't work" },

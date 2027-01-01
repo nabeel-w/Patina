@@ -16,7 +16,7 @@ import {
 
 /** What the core says by itself, besides the project's changes, which are the session's own state. */
 type Notice = Exclude<Notification, "project.changed">;
-const NOTICES: Notice[] = ["work.stage", "work.done", "chat.event", "version.picture"];
+const NOTICES: Notice[] = ["work.stage", "work.done", "chat.event", "agents.changed", "version.picture"];
 
 /** A stage of slow work, or its end, as the core said it. */
 export type WorkNotice = ({ method: "work.stage" } & WorkStage) | ({ method: "work.done" } & WorkDone);

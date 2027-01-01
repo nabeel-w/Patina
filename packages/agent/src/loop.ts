@@ -2,12 +2,13 @@
 // code decides when to stop. The model never decides that a part passed, or that the loop is done because it says so.
 import type { BuildFailed, Checked, Core } from "@patina/mcp";
 import { FINE_VOXEL_MM } from "@patina/requirements";
+import { BudgetSpent } from "./budget.ts";
 import type { Message, Model, Usage } from "./model.ts";
 import { dollars } from "./prices.ts";
 import { improves, passesFinely, type Score, scoreOf } from "./progress.ts";
 import { askReviewer, type Design, describeConcerns, type Opinion } from "./reviewer.ts";
 import type { SessionState, SessionStore } from "./sessions.ts";
-import { openTools, type Tools } from "./tools.ts";
+import { type Alone, openTools, type Tools } from "./tools.ts";
 
 export type Limits = {
   /** Checks in one run, started by one message from the user. */
@@ -67,6 +68,21 @@ Work in this loop: read the project; put the part; check it; change its sizes fr
 
 ${RULES}`;
 
+/** For an agent that makes one shape beside others, each with its own copy of the project (#265). */
+const ALONE_PROMPT = `You are one of Patina's built-in design agents. You make one shape for a part as a PicoGK model in C#, using only Patina's tools. Other agents make other shapes at the same time, and the user compares them afterwards.
+
+Nobody is there to answer a question, so decide for yourself. Work in this loop: read the project; estimate sizes where a formula fits; write the model; build it; check it; revise it from the numbers the check gives; check again at ${FINE_VOXEL_MM} mm voxels; and then keep the shape with keep_concept. That ends your work.
+
+A model that is there already is the user's present design. Use it for the places that the requirements name and for what the part has to fit. Then replace it with your own shape.
+
+A check with "parameters" given to it alone doesn't change the shape that is kept. Use set_params, then check again. Give the size parameters wide limits, because Patina tries other sizes by itself afterwards.
+
+Rules that the tools enforce, whatever you say:
+- Only the check tool decides whether a requirement passes. Never say a part passes because it looks right or because you calculated it.
+- The user approved the requirements. You can't change them.
+- Patina keeps the design that came closest so far. If a change made the part worse, go back with restore_best and try something else.
+- Never shrink or move a region that carries a load or a support to get a better result. Regions that the requirements limit are held by the check.`;
+
 const stopNote = (why: string) =>
   `[Patina] The loop has stopped: ${why} Don't call any tools. In a few sentences, tell the user what is blocking the design and offer two or three choices, such as a thicker part, a different material or a looser requirement for them to approve.`;
 
@@ -88,6 +104,8 @@ export type AgentOptions = {
   limits?: Partial<Limits>;
   /** For small models: they put building blocks together, instead of writing C# (#68). */
   guided?: boolean;
+  /** It makes one shape and keeps it, with nobody there to answer (#265). Each message then ends with a kept shape, or without. */
+  alone?: Alone;
   /** The design as it is now, for the reviewer to look at. */
   design?: () => Promise<Design>;
   onEvent?: (event: AgentEvent) => void;
@@ -137,8 +155,13 @@ export class Agent {
     const onChecked = (checked: Checked | BuildFailed) => {
       agent.#checked = checked;
     };
-    agent.#tools = await openTools(options.project, options.core, onChecked, options.guided, (id) =>
-      agent.#kept.add(id),
+    agent.#tools = await openTools(
+      options.project,
+      options.core,
+      onChecked,
+      options.guided,
+      (id) => agent.#kept.add(id),
+      options.alone,
     );
     return agent;
   }
@@ -258,9 +281,9 @@ export class Agent {
     };
     // Saved after each whole step, so a crash loses at most the step under way.
     const save = () => this.options.store.append(this.sessionId, added.splice(0), this.#state);
-    const system = [this.options.guided ? GUIDED_PROMPT : LOOP_PROMPT, this.#tools.instructions]
-      .filter(Boolean)
-      .join("\n\n");
+    const isAlone = this.options.alone !== undefined;
+    const prompt = isAlone ? ALONE_PROMPT : this.options.guided ? GUIDED_PROMPT : LOOP_PROMPT;
+    const system = [prompt, this.#tools.instructions].filter(Boolean).join("\n\n");
 
     // Asks the model once. Undefined when a limit is already reached.
     const ask = async (withTools: boolean) => {
@@ -297,6 +320,8 @@ export class Agent {
     // Ends with a model reply in words, so that the user hears what is blocking and what they can do.
     const explain = async (stop: Exclude<Stop, { kind: "answered" }>): Promise<Stop> => {
       if (signal.aborted) return { kind: "cancelled", message: "Stopped, as you asked." };
+      // Nobody would read it, and it would cost another reply.
+      if (isAlone) return stop;
       add({ role: "user", text: stopNote(stop.message), fromPatina: true });
       try {
         await ask(false);
@@ -330,6 +355,10 @@ export class Agent {
       `${this.#kept.size || "None"} of the ${shapes} shapes ${this.#kept.size === 1 ? "is" : "are"} kept.`;
     const shapesStop = async (): Promise<Stop> => {
       const count = this.#kept.size;
+      if (isAlone)
+        return count
+          ? { kind: "shapes", message: "The shape is kept." }
+          : { kind: "no_improvement", message: "It used up its checks without a shape that it wanted to keep." };
       const compare = count ? ' Compare them with "patina explore".' : "";
       if (count >= shapes) return { kind: "shapes", message: `${count} shapes are kept.${compare}` };
       return await explain({
@@ -338,7 +367,8 @@ export class Agent {
       });
     };
     const goBack = () =>
-      isWorse ? " A design before this one did better. Patina kept it, so ask me to go back to it." : "";
+      isWorse && !isAlone ? " A design before this one did better. Patina kept it, so ask me to go back to it." : "";
+    let isNudged = false;
     try {
       for (let step = 0; step < this.limits.steps * shapes; step++) {
         if (signal.aborted) return { kind: "cancelled", message: "Stopped, as you asked." };
@@ -346,7 +376,16 @@ export class Agent {
         if (limited) return limited;
         const reply = await ask(true);
         if (!reply) return this.#limitReached() ?? { kind: "failed", message: "The model couldn't be asked." };
-        if (!reply.toolCalls.length) return isLast ? await shapesStop() : { kind: "answered" };
+        if (!reply.toolCalls.length) {
+          if (isLast) return await shapesStop();
+          if (!isAlone || isNudged) return { kind: "answered" };
+          isNudged = true;
+          const text =
+            "[Patina] No shape is kept yet, and nobody is there to answer. Decide for yourself and go on with the tools. If the shape is ready, keep it with keep_concept.";
+          add({ role: "user", text, fromPatina: true });
+          save();
+          continue;
+        }
         // Whether the part as it now stands passed finely. Set by a check, and cleared by anything that changes it.
         let passed = false;
         let passedAtMm = FINE_VOXEL_MM;
@@ -423,7 +462,7 @@ export class Agent {
             withoutImprovement = 0;
           } else withoutImprovement++;
         }
-        if (shapes > 1) {
+        if (shapes > 1 || isAlone) {
           const say = (text: string) => add({ role: "user", text: `[Patina] ${text}`, fromPatina: true });
           if (isLast) {
             save();
@@ -475,6 +514,7 @@ export class Agent {
       });
     } catch (error) {
       if (signal.aborted) return { kind: "cancelled", message: "Stopped, as you asked." };
+      if (error instanceof BudgetSpent) return { kind: error.kind, message: error.message };
       return {
         kind: "failed",
         message: `The model gave an error: ${error instanceof Error ? error.message : String(error)}`,

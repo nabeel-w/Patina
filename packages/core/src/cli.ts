@@ -13,6 +13,7 @@ import { MCP_USAGE, serveMcp } from "./mcp.ts";
 import { OPTIMISE_USAGE, runOptimise } from "./optimise.ts";
 import { REVIEW_USAGE, runApprovalPlan, runReview } from "./review.ts";
 import { runServe, SERVE_USAGE } from "./serve.ts";
+import { runShapes, SHAPES_USAGE } from "./shapes.ts";
 import { isVersionCommand, runVersionCommand, VERSION_USAGE } from "./version-commands.ts";
 import { runView, VIEW_USAGE } from "./view.ts";
 import { runWatch, WATCH_USAGE } from "./watch.ts";
@@ -24,6 +25,8 @@ ${VERSION_USAGE}
 ${OPTIMISE_USAGE}
 
 ${EXPLORE_USAGE}
+
+${SHAPES_USAGE}
 
 ${REVIEW_USAGE}
 
@@ -67,6 +70,7 @@ export async function run([command, ...rest]: string[]): Promise<number> {
     if (command === "review") return await runReview(rest);
     if (command === "optimise") return await runOptimise(rest);
     if (command === "explore") return await runExplore(rest);
+    if (command === "shapes") return await runShapes(rest);
     if (command === "watch") return await runWatch(rest);
     if (command === "view") return await runView(rest);
     if (command === "mcp") return await serveMcp(rest);

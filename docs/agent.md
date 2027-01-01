@@ -21,6 +21,8 @@ The loop stops when everything passes, when it reaches your attempt or cost limi
 
 If you ask for several shapes to compare ([#79](https://github.com/nabeel-w/Patina/issues/79)), under **Shapes** in the desktop app, the built-in agent goes on after a pass until it has kept as many as you asked for. A shape that uses up its checks can still be kept as it is, or left out. Only your request sets that number. The limits on checks start again with each shape, and those on tokens and cost hold for the whole conversation. In `patina chat` a pass ends each run, so ask for one shape at a time there.
 
+Patina can also start [one agent for each shape](#one-agent-for-each-shape).
+
 For the built-in agent this is **built** as a library, [packages/agent](../packages/agent/README.md), and [tried on Windows with a small local model](#patinas-own-agent). Code decides when to stop, from the worker's results. `patina chat` uses it.
 
 ## Who decides what
@@ -287,6 +289,31 @@ bun run patina keys remove anthropic
 Tried on Windows 11 in December 2026 with `qwen3:4b`, a 2.5 GB model, on a graphics card with 8 GB. It proposed the right requirements on its first try. In a test with the example bracket, where it could change only the parameters, it brought the mass from 109 g to 87 g, under a limit of 95 g, in 5 minutes. Both limits that were tried stopped it. Its advice after a stop was partly wrong, such as thicker walls to save mass.
 
 Not tested yet: any real API key or cloud model, and building C# that a real model wrote. Smaller models may not manage that at all, which is what the [guided mode](#local-models) is for.
+
+### One agent for each shape
+
+**Built** ([#265](https://github.com/nabeel-w/Patina/issues/265)), as `patina shapes` in a terminal, and in the desktop app under **Shapes**, **Ask for shapes…**, **One agent for each…**. One agent that makes several shapes is led by those it made before. These see only what idea the others have, never their work.
+
+```sh
+bun run patina shapes --model qwen3 --project /path/to/project
+bun run patina shapes --provider anthropic --model claude-sonnet-5-6 --max-cost 5 --count 4 --wish "printed without supports" --project /path/to/project
+bun run patina shapes --model qwen3 --idea "Two ribs: they carry the load to the wall" --idea "Lattice: a gyroid between two plates" --project /path/to/project
+```
+
+1. **The model suggests an idea for each agent,** 2 to 5 of them, in one request without tools. It gets your approved requirements, your design, the names of the shapes you have, and what you wrote. You can change or remove each idea. Nothing starts before you say so.
+2. **Each agent works in a copy of your project,** in a temporary folder, with the same tools, sandbox and limits on checks as in a conversation. It stops when it has kept one shape.
+3. **You compare the shapes** [as usual](simulation.md#comparing-shapes).
+
+- **Your design, its sizes and your requirements stay as they are.** An agent can only add a shape to compare. It can't replace or remove one, or keep your own design or a shape that is there under another name.
+- **They can't propose a requirement.** That tool isn't there for them, and nobody is asked anything while they work. Your requirements have to be approved first.
+- **One limit holds for all agents together,** every request for ideas included: 500,000 tokens for each agent that you asked for, and dollars if you set a limit. Each reply's likely share is set aside before it is asked for, so that replies at the same time don't pass the limit together. What a reply will cost is a guess, so the last ones can still end a little above it.
+- **With a cloud model they work at the same time,** and with a local model one after another. Only one of them builds at a time, because one simulation already uses the whole processor.
+- **You can stop one or all.** Shapes that were kept by then stay. If one agent fails, the others go on. Closing the window, or Ctrl-C, stops all.
+- **It works with an API key, a local model or a ChatGPT plan,** and never with a Claude plan. Ask for shapes in your own Claude Code instead. We found no rule of a provider against it, but OpenAI's pages on ChatGPT plans don't say anything about several agents at once ([row 67](decisions.md)).
+- **`patina shapes` needs a person at the terminal,** so that another agent doesn't start more by accident. That is no security boundary, because an agent with a shell can imitate a terminal.
+- The guided mode isn't offered here, so the model has to write C# itself. The conversations of these agents aren't kept: the copies are removed when the agents end. If Patina itself is ended first, as when you close the window while they work, they are removed the next time it opens a project or starts agents.
+
+Tried on macOS with a stand-in for the model and real builds, from the command and in the desktop app's page. **Not tested:** any real model, API key or ChatGPT plan, so nobody knows yet how different the shapes get, or what they cost.
 
 ### Local models
 
