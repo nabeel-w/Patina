@@ -89,7 +89,7 @@ Patina closes that loop. You state what the part must do, the agent writes a Pic
 | Stress from temperature | **Built**, with [tests](docs/simulation.md#stress-from-temperature). A load can count how much the part wants to grow as it gets warmer. Its results are always inconclusive for now, and PETG, PA12 and heat-treated Ti-6Al-4V lack a value that it needs ([#75](https://github.com/nabeel-w/Patina/issues/75)) |
 | Refining designs from simulation results | **Built**, for the built-in agent and over MCP. The user can [hold the places in place](docs/simulation.md#holding-a-region-in-place) that carry loads and supports, and Patina keeps the best design so far. Nobody has measured yet whether it [solves more problems](bench/README.md#what-the-simulation-is-worth) ([#89](https://github.com/nabeel-w/Patina/issues/89)) |
 | A [user guide](docs/guide.md) and five example projects | **Built**. Tests rebuild the examples on macOS, Windows and Linux and compare them with what their pages say |
-| A [website](https://nabeel-w.github.io/Patina/) with these documents and the downloads | **Built** from the [same files](site/README.md), and tested. It is online once GitHub Pages is switched on |
+| A [website](https://nabeel-w.github.io/Patina/) with these documents and the downloads | **Built** from the [same files](site/README.md), tested, and published after each merge to `main` |
 
 ## Install
 

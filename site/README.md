@@ -2,7 +2,7 @@
 
 [nabeel-w.github.io/Patina](https://nabeel-w.github.io/Patina/) is made from the documents in this repository. There is no second copy of their text: change the document, and the page changes with it.
 
-**Status:** built, and tested in CI. It is online only once GitHub Pages is switched on, [as described below](#publishing).
+**Status:** built, tested in CI, and [published from `main`](#publishing).
 
 ```sh
 bun run site      # into dist/site
@@ -37,4 +37,4 @@ bun site/serve.ts # look at it on http://localhost:4321/Patina/
 
 [pages.yml](../.github/workflows/pages.yml) builds the site on every pull request that could change it. It publishes it after each merge to `main`, and after each release, so that the download links lead to the newest one.
 
-GitHub Pages has to be switched on once, by someone who can change the repository's settings: **Settings → Pages → Source → GitHub Actions**. Until then, only the publishing step fails.
+GitHub Pages is switched on for this repository. In a fork, someone who can change its settings has to do that once, under **Settings → Pages → Source → GitHub Actions**, or the publishing step fails. Its address is in `paths.ts`.
