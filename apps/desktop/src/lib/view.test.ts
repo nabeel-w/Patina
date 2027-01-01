@@ -9,6 +9,7 @@ import {
   colourTriangles,
   decodeChunks,
   decodeField,
+  edgesForNumbers,
   FIELD_WORDS,
   fieldOfViewFor,
   fromOrigin,
@@ -231,6 +232,17 @@ test("a part far from the origin keeps a grid of its own size, and says how far 
   expect(fromOrigin(box)).toBe(500);
   expect(fromOrigin(block([-5, -5, -5], [10, 10, 10]))).toBe(0);
   expect(fromOrigin(block([-20, -5, -5], [10, 10, 10]))).toBe(10);
+});
+
+test("the numbers stand where the part doesn't rise over them, from above and from below (#278)", () => {
+  const grid = gridFor(block([-30, -20, 5], [60, 40, 10]));
+  const [low, high] = [grid.min, grid.max];
+  // From above, the edges nearest to the person.
+  expect(edgesForNumbers(grid, [200, -200, 100])).toEqual([high[0], low[1]]);
+  expect(edgesForNumbers(grid, [-200, 200, 5.1])).toEqual([low[0], high[1]]);
+  // From below the grid, which needn't be below 0, the ones furthest away.
+  expect(edgesForNumbers(grid, [200, -200, 4.9])).toEqual([low[0], high[1]]);
+  expect(edgesForNumbers(grid, [-200, 200, -100])).toEqual([high[0], low[1]]);
 });
 
 test("the numbers say exactly where their lines are, for small parts too", () => {

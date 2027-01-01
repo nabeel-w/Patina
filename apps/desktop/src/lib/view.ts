@@ -114,6 +114,17 @@ export function gridFor(box: Box): Grid {
 /** Takes away what adding up leaves behind the digits that a step has, and the sign of a zero. */
 const round = (value: number, step: number) => Number(value.toFixed(Math.max(0, 2 - Math.floor(Math.log10(step))))) + 0;
 
+/**
+ * The edge across x and the one across y that the numbers stand along, so that the part is never behind or before them:
+ * the two nearest to the person, and from below the two furthest away, because the part rises over the near ones there.
+ */
+export function edgesForNumbers(grid: Grid, from: readonly [number, number, number]): [number, number] {
+  const below = from[2] < grid.z;
+  const edge = (axis: 0 | 1) =>
+    from[axis] < (grid.min[axis] + grid.max[axis]) / 2 !== below ? grid.min[axis] : grid.max[axis];
+  return [edge(0), edge(1)];
+}
+
 /** Where the grid's numbers stand along one axis, and what they say. */
 export function gridNumbers(grid: Grid, axis: 0 | 1): { at: number; text: string }[] {
   const count = Math.round((grid.max[axis] - grid.min[axis]) / grid.step);
