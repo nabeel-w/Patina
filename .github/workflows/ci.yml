@@ -41,7 +41,7 @@ jobs:
           - { os: ubuntu-24.04, target: linux-x64, name: whole app, parts: app designs, designs: 2/2, build: true }
           - { os: ubuntu-latest, target: linux-x64, name: designs, parts: designs, designs: 1/2 }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 45 # "other C#" takes over 30 on macOS, most of it for the simulated flow and its heat.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
