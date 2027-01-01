@@ -424,7 +424,7 @@ Patina turns and moves the scan until it lies over the part as well as it can, a
 - **An STL file has no unit,** so a scan that looks like inches, cm or metres is refused, not converted.
 - **An error in one place spreads.** The best fit moves the whole scan a little towards it.
 
-**No real scan has been tried.** A scanner's noise isn't random in the same way, and it can bend a whole part.
+**No real scan has been tried** ([#273](https://github.com/nabeel-w/Patina/issues/273)). A scanner's noise isn't random in the same way, and it can bend a whole part.
 
 ### Trapped powder
 
