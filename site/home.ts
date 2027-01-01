@@ -271,7 +271,7 @@ ${figure("docs/assets/window-compare.png", "Version 3, which didn't pass, beside
 <section>
 <h2 class="mallow">${icon("square-terminal")}Or stay in the terminal</h2>
 <p>The terminal app opens the same projects. Talk to an agent there, or leave it open beside another one to see each result as it comes.</p>
-${figure("docs/assets/terminal-chat.webp", "A conversation in the terminal: the agent changed sizes, Patina says that every requirement passed, and a stricter limit that the agent suggested waits for you", "The line beside the agent's words keeps them apart from Patina's. Here the agent follows a script. The tools and their results are real.", full)}
+${figure("docs/assets/terminal-chat.webp", "A conversation in the terminal: the agent changed sizes, Patina says that every requirement passed, and a stricter limit that the agent suggested waits for you", "The line beside the agent's words keeps them apart from Patina's. A real conversation on a ChatGPT plan, where the agent proposed a limit that its own design would fail. Only you can approve one.", full)}
 <div class="pair">
 ${figure("docs/assets/window-part.png", "The part's own window: a bracket cut open to show its lattice, on a grid numbered in millimetres", "Ctrl+G opens the part in a window, to turn it and cut it open.", half)}
 ${figure("docs/assets/terminal-watch.webp", "Three results passed, and the safety factor is inconclusive with its reason", "Watching a project while another agent works.", half)}

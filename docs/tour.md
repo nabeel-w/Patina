@@ -3,7 +3,7 @@
 What Patina looks like while you use it: first the [desktop window](#the-window), then the [terminal app](#the-terminal). The [user guide](guide.md) has the same steps in words.
 
 > [!NOTE]
-> **What is real here.** Every part was built and checked by Patina on a Mac on 1 January 2027, with the code of 0.1.0-beta.1, and every result is its own. The limits, the loads and the prices are made up. Where an agent talks in the terminal, its words come from a script instead of an AI model. The tools that it uses, and what they found, are real.
+> **What is real here.** Every part was built and checked by Patina on a Mac on 1 January 2027, with the code of 0.1.0-beta.1, and every result is its own. The limits, the loads and the prices are made up. Where an agent talks, it is a real one: Patina's own agent with `gpt-6-luna`, on a ChatGPT plan. Its words are as it wrote them, mistakes included.
 
 ## The window
 
@@ -107,19 +107,23 @@ The time and the cost come from your own numbers about your printer, which are m
 
 ### Talk to an agent
 
-![A conversation in the terminal. The agent changed sizes and ran a check, and Patina says that every requirement passed. Then it proposed a stricter mass, which waits. The requirements and two versions are on the right](assets/terminal-chat.webp)
+![A conversation in the terminal. The agent changed sizes, and one build failed before the next one worked. Patina says that every requirement passed. Then the agent proposed at most 50 g, which waits. The requirements and three versions are on the right](assets/terminal-chat.webp)
 
-A line runs down the side of everything that the agent says, so its words can't pass for Patina's. "Every requirement passed" comes from Patina. The agent then suggests 60 g, and the line at the bottom says that a change waits for you.
+A line runs down the side of everything that the agent says, so its words can't pass for Patina's. "Every requirement passed" comes from Patina. The line at the bottom says that a change waits for you.
+
+**The agent made a mistake here.** It was asked for a limit with a little room to spare, and proposed 50 g for a block that weighs 53.14 g. Its own design would fail that. This is why only you can approve a requirement.
 
 ### Read what waits
 
 ![The review in the terminal: who proposed the change, the reason, the whole file, and the mass marked as stricter. It says to approve it in the desktop app](assets/terminal-review.webp)
 
-In the terminal you can reject a change or skip it. Approving is done in the window.
+The review shows the agent's reason and the whole file as it would be. In the terminal you can reject a change or skip it, and this one is worth rejecting. Approving is done in the window.
 
 ### Open a version
 
-![Version 3 in the terminal: five requirements passed, and what changed from version 2: a cell of 10 instead of 9, a rim of 1.6 instead of 2, and 10.4% less volume](assets/terminal-version.webp)
+![Version 4 in the terminal: five requirements passed, and what changed from version 3: a cell of 12 instead of 10, a wall of 1.5 instead of 1.4, a rim of 1.5 instead of 1.6, and 3.6% less volume](assets/terminal-version.webp)
+
+The agent's design, saved as version 4. Anything that changed since the version before is listed.
 
 ### See the part
 
@@ -147,6 +151,6 @@ Leave `patina watch` open beside Claude Code or any other agent.
 
 ## How the pictures were made
 
-- **The window** is the real app on macOS, built from this repository. Nothing was drawn in afterwards. The first screen was cut to its middle, and the terminal's first screen to its top left corner, because the rest showed the path of a temporary folder.
-- **The terminal** pictures are the real `patina chat` and `patina watch`, run by a script in a terminal that [xterm.js](https://xtermjs.org) drew. Your own terminal will use its own font. For the part in blocks, the script pretended to be connected over SSH.
+- **The window** is the real app on macOS, built from this repository. Nothing was drawn in afterwards. The first screen was cut to its middle, and the terminal's first screen to its top left corner, because the rest showed an email address or the path of a temporary folder.
+- **The terminal** pictures are the real `patina chat` and `patina watch`, in a terminal that [xterm.js](https://xtermjs.org) drew. A script typed the messages, and the answers came from the model. Your own terminal will use its own font. For the part in blocks, the script pretended to be connected over SSH.
 - **The shelf for hats and the heat sink** were made for these pictures and aren't among the [examples](../examples). The other parts are.

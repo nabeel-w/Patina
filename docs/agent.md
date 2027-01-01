@@ -113,11 +113,11 @@ An ACP adapter for Claude exists, but it wraps the Agent SDK, which Anthropic's 
 
 ### ChatGPT
 
-OpenAI [documents](https://developers.openai.com/siwc) plan usage for open-source and locally hosted apps. Another of its pages says the program is limited to selected partners, so we need to confirm access before relying on it. If it isn't available to us, ChatGPT users can connect Codex over ACP or MCP, where Codex handles its own login.
+OpenAI [documents](https://developers.openai.com/siwc) plan usage for open-source and locally hosted apps. Another of its pages says the program is limited to selected partners. One account could sign in and use its plan on 1 January 2027, but OpenAI hasn't confirmed to us that everyone can. If it doesn't work for you, connect Codex over ACP or MCP, where Codex handles its own login.
 
 OpenAI's rules include the "Continue with ChatGPT" button label, a notice while plan usage is active, and a link to manage usage. Tokens must be stored so that only the user can read them.
 
-**Built**, as `patina chatgpt` in the terminal, and tested only against a stand-in for OpenAI's service. No real account has signed in yet, so whether OpenAI lets Patina in is still open.
+**Built**, as `patina chatgpt` in the terminal and in the desktop app's settings. Tried on macOS with one real account on 1 January 2027: it signed in from the settings, and then held conversations in the terminal app with `gpt-6-luna`.
 
 ```sh
 bun run patina chatgpt sign-in      # Continue with ChatGPT, in your browser
@@ -133,7 +133,7 @@ bun run patina chatgpt sign-out     # revokes the sign-in at OpenAI, then clears
 - **When plan usage isn't available,** for your account, workspace or region, Patina says so and offers `patina agent codex` or an OpenAI API key. It never switches to a key by itself. At a usage limit, it stops at once, without asking again, and gives the link to manage usage.
 - **There is no cost limit,** because usage counts against your plan.
 
-Not tested yet: a real ChatGPT account, OpenAI's real sign-in pages, and Windows' keychain with real tokens.
+Not tried with a real account: signing out, a refresh of the access token, a usage limit, a workspace or region where plan usage isn't available, and Windows or Linux.
 
 ### What this means for the design
 
@@ -254,7 +254,7 @@ Not tested yet: a design with OpenCode or Gemini CLI on macOS.
 
 ### Patina's own agent
 
-**Built**, as a [terminal app](../apps/tui/README.md), and tried on Windows with a small local model. It works with a local model, through [Ollama](https://ollama.com) or any server that speaks OpenAI's chat API, or with your own API key for Anthropic, OpenAI, Amazon Bedrock, OpenRouter or Vercel AI Gateway, which has been tested only with stand-in providers, or on your [ChatGPT plan](#chatgpt), which has been tested only against a stand-in.
+**Built**, as a [terminal app](../apps/tui/README.md), and tried on Windows with a small local model. It works with a local model, through [Ollama](https://ollama.com) or any server that speaks OpenAI's chat API, or with your own API key for Anthropic, OpenAI, Amazon Bedrock, OpenRouter or Vercel AI Gateway, which has been tested only with stand-in providers, or on your [ChatGPT plan](#chatgpt), which was tried on macOS with one account.
 
 ```sh
 ollama pull qwen3
@@ -270,7 +270,7 @@ bun run patina keys list                    # which providers have a key, never 
 bun run patina keys remove anthropic
 ```
 
-![A conversation in the terminal app, with the requirements and versions beside it. A script stands in for the model here, and the checks are real](assets/terminal-chat.webp)
+![A conversation in the terminal app, with the requirements and versions beside it. It is a real one, on a ChatGPT plan](assets/terminal-chat.webp)
 
 - **Picking the model.** Without `--model`, the app lists the models Ollama has, the cloud models for each key added with `patina keys set`, with their prices where Patina knows them, and your ChatGPT plan once you're signed in. `/model` or Ctrl+O changes the model during a conversation, which carries on as `--resume` does. The next conversation starts with the model picked last. That is kept with the keys, not in the project, because a project can come from someone else and must not choose where messages go. Lines of text (`--plain`) still need `--model`.
 - **The same tools as other agents.** It uses Patina's own MCP server, in the same process, so every rule that the tools enforce holds.
@@ -292,7 +292,9 @@ bun run patina keys remove anthropic
 
 Tried on Windows 11 in December 2026 with `qwen3:4b`, a 2.5 GB model, on a graphics card with 8 GB. It proposed the right requirements on its first try. In a test with the example bracket, where it could change only the parameters, it brought the mass from 109 g to 87 g, under a limit of 95 g, in 5 minutes. Both limits that were tried stopped it. Its advice after a stop was partly wrong, such as thicker walls to save mass.
 
-Not tested yet: any real API key or cloud model, and building C# that a real model wrote. Smaller models may not manage that at all, which is what the [guided mode](#local-models) is for.
+Tried on macOS on 1 January 2027 with `gpt-6-luna`, on a ChatGPT plan, and the [light block](../examples/light-block). Asked to make it lighter, it changed only the sizes, and went from 55.1 g to 53.1 g in under a minute, with every requirement still passed. One of its builds failed on the way, and it put that right by itself. Asked for a stricter limit on the mass "with a little room to spare", it proposed 55 g in one conversation. In another it proposed 50 g, which its own design wouldn't meet. So read what an agent proposes before you approve it.
+
+Not tested yet: any real API key. Smaller models may not manage that at all, which is what the [guided mode](#local-models) is for.
 
 ### One agent for each shape
 

@@ -48,7 +48,7 @@ The safety factor will say "Inconclusive". That isn't an error: the bracket's la
 | --- | --- | --- |
 | **A Claude plan** | Install [Claude Code](https://code.claude.com) and sign in to it. In Patina, open the **Claude Code** tab and choose **Start Claude Code**. Or run `patina connect claude`, then start Claude Code in the project's folder | Patina uses your own Claude Code and never sees your login |
 | **A ChatGPT plan** | Install Codex and its adapter, `codex-acp`, and sign in to Codex. Then run `patina agent codex` | Tried on macOS with a real plan |
-| | Or choose **Settings → A ChatGPT plan → Sign in**, for the **Chat** tab | Not tried with a real account yet. OpenAI may not allow it for Patina |
+| | Or choose **Settings → A ChatGPT plan → Sign in**, for the **Chat** tab | Tried on macOS with one account. OpenAI may not allow it for everyone |
 | **A GitHub Copilot plan** | Install Copilot CLI and sign in to it, then run `patina agent copilot` | Tried on macOS |
 | **An API key** | **Settings → An API key**, then add yours | You pay for each use. Not tried with a real key yet |
 | **None of these** | [A model on your own computer](agent.md#local-models) | Free and private, but much weaker |
