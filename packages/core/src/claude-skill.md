@@ -5,7 +5,7 @@ description: Design, change, build and check physical parts in this Patina proje
 
 # Designing parts with Patina
 
-Patina turns a C# model that uses PicoGK into a part, and checks it against the user's requirements. Use the tools of the `patina` MCP server. Start with `read_project`, which shows the model, its parameters and the approved requirements, and keep what the user hasn't asked you to change. To replace a whole model, `write_model` needs the revision that `read_project` gives. Never guess it. Then follow this loop:
+Patina turns a C# model that uses PicoGK into a part, and checks it against the user's requirements. Use the tools of the `patina` MCP server. Start with `read_project`, which shows the model, its parameters and the approved requirements, and keep what the user hasn't asked you to change. To replace a whole model, `write_model` needs the revision that `read_project` gives. Never guess it. Edits don't need one. Then follow this loop:
 
 1. **Clarify.** Ask about anything that changes the answer: loads and their direction, material, size, how it is mounted and how it is made. Turn the answers into requirements with `propose_requirements`, in the format below. Only the user can approve them, in Patina's desktop app, with the project open. Tell them what you proposed and why. `patina review` only shows proposals and can't approve them, so don't run it for them.
 2. **Estimate.** Use `estimate` for a first size, where a formula fits: beams, bolts and walls, and the pressure drop and heat transfer in round and rectangular channels. An estimate is never a pass, and those for channels are only a rough guide for a lattice. `check` simulates the pressure drop there, which can take the whole time limit and still decides nothing.

@@ -661,13 +661,44 @@ describe("write_model", () => {
     expect(await readModel()).toContain("The user's own change");
   });
 
+  const thicker = (from: number, to: number) => [{ find: `Thickness = ${from}`, replace: `Thickness = ${to}` }];
+  const given = (text: string) => /Its revision is (\w+)/.exec(text)?.[1];
+
   test("edits work without a revision, and don't give one", async () => {
     await addModel();
-    const edits = [{ find: "Thickness = 4", replace: "Thickness = 6" }];
-    expect((await call("write_model", { edits, replaces: "0123456789ab" })).isError).toBe(true);
-    const { text, isError } = await call("write_model", { edits });
+    const { text, isError } = await call("write_model", { edits: thicker(4, 6) });
     expect(isError).toBe(false);
     expect(text).not.toContain("revision");
+    expect(text).toContain('More edits need no "replaces".');
+  });
+
+  test("edits in a row work, each with the revision from the reply before", async () => {
+    await addModel();
+    const first = await call("write_model", { edits: thicker(4, 6), replaces: await revision() });
+    const second = await call("write_model", { edits: thicker(6, 8), replaces: given(first.text) });
+    expect([first.isError, second.isError]).toEqual([false, false]);
+    expect(await readModel()).toBe(MODEL.replace("= 4", "= 8"));
+    // It knew the whole file, and what it changed in it.
+    expect(given(second.text)).toBe(revisionOf(MODEL.replace("= 4", "= 8")));
+    expect((await call("write_model", { code: other, replaces: given(second.text) })).isError).toBe(false);
+  });
+
+  test("an agent that never read the file can't replace it, whatever it edits", async () => {
+    await addModel();
+    const old = revisionOf(MODEL);
+    const blind = await call("write_model", { edits: thicker(4, 6) });
+    const now = revisionOf(MODEL.replace("= 4", "= 6"));
+    expect(blind.text).not.toContain(now);
+    // Edits with an old revision change nothing, and say how to go on without giving the new one away.
+    for (const replaces of [old, "0123456789ab", ""]) {
+      const refused = await call("write_model", { edits: thicker(6, 8), replaces });
+      expect(refused.isError).toBe(true);
+      expect(refused.text).toContain('send the same edits without "replaces"');
+      expect(refused.text).not.toContain(now);
+      expect((await call("write_model", { code: other, replaces })).isError).toBe(true);
+    }
+    expect(await readModel()).toBe(MODEL.replace("= 4", "= 6"));
+    expect((await call("write_model", { edits: thicker(6, 8) })).isError).toBe(false);
   });
 
   test("two edits at the same time are both kept", async () => {

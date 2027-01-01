@@ -20,6 +20,10 @@ Use only the headings you need, in this order:
 
 ## [Unreleased]
 
+### Changed
+
+- An agent can send one edit of the model after another, each with the revision from the reply before. Until now, only a whole file gave the next revision, so the second edit was often refused, and the agent had to read the project again. An agent that never read the whole model still can't replace it (#284).
+
 ## [0.1.0-beta.1] - 2027-01-02
 
 ### Check results

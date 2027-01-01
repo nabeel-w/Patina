@@ -661,7 +661,7 @@ export function createServer({ project, core, guided = false, fixedRequirements 
       description:
         'Creates or changes the project\'s one C# model file in model/. Give the whole file as "code", or ' +
         '"edits" that each replace text appearing exactly once. To replace a whole model, give the revision from ' +
-        'read_project as "replaces", so that nothing is lost unread. Give "file", such as "Bracket.cs", only for a new project. For a new model, read_docs "template" first. Then call build.',
+        'read_project as "replaces", so that nothing is lost unread. Edits don\'t need "replaces". Give "file", such as "Bracket.cs", only for a new project. For a new model, read_docs "template" first. Then call build.',
       inputSchema: z.object({
         file: z.string().max(200).optional(),
         code: z.string().optional(),
@@ -677,12 +677,12 @@ export function createServer({ project, core, guided = false, fixedRequirements 
       answer(async () => {
         const work = writing.then(() => writeModel(project, change));
         writing = work.catch(() => {});
-        const { file, text, created } = await work;
+        const { file, text, created, isKnown } = await work;
         const lines = text.split("\n").length;
-        // Not after edits: an agent that never read the rest must not be able to replace it.
-        const revision = change.code === undefined ? "" : ` Its revision is ${revisionOf(text)}.`;
+        // Not after edits alone: an agent that never read the rest must not be able to replace it.
+        const next = isKnown ? `Its revision is ${revisionOf(text)}.` : 'More edits need no "replaces".';
         return reply([
-          `${created ? "Created" : "Wrote"} model/${file} (${lines} lines).${revision}`,
+          `${created ? "Created" : "Wrote"} model/${file} (${lines} lines). ${next}`,
           "Next: build it.",
         ]);
       }),
