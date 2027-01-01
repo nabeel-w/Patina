@@ -11,11 +11,7 @@ on:
       - packages/ui/src/tokens.ts
   push:
     branches: [main]
-  # After a release, so that the downloads lead to it. A "release" event wouldn't do: one that a workflow publishes starts
-  # no other workflow, and a tag may not publish to GitHub Pages.
-  workflow_run:
-    workflows: [Release]
-    types: [completed]
+  # release.yml starts this after a release, so that the downloads lead to it.
   workflow_dispatch:
 
 permissions:
@@ -28,7 +24,6 @@ concurrency:
 jobs:
   build:
     name: Build
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
