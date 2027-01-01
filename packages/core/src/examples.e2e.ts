@@ -27,11 +27,13 @@ const EXPECTED: Record<string, Record<string, string>> = {
     heat_transfer: "inconclusive",
   },
   "light-block": { mass: "pass", size: "pass", single_body: "pass", min_wall: "pass", trapped_powder: "pass" },
+  // It goes past the limits on purpose.
+  "print-test": { single_body: "pass", size: "pass", overhang_angle: "fail", min_wall: "fail", min_gap: "fail" },
   "test-strip": { deflection: "pass", size: "pass", single_body: "pass", safety_factor: "inconclusive" },
 };
 
 /** An example that needs finer voxels than the others, as its README says. */
-const VOXEL_MM: Record<string, number> = { "heat-exchanger": 0.05 };
+const VOXEL_MM: Record<string, number> = { "heat-exchanger": 0.05, "print-test": 0.1 };
 
 test("every example project is tested here", async () => {
   expect((await readdir(examples)).filter((it) => !it.startsWith(".")).sort()).toEqual(Object.keys(EXPECTED).sort());
@@ -94,6 +96,12 @@ test.each(Object.keys(EXPECTED))(
       near(drops[0], 608);
       near(drops[1], 694);
       near(found("heat_transfer")?.values[0], 20.5);
+    }
+    if (name === "print-test") {
+      // Exactly the pieces that its page says go past each limit.
+      expect(found("overhang_angle")?.explanation).toContain("13 undersides are flatter");
+      expect(found("min_wall")?.explanation).toContain("3 walls are narrower");
+      expect(found("min_gap")?.explanation).toContain("2 gaps are narrower");
     }
     if (name === "bracket") expect(found("safety_factor")?.explanation).toContain("less than 3 voxels");
 
