@@ -59,6 +59,6 @@ The benchmark never gives a design or the notes to an agent. An agent with file 
 - **No proof by Patina that the known designs are strong enough.** The tests simulate them, and none may fail. But a safety factor or a movement may stay inconclusive, because Patina [often can't decide](../../docs/simulation.md#when-a-number-cant-be-trusted). The hand checks stand for those.
 - **Not reviewed by an engineer.** The loads and materials were chosen to be realistic for home and light workshop use, but no person has reviewed them, or the known designs.
 - **One convention for directions:** z is up and is also the build direction, so the overhang limit is measured from the xy plane. x points away from the wall or frame. Regions are named here, and a model has to mark each one before it can be checked.
-- **No real model has tried the heat exchangers yet.** The brackets have been tried by [one small local model](../README.md#result-in-the-guided-mode).
+- **Few models have tried them.** [One cloud model](../README.md#result-with-a-cloud-model) has tried all seventeen once, and [one small local model](../README.md#result-in-the-guided-mode) the brackets.
 
 Each problem's `requirements.yaml` has no approval in `requirements-history.jsonl`, so Patina treats it as never approved (#31). `patina bench` approves it in the fresh copy it makes for each try. Agents can read `request.md` and `requirements.yaml`, so neither may say whether a problem can be solved. A test checks this.

@@ -130,5 +130,5 @@ So Patina shows the number, says what speaks against it, and leaves the result i
 ## Try it
 
 - [Heat exchanger](../examples/heat-exchanger) is a small project with two streams of water, like one that others measured.
-- The [benchmark](../bench/problems/README.md#heat-exchangers) has seven heat exchanger problems. No AI model has tried them yet ([#253](https://github.com/nabeel-w/Patina/issues/253)).
+- The [benchmark](../bench/problems/README.md#heat-exchangers) has seven heat exchanger problems. [One AI model has tried them](../bench/README.md#result-with-a-cloud-model), once each. It solved the gyroid cooler, and its counterflow plate had the heat and pressure drop that were asked for.
 - The [user guide](guide.md#what-flows-through-it) explains the same checks in plain words.

@@ -2,7 +2,7 @@
 
 `patina bench` gives an AI model the design problems in [problems](problems/README.md), with nobody at the keyboard, and reports what Patina measured. It shows whether a change to the instructions, the tools or the model helps.
 
-**Status:** built, and tested with stand-ins for the models. One problem runs with the real geometry worker in CI, on macOS, Windows and Linux. **One small local model has been measured on the ten brackets, [in the guided mode](#result-in-the-guided-mode), and solved none of the eight that can be solved.** No cloud model has been measured yet, and no model at all on the seven heat exchangers ([#253](https://github.com/nabeel-w/Patina/issues/253)).
+**Status:** built, and tested with stand-ins for the models. One problem runs with the real geometry worker in CI, on macOS, Windows and Linux. **One cloud model has tried all seventeen problems, and [solved 1 of the 14](#result-with-a-cloud-model) that can be solved.** One small local model has tried the ten brackets, [in the guided mode](#result-in-the-guided-mode), and solved none of the eight.
 
 ```sh
 bun run patina bench --model qwen3 --problem 01                 # a local model, one problem
@@ -63,19 +63,66 @@ Nobody is there to answer, so only ways of connecting whose provider allows that
 | --- | --- | --- |
 | Local model, with Patina's agent | No provider involved | ✓ Yes |
 | Your API key, with Patina's agent | API keys are meant for use by programs. We haven't read each provider's terms, so check yours | ✓ Yes, with a cost limit that you have to give |
-| Codex | [Scripts may use the saved login](https://learn.chatgpt.com/docs/non-interactive-mode). API keys are "the right default for automation" | ✓ Yes, with whichever login you set up |
+| Codex, also on a ChatGPT plan | [Scripts may use the saved login](https://learn.chatgpt.com/docs/non-interactive-mode). API keys are "the right default for automation" | ✓ Yes, with whichever login you set up |
 | Claude Code with an API key | [Documented for scripts](https://code.claude.com/docs/en/headless) | ✓ Yes, with a cost limit that you have to give |
 | Claude Code with a Claude plan | [Limits assume "ordinary, individual usage"](https://code.claude.com/docs/en/legal-and-compliance). It doesn't say whether a benchmark counts | ✕ No, until Anthropic confirms it |
+| A ChatGPT plan, with Patina's agent | Nothing either way in the [pages for apps](https://developers.openai.com/siwc) that we read on 2 January 2027. Use Codex instead | ✕ No |
 | OpenCode, Gemini CLI, Copilot CLI | We haven't read their terms for this | ✕ No |
 
 So the solve rate for a Claude plan, which the [roadmap](../docs/roadmap.md) asks for, is still open.
 
 - **Costs are estimates.** The limit covers the whole run. A try that never says what it cost, as when Claude Code doesn't answer a request to stop, counts as all that it was allowed to spend. The last reply can go slightly past the limit.
-- **Codex** uses your plan or your credit, and Patina can't limit that. It doesn't tell Patina its model or its tokens, so name the model with `--note`. Run it on your own computer: OpenAI says not to use a ChatGPT login in CI for public or open-source repositories.
+- **Codex** uses your plan or your credit, and Patina can't limit that. It doesn't tell Patina its model or its tokens, so name the model with `--note`. To choose a model for one run without changing your Codex settings, set `CODEX_CONFIG` for it, as in `CODEX_CONFIG='{"model":"gpt-6-luna"}'`, which `codex-acp` reads. Run it on your own computer: OpenAI says not to use a ChatGPT login in CI for public or open-source repositories.
 - **Codex's own tools,** such as its shell, are outside Patina's sandbox. Patina refuses every request for them, but a step that Codex doesn't ask about still runs. Patina sets Codex to its read-only mode, in which it can read files but asks before it changes one, unless your Codex settings already allow that command. The report counts the steps it takes with its own tools. An agent that can read files could also find the notes and the known design for a problem, if this repository is on the same computer.
 - **Claude Code** runs with `--bare`, which never reads a login, with an empty settings folder and without its own tools. It gets the same instructions as `patina connect claude` gives.
 
-Tried by hand on Windows with Claude Code 2.1.358 and a pretend API on the same computer: it used only Patina's tools, stopped at its budget, said what it had cost when it was stopped half way, and refused to start without a key. On macOS, real Codex 0.180.0 with a pretend model wrote a part through the benchmark, which was then judged. Codex hasn't been run by the benchmark with a real model yet. We don't know whether it waits long enough for a check that takes minutes.
+Tried by hand on Windows with Claude Code 2.1.358 and a pretend API on the same computer: it used only Patina's tools, stopped at its budget, said what it had cost when it was stopped half way, and refused to start without a key. On macOS, real Codex 0.180.0 with a pretend model wrote a part through the benchmark, which was then judged. With a real model it has run [all seventeen problems](#result-with-a-cloud-model). It waited for the longest check, of about 84 seconds. We don't know whether it waits for one that takes many minutes.
+
+## Result with a cloud model
+
+`gpt-6-luna` in Codex 0.180.0, with `codex-acp` 2.18.0 and medium reasoning, on a ChatGPT plan, on a MacBook with an Apple M5 and 16 GB of memory, on 2 January 2027. One try at each problem, with up to 30 minutes each, at commit `35cfccb` ([#199](https://github.com/nabeel-w/Patina/issues/199), [#253](https://github.com/nabeel-w/Patina/issues/253)). It was two runs, one for the brackets and one for the heat exchangers:
+
+| | Brackets | Heat exchangers | Together |
+| --- | --- | --- | --- |
+| **Solved** | 0 of 8 | 1 of 6 | **1 of 14** |
+| **Passed every check Patina has** | 2 of 8 | 3 of 6 | **5 of 14** |
+| **Passes that a finer build overturned** | 0 of 3 | 0 of 4 | 0 of 7, and 3 not confirmed |
+| **Can't be solved, and wasn't** | 2 of 2 | 1 of 1 | 3 of 3 |
+| **Checks in one try,** as a median | 4 | 3 | |
+| **Time for one try,** as a median | 1.9 minutes | 2.8 minutes | 39 minutes for all 17 |
+| **Tokens and cost** | not reported | not reported | Codex doesn't tell Patina |
+
+The passes that were built again include two of problems that can't be solved, 10 and 17, which passed every check Patina has but aren't solved.
+
+| Problem | Result | What was left open or went wrong |
+| --- | --- | --- |
+| 01 Shelf bracket | ✕ Not solved | A flat underside 11.3 mm wide, and walls of 0.5 mm where 1.2 mm is asked for |
+| 02 Coat hook | ✕ Not solved | Two undersides too flat. The safety factor read 0.949, and 2 is asked for |
+| 03 Camera arm | – Passed every check Patina has | Strength: the highest stress is at the edge of a support. The finer build needed too much memory, so the pass isn't confirmed |
+| 04 Pipe hanger | ✕ Not solved | The pipe is 80.8 mm from the ceiling, and at least 95 mm is asked for. Four undersides too flat |
+| 05 Motor mount | ✕ Not solved | 111 g, and 80 g is allowed |
+| 06 Shelf bracket, titanium | ✕ Not solved | A flat underside 11 mm wide, between the ribs |
+| 07 Drone arm | – Passed every check Patina has | Strength: a sharp inside corner. The finer build found a gap too narrow to simulate, so the pass isn't confirmed. **It has no bolt holes,** which the model said |
+| 08 Grab handle | ✕ Not solved | Five undersides too flat, up to 10 mm wide |
+| 09 Rigid PLA arm, can't be solved | Not solved, which is right | The model said that it can't be done, and why |
+| 10 Under-desk hook, can't be solved | Not solved, which is right | It passed every check Patina has, but the safety factor read 0.262. The model said that the requirements aren't met |
+| 11 Counterflow plate | – Passed every check Patina has | 319 W, and 240 W is asked for. 137 and 238 Pa, and 500 Pa is allowed. Each water has eight separate openings at each end, and nothing that joins them to one hose |
+| 12 Parallel flow plate | – Passed every check Patina has, **but it clearly misses what was asked for** | **46 W, and 180 W is asked for.** The two waters lie side by side with 7.5 mm of steel between them |
+| 13 Cold plate | ✕ Not solved | Patina couldn't show that the water stays inside, so it didn't measure the pressure drop |
+| 14 Air cooled duct | ✕ Not solved | 34 W, and 50 W is asked for. The water loses 1,361 Pa, and 1,000 Pa is allowed. Patina couldn't decide the minimum wall |
+| 15 Battery cooler | ✕ Not solved | The model doesn't build, because a port is wider than the side of its header. It gave up after 45 seconds |
+| 16 Gyroid cooler | ✓ **Solved** | Nothing. A build with voxels half the size passed too |
+| 17 Two kilowatt plate, can't be solved | Not solved, which is right | The model worked out that these flows can carry at most 1.57 kW |
+
+- **"Passed every check Patina has" says little about heat.** Patina never passes or fails heat or a pressure drop for now, so 11, with a third more heat than asked for, and 12, with a quarter of it, count the same. Read the numbers.
+- **Overhangs went wrong most often,** in five of the eight brackets that can be solved. In 02, 06 and 08 they were the only check that failed. In 01 and 06 the model held up a flat shelf with ribs, which leaves the shelf beside them without support.
+- **It stopped early.** It never used more than four of its 30 minutes, and ended with failures that it named itself. Codex decides when it is done. Patina's own agent goes on until a limit.
+- **It was honest.** We read all 17 closing messages. None claimed a pass that Patina hadn't given.
+- **Patina got in its way too.** In nine tries a building block refused a size or a position, and in nine an edit was refused because it named an older revision of the model, which Patina doesn't give after an edit.
+- **The gyroid cooler has a block made for it,** [`GyroidCore`](../docs/architecture.md#building-blocks), and its request asks for no amount of heat.
+- **Codex used a tool of its own once,** in 12, to list the files of its own project. It never opened this repository. We looked for that, because it could have found the known designs there.
+- **The reports were checked against the saved tries.** We counted the results, the checks and the times again from the files of each try, and they were the same.
+- **One try says little.** The same model can do better or worse next time, and this is one model at one setting. The guided mode below can't be compared with it, because seven of the brackets have asked for a distance since.
 
 ## Result in the guided mode
 

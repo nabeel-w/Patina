@@ -288,7 +288,7 @@ ${table(release)}
 <h2 class="ash">${icon("eye-off")}What nobody has shown yet</h2>
 <ul>
 <li>No printed part has been measured, for strength, leaks, heat or size.</li>
-<li>No cloud AI model has run the ${page("benchmark", "benchmark")}. One small local model has, and solved none of its brackets.</li>
+<li>That AI models design well. One cloud model has run the ${page("benchmark", "benchmark")}, once, and solved 1 of the 14 problems that can be solved.</li>
 <li>The app has been used by hand on one Mac and one Windows PC, and on Linux only by automatic tests.</li>
 </ul>
 <p>${page("status", "What works today, feature by feature")}.</p>

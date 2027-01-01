@@ -53,7 +53,7 @@ PicoGK is good at shapes that conventional CAD struggles with, such as lattices,
 Ordered by how much we expect each to help:
 
 1. **Optimiser.** Searches parameters automatically, for example "lightest version that still passes". It uses ordinary numerical search, so it costs no tokens. **Built** as [`patina optimise`](simulation.md#the-optimiser). The desktop app starts it from the sizes.
-2. **Model benchmark.** `patina bench` runs a fixed set of design problems and reports which AI models solve them, and at what cost. **Built** as [`patina bench`](../bench/README.md). No cloud model has been measured yet.
+2. **Model benchmark.** `patina bench` runs a fixed set of design problems and reports which AI models solve them, and at what cost. **Built** as [`patina bench`](../bench/README.md). [One cloud model](../bench/README.md#result-with-a-cloud-model) has been measured so far.
 3. **Design comparison.** Explore several concepts at once and plot mass against stiffness. **Built** as [`patina explore`](simulation.md#comparing-shapes) and in the desktop app, for shapes that an agent makes in a conversation that you start, or that Patina's own agents make, [one for each shape](agent.md#one-agent-for-each-shape).
 4. **Fluid flow simulation** for heat exchangers. **Built** for the [pressure drop in a lattice](simulation.md#flow-through-lattices), always inconclusive for now. So is the [heat in a lattice](simulation.md#heat-with-a-known-answer).
 5. **Fatigue, buckling and vibration checks** by simulation. **[Built](simulation.md#how-a-part-shakes-and-buckles).** Only the lowest frequency can pass for now.
@@ -70,7 +70,7 @@ Ordered by how much we expect each to help:
 
 ## How we will know it works
 
-These are measured with [the benchmark](../bench/README.md) from the first milestone onward. So far only [one small local model](../bench/README.md#result-in-the-guided-mode) has been measured, and it solved none:
+These are measured with [the benchmark](../bench/README.md) from the first milestone onward. So far [one cloud model](../bench/README.md#result-with-a-cloud-model) has been measured, which solved 1 of 14, and [one small local model](../bench/README.md#result-in-the-guided-mode), which solved none of 8:
 
 - **Solve rate:** share of benchmark problems that end with every requirement passing
 - **False pass rate:** share of reported passes that an independent, finer analysis overturns. This is the number we care about most.
