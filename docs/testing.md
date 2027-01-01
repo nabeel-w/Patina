@@ -100,7 +100,8 @@ These start from a PicoGK model and end at the result that a person sees. They a
 | File | What it proves |
 | --- | --- |
 | `VoxelFlowTests.cs` | The flow solver against channels, pipes, spheres, a gyroid and a box with a moving lid, and against [printed gyroids](simulation.md#compared-with-printed-gyroids) that others measured. The tables in the documents have to match, with the two misses. The cases are in `FlowCases.cs` |
-| `LatticeFlowTests.cs` | The repeat is found on the finished part, the pressure drop is within 5% of the drawing's, and a flow that turns back gets no number |
+| `FlowHeatTests.cs`, `HeatCellTests.cs`, `HeatEntryTests.cs` | The heat that a flow carries through [channels](simulation.md#heat-with-a-known-answer), [one cell of a lattice](simulation.md#one-cell-of-a-lattice) and [a gyroid that others simulated](simulation.md#iyers-gyroid), with its miss. `HeatReference.cs` is the second method that the cells are compared with. Three slow cases run only when `PATINA_SLOW_TESTS` is set |
+| `LatticeFlowTests.cs` | The repeat is found on the finished part, the pressure drop is within 5% of the drawing's, and a flow that turns back gets no number. The simulated heat decides nothing |
 
 **Channels and leaks:**
 
@@ -137,6 +138,7 @@ These start from a PicoGK model and end at the result that a person sees. They a
 | --- | --- |
 | `SandboxTests.cs` | **Attacks that work without the sandbox fail inside it.** Nothing runs if the sandbox can't start |
 | `ScreenTests.cs` | Calls that a model has no use for are refused before anything runs, with the line |
+| `VectorElementTests.cs` | No code sets an element of a vector by its index, which [.NET 10 can get wrong](agent.md#what-a-model-can-use), and a model that does is refused |
 | `LimitTests.cs` | Endless loops and models that use too much memory are stopped, also through programs that they start |
 | `BuildTests.cs` | Models compile and run, errors say where, and a model can't see the worker |
 | `ServerTests.cs`, `MessageTests.cs` | The worker answers its messages, refuses another version, and can be cancelled |
@@ -157,6 +159,7 @@ TypeScript, next to the code that each one tests.
 | | `build.test.ts`, `build.e2e.ts`, `sandbox.test.ts`, `project.test.ts`, `last-build.test.ts`, `cli.test.ts` | The `patina build` command, its limits and its messages |
 | | `mcp.test.ts`, `mcp.e2e.ts`, `connect.test.ts`, `agent.test.ts`, `agent.e2e.ts`, `agent-work.test.ts` | The tools that agents get, and how other agents are connected |
 | | `chat.test.ts`, `chat.app.test.ts`, `chat-models.test.ts`, `app-chat.test.ts`, `chatgpt.test.ts`, `keys.test.ts`, `settings.test.ts` | Conversations, sign-in and keys. A model's words can't pass for Patina's, and no key is shown |
+| | `shape-agents.test.ts`, `app-agents.test.ts`, `shapes.test.ts` | [One agent for each shape](agent.md#one-agent-for-each-shape): each works in a copy, one builds at a time, and nothing in the project changes but the shapes that they keep. None starts before the person says so |
 | | `optimise.test.ts`, `optimise.e2e.ts`, `explore.test.ts`, `explore.e2e.ts`, `best.test.ts`, `app-work.test.ts` | The searches propose and never decide, and find what trying every size finds |
 | | `simulations.test.ts`, `part-mesh.test.ts`, `stl.test.ts`, `preview.test.ts`, `pictures.test.ts` | What people and agents are shown of a simulation. Simplifying a part never loses its peak |
 | | `view.test.ts` | The part's own window starts only Patina's desktop app, from its fixed place, and says why when it can't open |
@@ -165,7 +168,7 @@ TypeScript, next to the code that each one tests.
 | | `bench.test.ts`, `bench.e2e.ts`, `designs.e2e.ts`, `example.test.ts`, `examples.e2e.ts`, `guided.e2e.ts`, `package.e2e.ts` | The benchmark and its known designs, the examples against what their pages say, and the package |
 | `packages/requirements/src` | `parse.test.ts`, `units.test.ts`, `changes.test.ts`, `limits.test.ts`, `regions.test.ts`, `store.test.ts`, `bench.test.ts`, `docs.test.ts` | `requirements.yaml`: mistakes are named, units are exact, looser changes are marked, and approvals are kept |
 | `packages/optimiser/src` | `search.test.ts`, `front.test.ts` | The searches against problems whose best answer is published |
-| `packages/agent/src` | `loop.test.ts`, `progress.test.ts`, `reviewer.test.ts`, `providers.test.ts`, `local.test.ts`, `chatgpt.test.ts`, `catalogue.test.ts`, `prices.test.ts`, `secrets.test.ts`, `sdk.test.ts` | The built-in agent stops by code's rules, counts its cost and keeps keys out of sight. Providers are stand-ins |
+| `packages/agent/src` | `loop.test.ts`, `progress.test.ts`, `budget.test.ts`, `ideas.test.ts`, `reviewer.test.ts`, `providers.test.ts`, `local.test.ts`, `chatgpt.test.ts`, `catalogue.test.ts`, `prices.test.ts`, `secrets.test.ts`, `sdk.test.ts` | The built-in agent stops by code's rules, counts its cost and keeps keys out of sight. Several agents never go past their one limit together. Providers are stand-ins |
 | `packages/mcp/src` | `server.test.ts`, `guided.test.ts`, `stdio.test.ts` | The tools over MCP, and the guided mode for small models |
 | `packages/acp/src` | `session.test.ts`, `environment.test.ts` | Other agents ask before each step, and a project can't put its own program in their place |
 | `packages/bench/src` | `bench.test.ts`, `reviewer.test.ts` | How runs are scored, and that a false pass is counted as one |

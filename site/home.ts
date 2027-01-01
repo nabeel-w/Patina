@@ -21,7 +21,7 @@ export const questions: [string, string][] = [
   ],
   [
     "Can Patina simulate stress, heat and flow?",
-    "Yes. It solves for stress, movement, vibration, buckling and temperature directly on the part's voxels, works out heat exchangers with measured channels and published formulas, and follows the flow through one repeat of a lattice. Stress, movement and the lowest frequency can pass. Buckling can only fail for now, and heat and flow results are always inconclusive for now.",
+    "Yes. It solves for stress, movement, vibration, buckling and temperature directly on the part's voxels, works out heat exchangers with measured channels and published formulas, and follows the flow and its heat through one repeat of a lattice. Stress, movement and the lowest frequency can pass. Buckling can only fail for now, and heat and flow results are always inconclusive for now.",
   ],
   [
     "How accurate is the simulation?",

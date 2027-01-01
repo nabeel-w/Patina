@@ -26,10 +26,17 @@ export type Tools = {
 const QUIET_MS = 10 * 60_000;
 const LONGEST_MS = 60 * 60_000;
 
+/** For an agent that works alone beside others (#265). */
+export type Alone = {
+  /** How many agents wait for each other's builds, so that waiting for its turn never ends a call. */
+  agents: number;
+};
+
 /**
  * Starts Patina's MCP server on `core` and connects to it. `onChecked` sees each finished check, or a check that
  * couldn't build, as the core gave it, so that code, not the model's words, follows the progress. `guided` gives the
  * tools for small models instead, which put building blocks together (#68). `onKept` sees each shape that was kept (#79).
+ * With `alone` there is no tool for the requirements, because nobody is there to approve a change.
  */
 export async function openTools(
   project: string,
@@ -37,6 +44,7 @@ export async function openTools(
   onChecked: (checked: Checked | BuildFailed) => void,
   guided = false,
   onKept: (id: number) => void = () => {},
+  alone?: Alone,
 ): Promise<Tools> {
   const observed: Core = {
     command: core.command,
@@ -57,7 +65,7 @@ export async function openTools(
     },
   };
   const [ours, theirs] = InMemoryTransport.createLinkedPair();
-  const server = createServer({ project, core: observed, guided });
+  const server = createServer({ project, core: observed, guided, fixedRequirements: alone !== undefined });
   await server.connect(theirs);
   const client = new Client({ name: "patina-agent", version: "0.0.0" });
   await client.connect(ours);
@@ -77,7 +85,7 @@ export async function openTools(
             signal,
             timeout: QUIET_MS,
             resetTimeoutOnProgress: true,
-            maxTotalTimeout: LONGEST_MS,
+            maxTotalTimeout: LONGEST_MS * (alone?.agents ?? 1),
             onprogress: (progress) => onProgress?.(progress.message ?? ""),
           },
         );

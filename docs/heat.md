@@ -85,7 +85,7 @@ In a plain channel, the pressure drop comes from the friction formula for its sh
 
 In a lattice such as a gyroid, a pipe formula says little. So Patina looks for the piece that repeats along the way, and [follows the water through one repeat](simulation.md#flow-through-lattices) in small steps of time. That is the pressure drop of the lattice alone.
 
-**The heat in a lattice still uses the formula for a pipe,** and is only a rough guide ([#267](https://github.com/nabeel-w/Patina/issues/267)).
+**For the heat in a lattice,** Patina also [simulates how warm the fluid gets](simulation.md#heat-with-a-known-answer) in the same piece, with all of its walls equally warm. That says how well the walls take heat, and takes the place of the pipe's formula in step 3. It takes a minute or two more for each fluid. Without the time or the memory for it, the result says so and uses the formula. The number is only a rough guide, and can be too low in a fast flow.
 
 ## How far off it is
 
@@ -103,6 +103,9 @@ Each limit was set before its first result, apart from the first measured exchan
 | [Flow with a known answer](simulation.md#flow-with-a-known-answer), with enough voxels | 2% to 5% | At most 3.9% | Yes |
 | [Printed gyroids that others measured](simulation.md#compared-with-printed-gyroids), about 85% open | 25% | 9% low to 23% high | Yes |
 | The same, 70% and 55% open | 25% | 40% and 67% low | **No** |
+| [Heat in one cell of a lattice](simulation.md#one-cell-of-a-lattice), against a second method | 10% | At most 0.6% | Yes |
+| [Heat in a gyroid that others simulated](simulation.md#iyers-gyroid), slower flows | 25% | 13.4% to 13.8% low | Yes |
+| The same, at a Reynolds number of 100 | 25% | 25.6% low | **No** |
 | [Measured exchanger 1](verification.md#compared-with-measured-heat-exchangers), effectiveness | 10% | 1.4% to 3.6% low | Yes |
 | [Measured exchanger 2](verification.md#compared-with-measured-heat-exchangers), heat | 15% | 5.8% low to 23.1% high | **No,** in 6 of 85 cases |
 | The same, pressure drop | 20% | 38.3% low to 32.5% high | **No,** in 38 of 84 points |

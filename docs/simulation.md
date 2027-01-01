@@ -102,7 +102,7 @@ On the benchmark's camera arm it found an arm 21.7% lighter in 5 minutes, but on
 
 **Built** ([#79](https://github.com/nabeel-w/Patina/issues/79)), as `patina explore` and under **Shapes** in the desktop app. The optimiser finds the best sizes of one shape. This shows which of several shapes is better, and what a stiffer or lighter part costs.
 
-1. **An agent makes the shapes,** in a conversation that you start. It keeps each one with `keep_concept`, at most 8, in `.patina/concepts/`. Your present design is compared too.
+1. **An agent makes the shapes,** in a conversation that you start. It keeps each one with `keep_concept`, at most 8, in `.patina/concepts/`. Patina can also start [one agent for each shape](agent.md#one-agent-for-each-shape). Your present design is compared too.
 2. **Patina tries sizes of each shape,** without any AI, with 0.5 mm voxels unless the project says otherwise, or 0.25 mm where that answers more requirements. The shapes take turns, and one gets no more designs when others beat all that it has shown after four turns, which are 28 designs. One without a good design yet gets more turns before it is left out.
 3. **You get the designs that no other one beats in both numbers.** One is mass. The other is a number that your approved requirements already ask for, such as stiffness.
 
@@ -438,13 +438,82 @@ The error allowed was [set before the solver was written](decisions.md). The lim
 - **"Measured" is the formula that the authors fitted through all their speeds.** At this speed the pressure is only about 2% of the highest one, so the formula is uncertain here. G3 and G4 show it: in the paper's figure 7 their points lie on top of each other, but their formulas differ by 10%.
 - **At higher speeds the calculation needs finer voxels.** For G3 at a Reynolds number of 450, it was 28% too high with 32 voxels in a cell, and 24% with 48. This isn't part of the tests.
 
+### Heat with a known answer
+
+**Partly built** ([#267](https://github.com/nabeel-w/Patina/issues/267)). A second solver carries heat through the solved flow of one repeat, on the same voxels, to find how much heat the walls take ([Wang, Shang and Zhang, 2017](https://doi.org/10.1103/PhysRevE.95.063309)). Curved walls lie between voxels ([Li, Mei and Klausner, 2013](https://doi.org/10.1016/j.jcp.2012.11.027)). `heat_transfer` uses it for a lattice on a [finished part](#on-a-finished-part), and its result stays inconclusive (row 68 in [decisions](decisions.md)).
+
+The errors allowed were set before this solver was run on a solved flow. Tests in CI solve every row, with a flow that carries heat 100 times as fast as it spreads over the hydraulic diameter.
+
+| Case | Wall | Voxels | Off by | Limit |
+| --- | --- | --- | --- | --- |
+| Between plates | One temperature | 8 across | −0.6% | 5% |
+| Between plates | One temperature | 16 | −0.1% | 2% |
+| Between plates | One temperature | 32 | Under 0.1% | 2% |
+| Between plates | The same heat along it | 8 across | +1.1% | 5% |
+| Between plates | The same heat along it | 16 | +0.3% | 2% |
+| Between plates | The same heat along it | 32 | +0.1% | 2% |
+| Square channel | One temperature | 8 across | +0.4% | 5% |
+| Square channel | One temperature | 16 | +0.2% | 2% |
+| Square channel | One temperature | 32 | +0.1% | 2% |
+| Square channel | The same heat along it | 8 across | +4.1% | 5% |
+| Square channel | The same heat along it | 16 | +1.1% | 2% |
+| Square channel | The same heat along it | 32 | +0.3% | 2% |
+| Round pipe | One temperature | 8 across | −1.3% | 5% |
+| Round pipe | One temperature | 16 | −0.4% | 2% |
+| Round pipe | One temperature | 32 | −0.1% | 2% |
+| Round pipe | The same heat along it | 8 across | +2.2% | 5% |
+| Round pipe | The same heat along it | 16 | +0.4% | 2% |
+| Round pipe | The same heat along it | 32 | +0.1% | 2% |
+
+- **Voxels** are those across the channel, or between the plates.
+- **The Nusselt numbers** are those of Shah and London (1978), far from the inlet: 7.541 and 8.235 between plates, 2.976 and 3.608 in a square channel, and 3.657 and 4.364 in a round one, for a wall at one temperature and for the same heat along it.
+- **The heat in and out of a repeat** matched within 0.1% in every case, as the limit asks. For a wall at one temperature that is the heat through the two ends against what the walls take.
+- **A flow whose fastest point carries heat more than 50 times as fast as it spreads over one voxel** gets no number. In a gyroid, at about 80, the temperatures blew up. In a round pipe the fastest point is twice the average, and in a gyroid about three times. Between plates, a wall at one temperature came out about 1% low when the average carried heat 22 times as fast, against 0.1% at 3.
+- **Slower than about 10 times over the channel,** heat that spreads along the flow raises the number for a wall at one temperature, as it should. Those cases aren't compared with known answers.
+
+#### One cell of a lattice
+
+No answer is published for a lattice, so a second method, used only in the tests, solves the same problems: the steady temperature, solved directly by finite differences, with each wall where the shape itself crosses zero between two voxels (Shortley and Weller, Journal of Applied Physics 9, 334, 1938). It shares only the flow with the solver. Before it was used here, it met the answers for square and round channels within 2.9% with 8 voxels across and 0.2% with 32. Tests in CI solve every row, with 32 voxels in a cell and a flow that carries heat 50 times as fast as it spreads over the hydraulic diameter.
+
+| Lattice | Wall | Off by | Limit |
+| --- | --- | --- | --- |
+| Gyroid | One temperature | Under 0.1% | 10% |
+| Gyroid | The same heat along it | +0.4% | 10% |
+| Spheres 0.6 across | One temperature | −0.6% | 10% |
+| Spheres 0.6 across | The same heat along it | −0.4% | 10% |
+| Spheres 0.8 across | One temperature | +0.1% | 10% |
+| Spheres 0.8 across | The same heat along it | Under 0.1% | 10% |
+
+- **The gyroid** is one of its two channels, with a wall of no thickness. **The spheres** are in a cubic grid, with their diameter as a share of the distance between them, and the fluid around them.
+- **The second method moves** when its voxels are finer: with 64 in a cell, by under 0.1% for spheres 0.6 across and by 0.7% to 0.9% for the gyroid, and with 48, by 0.1% for spheres 0.8 across. Against those numbers, the solver with 32 voxels is off by at most 0.9%.
+- **With a slower flow,** 20 times over the hydraulic diameter, spheres 0.6 across with a wall at one temperature differed by 2.9%, and the other cases by under 0.5%. Why that one differs more isn't known.
+
+#### Iyer's gyroid
+
+[Iyer and others (2022)](https://doi.org/10.1016/j.applthermaleng.2022.118192) simulated water (Prandtl number 6.97) coming in at one temperature through a gyroid 4 cells long whose wall, of no thickness, has another, and fitted Nu = 1.48 Re^0.57 for Reynolds numbers from 25 to 250, with the hydraulic diameter 0.65 of a cell. The limit is 25%. For this comparison the solver can also take an inlet, where the fluid comes in at one temperature, and an outlet, where its temperature stops changing along the flow. The flow of one cell is repeated along the 4, as theirs repeats, and the Nusselt number is found as they find it: the heat that each of 40 slices takes, for each degree between the wall and the mean of the mixed temperatures at its two ends, averaged over the slices. Between plates, set up the same way, the solver gave the same answer far from the inlet as for a repeat. Tests in CI solve the rows with 40 voxels in a cell. The others take many minutes each, so the tests solve them only when `PATINA_SLOW_TESTS` is set.
+
+| Reynolds number | Voxels in a cell | Off by | |
+| --- | --- | --- | --- |
+| 25 | 40 | −13.4% | Within the limit |
+| 25 | 60 | −13.4% | Within the limit |
+| 50 | 40 | −13.8% | Within the limit |
+| 50 | 60 | −13.4% | Within the limit |
+| 100 | 80 | −25.6% | **Misses it** |
+
+- **The number grows more slowly with the flow than theirs.** From a Reynolds number of 50 to 100 it grows as Re^0.35, against their Re^0.57, so at 100 it misses the limit. The limit stays. At 50, finer voxels changed the number by 0.4%, so the voxels don't seem to be the reason. So a number for a lattice with a fast flow can be too low.
+- **At 100, the flow can settle in two ways.** Solved over all 4 cells, not one cell repeated, the speeds of the flow differed by about 40% at 100, with the same pressure loss, by 0.8% at 75, and not at all at 50. With that other flow the number was 21.9% low, inside the limit. Which of the two their steady simulation found isn't known, so the table keeps the flow of one cell, and part of the miss may come from this. That flow of one cell, with 80 voxels, lost 0.9% less pressure than the 4 cells, and it may not have settled: with 24 voxels, the solver stopped one cell after 6,400 steps while its speeds were still changing, 1.07% short of its settled pressure loss, which is that of the 4 cells ([#282](https://github.com/nabeel-w/Patina/issues/282)). What causes the rest, and the 13% at slower flows, isn't known.
+- **The flow's pressure loss agrees with theirs.** Their friction factor, 15.5 Re^−0.58, was met within 4% at 25 and 50, and 7.8% lower at 100, with the same answer from 40 to 80 voxels in a cell. So the difference in heat doesn't seem to come from the flow as a whole.
+- **Faster flows still can't be compared.** The solver gives no number when the fastest point carries heat more than 50 times as fast as it spreads over one voxel, and in a gyroid that point is about three times the average. So the voxels in a cell have to grow with the Reynolds number: 80 at 100, which took 25 minutes, and about 200 at 250, which is too many to solve here.
+- **Their fit** is through simulations whose grids they made finer until the answer changed by less than 10%, so part of the difference may be theirs. Where their inlet lies in the gyroid isn't given. Here it is at x = 0 in the equation that the tests use, and moving it by up to a quarter of a cell changed the number by under 1% at 50.
+
 ### On a finished part
 
-**Built**, for a `pressure_drop` requirement on a lattice ([#80](https://github.com/nabeel-w/Patina/issues/80)). `patina check` and `patina save` run it.
+**Built**, for a `pressure_drop` requirement on a lattice ([#80](https://github.com/nabeel-w/Patina/issues/80)), and for a `heat_transfer` requirement where a fluid flows through one ([#267](https://github.com/nabeel-w/Patina/issues/267)). `patina check` and `patina save` run it.
 
 1. **It looks for the repeat on the part,** not in what a block or the model says. It shifts the fluid's space along x, y or z until it covers itself, at least twice in a row. A plain channel matches after any shift, so that doesn't count as a lattice. The inlet also has to reach where the repeats begin, and the outlet where they end, without going through them. So a fluid that turns round and comes back gets no simulated number, which would be far too low.
 2. **It cuts out one repeat** and solves it at the fluid's average temperature, with about 12 voxels across the channels and then with about 18. If the two differ by more than 10%, the result says so.
 3. **The pressure drop is for the length that repeats,** and the result says how long that is. Headers, ports and bends come on top of it, and can lose more than the lattice does.
+4. **For the heat, the temperature is solved in the same repeat,** through the flow with the smaller voxels, with every wall at one temperature. If the fastest point would carry heat more than 50 times as fast as it spreads over one voxel, the flow is solved again with voxels small enough, if they fit in memory. The Nusselt number that comes out takes the place of the pipe's in the formulas, which are otherwise the same. It is found at the average temperatures that the formulas gave first, and kept when they move. The check doesn't wait for the number to settle as the tests above do. In built gyroid cores it levels off quickly and then creeps by 0.3 to 1.5% more, as heat evens out between slower and faster paths across the whole section, with each change a steady share of the one before. So the check predicts where it settles from the last three numbers (Aitken's extrapolation), and stops once that prediction, or the number itself, moves less than 0.1% for a while. In two such cores that landed within 0.3% of the settled number, in a quarter of the steps. Stopping early leaves the heat into and out of the repeat up to about 1% apart, against 0.1% in the tests, and the result says how far. Without the flow on the smaller voxels, there is no simulated heat, because the larger ones have too few voxels across the channels. With 75,000 to 160,000 open voxels, each fluid took 40 s to 2 minutes on a computer with 4 cores, more at faster flows, so the 2 minutes that a build has by default are often not enough for two fluids. A check that runs out of time falls back to the pipe's formula and says so.
 
 **Without a simulated number, the result shows the formula for a pipe as before,** with the reason: no repeat, a fluid that turns back, too few voxels across, a flow that is too fast, or no time or memory left. If another check needs smaller voxels first, the flow waits for that build. Every fluid is solved with the larger voxels first, so that one can't take all the time. The flow comes after every other check, because it can't pass.
 
@@ -460,7 +529,7 @@ The error allowed was [set before the solver was written](decisions.md). The lim
 - **At 1 L/min the numbers are likely to be too high,** because the flow is fast for such voxels. The result says so. More time in `patina.yaml` (`limits`, `time_seconds`) allows the smaller voxels.
 - **It takes the fluid to go straight along the lattice,** spread over all of it. Where long headers feed a lattice from the side, that is wrong, and Patina can't tell yet.
 - **It leaves out** rough printed walls, a lattice whose cells change along the way or don't lie along x, y or z, and turbulence.
-- **Heat transfer** still uses the formula for a pipe ([#267](https://github.com/nabeel-w/Patina/issues/267)).
+- **For the heat,** the walls of a real exchanger don't all have one temperature, and the formulas still take all of a channel's surface to be as warm as the wall between the fluids. At a Reynolds number of 100, the number for [Iyer's gyroid](#iyers-gyroid) was 22 to 26% too low, and the result says so from there on. Below a Péclet number of 10 over the channels, heat that spreads along the flow counts too, which wasn't compared with known answers, and the result says that as well.
 
 ## Choosing a solver
 

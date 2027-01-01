@@ -5,6 +5,7 @@ import { Button, cn, Dialog, IconButton, Menu, type MenuItem, Tabs, tabPanel } f
 import { ChevronDown, FolderOpen, Search, Settings, Sparkles, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { AgentPanel, type Route } from "@/components/agent-panel.tsx";
+import { AgentsDialog } from "@/components/agents.tsx";
 import { type ChatHandle, ChatPanel } from "@/components/chat-panel.tsx";
 import { Columns, useFolded, useWindowWidth } from "@/components/columns.tsx";
 import { ComparePanel } from "@/components/compare-panel.tsx";
@@ -40,6 +41,7 @@ import {
   updatesApi,
 } from "@/lib/tauri.ts";
 import { type Updates, useUpdates } from "@/lib/updates.ts";
+import { type AgentsApi, useAgents } from "@/lib/use-agents.ts";
 import { type ChatApi, useChat } from "@/lib/use-chat.ts";
 import { type DesignApi, useDesign, workFacts } from "@/lib/use-design.ts";
 import { useSession } from "@/lib/use-session.ts";
@@ -115,8 +117,10 @@ function Window({ updates }: { updates: Updates }) {
 type Side = "requirements" | "sizes" | "shapes";
 type Narrow = "chat" | Side | "versions";
 type Over =
-  | { what: "review" | "limits" | "save" | "settings" | "palette" | "shapes" }
+  | { what: "review" | "limits" | "save" | "settings" | "palette" }
+  | { what: "shapes"; count?: number; wishes?: string }
   | { what: "share" | "print"; version?: number }
+  | { what: "agents"; count: number; wishes: string }
   | { what: "version"; number: number };
 
 function Project({
@@ -184,6 +188,13 @@ function Project({
       sessions: () => ask("chat.sessions", {}),
       onChat: (listener) => session.on("chat.event", listener),
     };
+    const agents: AgentsApi = {
+      models: () => ask("chat.models", {}),
+      suggest: (asked) => ask("agents.suggest", asked),
+      start: (asked) => ask("agents.start", asked),
+      stop: (agent) => ask("agents.stop", agent === undefined ? {} : { agent }),
+      onAgents: (listener) => session.on("agents.changed", listener),
+    };
     const settings: SettingsApi = {
       read: () => ask("settings.read", {}),
       saveDefaults: (defaults) => ask("settings.defaults", { defaults }),
@@ -193,7 +204,7 @@ function Project({
       estimate: (number, copies) => ask("print.estimate", { number, copies }),
       compareScan: shareApi.compareScan,
     };
-    return { review, design, shapes, limits, chat, settings, detail, print };
+    return { review, design, shapes, limits, chat, agents, settings, detail, print };
   }, [session]);
 
   const partKey = view.part?.key ?? "";
@@ -201,8 +212,13 @@ function Project({
   const signal = JSON.stringify([partKey, view.notes, view.guide, view.versions[0], restarts]);
   const design = useDesign(api.design, signal, restarts, undefined, workFacts(view));
   const chat = useChat(api.chat, ready, restarts);
+  const agents = useAgents(api.agents, restarts);
   // An agent keeps a shape without changing the project, so what it does and says are signals too.
-  const shapes = useShapes(api.shapes, `${signal}|${view.agent ?? ""}|${chat.items.length}|${side}`, restarts);
+  const shapes = useShapes(
+    api.shapes,
+    `${signal}|${view.agent ?? ""}|${chat.items.length}|${agents.kept}|${side}`,
+    restarts,
+  );
   const { told, dismiss } = useMilestones(project, view);
 
   // Which part is on screen: the one the core shows, or a version the person chose. A newer part takes over from it.
@@ -638,7 +654,13 @@ function Project({
                 <SizesPanel design={design} ready={ready} />
               </div>
               <div {...tabPanel("side", "shapes")} hidden={side !== "shapes"}>
-                <ShapesPanel state={shapes} design={design} ready={ready} ask={() => setOver({ what: "shapes" })} />
+                <ShapesPanel
+                  state={shapes}
+                  design={design}
+                  agents={agents}
+                  ready={ready}
+                  ask={() => setOver({ what: "shapes" })}
+                />
               </div>
             </div>
             <footer className="flex flex-wrap gap-2 border-t border-seam p-2">
@@ -677,11 +699,25 @@ function Project({
       ) : null}
       {over?.what === "shapes" ? (
         <AskShapesDialog
+          first={{ count: over.count ?? 3, wishes: over.wishes ?? "" }}
           chat={chat}
           ready={ready}
           close={close}
           toChat={() => toAgent("patina")}
           toClaude={() => toAgent("claude")}
+          toAgents={(count, wishes) => setOver({ what: "agents", count, wishes })}
+          agentsWork={agents.state?.running === true}
+        />
+      ) : null}
+      {over?.what === "agents" ? (
+        <AgentsDialog
+          api={api.agents}
+          count={over.count}
+          wishes={over.wishes}
+          ready={ready}
+          close={close}
+          back={() => setOver({ what: "shapes", count: over.count, wishes: over.wishes })}
+          settings={() => setOver({ what: "settings" })}
         />
       ) : null}
       {over?.what === "save" ? (

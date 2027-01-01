@@ -198,7 +198,7 @@ export type Where =
   | { provider: ProviderName; maxCost: number | undefined };
 
 /** Where the messages go and what they cost, before the first one. Every interface says the same. */
-export function goesTo(where: Where, inside: "terminal" | "window" = "terminal"): string[] {
+export function goesTo(where: Where, inside: "terminal" | "window" | "agents" = "terminal"): string[] {
   if (where.provider === "local") {
     const { url } = where;
     const local = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?\//.test(url);
@@ -215,9 +215,14 @@ export function goesTo(where: Where, inside: "terminal" | "window" = "terminal")
       "Your messages, the model code, results and the requirements go to OpenAI, under your ChatGPT account.",
     ];
   const { label } = PROVIDERS[where.provider];
-  return [
+  const lines = [
     `Your messages, the model code, results and the requirements go to ${label}, under your own account with them.`,
     `${label} charges your account for each reply. Patina shows the tokens and its estimate of the cost.`,
+  ];
+  // Several agents have one limit together, which they say themselves (#265).
+  if (inside === "agents") return lines;
+  return [
+    ...lines,
     where.maxCost === undefined
       ? inside === "window"
         ? "There is no cost limit. You can set one where you choose the model."

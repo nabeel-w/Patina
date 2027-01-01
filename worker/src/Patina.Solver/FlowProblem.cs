@@ -73,6 +73,15 @@ public sealed record FlowSolution(
     /// <summary>Set only for the tests: the speed along x in each open voxel, as a share of what drives the flow.</summary>
     internal Func<int, int, int, double>? Speed { get; init; }
 
+    /// <summary>
+    /// The speed in each open voxel along x, y and z, as a share of the average speed along x in the open space, for the heat that the flow
+    /// carries (<see cref="FlowHeat"/>). Made only when asked for, because it needs three numbers for each open voxel.
+    /// </summary>
+    public Func<float[]>? Velocities { get; internal init; }
+
+    /// <summary>The same answer without <see cref="Velocities"/>, so that the memory that the run still holds can be freed.</summary>
+    public FlowSolution WithoutRun() => this with { Speed = null, Velocities = null };
+
     /// <summary>How easily the fluid gets through at this speed, in mm²: flow ÷ area × viscosity ÷ pressure loss for each metre.</summary>
     public double PermeabilityMm2(FlowProblem it) =>
         it.FlowM3PerS / (it.Piece.CountY * it.Piece.CountZ * it.Piece.SizeMm * it.Piece.SizeMm * 1e-6) * it.ViscosityPaS / PressurePaPerM * 1e6;

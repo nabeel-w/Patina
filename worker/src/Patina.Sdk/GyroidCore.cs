@@ -66,7 +66,7 @@ public sealed class GyroidCore(Vector3 min, Vector3 max, float cell, float wall)
         {
             var away = p - at;
             var along = away[axis];
-            away[axis] = 0;
+            away = away.With(axis, 0);
             return MathF.Max(away.Length() - (Port / 2) - room, MathF.Abs(along) - reach);
         });
     }
@@ -133,7 +133,7 @@ public sealed class GyroidCore(Vector3 min, Vector3 max, float cell, float wall)
                 var (at, axis) = Port(isFirst, atEnd);
                 var away = p - at;
                 var outwards = axis == 0 && !atEnd ? -away[axis] : away[axis];
-                away[axis] = 0;
+                away = away.With(axis, 0);
                 // From the middle of the header to beyond the face.
                 closest = MathF.Min(closest, MathF.Max(away.Length() - (core.Port / 2), MathF.Max(outwards - past, -outwards - core.Rim - (core.Header / 2))));
             }

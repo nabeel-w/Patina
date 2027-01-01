@@ -210,6 +210,62 @@ public class HeatChecksTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void A_simulated_temperature_in_a_lattice_decides_nothing_either()
+    {
+        var lattice = Water("cold", 0.02, 20, Pipes with { Kind = ChannelKind.Lattice });
+        var film = new SimulatedFilm(25, 150, 1000, 0.2, true, true, "Test flow solver 1 and test heat solver 1", Balance: 0.012);
+        var (hot, simulated) = (Water("hot", 0.02, 80), lattice with { Film = film });
+
+        // Far below the limit and far above it, on either side.
+        foreach (var min in new[] { 1e-3, 1e9 })
+        {
+            foreach (var it in new[] { HeatChecks.HeatTransfer(hot, simulated, Wall, FlowDirection.Counterflow, min), HeatChecks.HeatTransfer(simulated, hot, Wall, FlowDirection.Counterflow, min) })
+            {
+                // Without a reason, or an agent would take it as coming closer (docs/decisions.md, rows 54 and 68).
+                Assert.Equal((Outcome.Inconclusive, null), (it.Outcome, it.Because));
+                Assert.Contains("can never pass or fail a requirement", it.Explanation);
+                Assert.Contains("Iyer and others", it.Explanation);
+                Assert.Contains("with a simulated Nusselt number for the lattice, give", it.Explanation);
+                Assert.Contains("a simulated Nusselt number of 25 ", it.Method);
+                Assert.Contains("is from Test flow solver 1 and test heat solver 1", it.Method);
+                Assert.Contains("The heat into and out of the repeat differed by 1.2%", it.Method);
+                Assert.DoesNotContain("only a rough guide", it.Explanation);
+                Assert.DoesNotContain("For \"cold\":", it.Explanation);
+            }
+        }
+
+        // The number takes the simulated film, and its film coefficient goes with the channels' hydraulic diameter.
+        var found = HeatExchanger.Solve(hot, simulated, Wall, FlowDirection.Counterflow);
+        var formula = HeatExchanger.Solve(hot, lattice, Wall, FlowDirection.Counterflow);
+        Assert.Equal((25, true), (found.Second.Nusselt, found.Second.IsSimulated));
+        Assert.Equal(25 * WorkingFluid.Water.At(found.Second.MeanCelsius).ConductivityWPerMK / 0.002, found.Second.CoefficientWPerM2K, 9);
+        // The other side keeps its formula, at its own average temperature.
+        Assert.Equal(HeatExchanger.Flow(hot, found.First.MeanCelsius).Nusselt, found.First.Nusselt, 12);
+        Assert.False(found.First.IsSimulated);
+        Assert.NotEqual(formula.Watts, found.Watts);
+        Assert.Equal([found.Watts], HeatChecks.HeatTransfer(hot, simulated, Wall, FlowDirection.Counterflow, 1).Values);
+
+        // A pipe never uses such a number.
+        Assert.Equal(
+            HeatChecks.HeatTransfer(hot, Water("cold", 0.02, 20), Wall, FlowDirection.Counterflow, 1).Values,
+            HeatChecks.HeatTransfer(hot, Water("cold", 0.02, 20) with { Film = film }, Wall, FlowDirection.Counterflow, 1).Values);
+
+        string Said(SimulatedFilm it) => HeatChecks.HeatTransfer(hot, lattice with { Film = it }, Wall, FlowDirection.Counterflow, 1).Explanation;
+        Assert.DoesNotContain("The flow of", Said(film with { Reynolds = 99 }));
+        Assert.Contains("so slow that heat spreading along it counts too", Said(film with { Peclet = 9 }));
+        Assert.Contains("22 to 26% too low", Said(film with { Reynolds = 100 }));
+        Assert.Contains("the flow of one moment", Said(film with { IsSteady = false }));
+        Assert.Contains("fast for the voxels of its simulation", Said(film with { IsExactAtWalls = false }));
+        Assert.Contains("simulated Nusselt number of the fluid \"cold\" has to be over zero", Said(film with { Nusselt = double.NaN }));
+
+        // Why there is none comes with the rough guide.
+        var rough = HeatChecks.HeatTransfer(hot, lattice, Wall, FlowDirection.Counterflow, 1, "For \"cold\": It took too long.");
+        Assert.Contains("For \"cold\": It took too long.", rough.Explanation);
+        Assert.Contains("only a rough guide", rough.Explanation);
+        Assert.Null(rough.Because);
+    }
+
+    [Fact]
     public void Says_what_speaks_against_the_number()
     {
         // 0.2 kg/s in 20 pipes of 2 mm at 20 °C: Re is about 6,400.

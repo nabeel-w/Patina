@@ -199,8 +199,9 @@ internal sealed class FluidRepeat(FluidGrid grid, DistanceField solid)
 
     private double Off(List<Vector3> walls, int axis, double shift)
     {
-        var way = Vector3.Zero;
-        way[axis] = (float)shift * grid.VoxelSizeMm;
+        // Not way[axis] = by, for which .NET 10 can set x instead (#207).
+        var by = (float)shift * grid.VoxelSizeMm;
+        var way = new Vector3(axis == 0 ? by : 0, axis == 1 ? by : 0, axis == 2 ? by : 0);
         return walls.Average(it => Math.Abs(solid.Distance(it) - solid.Distance(it + way))) / grid.VoxelSizeMm;
     }
 

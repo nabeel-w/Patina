@@ -4,7 +4,7 @@
 import { z } from "zod";
 
 /** Raise it whenever a message changes. The first message carries it, and a mismatch is refused. */
-export const APP_PROTOCOL_VERSION = 8;
+export const APP_PROTOCOL_VERSION = 9;
 
 /** Which colour a label gets. The label itself always says the same in words, with an icon. */
 export const Mark = z.enum(["pass", "fail", "doubt", "none"]);
@@ -366,6 +366,38 @@ export function askForShapes(count: number, wishes: string): string {
   ].join(" ");
 }
 
+/** What one of several agents should make (#265). The model suggests it, and the person settles it. */
+export const ShapeIdea = z.object({ name: z.string().max(60), idea: z.string().max(300) });
+export type ShapeIdea = z.infer<typeof ShapeIdea>;
+
+/** One of the agents that Patina started, each for a shape of its own (#265). */
+export const AgentAtWork = z.object({
+  id: z.number().int().positive(),
+  name: z.string(),
+  idea: z.string(),
+  /** "kept" says only that there is a shape to compare, never that it passed. "none" ended without one. */
+  status: z.enum(["waiting", "working", "kept", "none", "stopped", "failed"]),
+  /** The last ones only. */
+  steps: z.array(z.object({ title: z.string(), status: z.enum(["running", "done", "failed", "stopped"]) })).max(100),
+  /** What the running step does now. */
+  doing: z.string().optional(),
+  /** What the agent wrote last. Its words, never Patina's. */
+  words: z.string().optional(),
+  /** Why it ended without a shape, in Patina's words. */
+  message: z.string().optional(),
+  /** The shape that it kept. */
+  shape: z.number().int().positive().optional(),
+});
+export type AgentAtWork = z.infer<typeof AgentAtWork>;
+
+export const AgentsState = z.object({
+  running: z.boolean(),
+  agents: z.array(AgentAtWork).max(MOST_ASKED_SHAPES),
+  /** By all of them together, with the request for ideas. */
+  spent: z.string(),
+});
+export type AgentsState = z.infer<typeof AgentsState>;
+
 /** The number that mass is compared with, one of the approved requirements. */
 export const Goal = z.object({
   index: z.number().int().nonnegative(),
@@ -643,6 +675,39 @@ export const REQUESTS = {
   },
   "chat.concerns": { params: z.object({ session: Session }), result: Answered },
   "chat.stop": { params: z.object({ session: Session }), result: z.object({}) },
+  /**
+   * Asks a model from the list for one idea for each agent (#265). Nothing starts yet. "team" names the model and the limit
+   * that were asked for, which the agents then share.
+   */
+  "agents.suggest": {
+    params: z.object({
+      model: z.string().max(200),
+      count: z.number().int().min(2).max(MOST_ASKED_SHAPES),
+      wishes: z.string().max(2_000),
+      maxCostUsd: z.number().positive().max(100_000).optional(),
+    }),
+    result: z.union([
+      z.object({
+        team: z.number().int().positive(),
+        ideas: z.array(ShapeIdea).max(MOST_ASKED_SHAPES),
+        /** Where everything goes and the limits, to read before the start. */
+        before: z.array(z.string()),
+        spent: z.string(),
+      }),
+      z.object({ problem: z.string() }),
+    ]),
+  },
+  /** Starts one agent for each idea. It answers once they have begun, and "agents.changed" says the rest. */
+  "agents.start": {
+    params: z.object({
+      team: z.number().int().positive(),
+      ideas: z.array(ShapeIdea).min(1).max(MOST_ASKED_SHAPES),
+      wishes: z.string().max(2_000),
+    }),
+    result: Answered,
+  },
+  /** Stops one agent, or without a number all of them and a request for ideas. Shapes that are kept stay. */
+  "agents.stop": { params: z.object({ agent: z.number().int().positive().optional() }), result: z.object({}) },
   /** The saved conversations of this project, newest first. */
   "chat.sessions": {
     params: z.object({}),
@@ -773,6 +838,8 @@ export const NOTIFICATIONS = {
   "work.stage": WorkStage,
   "work.done": WorkDone,
   "chat.event": ChatEvent,
+  /** All of the agents that Patina started, as they are now. */
+  "agents.changed": AgentsState,
   /** A version's picture, a PNG in base64. It shows the shape only, never a result. */
   "version.picture": z.object({ number: z.number().int().positive(), png: z.string().max(3_000_000) }),
 } as const;
@@ -785,7 +852,13 @@ export type Said<N extends Notification> = z.infer<(typeof NOTIFICATIONS)[N]>;
  * or the worker has to measure something. The core answers
  * them when they are ready, so that a slow one doesn't hold up the requests after it.
  */
-export const SLOW: ReadonlySet<Method> = new Set(["chat.models", "chat.open", "settings.read", "print.estimate"]);
+export const SLOW: ReadonlySet<Method> = new Set([
+  "chat.models",
+  "chat.open",
+  "agents.suggest",
+  "settings.read",
+  "print.estimate",
+]);
 
 export const isMethod = (name: unknown): name is Method => typeof name === "string" && Object.hasOwn(REQUESTS, name);
 

@@ -16,11 +16,12 @@ import type {
   Slider,
   WorkKind,
 } from "@patina/app-protocol";
-import { APP_PROTOCOL_VERSION } from "@patina/app-protocol";
+import { type AgentsState, APP_PROTOCOL_VERSION } from "@patina/app-protocol";
 import type { Root } from "react-dom/client";
 import type { LoadedPart } from "../lib/fetch-part.ts";
 import type { Bridge, CoreEvent, WorkNotice } from "../lib/session.ts";
 import type { TerminalBridge, TerminalEvent } from "../lib/terminal.ts";
+import type { AgentsApi } from "../lib/use-agents.ts";
 import type { ChatApi } from "../lib/use-chat.ts";
 import type { DesignApi, Shapes } from "../lib/use-design.ts";
 import type { ShapesApi } from "../lib/use-shapes.ts";
@@ -1663,7 +1664,13 @@ async function showShapes() {
         <output>{work.status?.text}</output>
         <span id="moved">{Object.keys(work.moved).join(",")}</span>
         <SizesPanel design={work} ready />
-        <ShapesPanel state={kept} design={work} ready ask={() => undefined} />
+        <ShapesPanel
+          state={kept}
+          design={work}
+          agents={{ state: undefined, stop: NOTHING, clear: NOTHING, kept: "" }}
+          ready
+          ask={() => undefined}
+        />
         <ExplorePanel
           state={kept}
           design={work}
@@ -1800,13 +1807,16 @@ test("asks for shapes in Patina's chat, or only copies the words for Claude Code
     guided: false,
     send: async (text: string, shapes?: number) => void sent.push([text, shapes]),
   };
-  const dialog = (more: object = {}) => (
+  const dialog = (more: object = {}, first = { count: 3, wishes: "" }) => (
     <AskShapesDialog
+      first={first}
       chat={{ ...chat, ...more }}
       ready
       close={() => went.push("closed")}
       toChat={() => went.push("chat")}
       toClaude={() => went.push("claude")}
+      toAgents={(count, wishes) => went.push(`agents ${count} ${wishes}`)}
+      agentsWork={false}
     />
   );
   await show(dialog());
@@ -1815,17 +1825,152 @@ test("asks for shapes in Patina's chat, or only copies the words for Claude Code
   await pressed("Copy for Claude Code");
   expect(copied).toEqual([sent[0]?.[0] as string]);
   expect(went).toEqual(["chat", "closed", "claude", "closed"]);
+  await pressed("One agent for each…");
+  expect(went.at(-1)).toBe("agents 3 ");
+  // What was typed comes back with the person.
+  const { act } = await import("react");
+  await act(async () => root?.render(null));
+  await act(async () => root?.render(dialog({}, { count: 5, wishes: "No supports" })));
+  await pressed("One agent for each…");
+  expect(went.at(-1)).toBe("agents 5 No supports");
   for (const [more, why] of [
     [{ opened: undefined }, "choose an AI model there first"],
     [{ guided: true }, "only puts building blocks together"],
     [{ running: true }, "still working"],
   ] as const) {
-    const { act } = await import("react");
     await act(async () => root?.render(dialog(more)));
     expect(document.body.textContent).toContain(why);
     const send = [...document.querySelectorAll("button")].find((it) => it.textContent === "Send to Patina's agent");
     expect(send?.disabled).toBe(true);
   }
+});
+
+test("starts one agent for each shape only with the ideas that the person settled on (#265)", async () => {
+  const { AgentsDialog } = await import("./agents.tsx");
+  const suggested: unknown[] = [];
+  const started: unknown[] = [];
+  let closed = 0;
+  let stopped = 0;
+  const api: AgentsApi = {
+    models: async () => ({
+      models: [
+        {
+          id: "local:",
+          provider: "This computer",
+          model: "",
+          detail: "",
+          unavailable: "Ollama isn't running.",
+          priced: false,
+        },
+        { id: "openai:dear", provider: "OpenAI", model: "dear", detail: "US$5", priced: true },
+        { id: "anthropic:good", provider: "Anthropic", model: "good", detail: "US$2", priced: true },
+      ],
+      last: "anthropic:good",
+    }),
+    suggest: async (asked) => {
+      suggested.push(asked);
+      return {
+        team: 7,
+        ideas: [
+          { name: "Two ribs", idea: "To the wall." },
+          { name: "Box", idea: "Thin walls." },
+          { name: "", idea: "" },
+        ],
+        before: ["Your messages go to Anthropic.", "All agents together may use 1,500,000 tokens."],
+        spent: "900 tokens, about $0.01",
+      };
+    },
+    start: async (asked) => {
+      started.push(asked);
+      return started.length === 1 ? { ok: false as const, problem: "No room." } : { ok: true as const };
+    },
+    stop: async () => void stopped++,
+    onAgents: () => NOTHING,
+  };
+  await show(
+    <AgentsDialog api={api} count={3} wishes="Light" ready close={() => closed++} back={NOTHING} settings={NOTHING} />,
+  );
+  await wait(1);
+  expect(document.querySelectorAll("option")).toHaveLength(2);
+  await setValue(document.querySelector('input[inputmode="decimal"]') as HTMLInputElement, "3");
+  await pressed("Suggest ideas");
+  expect(suggested).toEqual([{ model: "anthropic:good", count: 3, wishes: "Light", maxCostUsd: 3 }]);
+  // Nothing has started, and the limits are on screen.
+  expect(started).toEqual([]);
+  expect(document.body.textContent).toContain("1,500,000 tokens");
+  const button = () => [...document.querySelectorAll("button")].find((it) => it.textContent?.startsWith("Start "));
+  expect(button()?.disabled).toBe(true);
+  await setValue(document.querySelector('[aria-label="Name of shape 2"]') as HTMLInputElement, "My box");
+  const { act } = await import("react");
+  await act(async () => (document.querySelector('[aria-label="Leave out shape 3"]') as HTMLButtonElement).click());
+  await pressed("Start 2 agents");
+  expect(document.body.textContent).toContain("No room.");
+  expect(closed).toBe(0);
+  await pressed("Start 2 agents");
+  expect(started[1]).toEqual({
+    team: 7,
+    ideas: [
+      { name: "Two ribs", idea: "To the wall." },
+      { name: "My box", idea: "Thin walls." },
+    ],
+    wishes: "Light",
+  });
+  expect(closed).toBe(1);
+  expect(stopped).toBe(0);
+});
+
+test("shows what each agent does, stops one or all, and never calls a shape passed (#265)", async () => {
+  const { AgentsAtWork } = await import("./agents.tsx");
+  const { useAgents } = await import("../lib/use-agents.ts");
+  const stops: (number | undefined)[] = [];
+  let say: (state: AgentsState) => void = NOTHING;
+  const api: AgentsApi = {
+    models: async () => ({ models: [] }),
+    suggest: async () => ({ problem: "" }),
+    start: async () => ({ ok: true as const }),
+    stop: async (agent) => void stops.push(agent),
+    onAgents: (listener) => {
+      say = listener;
+      return NOTHING;
+    },
+  };
+  // biome-ignore lint/correctness/noComponentHookFactories: React may only load once happy-dom has given it a document.
+  function Agents() {
+    const agents = useAgents(api, 0);
+    return (
+      <>
+        <output>{agents.kept}</output>
+        <AgentsAtWork agents={agents} />
+      </>
+    );
+  }
+  const container = await show(<Agents />);
+  expect(container.textContent).toBe("");
+  const { act } = await import("react");
+  const step = { title: "Check the part", status: "running" as const };
+  const ribs = { id: 1, name: "Two ribs", idea: "To the wall.", status: "working" as const, steps: [step] };
+  const box = { id: 2, name: "Box", idea: "Thin walls.", status: "kept" as const, steps: [], shape: 4 };
+  await act(async () =>
+    say({
+      running: true,
+      spent: "900 tokens",
+      agents: [{ ...ribs, doing: "Waiting for another agent's build…" }, box],
+    }),
+  );
+  expect(container.textContent).toContain("Working: Waiting for another agent's build…");
+  expect(container.textContent).toContain("Kept a shape");
+  expect(container.querySelector("output")?.textContent).toBe("0,4");
+  expect(container.innerHTML).not.toContain("verdigris");
+  expect(container.textContent?.toLowerCase()).not.toContain("passed");
+  await act(async () => (container.querySelector('[aria-label="Stop Two ribs"]') as HTMLButtonElement).click());
+  expect(container.querySelector('[aria-label="Stop Box"]')).toBeNull();
+  await pressed("Stop all");
+  expect(stops).toEqual([1, undefined]);
+  const ended = { ...ribs, status: "stopped" as const, message: "Stopped, as you asked." };
+  await act(async () => say({ running: false, spent: "950 tokens", agents: [ended, box] }));
+  expect(container.textContent).toContain("Two ribs: Stopped, as you asked.");
+  await act(async () => (container.querySelector('[aria-label="Close this list"]') as HTMLButtonElement).click());
+  expect(container.querySelector("section")).toBeNull();
 });
 
 test("the part's own window shows only the part, follows a new build, and remembers the grid (#276)", async () => {
