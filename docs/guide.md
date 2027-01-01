@@ -34,7 +34,7 @@ The line at the top always says what comes next, with a button for it.
 2. Press **Read it over**. Read the requirements, then press **Approve**.
 3. Press **Check the part**. Each requirement on the right gets a result. Open one to see how it was found.
 4. Open **Sizes**, move a slider, such as the plate thickness, and see what changes. Nothing is kept until you save a version.
-5. Turn the part, or cut it open with the scissors above it.
+5. Turn the part, or cut it open with the scissors above it. The grid under it is in millimetres, and the arrows stand at the origin. The grid button hides both.
 
 Lost? `Cmd+K` on a Mac, or `Ctrl+K`, finds everything the app can do.
 
@@ -70,7 +70,7 @@ An agent's own tools, such as its shell, run outside Patina's sandbox. **Read wh
 
 **Let it work.** The agent writes the model, checks it and changes it. That usually takes a few rounds.
 
-**Look at the part.** Turn it in the 3D view and cut it open. Are the holes where your screws go? Does it look like what you asked for? A part can pass every check and still be the wrong shape.
+**Look at the part.** Turn it in the 3D view and cut it open. In a terminal, Ctrl+G or `patina view` opens it in a window. Are the holes where your screws go? Does it look like what you asked for? A part can pass every check and still be the wrong shape.
 
 **Save it.** Choose **Save a version**, and keep **Check it finely** ticked, or run `patina save --voxel 0.25`. Patina builds the part again, checks it, and decides whether this version passed. It can pass only with voxels of 0.25 mm or smaller, and an inconclusive result can need smaller ones still: open it to see what would settle it. When the version passes, the copper part turns green.
 

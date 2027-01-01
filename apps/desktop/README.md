@@ -24,7 +24,7 @@ Used in the same month on one Windows 11 PC, also from a source checkout, throug
 - **Settings keep secrets out of the page** ([#58](https://github.com/nabeel-w/Patina/issues/58)). They list subscriptions, then API keys, then local models, and the defaults for new projects. A key or a sign-in is typed into Patina's own `patina keys set` or `patina chatgpt sign-in`, in a terminal panel, so the page only passes keystrokes on and the core only learns whether a key is kept. The defaults are kept in the system keychain, and each project's `patina.yaml` still wins.
 - **A first run needs no AI model** ([#59](https://github.com/nabeel-w/Patina/issues/59)). "Try the example" runs `patina example` in a new or empty folder, and never over your files or through a link. The example's requirements wait for you to approve them in the review, and "Check the part" checks it.
 - **The page can do almost nothing.** It may listen for the core's and the terminals' events and call the commands in [src-tauri/src/lib.rs](src-tauri/src/lib.rs): open a project, show the system's own dialog to choose one, list the projects opened last, make the example, export or write up a version, open one in a slicer, compare one with a scan, approve a change that the review shows, say how the core is, start it again, send it a message, open, write to, resize and close a terminal panel, and look for an update and install the one that was shown. A strict content security policy blocks everything else. Tauri's `freezePrototype` is off, because xterm.js sets `toString` on its own objects, which a frozen `Object.prototype` refuses. The pages' own inline scripts run only because Tauri adds their hashes to that policy, so `dangerousDisableAssetCspModification` must stay off.
-- **The part comes from the core, simplified.** The core reads the last build's surface, or a saved version's, and merges corners closer than a small cell until it has at most 600,000 triangles, then sends it in pieces. The window draws it with three.js as metal in a small studio of its own, with soft shadows ([scene.ts](src/lib/scene.ts), [studio.ts](src/lib/studio.ts)). A caption always says which part it is, and warns when it is older than the results.
+- **The part comes from the core, simplified.** The core reads the last build's surface, or a saved version's, and merges corners closer than a small cell until it has at most 600,000 triangles, then sends it in pieces. The window draws it with three.js as metal in a small studio of its own ([scene.ts](src/lib/scene.ts), [studio.ts](src/lib/studio.ts)). The part and the lamps stand still, so the light that reaches each corner is worked out once, on the graphics card ([shade.ts](src/lib/shade.ts)), and the picture is refined when the part rests ([picture.ts](src/lib/picture.ts)). [Design](../../docs/design.md#the-part-on-screen) says what it may and may not do to the part. A caption always says which part it is, and warns when it is older than the results.
 - **An agent's work shows.** An agent's tools run in another process, so they say in `.patina/agent-work.json` when they build or check, and the line with the next step says so, whichever tab is open. Any program could write that file, so it decides nothing and takes no button away.
 - **Verdigris means one thing.** The part is copper, and turns green only when the core says that the saved version on screen passed ([decision 46](../../docs/decisions.md)).
 - **Exporting is the command's work** ([#212](https://github.com/nabeel-w/Patina/issues/212)). The page gives a version number and one of a fixed list of formats. The shell asks where to save with the system's dialog, and runs `patina export` or `patina report`, so the refusals and verdicts are theirs.
@@ -38,6 +38,20 @@ Used in the same month on one Windows 11 PC, also from a source checkout, throug
 - **Updates need the person** ([#65](https://github.com/nabeel-w/Patina/issues/65)). The window looks for a new version only if they said that it may, or pressed the button, and shows changed check results first. The shell, in [src-tauri/src/updates.rs](src-tauri/src/updates.rs), installs only the version that was shown, after checking its signature. [Architecture](../../docs/architecture.md#updates) has the details.
 - **A core that misbehaves can't freeze the window.** Messages for it are queued on a thread of their own, every request gives up after a minute, and an answer from a core opened earlier is ignored.
 
+## The part's own window
+
+`patina-desktop --view --project <folder>` opens a smaller window with only the part ([#276](https://github.com/nabeel-w/Patina/issues/276)). `patina view` and the terminal app start it. It has the same viewer and core as the whole app, follows each new build, and has none of the panels. Its shell refuses to approve, and reads one word, `front`, from standard input, to come to the front.
+
+**How the picture was checked:** by eye, with seven parts from `examples` and the tests, before and after. One of them has 578,740 triangles. Drawn at 1800 × 1200 pixels on a Mac with Apple Silicon, in a browser:
+
+| | Before | Now |
+| --- | --- | --- |
+| One picture while turning | 6 to 9 ms | about 9 ms |
+| From having the triangles to the first picture | not measured | 0.3 to 0.6 s |
+| Until the light and the edges are finished | not needed | 0.9 to 1.5 s |
+
+A test follows what the shader may do to a simulation's colour. The colours of one part were also compared with the old picture, pixel by pixel: 99% differ by 2 or less of 255, and the rest by 6 or less, where the surface bends. Slower graphics, Windows and Linux haven't been tried.
+
 ## Running it
 
 From a source checkout, after `bun run setup`:
@@ -47,6 +61,8 @@ cd apps/desktop
 bun run sidecar                      # compiles the "patina" command into src-tauri/binaries
 bun x tauri dev -- -- ~/parts/bracket
 ```
+
+`patina view` in a checkout needs the release build, which `bun x tauri build --no-bundle` makes in the same folder.
 
 On Linux, Tauri needs WebKitGTK and a few other libraries first, for example on Ubuntu:
 

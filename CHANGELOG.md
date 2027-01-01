@@ -32,6 +32,8 @@ Use only the headings you need, in this order:
 
 ### Added
 
+- `patina view`, and Ctrl+G or `/view` in the terminal app, open the last part built in a window of its own, to turn it, cut it open and see a simulation's colours. It shows each new build by itself. It needs the desktop app. Without it, or over SSH, Ctrl+G draws the part in the terminal as before, and `/picture` always does (#276).
+- The part stands on a grid in millimetres, with its origin and the directions of x, y and z. A button hides them (#276).
 - `requirements.yaml` can say [which way up the part is printed](docs/verification.md#another-way-up), with `build_direction`. The overhang check looks at the part that way, and a 3MF file has it that way up. Before, up was always z, and you had to turn the model with its loads. You approve it like any other change (#84).
 - [`patina print-estimate`](docs/guide.md#print-it) shows how much space supports would fill under a saved version, and a time and a cost for a metal powder bed printer, from your own numbers in `printer.yaml`. It is an estimate and never a result: in five jobs that others timed, it was 2% to 27% too low (#84). The desktop app has it under **Printing…** (#272).
 - `patina slice` opens a saved version in PrusaSlicer, OrcaSlicer or Bambu Studio, if you have one of them. So does the desktop app, under **Export or report…** (#269).
@@ -155,6 +157,7 @@ Use only the headings you need, in this order:
 
 ### Changed
 
+- The part looks sharper and more like metal: soft shadows, darker corners and holes, smoother curves and finer edges. Where it is cut open, solid material is now drawn as solid, instead of as a hollow shell (#276).
 - In the guided mode, Patina now says how far an arm may reach, how thin it may be or how high the wall plate must be when the slope under it is too flat or too close to its limit. Before, it only said to make the reach smaller (#228).
 - The desktop app shows when an agent is building or checking the part, whichever tab is open (#240).
 - After a check that passed, agents point to **Save a version** in the desktop app before the command for a terminal (#240).
@@ -169,6 +172,7 @@ Use only the headings you need, in this order:
 
 ### Fixed
 
+- The part drawn in the terminal app no longer covers the ends of the conversation's lines beside it (#276).
 - The guided mode for small models no longer refuses a bracket with a size that it named itself, and always says what to change (#255).
 - A build that takes longer than 10 s no longer ends now and then with "The model ended its process before saving a part". PicoGK counted the memory of shapes while they were being changed, and Patina now stops it from doing that (#230).
 - The desktop app no longer keeps a message about a check after an approval or a newer check made it untrue, and offers smaller voxels only where they can help (#240).

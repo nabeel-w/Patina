@@ -3,6 +3,7 @@ import { difference } from "./difference.ts";
 import { inferno } from "./inferno.ts";
 import {
   asLight,
+  type Box,
   cameraFor,
   centreOf,
   colourTriangles,
@@ -10,9 +11,13 @@ import {
   decodeField,
   FIELD_WORDS,
   fieldOfViewFor,
+  fromOrigin,
+  gridFor,
+  gridNumbers,
   radiusOf,
   rangeOf,
   readingAt,
+  roundStep,
   sectionPlane,
   UNSURE_RGB,
 } from "./view.ts";
@@ -178,4 +183,61 @@ test("a caption over a short panel leaves room for the whole part above it", () 
     Math.tan((35 * Math.PI) / 360) / Math.tan((fieldOfViewFor(2.8, share) * Math.PI) / 360);
   expect(taken(1)).toBeCloseTo(1, 6);
   expect(taken(0.8)).toBeCloseTo(0.8, 6);
+});
+
+test("a grid's lines are at round numbers, and never closer than asked", () => {
+  const steps = [0.013, 0.2, 0.21, 1, 1.01, 3, 7, 16.7, 20, 450].map(roundStep);
+  expect(steps).toEqual([0.02, 0.2, 0.5, 1, 2, 5, 10, 20, 20, 500]);
+});
+
+const block = (min: Box["min"], size: [number, number, number]): Box => ({
+  min,
+  max: [min[0] + size[0], min[1] + size[1], min[2] + size[2]],
+});
+
+test("the grid lies under the part, holds it and the origin, and its lines go through 0 (#276)", () => {
+  // On the origin, around it, above it, below it, and beside it.
+  const places: Box["min"][] = [
+    [0, 0, 0],
+    [-30, -20, -5],
+    [-30, -20, 12],
+    [3, 4, -40],
+    [25, -65, 0],
+  ];
+  for (const min of places) {
+    const box = block(min, [60, 40, 10]);
+    const grid = gridFor(box);
+    expect(grid.z).toBe(min[2]);
+    expect(grid).toMatchObject({ step: 10, fine: 2, hasOrigin: true });
+    for (const axis of [0, 1] as const) {
+      expect(grid.min[axis]).toBeLessThanOrEqual(Math.min(0, box.min[axis]));
+      expect(grid.max[axis]).toBeGreaterThanOrEqual(Math.max(0, box.max[axis]));
+      const numbers = gridNumbers(grid, axis);
+      expect(numbers.map((it) => it.at)).toContain(0);
+      expect(numbers.every((it) => Number.isInteger(it.at / grid.step))).toBe(true);
+      expect(numbers.length).toBeLessThan(20);
+    }
+  }
+});
+
+test("a part far from the origin keeps a grid of its own size, and says how far the origin is", () => {
+  const box = block([300, 400, 0], [60, 40, 10]);
+  const grid = gridFor(box);
+  expect(grid.hasOrigin).toBe(false);
+  expect([grid.min, grid.max]).toEqual([
+    [290, 390],
+    [370, 450],
+  ]);
+  expect(fromOrigin(box)).toBe(500);
+  expect(fromOrigin(block([-5, -5, -5], [10, 10, 10]))).toBe(0);
+  expect(fromOrigin(block([-20, -5, -5], [10, 10, 10]))).toBe(10);
+});
+
+test("the numbers say exactly where their lines are, for small parts too", () => {
+  const grid = gridFor(block([-0.3, 0, 0], [1, 0.6, 0.2]));
+  expect(grid.step).toBe(0.2);
+  expect(gridNumbers(grid, 0).map((it) => it.text)).toEqual(["−0.4", "−0.2", "0", "0.2", "0.4", "0.6", "0.8"]);
+  // A thin upright part has a grid that can still be seen, and a flat speck breaks nothing.
+  expect(gridFor(block([0, 0, 0], [0.5, 0.5, 200])).step).toBe(10);
+  expect(gridFor(block([0, 0, 0], [0, 0, 0])).step).toBeGreaterThan(0);
 });

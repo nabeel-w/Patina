@@ -82,7 +82,9 @@ export type AppOptions = {
   watch(show: (view: ProjectView) => void): () => void;
   /** The changes that wait for the person. Called only when they ask for the review. */
   review(): Promise<Review>;
-  /** Draws the last part built. Without it, the app shows no part. */
+  /** Opens the part in a window of its own, or brings that to the front (#276). `problem` says why it couldn't. */
+  window?: () => Promise<{ problem?: string }>;
+  /** Draws the last part built, here in the terminal. Without this and `window`, the app shows no part. */
   preview?: DrawPreview;
   /** One saved version's results, and what changed from the one before. Without it, versions can't be opened. */
   version?: (number: number) => Promise<VersionDetail>;
@@ -319,7 +321,6 @@ class App {
     this.#middle.flexDirection = wide ? "row" : "column";
     this.#panels.view.visible = !this.#panelsHidden;
     this.#panels.place(this.options.chat ? (wide ? "beside" : "below") : "alone");
-    this.#fitBanner();
     this.#placePreview();
     this.#version?.place(this.renderer.width, this.renderer.height);
     this.#review?.resized();
@@ -330,7 +331,8 @@ class App {
     const shown = !this.#panelsHidden;
     // The conversation's padding takes two columns, and its scroll bar one more. The header, the message box and the
     // status line take five rows.
-    const columns = width - (shown ? this.#panels.besideColumns : 0) - 3;
+    const room = Number(this.#conversation.view.marginRight) || 0;
+    const columns = width - (shown ? this.#panels.besideColumns : 0) - room - 3;
     const rows = height - 5 - (shown ? this.#panels.belowRows : 0);
     this.#banner?.fit(columns, rows, width);
   }
@@ -365,20 +367,31 @@ class App {
   get #actions(): Action[] {
     if (!this.options.chat)
       return this.#watchActions.filter(
-        (it) => (it.key !== "Ctrl+G" || this.options.preview) && (it.key !== "Ctrl+Y" || this.options.version),
+        (it) =>
+          (it.key !== "Ctrl+G" || this.#showsPart) &&
+          (it.run !== this.#picture || this.options.preview) &&
+          (it.key !== "Ctrl+Y" || this.options.version),
       );
     // Without a list of models, the model can't be changed here, and without a way to draw it, there is no part.
     return this.#chatActions.filter(
       (it) =>
         (it.slash !== "/model" || this.options.chat?.models) &&
-        ((it.slash !== "/view" && it.key !== "Ctrl+G") || this.options.preview) &&
+        (it.key !== "Ctrl+G" || this.#showsPart) &&
+        (it.run !== this.#picture || this.options.preview) &&
         (it.slash !== "/versions" || this.options.version),
     );
   }
 
+  get #showsPart() {
+    return Boolean(this.options.window || this.options.preview);
+  }
+
+  readonly #picture = () => this.#showPreview();
+
   readonly #watchActions: Action[] = [
     { name: "List every command", key: "Ctrl+K", run: () => this.#commands() },
-    { name: "Show the part, or hide it", key: "Ctrl+G", run: () => this.#togglePreview() },
+    { name: "Open the part in a window", key: "Ctrl+G", run: () => this.#showPart() },
+    { name: "Draw the part here, in the terminal", run: this.#picture },
     { name: "Open a saved version", key: "Ctrl+Y", run: () => this.#pickVersion() },
     { name: "Review the changes that wait for you", key: "Ctrl+R", run: () => this.#startReview() },
     { name: "Scroll up", key: "PageUp", run: () => this.#panels.scroll(-1) },
@@ -394,8 +407,8 @@ class App {
     { name: "Scroll the requirements and versions up", key: "Alt+Up", run: () => this.#panels.scroll(-0.5) },
     { name: "Scroll the requirements and versions down", key: "Alt+Down", run: () => this.#panels.scroll(0.5) },
     { name: "Choose the model", key: "Ctrl+O", slash: "/model", run: () => this.#pickModel() },
-    { name: "Show or hide the part", key: "Ctrl+G", run: () => this.#togglePreview() },
-    { name: "Show the part, or draw it again", slash: "/view", run: () => this.#showPreview() },
+    { name: "Open the part in a window", key: "Ctrl+G", slash: "/view", run: () => this.#showPart() },
+    { name: "Draw the part here, or draw it again", slash: "/picture", run: this.#picture },
     { name: "Open a saved version", key: "Ctrl+Y", slash: "/versions", run: () => this.#pickVersion() },
     { name: "Clear the screen", key: "Ctrl+L", slash: "/clear", run: () => this.#clear() },
     { name: "Open a saved conversation", key: "Ctrl+S", slash: "/sessions", run: () => this.#pickSession() },
@@ -456,7 +469,7 @@ class App {
     }
     if (name === "ctrl+k") return act(() => this.#commands());
     if (name === "ctrl+r") return act(() => this.#startReview());
-    if (name === "ctrl+g") return act(() => this.#togglePreview());
+    if (name === "ctrl+g") return act(() => (this.#preview ? this.#closePreview() : this.#showPart()));
     if (name === "ctrl+y") return act(() => this.#pickVersion());
     if (this.#preview) {
       const preview = this.#preview;
@@ -970,16 +983,35 @@ class App {
     this.#version = undefined;
   }
 
-  #togglePreview() {
-    if (this.#preview) this.#closePreview();
-    else this.#showPreview();
+  /**
+   * The part in a window of its own. Where none can open, such as over SSH, it is drawn here, with the reason. Ctrl+G
+   * then closes it again.
+   */
+  async #showPart() {
+    if (!this.options.window) return this.#showPreview();
+    this.#drawStatus("Opening the part in a window.");
+    let problem: string | undefined;
+    try {
+      ({ problem } = await this.options.window());
+    } catch (error) {
+      problem = message(error);
+    }
+    if (this.renderer.isDestroyed) return;
+    if (!problem) {
+      this.#closePreview();
+      return this.#drawStatus("The part is in its own window. Ctrl+G brings it to the front.");
+    }
+    // Said where the part is drawn, or in the status line when it can't be drawn either.
+    if (!this.options.preview) return this.#drawStatus(clean(problem));
+    this.#drawStatus("The part is drawn here.");
+    this.#showPreview(problem);
   }
 
-  /** Shows the part, or draws it again if it is already shown. */
-  #showPreview() {
-    if (!this.options.preview) return this.#drawStatus("This window can't show the part.");
+  /** Draws the part here, or draws it again if it is already shown. `why` says why it isn't in a window. */
+  #showPreview(why?: string) {
+    if (!this.options.preview) return this.#drawStatus("This terminal can't show the part.");
     if (!this.#preview) {
-      this.#preview = new PreviewScreen(this.renderer, this.#theme, this.options.preview);
+      this.#preview = new PreviewScreen(this.renderer, this.#theme, this.options.preview, why);
       this.#root.add(this.#preview.box);
       this.#placePreview();
     }
@@ -989,19 +1021,24 @@ class App {
   #closePreview() {
     this.#preview?.close();
     this.#preview = undefined;
+    this.#placePreview();
   }
 
   /**
-   * Beside the conversation in a wide window, where the requirements and versions are, and over it in a narrow one.
-   * Without a conversation it has the window. The message box and the status line stay in view.
+   * Beside the conversation in a wide window, over the requirements and versions, and over everything in a narrow one.
+   * It is often wider than those, so the conversation makes room for it, or the ends of its lines would be covered
+   * (#276). Without a conversation it has the window. The message box and the status line stay in view.
    */
   #placePreview() {
-    if (!this.#preview) return;
     const { width } = this.renderer;
+    const beside = this.#preview && this.options.chat && width >= WIDE;
+    const side = beside ? Math.max(this.#panels.besideColumns, Math.floor(width * 0.45)) : 0;
+    const panels = this.#panelsHidden ? 0 : this.#panels.besideColumns;
+    this.#conversation.view.marginRight = Math.max(0, side - panels);
+    this.#fitBanner();
+    if (!this.#preview) return;
     const below = this.options.chat ? 4 + (this.#hints.visible ? Math.min(this.#hinted.length, HINTS) + 1 : 0) : 1;
-    if (!this.options.chat || width < WIDE) return this.#preview.place(0, width, below);
-    const side = Math.max(this.#panels.besideColumns, Math.floor(width * 0.45));
-    this.#preview.place(width - side, side, below);
+    this.#preview.place(width - (side || width), side || width, below);
   }
 
   #togglePanels() {

@@ -6,6 +6,7 @@ import { UsageError } from "./build.ts";
 import { previewFor } from "./preview.ts";
 import { versionDetail, watchProject } from "./project-view.ts";
 import { parseReview, reviewInApp } from "./review.ts";
+import { PartWindow } from "./view.ts";
 
 export const WATCH_USAGE = `       patina watch [--project <folder>] [--colours full|16|none]
                                        Show the requirements, results and versions while an agent works, and reject changes`;
@@ -33,8 +34,12 @@ export function parseWatch(args: string[]): { project: string; colours: Colours 
 }
 
 /** What the app needs to show a project and let the person decide on proposals, with or without a conversation. */
-export const appFor = (project: string): Pick<AppOptions, "project" | "watch" | "review" | "preview" | "version"> => ({
+export const appFor = (
+  project: string,
+  window = new PartWindow(project),
+): Pick<AppOptions, "project" | "watch" | "review" | "window" | "preview" | "version"> => ({
   project,
+  window: () => window.show(),
   watch: (show) => watchProject(project, show),
   review: () => reviewInApp(project),
   preview: previewFor(project),
