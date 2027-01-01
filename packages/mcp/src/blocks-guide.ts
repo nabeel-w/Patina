@@ -3,7 +3,7 @@
 
 export const BLOCKS_GUIDE = `Building blocks for models. Use these before writing your own shapes: their sizes are tested, and they know their own faces.
 Each is in Patina.Sdk, needs no "using" beyond "using Patina.Sdk;", and gives a Voxels when you call Build(lib). Sizes are in mm.
-Walls need at least 3 voxels, so 1.5 mm at 0.5 mm voxels. A size outside the valid range stops the build and says what to change.
+Walls need at least 3 voxels, so 1.5 mm at 0.5 mm voxels. For a wall of 1 mm, build and check with voxelSizeMm 0.33 or less. A size outside the valid range stops the build and says what to change.
 
 - new Plate(Vector3 min, Vector3 max) { CornerRadius = 0 }
   A box. CornerRadius rounds the four corners of its two largest faces, up to half the shorter side.

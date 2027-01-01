@@ -693,7 +693,8 @@ export function createServer({ project, core, guided = false, fixedRequirements 
       description:
         "Compiles the model and turns it into voxels, then returns compile errors or the measured volume and size. " +
         'Reports progress, and stops if the request is cancelled. Uses params.json, with "parameters" overriding ' +
-        "it for this build only. Start coarse, at 0.5 mm or more, and go finer only to confirm.",
+        "it for this build only. Start coarse, and go finer only to confirm: at 0.5 mm, or at a third of the thinnest wall " +
+        "or gap if that is less, such as 0.33 mm for a wall of 1 mm.",
       inputSchema: z.object({
         voxelSizeMm: z.number().positive().max(100).optional(),
         parameters: z.record(z.string(), z.number()).optional(),
@@ -1438,7 +1439,8 @@ function nextAfterFailure(
         "Next: change it with set_params, or set it to null to use the model's default, then build again.",
       ];
   }
-  return ["Next: change the model or its parameters as the message says, then build again."];
+  const voxels = result.message.includes("use voxels of") ? " voxelSizeMm sets the size of the voxels." : "";
+  return [`Next: change the model or its parameters as the message says, then build again.${voxels}`];
 }
 
 function describeBuild(

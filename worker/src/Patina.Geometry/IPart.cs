@@ -125,6 +125,12 @@ public sealed record PartRegion(string Name, double AreaMm2, Vector3 MinMm, Vect
     /// </summary>
     public Vector3? MiddleMm { get; init; }
 
+    /// <summary>
+    /// Where the shape is, and the place on the part's surface nearest to it. Only for the first few regions without any surface, so
+    /// that an error can say where to look.
+    /// </summary>
+    public (Vector3 ShapeMm, Vector3 SurfaceMm)? Missed { get; init; }
+
     /// <summary>The area up to the edges of its faces, as <see cref="ISolidPart.FindWholeAreas"/> finds it. Null if nobody asked.</summary>
     public double? WholeAreaMm2 { get; init; }
 }

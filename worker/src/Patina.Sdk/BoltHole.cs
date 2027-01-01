@@ -87,7 +87,7 @@ public sealed class BoltHole(Vector3 start, Vector3 axis, float diameter, float 
             "A bolt hole needs a start, and a diameter and length above 0 mm.");
         Solid.Need(Past >= 0 && float.IsFinite(Past), "Past must be 0 mm or more.");
         var least = Solid.LeastVoxelsAcross * lib.fVoxelSize;
-        Solid.Need(diameter >= least * 0.9999f, $"A bolt hole needs to be at least {least:0.##} mm wide with {lib.fVoxelSize:0.###} mm voxels, not {diameter:0.##} mm. Make it wider, or use smaller voxels.");
+        Solid.Need(diameter >= least * 0.9999f, $"A bolt hole needs to be at least {least:0.##} mm wide with {lib.fVoxelSize:0.###} mm voxels, not {diameter:0.##} mm. Make it wider{Solid.OrVoxelsFor(diameter)}.");
         Solid.Need(!Teardrop || TeardropAngle is >= 40 and <= 80, "The angle of a teardrop must be from 40° to 80°. For an overhang limit of 45°, use at least 50°.");
         Solid.Need(!Teardrop || MathF.Abs(along.Z) <= 0.7072f, "Only a hole at least 45° away from upright can be a teardrop. An upright hole prints without one.");
         return along;

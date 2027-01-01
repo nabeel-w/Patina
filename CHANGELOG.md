@@ -24,6 +24,7 @@ Use only the headings you need, in this order:
 
 - An agent can send one edit of the model after another, each with the revision from the reply before. Until now, only a whole file gave the next revision, so the second edit was often refused, and the agent had to read the project again. An agent that never read the whole model still can't replace it (#284).
 - The report of `patina bench` lists the numbers that Patina can't pass or fail yet, such as the heat that an exchanger carries, beside what was asked for, and says which miss it. It changes no result and no count, and doesn't compare a number that Patina has a doubt about (#287).
+- When a build is refused, the message says what would fit: the largest port for a manifold and where its middle has to be, the voxel size that a thin wall needs, and how far a region without any surface is from the nearest one (#286).
 
 ## [0.1.0-beta.1] - 2027-01-02
 

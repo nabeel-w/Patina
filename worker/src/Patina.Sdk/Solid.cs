@@ -9,6 +9,8 @@ internal static class Solid
     /// <summary>Anything thinner may be lost between voxels.</summary>
     public const float LeastVoxelsAcross = 3;
 
+    private const float LeastNamedVoxelMm = 0.05f;
+
     // How far a region reaches to both sides of its surface. Voxels move that by up to half of one. With 1.5, a face that
     // gyroid walls stand on read 23% too large at 0.5 mm voxels, because the feet of the walls counted too.
     private const float RegionReachVoxels = 0.75f;
@@ -83,7 +85,18 @@ internal static class Solid
     {
         var least = LeastVoxelsAcross * lib.fVoxelSize;
         // Sizes are often worked out, so 1.5 can arrive as 1.4999999.
-        Need(mm >= least * 0.9999f, $"{what} needs to be at least {least:0.##} mm across with {lib.fVoxelSize:0.###} mm voxels, not {mm:0.##} mm. Make it larger, or use smaller voxels.");
+        Need(mm >= least * 0.9999f, $"{what} needs to be at least {least:0.##} mm across with {lib.fVoxelSize:0.###} mm voxels, not {mm:0.##} mm. Make it larger{OrVoxelsFor(mm)}.");
+    }
+
+    /// <summary>
+    /// The largest voxels with which something this thin can be built, as the end of an error message (#286). Empty for what is so
+    /// thin that voxels to match would need far too much memory.
+    /// </summary>
+    public static string OrVoxelsFor(float mm)
+    {
+        // The small number is for 0.6 / 3, which is a little less than 0.2.
+        var voxels = MathF.Floor((mm * 100 / LeastVoxelsAcross) + 1e-4f) / 100;
+        return voxels >= LeastNamedVoxelMm ? $", or use voxels of {voxels:0.##} mm or smaller" : "";
     }
 
     public static bool IsFinite(Vector3 it) => float.IsFinite(it.X) && float.IsFinite(it.Y) && float.IsFinite(it.Z);

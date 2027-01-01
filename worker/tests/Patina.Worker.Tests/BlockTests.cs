@@ -343,6 +343,40 @@ public sealed class BlockTests : IDisposable
         Assert.True(error.Message.Contains(advice), $"{what}: {error.Message}");
     }
 
+    /// <summary>A message that names a voxel size has to name one that works (#286).</summary>
+    [Theory]
+    [InlineData(1, 0.33f)]
+    [InlineData(1.4f, 0.46f)]
+    [InlineData(0.6f, 0.2f)]
+    [InlineData(0.75f, 0.25f)]
+    public void Something_too_thin_for_the_voxels_gets_a_voxel_size_that_fits(float thick, float voxel)
+    {
+        Func<Library, Voxels>[] blocks =
+        [
+            lib => new Plate(Vector3.Zero, new(10, 10, thick)).Build(lib),
+            lib => new BoltHole(Vector3.Zero, Z, thick, 5).Build(lib),
+            lib => new GyroidBlock(Vector3.Zero, new(14), 8, thick) { Rim = 2 }.Build(lib),
+        ];
+        foreach (var build in blocks)
+        {
+            using (var coarse = KernelLibrary.Open(0.5f))
+                Assert.Contains($"or use voxels of {voxel} mm or smaller", Assert.Throws<ArgumentException>(() => build(coarse)).Message);
+            using var library = KernelLibrary.Open(voxel);
+            using var built = build(library);
+        }
+    }
+
+    [Theory]
+    [InlineData(0.1f)]
+    [InlineData(0)]
+    [InlineData(float.NaN)]
+    public void Something_far_too_thin_gets_no_voxel_size(float thick)
+    {
+        using var library = KernelLibrary.Open(0.5f);
+        var message = Assert.Throws<ArgumentException>(() => new Rib(Vector3.Zero, new(10, 0, 0), new(0, 0, 10), thick).Build(library)).Message;
+        Assert.EndsWith("Make it larger.", message);
+    }
+
     private string Regions => Path.Combine(_folder, "regions.vdb");
 
     private void Matches(float voxel, Func<Library, Voxels> build, double volume, Vector3? size, params Known[] regions)

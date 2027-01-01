@@ -1287,6 +1287,19 @@ describe("blocks and regions", () => {
     expect(code).toContain("public void Open(string opening, string fluid, Voxels where)");
   });
 
+  test("says how to set the voxels when a refusal names their size", async () => {
+    // The words of OrVoxelsFor in Solid.cs.
+    expect(source("Solid")).toContain("or use voxels of {voxels:0.##} mm or smaller");
+    const refused = async (message: string) => {
+      core.next = async () => ({ ok: false, message, kind: "model_error", codes: [] });
+      return (await call("build")).text;
+    };
+    expect(await refused("Make it larger, or use voxels of 0.33 mm or smaller.")).toContain(
+      "voxelSizeMm sets the size",
+    );
+    expect(await refused("Make it larger.")).not.toContain("voxelSizeMm");
+  });
+
   test("says what to do when a region isn't marked", async () => {
     core.next = async () => ({ ok: false, message: "The model doesn't mark it.", kind: "missing_region", codes: [] });
     const { text, isError } = await call("build");

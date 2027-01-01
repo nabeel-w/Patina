@@ -1,3 +1,6 @@
+using System.Globalization;
+using System.Numerics;
+using System.Text.RegularExpressions;
 using Patina.Protocol;
 using Xunit;
 
@@ -100,6 +103,38 @@ public sealed class RegionTests
         Assert.Contains("\"away\", \"inside\"", error.Message);
         Assert.DoesNotContain("bolt_hole", error.Message);
         Assert.Empty(Directory.GetFiles(worker.OutputFolder));
+    }
+
+    /// <summary>An agent built the same wrong place four times, because nothing said where the surface was (#286).</summary>
+    [Fact]
+    public async Task A_region_without_any_surface_says_where_the_nearest_is()
+    {
+        await using var worker = await WorkerProcess.Start();
+        static string Ball(string at) => Plate($"Regions.Mark(\"away\", Voxels.voxSphere(lib, new({at}), 2));");
+
+        var error = await worker.FailToBuild(Ball("25f, 20f, 40f"));
+
+        Assert.Contains("The middle of \"away\" is at (25, 20, 40) mm, and the nearest surface is about 35", error.Message);
+        // Right to within a voxel, because it is a corner of the surface's triangles.
+        var place = Regex.Match(error.Message, @"away, at \((\S+), (\S+), (\S+)\) mm").Groups.Values.Skip(1)
+            .Select(it => float.Parse(it.Value, CultureInfo.InvariantCulture)).ToArray();
+        Assert.Equal(3, place.Length);
+        Assert.True(Vector3.Distance(new(place), new(25, 20, 5)) <= 0.5, error.Message);
+        Assert.Contains("correct the part instead", error.Message);
+        // The same shape, at the place that the message names.
+        var found = Assert.Single((await worker.Build(Ball(string.Join(", ", place.Select(it => FormattableString.Invariant($"{it}f")))))).Regions);
+        Assert.InRange(found.AreaMm2, Math.PI * 4 * 0.7, Math.PI * 4 * 1.3);
+    }
+
+    [Fact]
+    public async Task An_empty_region_says_nothing_about_a_place()
+    {
+        await using var worker = await WorkerProcess.Start();
+
+        var error = await worker.FailToBuild(Plate("Regions.Mark(\"nothing\", new Voxels(lib));"));
+
+        Assert.Contains("\"nothing\", but none of the part's surface is inside", error.Message);
+        Assert.DoesNotContain("the nearest surface is", error.Message);
     }
 
     [Theory]

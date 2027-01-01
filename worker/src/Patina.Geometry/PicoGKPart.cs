@@ -76,9 +76,39 @@ public sealed class PicoGKPart : IPrintablePart, ISolidPart, IFluidPart
                 Vector3.Max(found[r].Max, Vector3.Max(a, Vector3.Max(b, c))),
                 found[r].X + (area * middle.X), found[r].Y + (area * middle.Y), found[r].Z + (area * middle.Z));
         });
+        var empty = regions.Where((_, r) => !(found[r].Area > 0)).Take(MostMissedRegions).ToDictionary(it => it.Name, it => Missed(it.Where));
         return [.. regions.Zip(found, (region, it) => it.Area > 0
             ? new PartRegion(region.Name, it.Area, it.Min, it.Max) { MiddleMm = new((float)(it.X / it.Area), (float)(it.Y / it.Area), (float)(it.Z / it.Area)) }
-            : new PartRegion(region.Name, 0, Vector3.Zero, Vector3.Zero))];
+            : new PartRegion(region.Name, 0, Vector3.Zero, Vector3.Zero) { Missed = empty.GetValueOrDefault(region.Name) })];
+    }
+
+    // Each goes through the whole surface once more.
+    private const int MostMissedRegions = 3;
+
+    /// <summary>The middle of a shape, and the corner of the part's surface nearest to it. Null if the shape is empty.</summary>
+    private (Vector3, Vector3)? Missed(Voxels shape)
+    {
+        if (shape.bIsEmpty())
+            return null;
+        var box = shape.oCalculateBoundingBox();
+        var middle = (box.vecMin + box.vecMax) / 2;
+        var (nearest, least) = (Vector3.Zero, float.PositiveInfinity);
+        var count = Surface.nTriangleCount();
+        for (var i = 0; i < count; i++)
+        {
+            Surface.GetTriangle(i, out var a, out var b, out var c);
+            Try(a);
+            Try(b);
+            Try(c);
+        }
+        return (middle, nearest);
+
+        void Try(Vector3 corner)
+        {
+            var far = Vector3.DistanceSquared(corner, middle);
+            if (far < least)
+                (nearest, least) = (corner, far);
+        }
     }
 
     /// <summary>
