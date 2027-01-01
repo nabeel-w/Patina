@@ -12,6 +12,8 @@ import { ExplorePanel } from "@/components/explore-panel.tsx";
 import { type NextActions, NextStep, Steps } from "@/components/guide.tsx";
 import { type LimitsApi, LimitsDialog } from "@/components/limits-dialog.tsx";
 import { type Command, Palette } from "@/components/palette.tsx";
+import { captionOf, PartWindow, passedOf, usePatina } from "@/components/part-window.tsx";
+import { type PrintApi, PrintDialog } from "@/components/print-dialog.tsx";
 import { RequirementsPanel } from "@/components/requirements-panel.tsx";
 import { type ReviewApi, ReviewDialog } from "@/components/review-panel.tsx";
 import { type SettingsApi, SettingsPanel } from "@/components/settings-panel.tsx";
@@ -23,13 +25,13 @@ import { VersionDialog, VersionsPanel } from "@/components/versions-panel.tsx";
 import { type Caption, type LockedRange, type Place, Viewer } from "@/components/viewer.tsx";
 import { type Recent, Welcome } from "@/components/welcome.tsx";
 import { fetchPart } from "@/lib/fetch-part.ts";
-import { keep, kept } from "@/lib/kept.ts";
-import { MILESTONES, mayTell, patinaOf, useMilestones } from "@/lib/milestones.ts";
-import { type CoreState, Session } from "@/lib/session.ts";
+import { MILESTONES, mayTell, useMilestones } from "@/lib/milestones.ts";
+import type { CoreState, Session } from "@/lib/session.ts";
 import {
   approveChange,
   coreStatus,
   inWindow,
+  onlyPart,
   projectsApi,
   restartCore,
   shareApi,
@@ -40,6 +42,7 @@ import {
 import { type Updates, useUpdates } from "@/lib/updates.ts";
 import { type ChatApi, useChat } from "@/lib/use-chat.ts";
 import { type DesignApi, useDesign, workFacts } from "@/lib/use-design.ts";
+import { useSession } from "@/lib/use-session.ts";
 import { type ShapesApi, useShapes } from "@/lib/use-shapes.ts";
 import type { FieldKind } from "@/lib/view.ts";
 
@@ -60,8 +63,18 @@ const Outside = () => (
   </main>
 );
 
-/** What there is to say about updates is above everything, whether or not a project is open. */
+/** The whole of Patina, or only the part in a window of its own, as the terminal app opens it (#276). */
 function Inside() {
+  const [alone, setAlone] = useState<boolean>();
+  useEffect(() => {
+    onlyPart().then(setAlone, () => setAlone(false));
+  }, []);
+  if (alone === undefined) return null;
+  return alone ? <PartWindow bridge={tauriBridge} status={coreStatus} restart={restartCore} /> : <Whole />;
+}
+
+/** What there is to say about updates is above everything, whether or not a project is open. */
+function Whole() {
   const updates = useUpdates(updatesApi);
   return (
     <div className="flex h-full flex-col">
@@ -74,22 +87,7 @@ function Inside() {
 }
 
 function Window({ updates }: { updates: Updates }) {
-  const session = useMemo(() => new Session(tauriBridge), []);
-  const state = useSyncExternalStore(session.subscribe, () => session.state);
-
-  useEffect(() => {
-    let gone = false;
-    void session.connect().then(async () => {
-      // The core may have started, or stopped, before the window listened.
-      const last = await coreStatus().catch(() => null);
-      if (!gone) session.resume(last);
-    });
-    return () => {
-      gone = true;
-      session.disconnect();
-    };
-  }, [session]);
-
+  const { session, state } = useSession(tauriBridge, coreStatus);
   if (state.status === "closed") return <Welcome api={projectsApi} />;
   if (state.status === "stopped")
     return (
@@ -118,19 +116,8 @@ type Side = "requirements" | "sizes" | "shapes";
 type Narrow = "chat" | Side | "versions";
 type Over =
   | { what: "review" | "limits" | "save" | "settings" | "palette" | "shapes" }
-  | { what: "share"; version?: number }
+  | { what: "share" | "print"; version?: number }
   | { what: "version"; number: number };
-
-const isNumber = (value: unknown): value is number => typeof value === "number";
-
-/** What the core says about the part on screen, with its verdict when it is a saved version. */
-function captionOf(view: ProjectView): Caption | undefined {
-  if (!view.part) return undefined;
-  const { key: _, ...rest } = view.part;
-  return { ...rest, passed: passedOf(view, rest.version) };
-}
-const passedOf = (view: ProjectView, version: number | undefined) =>
-  version !== undefined && view.versions.find((it) => it.version === version)?.mark === "pass";
 
 function Project({
   session,
@@ -202,7 +189,11 @@ function Project({
       saveDefaults: (defaults) => ask("settings.defaults", { defaults }),
     };
     const detail = (number: number) => ask("version.detail", { number });
-    return { review, design, shapes, limits, chat, settings, detail };
+    const print: PrintApi = {
+      estimate: (number, copies) => ask("print.estimate", { number, copies }),
+      compareScan: shareApi.compareScan,
+    };
+    return { review, design, shapes, limits, chat, settings, detail, print };
   }, [session]);
 
   const partKey = view.part?.key ?? "";
@@ -223,6 +214,8 @@ function Project({
     setChosen(undefined);
     setFocus(undefined);
   }, [partKey]);
+  /** Counts the scans to show, so that the part is fetched again with the newest one on it. */
+  const [scanned, setScanned] = useState({ key: 0, wanted: false });
   const loadPart = useMemo(() => (stopped: () => boolean) => fetchPart(session, chosen, stopped), [session, chosen]);
   const chosenRow = view.versions.find((it) => it.version === chosen);
   const caption: Caption | undefined =
@@ -235,16 +228,7 @@ function Project({
         }
       : captionOf(view);
 
-  // The patina grows only over a version that has just passed, once. Any that passed before simply has it.
-  const patinaFor = caption?.passed ? caption.version : undefined;
-  const [patina, setPatina] = useState<"none" | "kept" | "spread">("none");
-  useEffect(() => {
-    if (patinaFor === undefined) return setPatina("none");
-    const key = `patina:${project}`;
-    const seen = kept(key, isNumber) ?? 0;
-    setPatina(patinaOf(patinaFor, seen));
-    if (patinaFor > seen) keep(key, patinaFor);
-  }, [patinaFor, project]);
+  const patina = usePatina(project, caption);
 
   /** Two versions side by side, or a reason they can't be. */
   const [compared, setCompared] = useState<VersionComparison>();
@@ -377,7 +361,9 @@ function Project({
     { label: "Compare shapes", detail: "By mass and stiffness, without any AI", run: () => toSide("shapes") },
     { label: "Talk to Patina's agent", run: act.describe },
     { label: "Go to Claude Code", run: () => toAgent("claude") },
-    { label: "Export or report", detail: "3MF, STL, VDB, PDF or Markdown", run: act.share },
+    { label: "Estimate a print", detail: "Supports, time and cost in metal", run: () => setOver({ what: "print" }) },
+    { label: "Compare a scan", detail: "Of a printed part, with a version", run: () => setOver({ what: "print" }) },
+    { label: "Export or report", detail: "3MF, STL, VDB, PDF, Markdown or your slicer", run: act.share },
     ...view.versions.flatMap((it) =>
       it.version
         ? [
@@ -565,7 +551,9 @@ function Project({
             <Viewer
               key="part"
               load={loadPart}
-              version={`${partKey}|${restarts}`}
+              version={`${partKey}|${restarts}|${scanned.key}`}
+              colourBy={scanned.wanted ? "scan" : undefined}
+              coloured={() => setScanned((it) => ({ ...it, wanted: false }))}
               caption={caption}
               patina={patina}
               focus={focus}
@@ -712,6 +700,24 @@ function Project({
           close={close}
         />
       ) : null}
+      {over?.what === "print" ? (
+        <PrintDialog
+          versions={view.versions}
+          first={over.version}
+          api={api.print}
+          close={close}
+          showScan={(number) => {
+            setCompared(undefined);
+            setFocus(undefined);
+            setChosen(number);
+            setScanned((it) => ({ key: it.key + 1, wanted: true }));
+            // The comparison of shapes would stay over it.
+            if (side === "shapes") setSide("requirements");
+            setNarrowTab((it) => (it === "shapes" ? "requirements" : it));
+            close();
+          }}
+        />
+      ) : null}
       {over?.what === "version" ? (
         <VersionDialog
           number={over.number}
@@ -728,6 +734,7 @@ function Project({
             void compare(from, to);
           }}
           share={() => setOver({ what: "share", version: over.number })}
+          print={() => setOver({ what: "print", version: over.number })}
         />
       ) : null}
       {over?.what === "settings" ? (

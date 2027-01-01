@@ -22,7 +22,7 @@ export type {
   Vector,
   VectorQuantity,
 } from "./parse.ts";
-export { formatErrors, parseRequirements, requirementKey } from "./parse.ts";
+export { describeDirection, formatErrors, parseRequirements, requirementKey, upOf } from "./parse.ts";
 export { carryingRegions, openRegions } from "./regions.ts";
 export type { ApprovalPlanResult, ApprovalState, UnreadableProposal } from "./store.ts";
 export {

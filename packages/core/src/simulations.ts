@@ -93,6 +93,7 @@ function conditionsOf({ check, load, heated }: Requirement, all: Requirements | 
     ];
   if (checks[check]?.supports) return [all?.material, all?.supports, all?.carries];
   if (checks[check]?.heat) return [all?.material, all?.heat];
+  if (check === "overhang_angle") return [all?.buildDirection];
   return check === "mass" ? [all?.material] : [];
 }
 
@@ -103,6 +104,7 @@ function conditionsIn({ check, load, heated }: Requirement): string {
     return `its load, the supports${more} or the material`;
   }
   if (checks[check]?.supports) return "the supports, what the part carries or the material";
+  if (check === "overhang_angle") return "the build direction";
   return checks[check]?.heat ? "the heat or the material" : "the material";
 }
 

@@ -192,6 +192,11 @@ public sealed record ThinPlace(
 public sealed record Overhang(
     double AngleDegrees, double WidthMm, double ReachMm, double UnbridgedMm, Vector3 PositionMm, double AreaMm2);
 
+/// <summary>What supports would fill, if everything straight below the undersides that need them were solid.</summary>
+/// <param name="AreaMm2">Of those undersides, seen from straight below. Supports touch the part there.</param>
+/// <param name="Places">How many separate undersides need supports.</param>
+public sealed record SupportSpace(double VolumeMm3, double AreaMm2, int Places);
+
 /// <summary>A straight hole with a round wall, or with a round wall and a peak, like a teardrop.</summary>
 /// <param name="NarrowestMm">The smallest diameter along it, leaving out the rims.</param>
 /// <param name="WidestMm">The largest diameter along it, leaving out a tenth.</param>

@@ -1,0 +1,15 @@
+{
+  "envelope": "Request",
+  "body": "CompareScanParams",
+  "message": {
+    "jsonrpc": "2.0",
+    "id": 7,
+    "method": "compareScan",
+    "params": {
+      "stlPath": "/tmp/patina-scan/part.stl",
+      "scanPath": "/tmp/patina-scan/scan.stl",
+      "outputFolder": "/tmp/patina-scan",
+      "limits": { "timeSeconds": 120, "memoryMb": 4096 }
+    }
+  }
+}

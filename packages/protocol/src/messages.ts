@@ -6,7 +6,7 @@
 import { z } from "zod";
 
 /** Both sides must use the same version. `initialize` checks it. */
-export const PROTOCOL_VERSION = 17;
+export const PROTOCOL_VERSION = 18;
 
 /** Checks have no method of their own. They run as part of a build, on the same part that it saves. */
 export const METHODS = {
@@ -17,6 +17,8 @@ export const METHODS = {
   estimate: "estimate",
   render: "render",
   annotate: "annotate",
+  printEstimate: "printEstimate",
+  compareScan: "compareScan",
 } as const;
 
 /** The first five are set by JSON-RPC. `failed` covers everything Patina reports, with the reason in `data.kind`. */
@@ -259,6 +261,9 @@ export const Requirements = define(
         "Empty if the file says that the part carries nothing. Missing if it doesn't say, and then min_frequency can't pass or fail.",
       ),
     fatigue: Fatigue.optional().describe("Only for fatigue_factor, which needs it."),
+    buildDirection: Point.optional().describe(
+      "Which way is up when the part is printed, along the model's axes, of any length over zero. Missing for z. An older worker ignores it.",
+    ),
     heat: z
       .array(HeatEntry)
       .optional()
@@ -679,6 +684,147 @@ export type AnnotateParams = z.infer<typeof AnnotateParams>;
 
 export const AnnotateResult = define("AnnotateResult", "The new voxel file.", z.object({ vdbPath: z.string() }));
 export type AnnotateResult = z.infer<typeof AnnotateResult>;
+
+export const PrinterSpeed = define(
+  "PrinterSpeed",
+  "How fast the user's metal powder bed printer is. Every number comes from the user.",
+  z.object({
+    layerMm: z.number(),
+    secondsPerLayer: z.number().describe("Between layers, when nothing is melted."),
+    scanRateMm3PerS: z.number().describe("What all its lasers together melt."),
+    fixedSeconds: z.number().describe("For each job, whatever is in it."),
+  }),
+);
+export type PrinterSpeed = z.infer<typeof PrinterSpeed>;
+
+export const PrintPrices = define(
+  "PrintPrices",
+  "What printing costs, in the user's own currency.",
+  z.object({
+    perHour: z.number(),
+    powderPerKg: z.number(),
+    powderLost: z.number().describe("Powder thrown away for each kg that is melted, as a share from 0."),
+    fixed: z.number().describe("For each job."),
+  }),
+);
+export type PrintPrices = z.infer<typeof PrintPrices>;
+
+export const PrintEstimateParams = define(
+  "PrintEstimateParams",
+  "Measures the supports and the height of a saved part, and estimates the time and cost of printing it. Runs no model code, and never decides a result.",
+  z.object({
+    vdbPath: z.string().describe("Absolute path of a voxel file that a build saved."),
+    outputFolder: z.string().describe("Absolute path of a folder for temporary files."),
+    voxelSizeMm: z.number().describe("The size that the file was saved with."),
+    buildDirection: Point.optional().describe("Which way is up. Without it, z."),
+    overhangDegrees: z.number().describe("Undersides flatter than this need supports."),
+    stripMm: z.number().describe("Flat strips up to this wide need none."),
+    bridgeMm: z.number().describe("Nor do bridges up to this long."),
+    copies: z.int32().describe("Equal parts in the job, side by side."),
+    material: z.string().optional().describe("Its id in the material list, for the mass of powder."),
+    supportDensity: z.number().optional().describe("How much of the supports' space is solid, from 0 to 1."),
+    speed: PrinterSpeed.optional(),
+    prices: PrintPrices.optional(),
+    limits: Limits,
+  }),
+);
+export type PrintEstimateParams = z.infer<typeof PrintEstimateParams>;
+
+export const SupportSpace = define(
+  "SupportSpace",
+  "What supports would fill, for one part.",
+  z.object({
+    volumeMm3: z
+      .number()
+      .describe("The whole space below the undersides that need them, down to the part or the plate."),
+    areaMm2: z.number().describe("Of those undersides, seen from below."),
+    places: z.int32(),
+  }),
+);
+export type SupportSpace = z.infer<typeof SupportSpace>;
+
+export const PrintTime = define(
+  "PrintTime",
+  "How long a job takes, by what takes the time.",
+  z.object({
+    layers: z.int32(),
+    fixedSeconds: z.number(),
+    betweenLayersSeconds: z.number(),
+    partsSeconds: z.number(),
+    supportsSeconds: z.number(),
+    totalSeconds: z.number(),
+  }),
+);
+export type PrintTime = z.infer<typeof PrintTime>;
+
+export const PrintCost = define(
+  "PrintCost",
+  "What a job costs, in the user's own currency.",
+  z.object({ machine: z.number(), powder: z.number(), fixed: z.number(), total: z.number() }),
+);
+export type PrintCost = z.infer<typeof PrintCost>;
+
+export const PrintEstimateResult = define(
+  "PrintEstimateResult",
+  "An estimate, never a result. What can't be worked out without a guess is left out.",
+  z.object({
+    volumeMm3: z.number().describe("Of one part."),
+    heightMm: z.number().describe("Of one part, along the build direction."),
+    supports: SupportSpace,
+    densityKgPerMm3: z.number().optional().describe("Of the material, from the material list."),
+    time: PrintTime.optional().describe("Of the whole job."),
+    meltedKg: z.number().optional().describe("Of all parts in the job, with their supports."),
+    cost: PrintCost.optional().describe("Of the whole job."),
+  }),
+);
+export type PrintEstimateResult = z.infer<typeof PrintEstimateResult>;
+
+export const CompareScanParams = define(
+  "CompareScanParams",
+  "Lays a scan of a printed part over the part, and finds where they differ. Never decides a result.",
+  z.object({
+    stlPath: z.string().describe("Absolute path of the STL that a build wrote."),
+    scanPath: z.string().describe("Absolute path of the scan, an STL in mm."),
+    outputFolder: z.string().describe("Absolute path of a folder for the differences on each triangle."),
+    limits: Limits,
+  }),
+);
+export type CompareScanParams = z.infer<typeof CompareScanParams>;
+
+export const ScanDifference = define(
+  "ScanDifference",
+  "A place where a scan differs from the part. Positive where the scan has more material.",
+  z.object({ at: Point, differenceMm: z.number() }),
+);
+export type ScanDifference = z.infer<typeof ScanDifference>;
+
+export const ScanShare = define(
+  "ScanShare",
+  "How much of a scan is this close to the part.",
+  z.object({ limitMm: z.number(), share: z.number().describe("From 0 to 1, by area.") }),
+);
+export type ScanShare = z.infer<typeof ScanShare>;
+
+export const CompareScanResult = define(
+  "CompareScanResult",
+  "Where a scan differs from the part. Data, never a result.",
+  z.object({
+    scanTriangles: z.int32(),
+    within: z.array(ScanShare),
+    meanMm: z.number().describe("Positive if the scan is larger on the whole."),
+    covered: z.number().describe("The share of the part's surface that the scan has something for, from 0 to 1."),
+    outwards: z.array(ScanDifference).describe("The largest differences where the scan has more, the largest first."),
+    inwards: z.array(ScanDifference).describe("The same where it has less."),
+    doubts: z.array(z.string()).describe("Why this may not say what it seems to."),
+    fieldPath: z
+      .string()
+      .describe(
+        "The difference on each triangle of the part: a 32-bit float in mm each, in the STL's order, then a byte each, 1 where the scan has nothing.",
+      ),
+    triangles: z.int32().describe("How many the part has."),
+  }),
+);
+export type CompareScanResult = z.infer<typeof CompareScanResult>;
 
 export const Stage = define("Stage", "What a build is doing.", z.enum(["compile", "build", "measure"]));
 export type Stage = z.infer<typeof Stage>;

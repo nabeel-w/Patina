@@ -2,22 +2,28 @@
 
 import type { ShownPart } from "@patina/app-protocol";
 import { Button, IconButton, Menu, Panel, ResultBadge } from "@patina/ui";
-import { Box as BoxIcon, Check, ChevronDown, House, Lock, LockOpen, Palette, Scissors } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { Box as BoxIcon, Check, ChevronDown, Grid3x3, House, Lock, LockOpen, Palette, Scissors } from "lucide-react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { DIFFERENCE_GRADIENT, difference, NOT_SCANNED_RGB } from "@/lib/difference.ts";
 import type { LoadedPart } from "@/lib/fetch-part.ts";
 import { INFERNO_GRADIENT, inferno } from "@/lib/inferno.ts";
+import { keep, kept } from "@/lib/kept.ts";
 import type { Axes, PartScene } from "@/lib/scene.ts";
 import {
   type Axis,
   colourTriangles,
   FIELD_WORDS,
   type FieldKind,
+  fromOrigin,
+  gridFor,
   rangeOf,
   readingAt,
   sectionPlane,
+  UNSURE_RGB,
   type Vec3,
   VIEWS,
   type ViewName,
+  valueText,
 } from "@/lib/view.ts";
 import { exactly, when } from "@/lib/when.ts";
 
@@ -36,6 +42,16 @@ export type LockedRange = {
   kind?: FieldKind;
   lock: (range?: [number, number], kind?: FieldKind) => void;
 };
+
+const SIMULATED = { scale: inferno, gradient: INFERNO_GRADIENT, unsure: UNSURE_RGB };
+/** The colours of each kind of value. A difference has two sides, so it has a scale with two. */
+const SCALES: Record<FieldKind, { scale: (t: number) => Vec3; gradient: string; unsure: Vec3 }> = {
+  stress: SIMULATED,
+  temperature: SIMULATED,
+  scan: { scale: difference, gradient: DIFFERENCE_GRADIENT, unsure: NOT_SCANNED_RGB },
+};
+
+const isBoolean = (value: unknown): value is boolean => typeof value === "boolean";
 
 const AXES = ["x", "y", "z"] as const;
 const SELECT = "rounded-md border border-seam bg-slag px-1.5 py-1 text-xs text-bone";
@@ -101,6 +117,8 @@ export function Viewer({
   patina: wantedPatina = "none",
   title = "Part",
   offer,
+  colourBy,
+  coloured,
   news,
   compact = false,
   empty,
@@ -117,6 +135,10 @@ export function Viewer({
   patina?: "none" | "kept" | "spread";
   /** Told what the part can be coloured by, and how, so that the list of everything offers it too. */
   offer?: (colours: { label: string; run: () => void }[]) => void;
+  /** What to colour the part by once it is fetched. Leave it out after `coloured`, or it goes over the person's own choice. */
+  colourBy?: FieldKind | undefined;
+  /** The part is coloured as `colourBy` asked. */
+  coloured?: () => void;
   /** Something to say over the part for a moment, such as a milestone. Told which part that is. */
   news?: (caption: Caption | undefined) => ReactNode;
   /** Fewer controls and no caption, for two beside each other. */
@@ -145,8 +167,14 @@ export function Viewer({
   const [lifted, setLifted] = useState(false);
   /** Which simulated value colours the part, or -1 for its shape alone. */
   const [colour, setColour] = useState(-1);
+  const wish = useRef({ colourBy, coloured });
+  wish.current = { colourBy, coloured };
   const [hover, setHover] = useState<string>();
   const [axes, setAxes] = useState<Axes>();
+  /** The grid and the origin (#276), shown until the person hides them. */
+  const [grid, setGrid] = useState(() => kept("grid", isBoolean) ?? true);
+  const gridNow = useRef(grid);
+  gridNow.current = grid;
   const field = part?.fields[colour];
   const lockedHere = Boolean(field && locked?.range && locked.kind === field.kind);
   const range: [number, number] | undefined = field
@@ -176,11 +204,18 @@ export function Viewer({
           const made = await PartScene.create(host.current, setAxes, compact ? 0 : 48);
           if (!current) return made.stop();
           scene.current = made;
+          // Before the part, because the first view leaves room for the grid's numbers.
+          made.setGrid(gridNow.current);
           made.setPart(loaded.positions, loaded.box, true);
         } else scene.current?.setPart(loaded.positions, loaded.box, false);
         setPart(loaded);
         setFetched({ load, version });
-        setColour((it) => (it < loaded.fields.length ? it : -1));
+        const wanted = wish.current;
+        const index = loaded.fields.findIndex((it) => it.kind === wanted.colourBy);
+        if (index >= 0) {
+          setColour(index);
+          wanted.coloured?.();
+        } else setColour((it) => (it < loaded.fields.length ? it : -1));
       } catch (error) {
         if (current) setProblem(error instanceof Error ? error.message : String(error));
       }
@@ -203,7 +238,9 @@ export function Viewer({
   useEffect(() => {
     if (!part) return;
     scene.current?.setColours(
-      field && low !== undefined && high !== undefined ? colourTriangles(field, [low, high], inferno) : undefined,
+      field && low !== undefined && high !== undefined
+        ? colourTriangles(field, [low, high], SCALES[field.kind].scale, SCALES[field.kind].unsure)
+        : undefined,
     );
   }, [part, field, low, high]);
 
@@ -214,6 +251,13 @@ export function Viewer({
   useEffect(() => {
     if (part) scene.current?.setCut(cut === undefined ? undefined : { axis, fraction: cut / 100 });
   }, [axis, cut, part]);
+
+  const toggleGrid = useCallback(() => {
+    const shown = !gridNow.current;
+    setGrid(shown);
+    keep("grid", shown);
+    scene.current?.setGrid(shown);
+  }, []);
 
   // What the value is where the pointer is.
   useEffect(() => {
@@ -259,8 +303,9 @@ export function Viewer({
   const fields = part?.fields;
   useEffect(() => {
     if (!offer) return;
-    offer(
-      fields?.length
+    offer([
+      ...(fields ? [{ label: "Show or hide the grid and the origin", run: toggleGrid }] : []),
+      ...(fields?.length
         ? [
             ...fields.map((it, index) => ({
               label: `Colour by ${FIELD_WORDS[it.kind].option(it.name)}`,
@@ -268,9 +313,9 @@ export function Viewer({
             })),
             { label: "Show the shape only, without colours", run: () => setColour(-1) },
           ]
-        : [],
-    );
-  }, [fields, offer]);
+        : []),
+    ]);
+  }, [fields, offer, toggleGrid]);
 
   const show = (view: ViewName) => scene.current?.look(view);
 
@@ -314,6 +359,13 @@ export function Viewer({
               setLifted(false);
               setCut((it) => (it === undefined ? 50 : undefined));
             }}
+          />
+          <IconButton
+            icon={Grid3x3}
+            label={grid ? "Hide the grid and the origin" : "Show the grid and the origin"}
+            aria-pressed={grid}
+            disabled={!part}
+            onClick={toggleGrid}
           />
           {part?.fields.length ? (
             <Menu
@@ -425,14 +477,14 @@ export function Viewer({
               {field && range && words ? (
                 <div className="pointer-events-auto w-72 max-w-full rounded-md border border-seam bg-iron p-2 text-xs text-ash">
                   <div className="flex items-center gap-2 font-mono text-bone">
-                    <span>{range[0].toFixed(words.fromZero ? 0 : words.digits)}</span>
+                    <span>{valueText(field.kind, range[0], words.fromZero ? 0 : words.digits)}</span>
                     <span
                       aria-hidden="true"
                       className="h-2.5 flex-1 rounded-sm"
-                      style={{ background: INFERNO_GRADIENT }}
+                      style={{ background: SCALES[field.kind].gradient }}
                     />
                     <span>
-                      {range[1].toFixed(words.fromZero ? 0 : words.digits)} {words.unit}
+                      {valueText(field.kind, range[1], words.fromZero ? 0 : words.digits)} {words.unit}
                     </span>
                     {locked ? (
                       <IconButton
@@ -452,7 +504,7 @@ export function Viewer({
                     <summary>What the colours mean</summary>
                     <p className="mt-1">
                       {part.cellMm
-                        ? `Each triangle shows the highest ${words.noun} of the part's own triangles that it stands for. `
+                        ? `Each triangle shows the ${words.most} of the part's own triangles that it stands for. `
                         : ""}
                       {words.explain}
                       {lockedHere ? " The range is locked, so versions compare on the same scale." : ""}
@@ -466,7 +518,9 @@ export function Viewer({
                   title={`${describe(part)}. It shows the shape only, not whether it passes.`}
                 >
                   {caption ? <PartCaption caption={caption} /> : null}
-                  <p className="font-mono text-xs text-ash max-lg:hidden">{sizeOf(part)} mm</p>
+                  <p className="font-mono text-xs text-ash max-lg:hidden">
+                    {sizeOf(part)} mm{grid ? gridWords(part) : ""}
+                  </p>
                 </div>
               )}
             </div>
@@ -480,6 +534,12 @@ export function Viewer({
 
 const sizeOf = (part: LoadedPart) =>
   part.box.max.map((it, index) => (it - (part.box.min[index] as number)).toFixed(1)).join(" × ");
+
+/** How far apart the grid's numbered lines are, and where the origin is when the grid doesn't reach it. */
+function gridWords(part: LoadedPart) {
+  const { step, hasOrigin } = gridFor(part.box);
+  return ` · ${step} mm grid${hasOrigin ? "" : `, origin ${fromOrigin(part.box).toFixed(0)} mm away`}`;
+}
 
 function describe(part: LoadedPart) {
   const triangles = Math.round(part.positions.length / 9).toLocaleString("en-GB");

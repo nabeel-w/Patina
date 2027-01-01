@@ -51,6 +51,9 @@ struct Open {
 
 struct App(Mutex<Open>, Arc<Mutex<Terminals>>);
 
+/// Whether this window shows only the part, as the terminal app opens it (#276). It is fixed when Patina starts.
+struct OnlyPart(bool);
+
 /// Where the bundled `patina` command is, which is also the app's core: beside the app's own program, where Tauri puts an external binary.
 fn core_program() -> Result<PathBuf, String> {
     // Only a development build may run another core, such as one built from the repository.
@@ -193,6 +196,12 @@ fn core_status(state: State<'_, App>) -> Option<CoreEvent> {
     core_status_of(&state)
 }
 
+/// Whether the page should draw only the part.
+#[tauri::command]
+fn only_part(only: State<'_, OnlyPart>) -> bool {
+    only.0
+}
+
 /// Opens a project folder, as `patina watch --project` would.
 #[tauri::command(async)]
 fn open_project(app: AppHandle, state: State<'_, App>, path: String) -> Result<String, String> {
@@ -235,19 +244,50 @@ fn share_version(
     let out = path
         .to_str()
         .ok_or("That name has a character Patina can't use. Choose another.")?;
+    said_by(format.args(&project, version, out), "write the file").map(Some)
+}
+
+/// Opens a saved version in the first slicer that `patina slice` finds (#269). Returns what the command said.
+#[tauri::command(async)]
+fn slice_version(state: State<'_, App>, version: u32) -> Result<String, String> {
+    let project = current_project(&state)?;
+    said_by(projects::slice_args(&project, version), "open a slicer")
+}
+
+/// Compares a scan that the person chooses with a saved version, with Patina's own `patina compare-scan` (#270). Returns
+/// what the command said, or None when the person chose nothing.
+#[tauri::command(async)]
+fn compare_scan(
+    app: AppHandle,
+    state: State<'_, App>,
+    version: u32,
+) -> Result<Option<String>, String> {
+    let project = current_project(&state)?;
+    let Some(scan) = projects::choose_scan(&app)? else {
+        return Ok(None);
+    };
+    said_by(
+        projects::scan_args(&project, version, &scan)?,
+        "compare the scan",
+    )
+    .map(Some)
+}
+
+/// What Patina's own command said, or why it couldn't do `what`.
+fn said_by(args: Vec<String>, what: &str) -> Result<String, String> {
     let output = patina_command()?
-        .args(format.args(&project, version, out))
+        .args(args)
         // Not the project folder, for the same reason as in approve_change.
         .current_dir(std::env::temp_dir())
         .output()
-        .map_err(|error| format!("Patina couldn't write the file. {error}"))?;
+        .map_err(|error| format!("Patina couldn't {what}. {error}"))?;
     let said = |bytes: &[u8]| String::from_utf8_lossy(bytes).trim().to_string();
     if output.status.success() {
-        return Ok(Some(said(&output.stdout)));
+        return Ok(said(&output.stdout));
     }
     let problem = said(&output.stderr);
     Err(if problem.is_empty() {
-        "Patina couldn't write the file, and didn't say why.".into()
+        format!("Patina couldn't {what}, and didn't say why.")
     } else {
         problem
     })
@@ -315,9 +355,15 @@ fn make_example(app: AppHandle, state: State<'_, App>, path: String) -> Result<S
 #[tauri::command(async)]
 fn approve_change(
     state: State<'_, App>,
+    only: State<'_, OnlyPart>,
     target: String,
     text_hash: String,
 ) -> Result<String, String> {
+    if only.0 {
+        return Err(
+            "This window only shows the part. Open the project in Patina to approve.".into(),
+        );
+    }
     let well_formed = |text: &str, most: usize| {
         !text.is_empty()
             && text.len() <= most
@@ -506,6 +552,30 @@ fn stop_everything(state: &App) -> Result<Option<String>, String> {
     Ok(open.project.clone())
 }
 
+/// Takes `--view` off the start of the arguments, with which the terminal app opens a window for only the part.
+fn view_from(args: &[String]) -> (bool, &[String]) {
+    match args {
+        [flag, rest @ ..] if flag == "--view" => (true, rest),
+        _ => (false, args),
+    }
+}
+
+/// Listens for the terminal app that opened this window, which can only ask for it to come to the front. It asks over
+/// standard input, so nothing else can, and there is no port. The window stays when that program ends.
+fn come_when_called(app: AppHandle) {
+    thread::spawn(move || {
+        for line in std::io::stdin().lines().map_while(Result::ok) {
+            if line.trim() == "front"
+                && let Some(window) = app.get_webview_window("main")
+            {
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        }
+    });
+}
+
 /// The folder given when Patina was started, as in `patina-desktop ~/parts/bracket` or `--project <folder>`.
 fn folder_from(args: &[String]) -> Option<String> {
     match args {
@@ -516,16 +586,28 @@ fn folder_from(args: &[String]) -> Option<String> {
 }
 
 pub fn run() {
+    let started: Vec<String> = std::env::args().skip(1).collect();
+    let (only_the_part, args) = view_from(&started);
+    let folder = folder_from(args);
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
         .manage(App(Mutex::default(), Arc::default()))
         .manage(updates::Shown::default())
-        .setup(|app| {
-            let args: Vec<String> = std::env::args().skip(1).collect();
-            if let Some(folder) =
-                folder_from(&args).and_then(|it| project_folder(&it, home_folder()).ok())
-            {
+        .manage(OnlyPart(only_the_part))
+        .setup(move |app| {
+            let folder = folder.and_then(|it| project_folder(&it, home_folder()).ok());
+            if only_the_part && let Some(window) = app.get_webview_window("main") {
+                let name = folder.as_deref().and_then(|it| Path::new(it).file_name());
+                let _ = window.set_title(&match name {
+                    Some(name) => format!("{}: part", name.to_string_lossy()),
+                    None => "Part".into(),
+                });
+                let _ = window.set_size(tauri::LogicalSize::new(1040.0, 760.0));
+                let _ = window.set_focus();
+                come_when_called(app.handle().clone());
+            }
+            if let Some(folder) = folder {
                 let handle = app.handle().clone();
                 open_core(&handle, &handle.state::<App>(), folder)?;
             }
@@ -533,11 +615,14 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             core_status,
+            only_part,
             open_project,
             choose_project,
             recent_projects,
             make_example,
             share_version,
+            slice_version,
+            compare_scan,
             approve_change,
             restart_core,
             core_send,
@@ -689,6 +774,14 @@ mod tests {
             folder_from(&args(&["--project", "parts/bracket"])),
             Some("parts/bracket".into())
         );
+        let started = args(&["--view", "--project", "parts/bracket"]);
+        let (view, rest) = view_from(&started);
+        assert!(view);
+        assert_eq!(folder_from(rest), Some("parts/bracket".into()));
+        // Only as the first word, so that a folder can have any name.
+        let started = args(&["--project", "--view"]);
+        assert_eq!(view_from(&started), (false, &started[..]));
+        assert_eq!(folder_from(&started), Some("--view".into()));
         assert_eq!(folder_from(&args(&["--project"])), None);
         assert_eq!(folder_from(&args(&["-psn_0_123"])), None);
         assert_eq!(folder_from(&args(&[])), None);

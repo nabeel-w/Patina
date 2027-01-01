@@ -220,6 +220,38 @@ Measured on one Windows 11 x64 PC, three images each.
 
 **Tried** with the example bracket at 0.25 mm voxels, which has 1.4 million triangles. PrusaSlicer 2.9.8 and OrcaSlicer 2.5.5 on macOS both read it as 60 × 40 × 60 mm and closed, from their command lines. OrcaSlicer is based on PrusaSlicer's code, so we also read it with the 3MF Consortium's own library, lib3mf 2.5.0, which gave no warnings. Nobody has printed from an export yet.
 
+**With a [build direction](verification.md#another-way-up),** the 3MF turns the part so that this direction is up. The VDB and STL files keep it as it was modelled. PrusaSlicer 2.9.8 read turned parts at the right height.
+
+### Opening it in a slicer
+
+**Built**, as `patina slice <version>` ([row 65](decisions.md)). It writes the 3MF into `.patina/slicer` and starts the slicer with that one file, without waiting for it.
+
+- **The list is fixed:** PrusaSlicer, OrcaSlicer and Bambu Studio, in that order, or the one named with `--with`. None is bundled.
+- **Where it looks:** the Applications folders on macOS, `C:\Program Files` on Windows, and the PATH on Linux, without what lies in the project.
+- **Nothing comes back.** Patina reads no time and no settings from a slicer.
+
+**Tried** with the real PrusaSlicer 2.9.8 on macOS. The other two, and every path on Windows and Linux, are only tested with stand-ins.
+
+## The part's own window
+
+**Built**, as `patina view`, and as Ctrl+G in the terminal app ([#276](https://github.com/nabeel-w/Patina/issues/276), [row 66](decisions.md)). `view.ts` in `packages/core` starts `patina-desktop --view --project <folder>`. That window runs a core of its own, as the whole desktop app does, and draws only the part.
+
+- **Where it looks:** beside the `patina` program, where every installer puts the desktop app. From a source checkout, it is the release build in `apps/desktop/src-tauri/target/release`. The folder that `bun run package` writes has no desktop app.
+- **When no window can open:** over SSH on macOS and Windows, on Linux without a display, without the desktop app, or when it ends within about a second. `patina view` then says why, and the terminal app draws the part itself.
+- **One window for each terminal app.** Ctrl+G again writes one word to the window's standard input, which brings it to the front. The window stays when the terminal app ends.
+
+**Tried** on one Mac with Apple Silicon. Windows and Linux are only tested with stand-ins.
+
+## Comparing a scan
+
+**Built**, `Patina.Scan`, in plain C# without PicoGK. `patina compare-scan <version> <scan.stl>` reaches it through the worker's `compareScan` message. [Verification](verification.md#compared-with-a-scan) has the method and its errors.
+
+- **A scan is a file from outside,** so a second copy of the worker reads it, in the sandbox. It can have at most 10 million triangles.
+- **Both surfaces are only triangles.** The version's own is the one that its hash covers, and one that changed is refused.
+- **What it finds is kept in `.patina/scans`,** with a difference for each of the part's triangles. The desktop app draws those as it draws a temperature. The version itself never changes.
+
+A made-up scan of a bracket with 343,000 triangles took 5 s on one Apple Silicon Mac.
+
 ## Projects on disk
 
 A project is an ordinary folder that works with Git and can be opened without Patina.
@@ -231,6 +263,7 @@ bracket/
   requirements-history.jsonl  every approved or rejected change
   model/Bracket.cs       the current model, one file
   params.json            parameters that differ from the model's defaults
+  printer.yaml           your printer and its prices, for estimates (optional)
   versions/
     0005/
       model/             exact code for this version
@@ -254,6 +287,8 @@ bracket/
   .patina/concepts/        the shapes that an agent kept to compare, as 1.json and so on (not committed)
   .patina/explore/         the designs that `patina explore` tried, so that it can go on (not committed)
   .patina/shown-design/    the design selected in the comparison, only for showing (not committed)
+  .patina/scans/           how the last scan of each version differs from it, only for showing (not committed)
+  .patina/slicer/          the files that `patina slice` opened (not committed)
 ```
 
 Requirements are plain text:
@@ -409,6 +444,7 @@ API keys are stored in the system keychain and never reach the geometry worker.
 - The interfaces and the core exchange JSON-RPC messages. The desktop app starts the core as a bundled Tauri sidecar and talks to it over standard input and output, so no network port is opened. The window's conversation with Patina's own agent uses the same messages: the core runs the agent, and sends what it writes and does as it happens ([decision 45](decisions.md)).
 - The user's own agent runs as a separate program. Patina starts it, passes it the address of Patina's MCP server, and never reads its login.
 - Meshes and simulation results are written to files and loaded by path. They are too large to send as messages.
+- A print estimate and a scan are each worked out in a second, sandboxed copy of the worker (`SecondCopy.cs`), like the measuring of a build. They read voxels and files that Patina didn't write.
 - Preview meshes are simplified for display. Checks always use the full voxels.
 
 ## Packaging

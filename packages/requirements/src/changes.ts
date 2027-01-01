@@ -4,6 +4,7 @@ import { createHash, randomUUID } from "node:crypto";
 import {
   type CarriedMass,
   couldCountTheSame,
+  describeDirection,
   type FatigueStrength,
   type Fluid,
   type FluidProperties,
@@ -18,6 +19,7 @@ import {
   type RequirementsError,
   requirementKey,
   type Support,
+  upOf,
   type Vector,
   type VectorQuantity,
 } from "./parse.ts";
@@ -30,6 +32,7 @@ export interface Change {
     | "supports"
     | "carries"
     | "fatigue"
+    | "build_direction"
     | "heat"
     | "fluids"
     | "regions"
@@ -321,6 +324,7 @@ export function diffRequirements(before: Requirements, after: Requirements): Cha
   );
   compareCarried(before.carries, after.carries, changes);
   compareFatigue(before.fatigue, after.fatigue, changes);
+  compareDirection(before, after, changes);
   // Heat added or taken away anywhere can warm one place and cool another, so only a simulation could tell.
   compareLists(
     before.heat,
@@ -536,6 +540,24 @@ function compareFatigue(a: FatigueStrength | undefined, b: FatigueStrength | und
   const direction =
     a.cycles !== b.cycles ? "unclear" : same ? undefined : more ? "looser" : less ? "stricter" : undefined;
   change("changed", `Fatigue strength changed from ${describe(a)} to ${describe(b)}`, direction);
+}
+
+/** A part that is turned has other undersides, so nobody can tell which way it goes without checking it. */
+function compareDirection(before: Requirements, after: Requirements, changes: Change[]) {
+  const [a, b] = [before.buildDirection, after.buildDirection];
+  if (a?.join() === b?.join()) return;
+  const [was, is] = [upOf(before), upOf(after)];
+  const isTurned = was.some((it, axis) => !nearlyEqual(it, is[axis] as number));
+  const named = (it: Vector | undefined) => (it ? describeDirection(it) : "z");
+  changes.push({
+    kind: !a ? "added" : !b ? "removed" : "changed",
+    section: "build_direction",
+    item: "build direction",
+    description: isTurned
+      ? `The part is printed with ${named(b)} up instead of ${named(a)}`
+      : `Build direction written as ${b ? `[${b.join(", ")}]` : "nothing, which is z"}, the same direction as before`,
+    ...(isTurned ? { direction: "unclear" } : {}),
+  });
 }
 
 type Difference = { text: string; direction?: Change["direction"] };

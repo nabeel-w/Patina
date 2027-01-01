@@ -198,6 +198,7 @@ export function VersionDialog({
   show,
   compare,
   share,
+  print,
 }: {
   number: number;
   read: (number: number) => Promise<Detail>;
@@ -206,6 +207,8 @@ export function VersionDialog({
   /** Puts it beside the version before it. */
   compare: (from: number, to: number) => void;
   share: () => void;
+  /** What printing it takes, and how a printed one came out. */
+  print: () => void;
 }) {
   const [detail, setDetail] = useState<Detail>();
   const [problem, setProblem] = useState<string>();
@@ -228,6 +231,7 @@ export function VersionDialog({
       footer={
         <div className="flex flex-wrap justify-end gap-2">
           <Button onClick={share}>Export or report…</Button>
+          <Button onClick={print}>Printing…</Button>
           {before === undefined ? null : (
             <Button onClick={() => compare(before, number)}>Compare with version {before}</Button>
           )}

@@ -22,7 +22,18 @@ export function requirementsFrom(text: string, path: string): Requirements | und
       message: `The requirements have a mistake, so nothing was checked. Correct it and try again.\n${formatErrors(parsed.errors, path)}`,
     });
   }
-  const { material, requirements, loads, supports, carries, fatigue, heat, fluids, regions: limited } = parsed.value;
+  const {
+    material,
+    requirements,
+    loads,
+    supports,
+    carries,
+    fatigue,
+    buildDirection,
+    heat,
+    fluids,
+    regions: limited,
+  } = parsed.value;
   const list = requirements.map(
     ({ check, count, min, max, stripMm, bridgeMm, load, heated, repeats, region, from, along, fluid }): Requirement => {
       const limit = (it: typeof min) => (it ? [it.working].flat() : undefined);
@@ -74,6 +85,7 @@ export function requirementsFrom(text: string, path: string): Requirements | und
     ...(fatigue
       ? { fatigue: { strengthMpa: fatigue.strength.working, cycles: fatigue.cycles, source: fatigue.source } }
       : {}),
+    ...(buildDirection ? { buildDirection: { x: buildDirection[0], y: buildDirection[1], z: buildDirection[2] } } : {}),
     ...(heat.length
       ? {
           heat: heat.map((it) =>

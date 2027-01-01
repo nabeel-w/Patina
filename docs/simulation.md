@@ -433,7 +433,7 @@ The error allowed was [set before the solver was written](decisions.md). The lim
 
 ### Heat with a known answer
 
-**Partly built** ([#267](https://github.com/nabeel-w/Patina/issues/267)). A second solver carries heat through the solved flow of one repeat, on the same voxels, to find how much heat the walls take ([Wang, Shang and Zhang, 2017](https://doi.org/10.1103/PhysRevE.95.063309)). Curved walls lie between voxels ([Li, Mei and Klausner, 2013](https://doi.org/10.1016/j.jcp.2012.11.027)). `heat_transfer` uses it for a lattice on a [finished part](#on-a-finished-part), and its result stays inconclusive (row 62 in [decisions](decisions.md)).
+**Partly built** ([#267](https://github.com/nabeel-w/Patina/issues/267)). A second solver carries heat through the solved flow of one repeat, on the same voxels, to find how much heat the walls take ([Wang, Shang and Zhang, 2017](https://doi.org/10.1103/PhysRevE.95.063309)). Curved walls lie between voxels ([Li, Mei and Klausner, 2013](https://doi.org/10.1016/j.jcp.2012.11.027)). `heat_transfer` uses it for a lattice on a [finished part](#on-a-finished-part), and its result stays inconclusive (row 67 in [decisions](decisions.md)).
 
 The errors allowed were set before this solver was run on a solved flow. Tests in CI solve every row, with a flow that carries heat 100 times as fast as it spreads over the hydraulic diameter.
 

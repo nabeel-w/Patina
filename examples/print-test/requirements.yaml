@@ -1,0 +1,8 @@
+# The limits that Patina suggests for metal. This part goes past them on purpose, so that a print shows where your printer stops.
+requirements:
+  - { check: single_body, source: "One printed part" }
+  - { check: size, max: [92, 34, 17], unit: mm, source: "The size that it was designed with" }
+  - { check: overhang_angle, min: 45, unit: deg, strip_mm: 0.5, bridge_mm: 2, source: "Patina's defaults, from Protolabs' advice for metal" }
+  - { check: min_wall, min: 1, unit: mm, source: "Patina's default, from Protolabs' advice for metal" }
+  - { check: min_gap, min: 0.5, unit: mm, source: "Made up for the example. Patina has no default for gaps" }
+not_covered: []

@@ -43,7 +43,12 @@ internal sealed class Overhangs(DistanceField field)
     /// <param name="up">Points away from the build plate, with length 1.</param>
     /// <param name="bridgeMm">The longest bridge to leave out of <see cref="Overhang.UnbridgedMm"/>.</param>
     /// <param name="leftOut">Corners of surfaces to ignore, because they are only rounding.</param>
-    public IReadOnlyList<Overhang> Find(Mesh surface, float limitDegrees, Vector3 up, float bridgeMm, IReadOnlySet<int> leftOut)
+    public IReadOnlyList<Overhang> Find(Mesh surface, float limitDegrees, Vector3 up, float bridgeMm, IReadOnlySet<int> leftOut) =>
+        [.. FindPatches(surface, limitDegrees, up, bridgeMm, leftOut).Select(it => it.Found)];
+
+    /// <summary>The same, each with its triangles. Something that starts in mid-air without a flat underside has none.</summary>
+    public IReadOnlyList<(Overhang Found, int[] Triangles)> FindPatches(
+        Mesh surface, float limitDegrees, Vector3 up, float bridgeMm, IReadOnlySet<int> leftOut)
     {
         if (_last is not { } last || last.Surface != surface || last.Up != up)
             _last = last = Measure(surface, up);
@@ -121,12 +126,12 @@ internal sealed class Overhangs(DistanceField field)
         // PicoGK sometimes leaves a few triangles squeezed into one point, with no edge and no area.
         return [.. flat.GroupBy(i => Last(triangles[i].A))
             .Where(patch => patch.Any(i => Size(triangles[i]) > 0))
-            .Select(patch => (Found: Describe(patch), Top: patch.Max(i => Vector3.Dot(Middle(triangles[i]), up)),
+            .Select(patch => (Found: Describe(patch), Triangles: patch.ToArray(), Top: patch.Max(i => Vector3.Dot(Middle(triangles[i]), up)),
                 IsOnBase: standing.Contains(patch.Key) && patch.All(i => IsOuterEdge(Middle(triangles[i]), up))))
             .Where(it => it.Top >= last.Plate + field.VoxelSizeMm || it.Found.WidthMm > BaseEdgeVoxels * field.VoxelSizeMm ||
                 !it.IsOnBase)
-            .Select(it => it.Found)
-            .OrderByDescending(it => it.AreaMm2), .. alone];
+            .Select(it => (it.Found, it.Triangles))
+            .OrderByDescending(it => it.Found.AreaMm2), .. alone.Select(it => (it, Array.Empty<int>()))];
 
         Overhang Describe(IGrouping<int, int> patch)
         {

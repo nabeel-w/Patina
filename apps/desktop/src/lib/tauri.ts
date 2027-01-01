@@ -1,6 +1,7 @@
 // The only file that talks to Tauri. Everything else goes through `Bridge`, so that it can be tested without a window.
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import type { PrintApi } from "@/components/print-dialog.tsx";
 import type { ShareApi } from "@/components/version-dialogs.tsx";
 import type { ProjectsApi, Recent } from "@/components/welcome.tsx";
 import type { Bridge, CoreEvent } from "./session.ts";
@@ -24,9 +25,13 @@ export const projectsApi: ProjectsApi = {
   recent: () => invoke<Recent[]>("recent_projects"),
 };
 /** A version as a file (#212). The shell asks where, and Patina's own command writes it. */
-export const shareApi: ShareApi = {
+export const shareApi: ShareApi & Pick<PrintApi, "compareScan"> = {
   share: (version, format) => invoke<string | null>("share_version", { version, format }),
+  slice: (version) => invoke<string>("slice_version", { version }),
+  compareScan: (version) => invoke<string | null>("compare_scan", { version }),
 };
+/** Whether this window shows only the part, as the terminal app opens it (#276). */
+export const onlyPart = () => invoke<boolean>("only_part");
 export const restartCore = () => invoke<void>("restart_core");
 /** The window's own Approve (decision 36). Resolves with what was done, or fails with why nothing was approved. */
 export const approveChange = (target: string, textHash: string) =>

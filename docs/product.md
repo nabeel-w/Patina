@@ -58,7 +58,7 @@ Ordered by how much we expect each to help:
 4. **Fluid flow simulation** for heat exchangers.
 5. **Fatigue, buckling and vibration checks** by simulation.
 6. **Shared model library.** Reusable, verified building blocks.
-7. **Printing features.** Cost and time estimates, slicer handoff, and comparing predictions with measured prints.
+7. **Printing features.** **Built:** the [direction a part is printed in](verification.md#another-way-up), [time and cost estimates](verification.md#time-and-cost-of-a-print), [opening a slicer](architecture.md#opening-it-in-a-slicer) and [comparing a scan](verification.md#compared-with-a-scan). Nobody has printed or scanned a part with them yet.
 
 ## Out of scope
 

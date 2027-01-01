@@ -93,6 +93,9 @@ internal static class RequirementChecks
             || carries.Any(it => !(it.Kg > 0) || !double.IsFinite(it.Kg + it.OffsetMm.X + it.OffsetMm.Y + it.OffsetMm.Z)))
             throw new BuildException(FailureKind.InvalidParameter,
                 "What the part carries can't be used: each region carries one thing, with a mass over zero and the place of its middle. Correct it in requirements.yaml and try again.");
+        if (requirements?.BuildDirection is not null && Up(requirements) is null)
+            throw new BuildException(FailureKind.InvalidParameter,
+                "The build direction can't be used: it needs three numbers that aren't all zero. Correct it in requirements.yaml and try again.");
         var fluids = requirements?.Fluids ?? [];
         var openings = fluids.SelectMany(it => new[] { it.Inlet, it.Outlet }).ToList();
         if (fluids.DistinctBy(it => it.Name).Count() != fluids.Count || openings.Distinct().Count() != openings.Count)
@@ -293,7 +296,7 @@ internal static class RequirementChecks
                     ? Simulated(it, part, size, simulation!, requirements)
                     : limits.Between
                     ? PartChecks.Distance(Placed(it.Region!), Placed(it.From!), (int)it.Along!.Value, part.VoxelSizeMm, it.Min?[0], it.Max?[0])
-                    : Check(it, part, size, pieces, requirements.Material, Marked(it.Region)));
+                    : Check(it, part, size, pieces, requirements, Marked(it.Region)));
             }
             catch (PartException error)
             {
@@ -387,13 +390,24 @@ internal static class RequirementChecks
 
     private static Checks.FluidWall? Wall(Geometry.FluidWall? it) => it is null ? null : new(it.First, it.Second, it.ThicknessMm, it.AtMm);
 
-    private static CheckResult Check(Requirement it, IPrintablePart part, PartSize size, IReadOnlyList<Piece> pieces, string? material, MarkedSurface? marked)
+    /// <summary>Which way is up when the part is printed, with length 1: z if requirements.yaml doesn't say. Null if it can't be used.</summary>
+    internal static Vector3? Up(Requirements? requirements)
+    {
+        if (requirements?.BuildDirection is not { } it)
+            return Vector3.UnitZ;
+        var length = Math.Sqrt((it.X * it.X) + (it.Y * it.Y) + (it.Z * it.Z));
+        return double.IsFinite(length) && length > 0
+            ? Vector3.Normalize(new((float)(it.X / length), (float)(it.Y / length), (float)(it.Z / length)))
+            : null;
+    }
+
+    private static CheckResult Check(Requirement it, IPrintablePart part, PartSize size, IReadOnlyList<Piece> pieces, Requirements requirements, MarkedSurface? marked)
     {
         double voxel = part.VoxelSizeMm;
         var region = marked is null ? null : new CheckedRegion(marked.Name, marked.AreaMm2, marked.ClearAreaMm2);
         return it.Check switch
         {
-            "mass" => PartChecks.Mass(size.VolumeMm3, voxel, MaterialList.Starter.Find(material!), it.Min?[0], it.Max?[0]),
+            "mass" => PartChecks.Mass(size.VolumeMm3, voxel, MaterialList.Starter.Find(requirements.Material!), it.Min?[0], it.Max?[0]),
             "size" => PartChecks.Size(size.MaxMm - size.MinMm, voxel, new Vector3((float)it.Max![0], (float)it.Max[1], (float)it.Max[2])),
             "single_body" => PartChecks.SingleBody(pieces, voxel),
             "min_wall" => PartChecks.MinWall(limit => Places(part.FindThinWalls(limit, region: marked)), voxel, it.Min![0], region),
@@ -403,11 +417,10 @@ internal static class RequirementChecks
                     hole.NarrowestMm, hole.WidestMm, hole.CentreMm, hole.Axis, hole.LengthMm, hole.StraightShare, hole.RoundDegrees, hole.OffRound,
                     hole.ClearMm, hole.IsOpenAtSide, hole.IsSealed))],
                 limit => Places(part.FindThinWalls(limit)), voxel, it.Count!.Value, it.Min![0], it.Max![0]),
-            // The part is built upwards along z. requirements.yaml has no other direction yet.
             "overhang_angle" => PartChecks.OverhangAngle(
-                (limit, bridge) => [.. part.FindOverhangs(limit, Vector3.UnitZ, bridge).Select(found => new Checks.Overhang(
+                (limit, bridge) => [.. part.FindOverhangs(limit, Up(requirements)!.Value, bridge).Select(found => new Checks.Overhang(
                     found.AngleDegrees, found.WidthMm, found.ReachMm, found.UnbridgedMm, found.PositionMm))],
-                voxel, it.Min![0], it.StripMm!.Value, it.BridgeMm!.Value),
+                voxel, it.Min![0], it.StripMm!.Value, it.BridgeMm!.Value, requirements.BuildDirection is null ? null : Up(requirements)),
             "trapped_powder" => PartChecks.TrappedPowder([.. part.FindSealedVoids().Select(Piece)], voxel),
             _ => throw new InvalidOperationException($"{it.Check} is listed as built, but nothing runs it."),
         };

@@ -9,7 +9,7 @@ namespace Patina.Protocol;
 
 public static class ProtocolVersion
 {
-    public const int Current = 17;
+    public const int Current = 18;
 }
 
 public static class Methods
@@ -21,6 +21,8 @@ public static class Methods
     public const string Estimate = "estimate";
     public const string Render = "render";
     public const string Annotate = "annotate";
+    public const string PrintEstimate = "printEstimate";
+    public const string CompareScan = "compareScan";
 }
 
 public static class ErrorCodes
@@ -376,6 +378,10 @@ public sealed record Requirements
     [JsonPropertyName("fatigue")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Fatigue? Fatigue { get; init; }
+
+    [JsonPropertyName("buildDirection")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Point? BuildDirection { get; init; }
 
     [JsonPropertyName("heat")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -985,6 +991,233 @@ public sealed record AnnotateResult
 {
     [JsonPropertyName("vdbPath")]
     public required string VdbPath { get; init; }
+}
+
+/// <summary>How fast the user's metal powder bed printer is. Every number comes from the user.</summary>
+public sealed record PrinterSpeed
+{
+    [JsonPropertyName("layerMm")]
+    public required double LayerMm { get; init; }
+
+    [JsonPropertyName("secondsPerLayer")]
+    public required double SecondsPerLayer { get; init; }
+
+    [JsonPropertyName("scanRateMm3PerS")]
+    public required double ScanRateMm3PerS { get; init; }
+
+    [JsonPropertyName("fixedSeconds")]
+    public required double FixedSeconds { get; init; }
+}
+
+/// <summary>What printing costs, in the user's own currency.</summary>
+public sealed record PrintPrices
+{
+    [JsonPropertyName("perHour")]
+    public required double PerHour { get; init; }
+
+    [JsonPropertyName("powderPerKg")]
+    public required double PowderPerKg { get; init; }
+
+    [JsonPropertyName("powderLost")]
+    public required double PowderLost { get; init; }
+
+    [JsonPropertyName("fixed")]
+    public required double Fixed { get; init; }
+}
+
+/// <summary>Measures the supports and the height of a saved part, and estimates the time and cost of printing it. Runs no model code, and never decides a result.</summary>
+public sealed record PrintEstimateParams
+{
+    [JsonPropertyName("vdbPath")]
+    public required string VdbPath { get; init; }
+
+    [JsonPropertyName("outputFolder")]
+    public required string OutputFolder { get; init; }
+
+    [JsonPropertyName("voxelSizeMm")]
+    public required double VoxelSizeMm { get; init; }
+
+    [JsonPropertyName("buildDirection")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Point? BuildDirection { get; init; }
+
+    [JsonPropertyName("overhangDegrees")]
+    public required double OverhangDegrees { get; init; }
+
+    [JsonPropertyName("stripMm")]
+    public required double StripMm { get; init; }
+
+    [JsonPropertyName("bridgeMm")]
+    public required double BridgeMm { get; init; }
+
+    [JsonPropertyName("copies")]
+    public required int Copies { get; init; }
+
+    [JsonPropertyName("material")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Material { get; init; }
+
+    [JsonPropertyName("supportDensity")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? SupportDensity { get; init; }
+
+    [JsonPropertyName("speed")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PrinterSpeed? Speed { get; init; }
+
+    [JsonPropertyName("prices")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PrintPrices? Prices { get; init; }
+
+    [JsonPropertyName("limits")]
+    public required Limits Limits { get; init; }
+}
+
+/// <summary>What supports would fill, for one part.</summary>
+public sealed record SupportSpace
+{
+    [JsonPropertyName("volumeMm3")]
+    public required double VolumeMm3 { get; init; }
+
+    [JsonPropertyName("areaMm2")]
+    public required double AreaMm2 { get; init; }
+
+    [JsonPropertyName("places")]
+    public required int Places { get; init; }
+}
+
+/// <summary>How long a job takes, by what takes the time.</summary>
+public sealed record PrintTime
+{
+    [JsonPropertyName("layers")]
+    public required int Layers { get; init; }
+
+    [JsonPropertyName("fixedSeconds")]
+    public required double FixedSeconds { get; init; }
+
+    [JsonPropertyName("betweenLayersSeconds")]
+    public required double BetweenLayersSeconds { get; init; }
+
+    [JsonPropertyName("partsSeconds")]
+    public required double PartsSeconds { get; init; }
+
+    [JsonPropertyName("supportsSeconds")]
+    public required double SupportsSeconds { get; init; }
+
+    [JsonPropertyName("totalSeconds")]
+    public required double TotalSeconds { get; init; }
+}
+
+/// <summary>What a job costs, in the user's own currency.</summary>
+public sealed record PrintCost
+{
+    [JsonPropertyName("machine")]
+    public required double Machine { get; init; }
+
+    [JsonPropertyName("powder")]
+    public required double Powder { get; init; }
+
+    [JsonPropertyName("fixed")]
+    public required double Fixed { get; init; }
+
+    [JsonPropertyName("total")]
+    public required double Total { get; init; }
+}
+
+/// <summary>An estimate, never a result. What can't be worked out without a guess is left out.</summary>
+public sealed record PrintEstimateResult
+{
+    [JsonPropertyName("volumeMm3")]
+    public required double VolumeMm3 { get; init; }
+
+    [JsonPropertyName("heightMm")]
+    public required double HeightMm { get; init; }
+
+    [JsonPropertyName("supports")]
+    public required SupportSpace Supports { get; init; }
+
+    [JsonPropertyName("densityKgPerMm3")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? DensityKgPerMm3 { get; init; }
+
+    [JsonPropertyName("time")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PrintTime? Time { get; init; }
+
+    [JsonPropertyName("meltedKg")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? MeltedKg { get; init; }
+
+    [JsonPropertyName("cost")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PrintCost? Cost { get; init; }
+}
+
+/// <summary>Lays a scan of a printed part over the part, and finds where they differ. Never decides a result.</summary>
+public sealed record CompareScanParams
+{
+    [JsonPropertyName("stlPath")]
+    public required string StlPath { get; init; }
+
+    [JsonPropertyName("scanPath")]
+    public required string ScanPath { get; init; }
+
+    [JsonPropertyName("outputFolder")]
+    public required string OutputFolder { get; init; }
+
+    [JsonPropertyName("limits")]
+    public required Limits Limits { get; init; }
+}
+
+/// <summary>A place where a scan differs from the part. Positive where the scan has more material.</summary>
+public sealed record ScanDifference
+{
+    [JsonPropertyName("at")]
+    public required Point At { get; init; }
+
+    [JsonPropertyName("differenceMm")]
+    public required double DifferenceMm { get; init; }
+}
+
+/// <summary>How much of a scan is this close to the part.</summary>
+public sealed record ScanShare
+{
+    [JsonPropertyName("limitMm")]
+    public required double LimitMm { get; init; }
+
+    [JsonPropertyName("share")]
+    public required double Share { get; init; }
+}
+
+/// <summary>Where a scan differs from the part. Data, never a result.</summary>
+public sealed record CompareScanResult
+{
+    [JsonPropertyName("scanTriangles")]
+    public required int ScanTriangles { get; init; }
+
+    [JsonPropertyName("within")]
+    public required IReadOnlyList<ScanShare> Within { get; init; }
+
+    [JsonPropertyName("meanMm")]
+    public required double MeanMm { get; init; }
+
+    [JsonPropertyName("covered")]
+    public required double Covered { get; init; }
+
+    [JsonPropertyName("outwards")]
+    public required IReadOnlyList<ScanDifference> Outwards { get; init; }
+
+    [JsonPropertyName("inwards")]
+    public required IReadOnlyList<ScanDifference> Inwards { get; init; }
+
+    [JsonPropertyName("doubts")]
+    public required IReadOnlyList<string> Doubts { get; init; }
+
+    [JsonPropertyName("fieldPath")]
+    public required string FieldPath { get; init; }
+
+    [JsonPropertyName("triangles")]
+    public required int Triangles { get; init; }
 }
 
 /// <summary>What a build is doing.</summary>

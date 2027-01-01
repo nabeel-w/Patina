@@ -1,9 +1,14 @@
 // The part on screen, in three.js (#52), apart from React, because three.js changes it in place. The scene stays while
 // the part changes, so that moving a size doesn't move the camera. What it draws is only the shape and a simulation's
-// colours. Whether the part passed is the core's to say, and the patina only repeats it (decision 46).
+// colours. Whether the part passed is the core's to say, and the patina only repeats it (decision 46). The light comes
+// from shade.ts, the ground and its grid from ground.ts, and picture.ts puts it all on the canvas (#276).
 import { COLOURS } from "@patina/ui";
 import type * as Three from "three";
+import { dressed } from "./dress.ts";
+import { Ground } from "./ground.ts";
 import { normalsOf } from "./normals.ts";
+import { Picture } from "./picture.ts";
+import { LAMP_AT, SHADE_IN_VERTEX, Shade } from "./shade.ts";
 import { studio } from "./studio.ts";
 import {
   type Axis,
@@ -20,6 +25,9 @@ import {
 
 type Controls = {
   target: Three.Vector3;
+  enableDamping: boolean;
+  dampingFactor: number;
+  zoomToCursor: boolean;
   update(): boolean;
   dispose(): void;
   addEventListener(type: string, listener: () => void): void;
@@ -28,12 +36,18 @@ type Controls = {
 /** How long the verdigris takes to spread, and the camera to turn. */
 const PATINA_MS = 2_600;
 const TURN_MS = 260;
+/** How much more than the part the whole view holds when the grid is shown, for its numbers. */
+const GRID_ROOM = 1.14;
+/** How long the part rests before its picture is refined. */
+const REST_MS = 90;
 
 export const lessMotion = () =>
   typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** How the bare metal looks. A simulation's colours take no light from the scene: `#dress` says how. */
-const METAL = { metalness: 0.85, roughness: 0.36, envMapIntensity: 1.25 };
+const METAL = { metalness: 1, roughness: 0.33, envMapIntensity: 1.35 };
+/** How far the metal's own colour is from Patina's copper towards white, because real copper mirrors most light. */
+const METAL_SHINE = 0.12;
 
 /** Where the x, y and z axes point on screen, right and up, from -1 to 1. */
 export type Axes = [number, number][];
@@ -52,14 +66,25 @@ export class PartScene {
   readonly #plane: Three.Plane;
   readonly #marker: Three.Mesh;
   readonly #studio: Three.WebGLRenderTarget;
-  /** The lamp that casts the shadows. It stays with the part, so they stay put while the camera moves. */
-  readonly #lamp: Three.DirectionalLight;
-  readonly #ground: Three.Mesh<Three.PlaneGeometry, Three.ShadowMaterial>;
+  readonly #shade: Shade;
+  /** The light on each corner, from `#shade`. */
+  readonly #light = { value: null as Three.Texture | null };
+  readonly #ground: Ground;
+  readonly #picture: Picture;
+  /** The face of a cut: 1 while there is one, its colour, its plane, and the direction and distance of its lines. */
+  readonly #face;
   readonly #resize: ResizeObserver;
   /** The size of the panel that the picture was last made for. */
   #fitted: [number, number] = [0, 0];
   #turning = 0;
   #spreading = 0;
+  #frame = 0;
+  /** Something changed since the last picture, and when. */
+  #changed = true;
+  #changedAt = 0;
+  /** Whether the controls are still easing to a stop. */
+  #easing = false;
+  #gridShown = false;
 
   /** `captionPx` is how much of the bottom a caption covers. The part is drawn that much out of its way. */
   static async create(host: HTMLElement, turned: (axes: Axes) => void, captionPx = 0): Promise<PartScene> {
@@ -81,17 +106,13 @@ export class PartScene {
     private readonly turned: (axes: Axes) => void,
     private readonly captionPx: number,
   ) {
-    // See-through, so that the panel's own soft background shows behind the part.
-    this.#renderer = new three.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
+    // See-through, so that the panel's own soft background shows behind the part. `Picture` smooths the edges.
+    this.#renderer = new three.WebGLRenderer({ antialias: false, alpha: true, powerPreference: "high-performance" });
     this.#renderer.setPixelRatio(window.devicePixelRatio);
+    this.#renderer.setClearColor(0x000000, 0);
     this.#renderer.localClippingEnabled = true;
     // Keeps the copper's own colour in bright places, where others wash it out.
     this.#renderer.toneMapping = three.NeutralToneMapping;
-    this.#renderer.shadowMap.enabled = true;
-    // Soft by itself since three.js took PCFSoftShadowMap away. The lamp's radius says how soft.
-    this.#renderer.shadowMap.type = three.PCFShadowMap;
-    // The part and the lamp stand still, so the shadows are drawn again only when the part changes or is cut.
-    this.#renderer.shadowMap.autoUpdate = false;
     host.replaceChildren(this.#renderer.domElement);
 
     this.#scene = new three.Scene();
@@ -99,35 +120,32 @@ export class PartScene {
     this.#camera.up.set(0, 0, 1);
     this.#studio = studio(three, this.#renderer);
     this.#scene.environment = this.#studio.texture;
-    this.#lamp = new three.DirectionalLight("#fff1e0", 2.6);
-    this.#lamp.castShadow = true;
-    this.#lamp.shadow.mapSize.set(2048, 2048);
-    this.#lamp.shadow.radius = 5;
-    this.#lamp.shadow.intensity = 0.6;
-    this.#scene.add(this.#lamp, this.#lamp.target);
-    // A weak one that comes along with the camera, so that no side is ever too dark to see.
-    const torch = new three.DirectionalLight("#ffffff", 0.7);
-    torch.position.set(0.4, 0.6, 1);
-    this.#camera.add(torch);
-    this.#scene.add(this.#camera);
-
-    this.#ground = new three.Mesh(new three.PlaneGeometry(1, 1), new three.ShadowMaterial({ opacity: 0.6 }));
-    this.#ground.receiveShadow = true;
-    this.#scene.add(this.#ground);
+    const lamp = new three.DirectionalLight("#fff3e4", 2.4);
+    lamp.position.set(...LAMP_AT);
+    this.#scene.add(lamp, this.#camera);
+    // Everything from here on clears only what it draws on itself.
+    this.#renderer.autoClear = false;
 
     this.#plane = new three.Plane(new three.Vector3(0, 0, -1), Number.MAX_VALUE);
+    this.#face = {
+      cutOpen: { value: 0 },
+      cutColour: { value: this.#metal() },
+      cutPlane: { value: new three.Vector4() },
+      cutAlong: { value: new three.Vector3() },
+      cutApart: { value: 1 },
+    };
     const material = new three.MeshStandardMaterial({
-      color: COLOURS.copper,
+      color: this.#metal(),
       ...METAL,
       clippingPlanes: [this.#plane],
-      clipShadows: true,
       side: three.DoubleSide,
     });
     material.onBeforeCompile = (shader) => this.#dress(shader);
     this.#mesh = new three.Mesh(new three.BufferGeometry(), material);
-    this.#mesh.castShadow = true;
-    this.#mesh.receiveShadow = true;
     this.#scene.add(this.#mesh);
+    this.#shade = new Shade(three, this.#renderer, this.#plane);
+    this.#ground = new Ground(three, this.#scene);
+    this.#picture = new Picture(three, this.#renderer);
 
     this.#marker = new three.Mesh(
       new three.SphereGeometry(1, 24, 16),
@@ -137,9 +155,17 @@ export class PartScene {
     this.#scene.add(this.#marker);
 
     this.#controls = controls(this.#camera, this.#renderer.domElement);
+    // The part eases to a stop, and comes closer to where the pointer is.
+    this.#controls.enableDamping = !lessMotion();
+    this.#controls.dampingFactor = 0.14;
+    this.#controls.zoomToCursor = true;
     this.#controls.addEventListener("change", () => this.#draw());
     // The person's own hand always wins over a turn that is still going.
-    this.#controls.addEventListener("start", () => cancelAnimationFrame(this.#turning));
+    this.#controls.addEventListener("start", () => {
+      cancelAnimationFrame(this.#turning);
+      this.#easing = true;
+      this.#draw();
+    });
     this.#resize = new ResizeObserver(() => this.#fit());
     this.#resize.observe(host);
     this.#fit();
@@ -159,7 +185,9 @@ export class PartScene {
     this.#box.value = box;
     this.#low.value = box.min[2];
     this.#high.value = box.max[2];
-    this.#lightFor(box);
+    this.#shade.setPart(geometry, box);
+    this.#ground.setPart(box);
+    this.#takeLight();
     if (turn) this.look("isometric", undefined, false);
     else this.#draw();
   }
@@ -169,10 +197,12 @@ export class PartScene {
     const { material, geometry } = this.#mesh;
     material.vertexColors = colours !== undefined;
     if (colours) geometry.setAttribute("color", new this.three.BufferAttribute(asLight(colours), 3));
-    material.color.set(colours ? "#ffffff" : COLOURS.copper);
-    // Colours from a scale have to stay the scale's.
-    material.toneMapped = colours === undefined;
+    material.color.set(colours ? "#ffffff" : this.#metal());
     material.needsUpdate = true;
+    // Colours from a scale have to stay the scale's.
+    this.#picture.toned = colours === undefined;
+    // Nothing was simulated on the face of a cut, so it is grey rather than a colour that could be read as a value.
+    this.#face.cutColour.value.set(colours ? COLOURS.ash : this.#metal());
     this.#draw();
   }
 
@@ -193,6 +223,13 @@ export class PartScene {
     this.#spreading = requestAnimationFrame(step);
   }
 
+  /** Shows the grid, its numbers and the origin, or hides them. */
+  setGrid(shown: boolean) {
+    this.#gridShown = shown;
+    this.#ground.setGrid(shown);
+    this.#draw();
+  }
+
   /** Cuts the part across an axis, or shows it whole. */
   setCut(cut: { axis: Axis; fraction: number } | undefined) {
     if (cut) {
@@ -203,7 +240,13 @@ export class PartScene {
       this.#plane.normal.set(0, 0, -1);
       this.#plane.constant = Number.MAX_VALUE;
     }
-    this.#renderer.shadowMap.needsUpdate = true;
+    this.#face.cutOpen.value = cut ? 1 : 0;
+    const { normal, constant } = this.#plane;
+    this.#face.cutPlane.value.set(normal.x, normal.y, normal.z, constant);
+    // Slanted in the face, whichever way it looks.
+    this.#face.cutAlong.value.set(normal.x ? 0 : 1, normal.y ? 0 : 1, normal.z ? 0 : 1).normalize();
+    this.#face.cutApart.value = radiusOf(this.#box.value) / 22;
+    this.#shade.again();
     this.#draw();
   }
 
@@ -218,7 +261,11 @@ export class PartScene {
   }
 
   look(view: ViewName, at?: { target: Vec3; radius: number }, smooth = true) {
-    const { target, radius } = at ?? { target: centreOf(this.#box.value), radius: radiusOf(this.#box.value) };
+    const box = this.#box.value;
+    const { target, radius } = at ?? {
+      target: centreOf(box),
+      radius: radiusOf(box) * (this.#gridShown ? GRID_ROOM : 1),
+    };
     cancelAnimationFrame(this.#turning);
     const camera = this.#camera;
     const [from, aim] = [camera.position.clone(), this.#controls.target.clone()];
@@ -260,62 +307,104 @@ export class PartScene {
     const ray = new this.three.Raycaster();
     ray.setFromCamera(pointer, this.#camera);
     const hit = ray.intersectObject(this.#mesh).find((found) => this.#plane.distanceToPoint(found.point) >= 0);
-    return hit?.faceIndex ?? undefined;
+    // The inside of a surface can only be seen through the face of a cut, which hides it, and has no value of its own.
+    if (!hit?.face || hit.face.normal.dot(ray.ray.direction) > 0) return undefined;
+    return hit.faceIndex ?? undefined;
   }
 
   stop() {
     cancelAnimationFrame(this.#turning);
     cancelAnimationFrame(this.#spreading);
+    cancelAnimationFrame(this.#frame);
     this.#resize.disconnect();
     this.#controls.dispose();
     this.#mesh.geometry.dispose();
     this.#mesh.material.dispose();
-    this.#ground.geometry.dispose();
-    this.#ground.material.dispose();
-    this.#lamp.dispose();
+    this.#ground.stop();
+    this.#shade.stop();
+    this.#picture.stop();
     this.#studio.dispose();
     this.#renderer.dispose();
     this.canvas.remove();
   }
 
-  /** Puts the lamp and the ground where they suit a part of this size. */
-  #lightFor(box: Box) {
-    const [x, y, z] = centreOf(box);
-    const radius = radiusOf(box);
-    // From the front left, so that in the first view the shadow falls to the right, where it can be seen.
-    this.#lamp.position.set(x - radius * 1.1, y - radius * 1.5, z + radius * 3);
-    this.#lamp.target.position.set(x, y, z);
-    // The part and its shadow on the ground, as closely as they fit, so that the shadow's edge is fine.
-    const { camera } = this.#lamp.shadow;
-    const reach = radius * 1.15;
-    Object.assign(camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: radius, far: radius * 7 });
-    camera.updateProjectionMatrix();
-    // Moved a little along the surface, or each triangle would shade itself.
-    this.#lamp.shadow.normalBias = radius / 250;
-    this.#ground.position.set(x, y, box.min[2] - radius / 400);
-    this.#ground.scale.setScalar(radius * 8);
-    this.#renderer.shadowMap.needsUpdate = true;
+  #metal() {
+    return new this.three.Color(COLOURS.copper).lerp(new this.three.Color("#ffffff"), METAL_SHINE);
+  }
+
+  #takeLight() {
+    const { corners, ground } = this.#shade.maps;
+    this.#light.value = corners;
+    this.#ground.light = ground;
   }
 
   #fit() {
     const { clientWidth, clientHeight } = this.host;
     if (!clientWidth || !clientHeight) return;
     this.#fitted = [clientWidth, clientHeight];
+    this.#renderer.setPixelRatio(window.devicePixelRatio);
     this.#renderer.setSize(clientWidth, clientHeight);
+    this.#picture.setSize(this.canvas.width, this.canvas.height);
     this.#camera.aspect = clientWidth / clientHeight;
     // Never less than half, or a very short panel would show a speck.
     this.#camera.fov = fieldOfViewFor(this.#camera.aspect, Math.max(0.5, 1 - this.captionPx / clientHeight));
-    this.#camera.setViewOffset(clientWidth, clientHeight, 0, this.captionPx / 2, clientWidth, clientHeight);
-    this.#camera.updateProjectionMatrix();
-    this.#draw();
+    this.#aim([0, 0]);
+    // Changing its size has emptied the canvas, so it is filled again before anyone sees it.
+    this.#changed = true;
+    this.#step();
   }
 
+  /** Looks past the caption, and a part of a pixel aside. */
+  #aim([x, y]: [number, number]) {
+    const [width, height] = this.#fitted;
+    const pixel = 1 / this.#renderer.getPixelRatio();
+    this.#camera.setViewOffset(width, height, x * pixel, this.captionPx / 2 + y * pixel, width, height);
+    this.#camera.updateProjectionMatrix();
+  }
+
+  /** Something changed. However often that is, it is drawn once for each picture on the screen. */
   #draw() {
+    this.#changed = true;
+    this.#changedAt = performance.now();
+    this.#ask();
+  }
+
+  #ask() {
+    if (!this.#frame) this.#frame = requestAnimationFrame(() => this.#step());
+  }
+
+  /** One picture: what changed, or a little more of the light, or a finer picture of a part that rests. */
+  #step() {
+    cancelAnimationFrame(this.#frame);
+    this.#frame = 0;
     // A new panel may have had no height until now. Drawn for another size, the part would look stretched.
     const { clientWidth, clientHeight } = this.host;
     const [width, height] = this.#fitted;
-    if (clientWidth && clientHeight && (clientWidth !== width || clientHeight !== height)) return this.#fit();
-    this.#renderer.render(this.#scene, this.#camera);
+    if (!clientWidth || !clientHeight) return;
+    if (clientWidth !== width || clientHeight !== height) return this.#fit();
+    // This says "change" itself when the camera moved.
+    if (this.#easing) this.#easing = this.#controls.update();
+    if (this.#shade.more()) {
+      this.#takeLight();
+      this.#changed = true;
+    }
+    const moved = this.#changed;
+    this.#changed = false;
+    if (moved) this.#picture.again();
+    // The light first, and then the finer edges, because new light starts the picture over.
+    const rested = !this.#shade.busy && performance.now() - this.#changedAt > REST_MS;
+    if (moved || (rested && !this.#picture.done)) {
+      this.#ground.face(this.#camera);
+      this.#picture.next((inPixel) => {
+        this.#aim(inPixel);
+        this.#renderer.render(this.#scene, this.#camera);
+      });
+    }
+    if (moved) this.#tellAxes();
+    if (this.#easing || this.#shade.busy || !this.#picture.done) this.#ask();
+  }
+
+  #tellAxes() {
     const right = new this.three.Vector3().setFromMatrixColumn(this.#camera.matrixWorld, 0);
     const up = new this.three.Vector3().setFromMatrixColumn(this.#camera.matrixWorld, 1);
     this.turned([
@@ -335,57 +424,14 @@ export class PartScene {
       partLow: this.#low,
       partHigh: this.#high,
       verdigris: { value: new this.three.Color(COLOURS.verdigris) },
+      partLight: this.#light,
+      ...this.#face,
+      cutInk: { value: new this.three.Color(COLOURS.soot) },
     });
-    shader.vertexShader = `varying vec3 vPart;\n${shader.vertexShader.replace(
-      "#include <begin_vertex>",
-      "#include <begin_vertex>\nvPart = position;",
-    )}`;
-    shader.fragmentShader = `
-uniform float patina;
-uniform float partLow;
-uniform float partHigh;
-uniform vec3 verdigris;
-varying vec3 vPart;
-float patinaHash(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
-float patinaNoise(vec3 p) {
-  vec3 i = floor(p);
-  vec3 f = smoothstep(0.0, 1.0, fract(p));
-  float low = mix(mix(patinaHash(i), patinaHash(i + vec3(1, 0, 0)), f.x),
-                  mix(patinaHash(i + vec3(0, 1, 0)), patinaHash(i + vec3(1, 1, 0)), f.x), f.y);
-  float high = mix(mix(patinaHash(i + vec3(0, 0, 1)), patinaHash(i + vec3(1, 0, 1)), f.x),
-                   mix(patinaHash(i + vec3(0, 1, 1)), patinaHash(i + vec3(1, 1, 1)), f.x), f.y);
-  return mix(low, high, f.z);
-}
-${shader.fragmentShader
-  .replace(
-    "#include <color_fragment>",
-    `#include <color_fragment>
-float patinaShare = 0.0;
-#ifndef USE_COLOR
-if (patina > 0.0) {
-  float size = max(partHigh - partLow, 0.001);
-  vec3 at = vPart / size;
-  float patches = 0.65 * patinaNoise(at * 5.0) + 0.35 * patinaNoise(at * 17.0);
-  float reach = 0.6 * clamp((vPart.z - partLow) / size, 0.0, 1.0) + 0.6 * patches;
-  patinaShare = smoothstep(0.0, 0.25, patina * 1.45 - reach) * smoothstep(0.12, 0.5, patches + 0.12);
-  // Darker where it is thin, as the copper oxide under it is.
-  diffuseColor.rgb = mix(diffuseColor.rgb, verdigris * mix(0.38, 0.72, patches), 0.94 * patinaShare);
-}
-#endif`,
-  )
-  .replace(
-    "#include <opaque_fragment>",
-    // A colour that stands for a value stays as it is on the scale, whatever the lamps do. Sides that face away are only
-    // a little darker, so that the shape still shows.
-    `#ifdef USE_COLOR
-outgoingLight = diffuseColor.rgb * (0.8 + 0.2 * clamp(dot(normal, normalize(vec3(0.25, 0.6, 0.75))), 0.0, 1.0));
-#endif
-#include <opaque_fragment>`,
-  )
-  .replace(
-    "#include <metalnessmap_fragment>",
-    // Verdigris is a crust, not a metal, so it is dull where it lies thick.
-    "#include <metalnessmap_fragment>\nmetalnessFactor *= 1.0 - 0.85 * patinaShare;\nroughnessFactor = mix(roughnessFactor, 0.72, patinaShare);",
-  )}`;
+    shader.vertexShader = `varying vec3 vPart;
+varying vec2 vLit;
+uniform highp sampler2D partLight;
+${shader.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>\nvPart = position;${SHADE_IN_VERTEX}`)}`;
+    shader.fragmentShader = dressed(shader.fragmentShader);
   }
 }

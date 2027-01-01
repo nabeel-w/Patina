@@ -78,6 +78,10 @@ public sealed class Server(TextReader input, TextWriter output, ISandbox sandbox
                 return StartRender(request);
             else if (request.Method == Methods.Annotate)
                 return StartAnnotate(request);
+            else if (request.Method == Methods.PrintEstimate)
+                return StartPrintEstimate(request);
+            else if (request.Method == Methods.CompareScan)
+                return StartCompareScan(request);
             else
                 Fail(request.Id, ErrorCodes.MethodNotFound, $"There is no method called \"{request.Method}\".");
         }
@@ -145,6 +149,20 @@ public sealed class Server(TextReader input, TextWriter output, ISandbox sandbox
         var parameters = Read<AnnotateParams>(request);
         return StartAside(request, "An annotate", "Writing the voxels was cancelled.", "write the voxels", "try again",
             (_, cancel) => VoxelNotes.Write(sandbox, parameters, cancel));
+    }
+
+    private Task? StartPrintEstimate(Request request)
+    {
+        var parameters = Read<PrintEstimateParams>(request);
+        return StartAside(request, "A print estimate", "The print estimate was cancelled.", "estimate the print", "try again",
+            (_, cancel) => PrintMeasure.Estimate(sandbox, parameters, cancel));
+    }
+
+    private Task? StartCompareScan(Request request)
+    {
+        var parameters = Read<CompareScanParams>(request);
+        return StartAside(request, "A scan comparison", "Comparing the scan was cancelled.", "compare the scan", "try again",
+            (_, cancel) => ScanWork.Compare(sandbox, parameters, cancel));
     }
 
     /// <summary>Runs work that takes a while beside the read loop, so that it can be cancelled.</summary>

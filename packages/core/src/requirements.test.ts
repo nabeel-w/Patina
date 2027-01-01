@@ -326,3 +326,9 @@ requirements:
   expect(requirementsFrom(none, "requirements.yaml")?.carries).toEqual([]);
   expect(requirementsFrom(text.replace(/carries: .*\n/, ""), "requirements.yaml")).not.toHaveProperty("carries");
 });
+
+test("the build direction goes to the worker as it was written, and not at all if the file says nothing", () => {
+  const list = "requirements:\n  - { check: single_body }\n";
+  expect(requirementsFrom(`build_direction: [0, -2, 0]\n${list}`, "a")?.buildDirection).toEqual({ x: 0, y: -2, z: 0 });
+  expect(requirementsFrom(list, "a")).not.toHaveProperty("buildDirection");
+});

@@ -221,7 +221,7 @@ public class HeatChecksTests(ITestOutputHelper output)
         {
             foreach (var it in new[] { HeatChecks.HeatTransfer(hot, simulated, Wall, FlowDirection.Counterflow, min), HeatChecks.HeatTransfer(simulated, hot, Wall, FlowDirection.Counterflow, min) })
             {
-                // Without a reason, or an agent would take it as coming closer (docs/decisions.md, rows 54 and 62).
+                // Without a reason, or an agent would take it as coming closer (docs/decisions.md, rows 54 and 67).
                 Assert.Equal((Outcome.Inconclusive, null), (it.Outcome, it.Because));
                 Assert.Contains("can never pass or fail a requirement", it.Explanation);
                 Assert.Contains("Iyer and others", it.Explanation);

@@ -336,6 +336,12 @@ public static class PartChecks
     }
 
     /// <summary>
+    /// The angle to look below for undersides that are flatter than a limit. A little less than the limit, so that a slope made at exactly
+    /// the limit isn't one. The estimate of supports uses it too: it then never finds any under a part that passes.
+    /// </summary>
+    public static double TooFlatDegrees(double minDegrees) => Math.Max(minDegrees - AngleRoundingDegrees, minDegrees / 2);
+
+    /// <summary>
     /// Half the size, or the size that a pass needs if that is a little smaller, so that no build is spent on voxels with which
     /// nothing can pass. If it is less than 0.4 times the size, it stays at half: one step that large could run out of
     /// memory, and nextVoxelSize in refine.ts, which has the same limit, would prefer what another check asks for.
@@ -382,8 +388,10 @@ public static class PartChecks
     /// Bridges up to this wide pass: strips held up on two opposite sides. 0 allows none. So does an allowed width of 0, because a
     /// narrow ledge beside a bridge can't be seen.
     /// </param>
+    /// <param name="up">Which way is up when the part is printed, if the requirements say so. Only for the words.</param>
     public static CheckResult OverhangAngle(
-        Func<double, double, IReadOnlyList<Overhang>> find, double voxelSizeMm, double minDegrees, double allowedMm, double bridgeMm)
+        Func<double, double, IReadOnlyList<Overhang>> find, double voxelSizeMm, double minDegrees, double allowedMm, double bridgeMm,
+        Vector3? up = null)
     {
         Limit(voxelSizeMm, nameof(voxelSizeMm));
         if (!(minDegrees is > 0 and <= 90))
@@ -398,7 +406,7 @@ public static class PartChecks
         var method = $"Angle between each underside and the build plate in the exported part, built with {Number(voxelSizeMm)} mm " +
             $"voxels, without supports. Flat strips up to {Number(allowedMm)} mm wide are allowed if something holds them up" +
             (bridgeMm > 0 ? $", and bridges held up on both sides up to {Number(bridgeMm)} mm. " : ". ") +
-            "What stands on the plate is left out.";
+            $"The part is printed with {(up is { } turned ? Direction(turned) : "z")} up. What stands on the plate is left out.";
         CheckResult Result(Outcome outcome, IReadOnlyList<Overhang> about, string explanation) => new(
             "overhang_angle", outcome, about.Count > 0 ? [about.Min(it => it.AngleDegrees)] : [], "deg", explanation, method)
         {
@@ -407,7 +415,7 @@ public static class PartChecks
         };
 
         var all = find(
-            Math.Max(minDegrees - AngleRoundingDegrees, minDegrees / 2), Math.Max(bridgeMm - BridgeErrorVoxels * voxelSizeMm, 0));
+            TooFlatDegrees(minDegrees), Math.Max(bridgeMm - BridgeErrorVoxels * voxelSizeMm, 0));
         if (all.Any(it => !double.IsFinite(it.AngleDegrees + it.WidthMm) || it.WidthMm < 0 || !(it.ReachMm >= 0) || !(it.UnbridgedMm >= 0)))
             return Result(Outcome.Inconclusive, [], "An overhang could not be measured. Build the part again.");
 
@@ -495,6 +503,13 @@ public static class PartChecks
             var size = it.MaxMm - it.MinMm;
             return Math.Max(size.X, Math.Max(size.Y, size.Z)) < voxelSizeMm;
         }
+    }
+
+    /// <summary>"x" or "-z" along an axis, and "(0.71, 0, 0.71)" for any other direction.</summary>
+    public static string Direction(Vector3 it)
+    {
+        string[] along = [.. new[] { (it.X, "x"), (it.Y, "y"), (it.Z, "z") }.Where(part => part.Item1 != 0).Select(part => (part.Item1 < 0 ? "-" : "") + part.Item2)];
+        return along.Length == 1 ? along[0] : $"({string.Join(", ", new[] { it.X, it.Y, it.Z }.Select(part => part.ToString("0.###", CultureInfo.InvariantCulture)))})";
     }
 
     private static string List(IReadOnlyList<Overhang> overhangs)

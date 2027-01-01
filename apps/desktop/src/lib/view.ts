@@ -65,6 +65,79 @@ export function sectionPlane(box: Box, axis: Axis, fraction: number): { normal: 
   return { normal, constant: atMm, atMm };
 }
 
+/** The smallest of 1, 2 and 5 times a power of ten that is at least this, so that a grid's lines are at round numbers. */
+export function roundStep(atLeast: number): number {
+  const power = 10 ** Math.floor(Math.log10(atLeast));
+  const times = [1, 2, 5, 10].find((it) => it * power >= atLeast * (1 - 1e-9)) ?? 10;
+  // Dividing keeps 0.2 from becoming 0.20000000000000001.
+  return power < 1 ? times / Math.round(1 / power) : times * power;
+}
+
+/** The grid that the part stands on (#276), in mm. Its lines are at whole multiples of `step` from the origin. */
+export type Grid = {
+  step: number;
+  /** Between the finer lines. */
+  fine: number;
+  min: [number, number];
+  max: [number, number];
+  /** The height of the part's lowest point, which needn't be 0. */
+  z: number;
+  /** Whether the grid reaches the origin. A part far from it would look tiny on one that did. */
+  hasOrigin: boolean;
+};
+
+export function gridFor(box: Box): Grid {
+  const size = Math.max(box.max[0] - box.min[0], box.max[1] - box.min[1], radiusOf(box) / 2);
+  const step = roundStep(size / 6);
+  const near = [0, 1].every((axis) => (box.min[axis as 0 | 1] ?? 0) <= size && (box.max[axis as 0 | 1] ?? 0) >= -size);
+  const reach = (axis: 0 | 1): [number, number] => {
+    const [low, high] = [box.min[axis] - step / 4, box.max[axis] + step / 4];
+    const to = (it: number) => round(it * step, step);
+    return [
+      to(Math.floor((near ? Math.min(low, 0) : low) / step)),
+      to(Math.ceil((near ? Math.max(high, 0) : high) / step)),
+    ];
+  };
+  const [x, y] = [reach(0), reach(1)];
+  // 1, 2 and 5 divide into 5, 4 and 5 parts that are round numbers too.
+  const first = Math.round(step / 10 ** Math.floor(Math.log10(step) + 1e-9));
+  return {
+    step,
+    fine: step / (first === 2 ? 4 : 5),
+    min: [x[0], y[0]],
+    max: [x[1], y[1]],
+    z: box.min[2],
+    hasOrigin: near,
+  };
+}
+
+/** Takes away what adding up leaves behind the digits that a step has, and the sign of a zero. */
+const round = (value: number, step: number) => Number(value.toFixed(Math.max(0, 2 - Math.floor(Math.log10(step))))) + 0;
+
+/**
+ * The edge across x and the one across y that the numbers stand along, so that the part is never behind or before them:
+ * the two nearest to the person, and from below the two furthest away, because the part rises over the near ones there.
+ */
+export function edgesForNumbers(grid: Grid, from: readonly [number, number, number]): [number, number] {
+  const below = from[2] < grid.z;
+  const edge = (axis: 0 | 1) =>
+    from[axis] < (grid.min[axis] + grid.max[axis]) / 2 !== below ? grid.min[axis] : grid.max[axis];
+  return [edge(0), edge(1)];
+}
+
+/** Where the grid's numbers stand along one axis, and what they say. */
+export function gridNumbers(grid: Grid, axis: 0 | 1): { at: number; text: string }[] {
+  const count = Math.round((grid.max[axis] - grid.min[axis]) / grid.step);
+  return Array.from({ length: count + 1 }, (_, index) => {
+    const at = round(grid.min[axis] + index * grid.step, grid.step);
+    return { at, text: String(at).replace("-", "−") };
+  });
+}
+
+/** How far the part's nearest point is from the origin, in mm. 0 when its box holds the origin. */
+export const fromOrigin = ({ min, max }: Box) =>
+  Math.hypot(...min.map((low, axis) => Math.max(low, 0, -(max[axis] as number))));
+
 /** Joins the pieces from the core, base64 of little-endian 32-bit floats, into nine numbers for each triangle. */
 export function decodeChunks(chunks: string[], triangles: number): Float32Array {
   const parts = chunks.map((chunk) => Uint8Array.from(atob(chunk), (it) => it.charCodeAt(0)));
@@ -90,12 +163,12 @@ export function decodeChunks(chunks: string[], triangles: number): Float32Array 
 }
 
 /**
- * What a simulation can colour the part by (#57): each load's stress, and the temperature from the heat in
- * requirements.yaml. The values always come from the worker's solvers. Nothing here makes one up.
+ * What the part can be coloured by: each load's stress and the temperature, from a simulation (#57), and how far a scan of
+ * the printed part lies from it (#270). The values always come from the worker. Nothing here makes one up.
  */
-export type FieldKind = "stress" | "temperature";
+export type FieldKind = "stress" | "temperature" | "scan";
 
-/** How each kind of value is named and shown. A new kind needs its words here, and its values from a solver. */
+/** How each kind of value is named and shown. A new kind needs its words here, and its values from the worker. */
 export const FIELD_WORDS: Record<
   FieldKind,
   {
@@ -105,6 +178,13 @@ export const FIELD_WORDS: Record<
     option: (name: string) => string;
     /** Whether the scale starts at nothing, rather than at the lowest value. */
     fromZero: boolean;
+    /** Which value a simplified triangle shows of those it stands for. */
+    most: string;
+    /** Whether a value says which way too, and so always has its sign. */
+    signed: boolean;
+    /** What is said where there is no value, and where a value is in doubt. */
+    unread: string;
+    doubtful: (reading: string) => string;
     /** What the colours mean, said under the scale. */
     explain: string;
   }
@@ -115,6 +195,10 @@ export const FIELD_WORDS: Record<
     digits: 1,
     option: (name) => `stress under ${name}`,
     fromZero: true,
+    most: "highest stress",
+    signed: false,
+    unread: "? The stress here couldn't be read.",
+    doubtful: (reading) => `? About ${reading} here, but it can't be trusted.`,
     explain:
       "Von Mises stress on the surface, from the simulation, dark to light. Grey marks where it could be the highest " +
       "but can't be trusted, or couldn't be read. It shows where the part works hardest, not whether it passes.",
@@ -125,17 +209,43 @@ export const FIELD_WORDS: Record<
     digits: 1,
     option: () => "temperature",
     fromZero: false,
+    most: "highest temperature",
+    signed: false,
+    unread: "? The temperature here couldn't be read.",
+    doubtful: (reading) => `? About ${reading} here, but it can't be trusted.`,
     explain:
       "Temperature on the surface once it no longer changes, from the heat in requirements.yaml, dark to light. Grey " +
       "marks where it could be the highest but can't be trusted, or couldn't be read. It shows where the part runs " +
       "hottest, not whether it passes.",
   },
+  scan: {
+    noun: "difference",
+    unit: "mm",
+    digits: 2,
+    option: () => "difference to the scan",
+    fromZero: false,
+    most: "largest difference",
+    signed: true,
+    unread: "The scan has nothing here.",
+    doubtful: (reading) => `About ${reading} here, beside a place where the scan has nothing.`,
+    explain:
+      "How far the scan of the printed part lies from it: blue where the scan has less, copper where it has more, and " +
+      "pale where they agree. Dark marks where the scan has nothing. Larger differences than the scale have its end " +
+      "colours. It can't tell a bad scan from a bad print, and it isn't a result.",
+  },
 };
 
-/** One simulated value on each shown triangle, as the core sends it: a load's stress, or the temperature. */
+/** A value with its unit's digits, and its sign when that says which way. */
+export function valueText(kind: FieldKind, value: number, digits = FIELD_WORDS[kind].digits): string {
+  const text = Math.abs(value).toFixed(digits);
+  if (!FIELD_WORDS[kind].signed) return value.toFixed(digits);
+  return Number(text) === 0 ? text : `${value < 0 ? "−" : "+"}${text}`;
+}
+
+/** One value on each shown triangle, as the core sends it: a load's stress, the temperature, or the difference to a scan. */
 export type Field = {
   kind: FieldKind;
-  /** What it was simulated for, such as the load's name. Empty for the temperature, which has one case. */
+  /** What it was simulated for, such as the load's name. Empty for the temperature and the scan, which have one case. */
   name: string;
   lowest: number;
   highest: number;
@@ -181,13 +291,14 @@ export function colourTriangles(
   field: Pick<Field, "values" | "unsure">,
   range: [number, number],
   scale: (t: number) => Vec3,
+  unsure: Vec3 = UNSURE_RGB,
 ): Float32Array {
   const colours = new Float32Array(field.values.length * 9);
   const span = range[1] - range[0];
   for (let index = 0; index < field.values.length; index++) {
     const value = field.values[index] as number;
     const rgb =
-      field.unsure[index] || !Number.isFinite(value) ? UNSURE_RGB : scale(span > 0 ? (value - range[0]) / span : 1);
+      field.unsure[index] || !Number.isFinite(value) ? unsure : scale(span > 0 ? (value - range[0]) / span : 1);
     for (let corner = 0; corner < 3; corner++) colours.set(rgb, index * 9 + corner * 3);
   }
   return colours;
@@ -205,7 +316,7 @@ export function readingAt(field: Pick<Field, "kind" | "values" | "unsure">, tria
   if (triangle < 0 || triangle >= field.values.length) return undefined;
   const words = FIELD_WORDS[field.kind];
   const value = field.values[triangle] as number;
-  if (!Number.isFinite(value)) return `? The ${words.noun} here couldn't be read.`;
-  const reading = `${value.toFixed(words.digits)} ${words.unit}`;
-  return field.unsure[triangle] ? `? About ${reading} here, but it can't be trusted.` : `${reading} here.`;
+  if (!Number.isFinite(value)) return words.unread;
+  const reading = `${valueText(field.kind, value)} ${words.unit}`;
+  return field.unsure[triangle] ? words.doubtful(reading) : `${reading} here.`;
 }

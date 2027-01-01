@@ -1,0 +1,24 @@
+{
+  "envelope": "Response",
+  "body": "PrintEstimateResult",
+  "message": {
+    "jsonrpc": "2.0",
+    "id": 6,
+    "result": {
+      "volumeMm3": 1400.5,
+      "heightMm": 10,
+      "supports": { "volumeMm3": 600.25, "areaMm2": 100.5, "places": 1 },
+      "densityKgPerMm3": 0.00000267,
+      "time": {
+        "layers": 250,
+        "fixedSeconds": 600,
+        "betweenLayersSeconds": 3000,
+        "partsSeconds": 373.5,
+        "supportsSeconds": 48.02,
+        "totalSeconds": 4021.52
+      },
+      "meltedKg": 0.00844,
+      "cost": { "machine": 67.03, "powder": 0.74, "fixed": 25, "total": 92.77 }
+    }
+  }
+}

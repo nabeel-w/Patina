@@ -13,7 +13,7 @@ public sealed class HeatCellTests
     // The answers are the same on every computer, except for rounding.
     private const double MostDrift = 0.0006;
 
-    // From docs/decisions.md, row 62, with 32 voxels in a cell. Never raise it.
+    // From docs/decisions.md, row 67, with 32 voxels in a cell. Never raise it.
     private const double Limit = 0.10;
     private const int Side = 32;
 

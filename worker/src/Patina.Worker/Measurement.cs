@@ -151,7 +151,7 @@ internal static partial class Measurement
     private static partial System.Text.RegularExpressions.Regex SimulationName();
 
     // Work that is spread over several threads wraps its errors.
-    private static bool IsOutOfMemory(Exception error) =>
+    internal static bool IsOutOfMemory(Exception error) =>
         error is OutOfMemoryException || error is AggregateException several && several.Flatten().InnerExceptions.Any(IsOutOfMemory);
 
     private static Region Region(PartRegion it) => new()

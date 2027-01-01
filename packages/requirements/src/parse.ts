@@ -199,6 +199,11 @@ export interface Requirements {
   carries?: CarriedMass[];
   /** What the material takes again and again. Undefined when the file doesn't say. */
   fatigue?: FatigueStrength;
+  /**
+   * Which way is up when the part is printed, along the model's x, y and z, as written. Undefined when the file doesn't say, and
+   * then it is z. Only its direction matters, not its length.
+   */
+  buildDirection?: Vector;
   /** Where heat goes in and out, all at once, for the temperature checks. Empty when the file doesn't say. */
   heat: Heat[];
   /** The fluids that flow through the part. Empty when the file names none. */
@@ -228,6 +233,7 @@ const topLevelKeys = [
   "supports",
   "carries",
   "fatigue",
+  "build_direction",
   "heat",
   "fluids",
   "regions",
@@ -280,6 +286,8 @@ const regionPattern = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 
 // More than anything that a printed part could carry, so that a slip of the unit is noticed.
 const HEAVIEST_KG = 10_000;
+/** Well inside what the worker's 32-bit numbers can hold. */
+const [SHORTEST_DIRECTION, LONGEST_DIRECTION] = [1e-3, 1e6];
 const FURTHEST_MM = 10_000;
 const MOST_CYCLES = 1e12;
 // More than a part could sensibly need, so that a slip of the keyboard is noticed.
@@ -575,6 +583,11 @@ export function parseRequirements(text: string, options: ParseOptions = {}): Par
     if (fatigue) result.fatigue = fatigue;
   }
 
+  if (top.has("build_direction")) {
+    const direction = readBuildDirection(reader, top.get("build_direction"), root);
+    if (direction) result.buildDirection = direction;
+  }
+
   result.heat = readHeat(reader, heatNode, root, regions);
 
   const errorsBeforeFluids = reader.errors.length;
@@ -699,6 +712,39 @@ function readFatigue(reader: Reader, node: Node | null | undefined, root: Node):
     return undefined;
   const line = reader.lines.linePos(node.range?.[0] ?? 0).line;
   return { strength: { value: strength, unit: unit.unit, working }, cycles, source, line };
+}
+
+function readBuildDirection(reader: Reader, node: Node | null | undefined, root: Node): Vector | undefined {
+  const path = "build_direction";
+  if (!isSeq(node) || node.items.length !== 3) {
+    const problem = '"build_direction" needs three numbers, one each for x, y and z.';
+    const fix = "Write which way is up when the part is printed, such as [1, 0, 0] for x. Without the line, it is z.";
+    reader.error(node, root, path, problem, fix);
+    return undefined;
+  }
+  const direction = reader.vector(node, root, path);
+  if (!direction) return undefined;
+  const length = Math.hypot(...direction);
+  if (length >= SHORTEST_DIRECTION && length <= LONGEST_DIRECTION) return direction;
+  const problem =
+    length === 0 ? "[0, 0, 0] points nowhere." : `[${direction.join(", ")}] can't be used as a direction.`;
+  const fix = "Use numbers near 1, such as [1, 0, 0] for x or [0, 0, -1] for upside down. Only the direction matters.";
+  reader.error(node, root, path, problem, fix);
+  return undefined;
+}
+
+/** The direction to print in, with length 1. It is z when the file doesn't say. */
+export function upOf({ buildDirection }: Pick<Requirements, "buildDirection">): Vector {
+  if (!buildDirection) return [0, 0, 1];
+  const length = Math.hypot(...buildDirection);
+  // Adding 0 turns -0 into 0.
+  return buildDirection.map((it) => it / length + 0) as Vector;
+}
+
+/** In words: "x" or "-z" along an axis, and "[1, 0, 1]" for any other. */
+export function describeDirection(direction: Vector): string {
+  const along = direction.flatMap((it, axis) => (it === 0 ? [] : [`${it < 0 ? "-" : ""}${"xyz"[axis]}`]));
+  return along.length === 1 ? (along[0] as string) : `[${direction.join(", ")}]`;
 }
 
 /** Each need once, in order. Says "[]" outright when there are none, so that a blank key can't pass for an answer. */
