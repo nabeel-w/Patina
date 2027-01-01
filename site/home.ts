@@ -273,7 +273,7 @@ ${figure("docs/assets/window-compare.png", "Version 3, which didn't pass, beside
 <p>The terminal app opens the same projects. Talk to an agent there, or leave it open beside another one to see each result as it comes.</p>
 ${figure("docs/assets/terminal-chat.webp", "A conversation in the terminal: the agent changed sizes, Patina says that every requirement passed, and a stricter limit that the agent suggested waits for you", "The line beside the agent's words keeps them apart from Patina's. Here the agent follows a script. The tools and their results are real.", full)}
 <div class="pair">
-${figure("docs/assets/terminal-part.webp", "The shelf bracket drawn in grey blocks in the terminal", "The part, in any terminal.", half)}
+${figure("docs/assets/window-part.png", "The part's own window: a bracket cut open to show its lattice, on a grid numbered in millimetres", "Ctrl+G opens the part in a window, to turn it and cut it open.", half)}
 ${figure("docs/assets/terminal-watch.webp", "Three results passed, and the safety factor is inconclusive with its reason", "Watching a project while another agent works.", half)}
 </div>
 </section>

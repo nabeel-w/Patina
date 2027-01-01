@@ -159,6 +159,7 @@ TypeScript, next to the code that each one tests.
 | | `chat.test.ts`, `chat.app.test.ts`, `chat-models.test.ts`, `app-chat.test.ts`, `chatgpt.test.ts`, `keys.test.ts`, `settings.test.ts` | Conversations, sign-in and keys. A model's words can't pass for Patina's, and no key is shown |
 | | `optimise.test.ts`, `optimise.e2e.ts`, `explore.test.ts`, `explore.e2e.ts`, `best.test.ts`, `app-work.test.ts` | The searches propose and never decide, and find what trying every size finds |
 | | `simulations.test.ts`, `part-mesh.test.ts`, `stl.test.ts`, `preview.test.ts`, `pictures.test.ts` | What people and agents are shown of a simulation. Simplifying a part never loses its peak |
+| | `view.test.ts` | The part's own window starts only Patina's desktop app, from its fixed place, and says why when it can't open |
 | | `export.test.ts`, `report.test.ts`, `slicers.test.ts`, `print-estimate.test.ts`, `compare-scan.test.ts`, `serve-printing.test.ts` | Files, reports, slicers and scans repeat what was recorded, and decide nothing |
 | | `serve.test.ts`, `project-view.test.ts`, `line-diff.test.ts` | What the desktop window gets from the core |
 | | `bench.test.ts`, `bench.e2e.ts`, `designs.e2e.ts`, `example.test.ts`, `examples.e2e.ts`, `guided.e2e.ts`, `package.e2e.ts` | The benchmark and its known designs, the examples against what their pages say, and the package |
@@ -178,7 +179,7 @@ TypeScript, next to the code that each one tests.
 | Folder | Files | What they prove |
 | --- | --- | --- |
 | `apps/desktop/src/components` | `components.test.tsx`, `interaction.test.tsx`, `markdown.test.tsx`, `updates.test.tsx` | A result always has an icon and a word, only a passed version turns green, and a model's text can't look like a result |
-| `apps/desktop/src/lib` | `view.test.ts`, `window.test.ts`, `session.test.ts`, `sliders.test.ts`, `typed.test.ts`, `terminal.test.ts`, `search.test.ts`, `explore.test.ts`, `difference.test.ts`, `inferno.test.ts`, `normals.test.ts` | What the window draws and says, and how it follows the core |
+| `apps/desktop/src/lib` | `view.test.ts`, `window.test.ts`, `session.test.ts`, `sliders.test.ts`, `typed.test.ts`, `terminal.test.ts`, `search.test.ts`, `explore.test.ts`, `difference.test.ts`, `inferno.test.ts`, `normals.test.ts`, `shade.test.ts`, `dress.test.ts` | What the window draws and says, and how it follows the core. The grid's numbers and the origin are right wherever a part lies, and no light changes a simulation's colours |
 | `apps/desktop/scripts` | `sidecar.test.ts` | The compiled core never loads a project's settings |
 | `apps/desktop/src-tauri/src` | `approval.rs`, `core.rs`, `lib.rs`, `projects.rs`, `terminal.rs`, `updates.rs` | The shell approves only what was shown, runs only programs from a fixed list, and installs only signed updates |
 | `apps/tui/src` | `app.test.ts`, `markdown.test.ts`, `preview.test.ts`, `logo.test.ts` | The terminal app at several widths, and that it can't approve |

@@ -30,6 +30,8 @@ export const shareApi: ShareApi & Pick<PrintApi, "compareScan"> = {
   slice: (version) => invoke<string>("slice_version", { version }),
   compareScan: (version) => invoke<string | null>("compare_scan", { version }),
 };
+/** Whether this window shows only the part, as the terminal app opens it (#276). */
+export const onlyPart = () => invoke<boolean>("only_part");
 export const restartCore = () => invoke<void>("restart_core");
 /** The window's own Approve (decision 36). Resolves with what was done, or fails with why nothing was approved. */
 export const approveChange = (target: string, textHash: string) =>

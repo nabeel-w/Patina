@@ -4,6 +4,8 @@
 
 /** Triangles that meet at more than this are two faces with an edge between them. */
 const EDGE_DEGREES = 38;
+/** How often the directions of neighbouring triangles are evened out (#276). */
+const EVENINGS = 2;
 
 /** A number for each corner that is the same for corners at the same place, and how many places there are. */
 export function placesOf(positions: Float32Array): { place: Uint32Array; count: number } {
@@ -37,7 +39,7 @@ export function placesOf(positions: Float32Array): { place: Uint32Array; count: 
 }
 
 /** A direction for each corner of the triangles, three numbers each, of length 1. */
-export function normalsOf(positions: Float32Array, edgeDegrees = EDGE_DEGREES): Float32Array {
+export function normalsOf(positions: Float32Array, edgeDegrees = EDGE_DEGREES, evenings = EVENINGS): Float32Array {
   const corners = positions.length / 3;
   const triangles = corners / 3;
   // Each triangle's direction, with its area as the length, so that slivers count for little.
@@ -53,7 +55,7 @@ export function normalsOf(positions: Float32Array, edgeDegrees = EDGE_DEGREES): 
     if (length > 0) units.set([x / length, y / length, z / length], it * 3);
   }
 
-  // The corners at each place, one list after another.
+  // The triangles that meet at each place, one list after another. Each is where its three numbers start.
   const { place, count } = placesOf(positions);
   const starts = new Uint32Array(count + 1);
   for (const it of place) starts[it + 1] = (starts[it + 1] ?? 0) + 1;
@@ -62,11 +64,12 @@ export function normalsOf(positions: Float32Array, edgeDegrees = EDGE_DEGREES): 
   const meeting = new Uint32Array(corners);
   for (let corner = 0; corner < corners; corner++) {
     const at = next[place[corner] ?? 0] ?? 0;
-    meeting[at] = corner;
+    meeting[at] = corner - (corner % 3);
     next[place[corner] ?? 0] = at + 1;
   }
 
   const least = Math.cos((edgeDegrees * Math.PI) / 180);
+  for (let it = 0; it < evenings; it++) evenOut(faces, units, place, starts, meeting, least);
   const normals = new Float32Array(positions.length);
   for (let corner = 0; corner < corners; corner++) {
     const own = Math.floor(corner / 3) * 3;
@@ -75,7 +78,7 @@ export function normalsOf(positions: Float32Array, edgeDegrees = EDGE_DEGREES): 
     let [x, y, z] = [0, 0, 0];
     const here = place[corner] ?? 0;
     for (let at = starts[here] ?? 0; at < (starts[here + 1] ?? 0); at++) {
-      const other = Math.floor((meeting[at] ?? 0) / 3) * 3;
+      const other = meeting[at] ?? 0;
       const along = ux * (units[other] ?? 0) + uy * (units[other + 1] ?? 0) + uz * (units[other + 2] ?? 0);
       // A triangle without an area has no direction of its own, so it takes everyone's.
       if (!flat && along < least) continue;
@@ -88,4 +91,58 @@ export function normalsOf(positions: Float32Array, edgeDegrees = EDGE_DEGREES): 
     else normals.set(flat ? [0, 0, 1] : [ux, uy, uz], corner * 3);
   }
   return normals;
+}
+
+/**
+ * Gives each triangle a direction closer to those around it, never across an edge. A surface made from voxels wobbles a
+ * little from cell to cell, which metal shows as ripples. Only the light follows this: no corner moves.
+ */
+function evenOut(
+  faces: Float32Array,
+  units: Float32Array,
+  place: Uint32Array,
+  starts: Uint32Array,
+  meeting: Uint32Array,
+  least: number,
+) {
+  const before = units.slice();
+  const narrow = 1 / (1 - least);
+  for (let own = 0; own < units.length; own += 3) {
+    const ux = before[own] as number;
+    const uy = before[own + 1] as number;
+    const uz = before[own + 2] as number;
+    let x = 0;
+    let y = 0;
+    let z = 0;
+    for (let corner = own; corner < own + 3; corner++) {
+      const here = place[corner] as number;
+      const end = starts[here + 1] as number;
+      for (let at = starts[here] as number; at < end; at++) {
+        const other = meeting[at] as number;
+        const ox = before[other] as number;
+        const oy = before[other + 1] as number;
+        const oz = before[other + 2] as number;
+        // The more two triangles agree, the more they count for each other.
+        const alike = (ux * ox + uy * oy + uz * oz - least) * narrow;
+        if (alike <= 0) continue;
+        const weight = alike * alike;
+        x += ox * weight;
+        y += oy * weight;
+        z += oz * weight;
+      }
+    }
+    const length = Math.sqrt(x * x + y * y + z * z);
+    // A triangle without an area has no direction, and agrees with none.
+    if (!(length > 0)) continue;
+    const fx = faces[own] as number;
+    const fy = faces[own + 1] as number;
+    const fz = faces[own + 2] as number;
+    const area = Math.sqrt(fx * fx + fy * fy + fz * fz);
+    units[own] = x / length;
+    units[own + 1] = y / length;
+    units[own + 2] = z / length;
+    faces[own] = (x / length) * area;
+    faces[own + 1] = (y / length) * area;
+    faces[own + 2] = (z / length) * area;
+  }
 }

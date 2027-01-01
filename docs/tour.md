@@ -33,9 +33,9 @@ This is the [print test](../examples/print-test), which fails on purpose. The bu
 
 ### Move a slider
 
-![The bracket cut open at 17.4 mm, which shows the lattice inside. On the right are sliders for the plate, the screw hole, and the lattice's cell and wall](assets/window-sizes.webp)
+![The bracket cut open at 15 mm, which shows the lattice inside. On the right are sliders for the plate, the screw hole, and the lattice's cell and wall](assets/window-sizes.webp)
 
-The sizes come from the model. Move one, and Patina builds the part and checks it again, without any AI. The scissors cut the part open at any height.
+The sizes come from the model. Move one, and Patina builds the part and checks it again, without any AI. The scissors cut the part open at any height, and solid material shows slanted lines there. The part stands on a grid in millimetres, with arrows at the origin.
 
 ### Compare shapes
 
@@ -123,9 +123,13 @@ In the terminal you can reject a change or skip it. Approving is done in the win
 
 ### See the part
 
-![The shelf bracket drawn in grey blocks in the terminal, with its size and the values of its sliders](assets/terminal-part.webp)
+![The part's own window: the bracket cut open at 30 mm, on a grid numbered in millimetres, with arrows for x, y and z at the origin](assets/window-part.png)
 
-Blocks work in every terminal. One that can show images gets a sharper picture, though nobody has looked at that in a real one yet.
+`Ctrl+G` opens the part in a window of its own, to turn it and cut it open. So does `patina view`. The window shows each new build by itself.
+
+![The shelf bracket drawn in grey blocks in the terminal, with its size, the values of its sliders, and the reason that no window can open](assets/terminal-part.webp)
+
+Where no window can open, such as over SSH, Patina says why and draws the part in the terminal. Blocks work in every one. A terminal that can show images gets a sharper picture, though nobody has looked at that in a real one yet.
 
 ### Watch another agent work
 
@@ -135,7 +139,7 @@ Leave `patina watch` open beside Claude Code or any other agent.
 
 ### Find a command
 
-![Every command of the terminal app with its key, such as Ctrl+R to review and Ctrl+G to show the part](assets/terminal-commands.webp)
+![Every command of the terminal app with its key, such as Ctrl+R to review and Ctrl+G to open the part in a window](assets/terminal-commands.webp)
 
 ## Try it yourself
 
@@ -144,5 +148,5 @@ Leave `patina watch` open beside Claude Code or any other agent.
 ## How the pictures were made
 
 - **The window** is the real app on macOS, built from this repository. Nothing was drawn in afterwards. The first screen was cut to its middle, and the terminal's first screen to its top left corner, because the rest showed the path of a temporary folder.
-- **The terminal** pictures are the real `patina chat` and `patina watch`, run by a script in a terminal that [xterm.js](https://xtermjs.org) drew. Your own terminal will use its own font.
+- **The terminal** pictures are the real `patina chat` and `patina watch`, run by a script in a terminal that [xterm.js](https://xtermjs.org) drew. Your own terminal will use its own font. For the part in blocks, the script pretended to be connected over SSH.
 - **The shelf for hats and the heat sink** were made for these pictures and aren't among the [examples](../examples). The other parts are.

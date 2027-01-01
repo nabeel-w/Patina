@@ -16,9 +16,10 @@ import type {
   Slider,
   WorkKind,
 } from "@patina/app-protocol";
+import { APP_PROTOCOL_VERSION } from "@patina/app-protocol";
 import type { Root } from "react-dom/client";
 import type { LoadedPart } from "../lib/fetch-part.ts";
-import type { WorkNotice } from "../lib/session.ts";
+import type { Bridge, CoreEvent, WorkNotice } from "../lib/session.ts";
 import type { TerminalBridge, TerminalEvent } from "../lib/terminal.ts";
 import type { ChatApi } from "../lib/use-chat.ts";
 import type { DesignApi, Shapes } from "../lib/use-design.ts";
@@ -1323,6 +1324,7 @@ test("the words and the patina of a part never stand beside another one", async 
         setPatina: (it: string) => marks.push(it),
         setColours: NOTHING,
         setCut: NOTHING,
+        setGrid: NOTHING,
         mark: NOTHING,
         stop: NOTHING,
       }),
@@ -1549,6 +1551,7 @@ test("the part is coloured by a scan when that is asked for, once (#270)", async
         setPatina: NOTHING,
         setColours: (it?: Float32Array) => colours.push(it?.length),
         setCut: NOTHING,
+        setGrid: NOTHING,
         mark: NOTHING,
         stop: NOTHING,
       }),
@@ -1823,4 +1826,93 @@ test("asks for shapes in Patina's chat, or only copies the words for Claude Code
     const send = [...document.querySelectorAll("button")].find((it) => it.textContent === "Send to Patina's agent");
     expect(send?.disabled).toBe(true);
   }
+});
+
+test("the part's own window shows only the part, follows a new build, and remembers the grid (#276)", async () => {
+  localStorage.clear();
+  const shown: string[] = [];
+  mock.module("@/lib/scene.ts", () => ({
+    PartScene: {
+      create: async () => ({
+        canvas: document.createElement("canvas"),
+        setPart: () => shown.push("part"),
+        setGrid: (it: boolean) => shown.push(`grid ${it}`),
+        setPatina: NOTHING,
+        setColours: NOTHING,
+        setCut: NOTHING,
+        mark: NOTHING,
+        stop: NOTHING,
+      }),
+    },
+  }));
+  const { act } = await import("react");
+  const { PartWindow } = await import("./part-window.tsx");
+  const started = { kind: "started", generation: 1, project: "/parts/bracket", restarts: 0 } as const;
+  let hear: (event: CoreEvent) => void = NOTHING;
+  const tell = (message: object) =>
+    hear({ kind: "line", generation: 1, line: JSON.stringify({ jsonrpc: "2.0", ...message }) });
+  const view = (key?: string): ProjectView => ({
+    waiting: 2,
+    notes: [],
+    requirements: [],
+    versions: [],
+    guide: [],
+    ...(key ? { part: { key, label: `Build ${key}`, voxelSizeMm: 0.5 } } : {}),
+  });
+  const triangle = new Uint8Array(new Float32Array([0, 0, 0, 60, 0, 0, 60, 40, 10]).buffer);
+  let built = false;
+  const asked: string[] = [];
+  const answers: Record<string, () => object> = {
+    "project.view": () => view(),
+    "part.mesh": () =>
+      built
+        ? {
+            id: "1",
+            chunks: 1,
+            triangles: 1,
+            fullTriangles: 1,
+            min: [0, 0, 0],
+            max: [60, 40, 10],
+            stress: [],
+          }
+        : { problem: "No part has been built yet. Build it first." },
+    "part.chunk": () => ({ data: btoa(String.fromCharCode(...triangle)) }),
+  };
+  const bridge: Bridge = {
+    listen: async (listener) => {
+      hear = listener;
+      return NOTHING;
+    },
+    send: async (_generation, line) => {
+      const { id, method } = JSON.parse(line);
+      asked.push(method);
+      const result =
+        method === "hello"
+          ? { version: APP_PROTOCOL_VERSION, project: started.project, name: "bracket" }
+          : answers[method]?.();
+      queueMicrotask(() => tell({ id, result: result ?? {} }));
+    },
+  };
+  const container = await show(<PartWindow bridge={bridge} status={async () => started} restart={async () => {}} />);
+  await act(() => wait(30));
+  expect(container.textContent).toContain("The part will appear here");
+  built = true;
+  await act(async () => tell({ method: "project.changed", params: view("one") }));
+  await act(() => wait(30));
+  expect(container.textContent).toContain("Build one");
+  expect(container.textContent).toContain("60.0 × 40.0 × 10.0 mm · 10 mm grid");
+  expect(shown.slice(0, 2)).toEqual(["grid true", "part"]);
+  await act(async () => tell({ method: "project.changed", params: view("two") }));
+  await act(() => wait(30));
+  expect(container.textContent).toContain("Build two");
+  expect(shown.filter((it) => it === "part").length).toBe(2);
+  // Two changes wait, and nothing here offers to approve, check or save.
+  expect(labels(container).join(" ")).not.toMatch(/approve|review|check|save/i);
+  expect(asked.filter((it) => !/^(hello|project|part)/.test(it))).toEqual([]);
+
+  await click(container, "Hide the grid and the origin");
+  expect(shown.at(-1)).toBe("grid false");
+  expect(container.textContent).not.toContain("mm grid");
+  expect(localStorage.getItem("patina.grid")).toBe("false");
+  localStorage.clear();
 });

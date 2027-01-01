@@ -170,6 +170,8 @@ bun run patina watch --project /path/to/project
 
 It shows the requirements with the latest results, and the saved versions, and looks for changes every second. `patina chat` shows the same beside the conversation. When an agent proposes a change, the bottom line says so. Ctrl+R opens it, and you type `reject` or `skip`, or approve it in the desktop app. The rules are the same as for `patina review`. The screen never opens by itself, so what you type for an agent can't answer it.
 
+Ctrl+G opens the last part built in [a window of its own](../apps/desktop/README.md#the-parts-own-window), to turn it and cut it open, and the window shows each new build. `patina view --project /path/to/project` opens the same window without `patina watch`. Where no window can open, such as over SSH, Ctrl+G draws the part in the terminal.
+
 - **Results belong to one part.** If the model, a parameter or the requirements changed since the latest check, the panel says "Out of date" and shows no pass.
 - **The latest check is not a saved version.** Its results are kept in `.patina/last-check.json`, only to be shown. An agent that can edit files could fake that file. Saving a version never reads it: `patina save` builds the part and checks it again.
 

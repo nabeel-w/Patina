@@ -51,6 +51,9 @@ struct Open {
 
 struct App(Mutex<Open>, Arc<Mutex<Terminals>>);
 
+/// Whether this window shows only the part, as the terminal app opens it (#276). It is fixed when Patina starts.
+struct OnlyPart(bool);
+
 /// Where the bundled `patina` command is, which is also the app's core: beside the app's own program, where Tauri puts an external binary.
 fn core_program() -> Result<PathBuf, String> {
     // Only a development build may run another core, such as one built from the repository.
@@ -191,6 +194,12 @@ fn open_core(app: &AppHandle, state: &App, project: String) -> Result<(), String
 #[tauri::command]
 fn core_status(state: State<'_, App>) -> Option<CoreEvent> {
     core_status_of(&state)
+}
+
+/// Whether the page should draw only the part.
+#[tauri::command]
+fn only_part(only: State<'_, OnlyPart>) -> bool {
+    only.0
 }
 
 /// Opens a project folder, as `patina watch --project` would.
@@ -346,9 +355,15 @@ fn make_example(app: AppHandle, state: State<'_, App>, path: String) -> Result<S
 #[tauri::command(async)]
 fn approve_change(
     state: State<'_, App>,
+    only: State<'_, OnlyPart>,
     target: String,
     text_hash: String,
 ) -> Result<String, String> {
+    if only.0 {
+        return Err(
+            "This window only shows the part. Open the project in Patina to approve.".into(),
+        );
+    }
     let well_formed = |text: &str, most: usize| {
         !text.is_empty()
             && text.len() <= most
@@ -537,6 +552,30 @@ fn stop_everything(state: &App) -> Result<Option<String>, String> {
     Ok(open.project.clone())
 }
 
+/// Takes `--view` off the start of the arguments, with which the terminal app opens a window for only the part.
+fn view_from(args: &[String]) -> (bool, &[String]) {
+    match args {
+        [flag, rest @ ..] if flag == "--view" => (true, rest),
+        _ => (false, args),
+    }
+}
+
+/// Listens for the terminal app that opened this window, which can only ask for it to come to the front. It asks over
+/// standard input, so nothing else can, and there is no port. The window stays when that program ends.
+fn come_when_called(app: AppHandle) {
+    thread::spawn(move || {
+        for line in std::io::stdin().lines().map_while(Result::ok) {
+            if line.trim() == "front"
+                && let Some(window) = app.get_webview_window("main")
+            {
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        }
+    });
+}
+
 /// The folder given when Patina was started, as in `patina-desktop ~/parts/bracket` or `--project <folder>`.
 fn folder_from(args: &[String]) -> Option<String> {
     match args {
@@ -547,16 +586,28 @@ fn folder_from(args: &[String]) -> Option<String> {
 }
 
 pub fn run() {
+    let started: Vec<String> = std::env::args().skip(1).collect();
+    let (only_the_part, args) = view_from(&started);
+    let folder = folder_from(args);
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
         .manage(App(Mutex::default(), Arc::default()))
         .manage(updates::Shown::default())
-        .setup(|app| {
-            let args: Vec<String> = std::env::args().skip(1).collect();
-            if let Some(folder) =
-                folder_from(&args).and_then(|it| project_folder(&it, home_folder()).ok())
-            {
+        .manage(OnlyPart(only_the_part))
+        .setup(move |app| {
+            let folder = folder.and_then(|it| project_folder(&it, home_folder()).ok());
+            if only_the_part && let Some(window) = app.get_webview_window("main") {
+                let name = folder.as_deref().and_then(|it| Path::new(it).file_name());
+                let _ = window.set_title(&match name {
+                    Some(name) => format!("{}: part", name.to_string_lossy()),
+                    None => "Part".into(),
+                });
+                let _ = window.set_size(tauri::LogicalSize::new(1040.0, 760.0));
+                let _ = window.set_focus();
+                come_when_called(app.handle().clone());
+            }
+            if let Some(folder) = folder {
                 let handle = app.handle().clone();
                 open_core(&handle, &handle.state::<App>(), folder)?;
             }
@@ -564,6 +615,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             core_status,
+            only_part,
             open_project,
             choose_project,
             recent_projects,
@@ -722,6 +774,14 @@ mod tests {
             folder_from(&args(&["--project", "parts/bracket"])),
             Some("parts/bracket".into())
         );
+        let started = args(&["--view", "--project", "parts/bracket"]);
+        let (view, rest) = view_from(&started);
+        assert!(view);
+        assert_eq!(folder_from(rest), Some("parts/bracket".into()));
+        // Only as the first word, so that a folder can have any name.
+        let started = args(&["--project", "--view"]);
+        assert_eq!(view_from(&started), (false, &started[..]));
+        assert_eq!(folder_from(&started), Some("--view".into()));
         assert_eq!(folder_from(&args(&["--project"])), None);
         assert_eq!(folder_from(&args(&["-psn_0_123"])), None);
         assert_eq!(folder_from(&args(&[])), None);
