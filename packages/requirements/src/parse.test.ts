@@ -4,11 +4,13 @@ import { join } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { FLAT_STRIP_DEFAULTS, isNeverDecided, SIMULATION_SPARE } from "./checks.ts";
 import {
+  describeDirection,
   formatErrors,
   MOST_FLUIDS,
   parseRequirements,
   type Requirements,
   type RequirementsError,
+  upOf,
   WATER_CELSIUS,
 } from "./parse.ts";
 
@@ -1056,5 +1058,41 @@ describe("buckling and loads that repeat", () => {
       true,
       false,
     ]);
+  });
+});
+
+describe("the build direction", () => {
+  const list = "requirements:\n  - { check: overhang_angle, min: 45, unit: deg }\n";
+
+  test("is z unless the file says otherwise, and only its direction counts", () => {
+    expect(parsed(list).buildDirection).toBeUndefined();
+    expect(upOf(parsed(list))).toEqual([0, 0, 1]);
+    expect(parsed(`build_direction: [0, -5, 0]\n${list}`).buildDirection).toEqual([0, -5, 0]);
+    expect(upOf(parsed(`build_direction: [0, -5, 0]\n${list}`))).toEqual([0, -1, 0]);
+    const [x, y, z] = upOf(parsed(`build_direction: [1, 0, 1]\n${list}`));
+    expect([x, y, z]).toEqual([Math.SQRT1_2, 0, Math.SQRT1_2].map((it) => expect.closeTo(it, 12)));
+  });
+
+  test("is named by its axis if it has one", () => {
+    expect([describeDirection([3, 0, 0]), describeDirection([0, 0, -1]), describeDirection([1, 0, 1])]).toEqual([
+      "x",
+      "-z",
+      "[1, 0, 1]",
+    ]);
+  });
+
+  test.each([
+    ["[0, 0, 0]", "points nowhere"],
+    ["x", "three numbers"],
+    ["", "three numbers"],
+    ["[1, 0]", "three numbers"],
+    ["[up, 0, 0]", "isn't a number"],
+    ["[1.0e-30, 0, 0]", "can't be used"],
+    ["[1.0e+30, 0, 0]", "can't be used"],
+    ["[.inf, 0, 0]", "isn't a usable number"],
+  ])("refuses %s", (written, problem) => {
+    const error = only(`build_direction: ${written}\n${list}`);
+    expect(error.problem).toContain(problem);
+    expect(error.line).toBe(1);
   });
 });

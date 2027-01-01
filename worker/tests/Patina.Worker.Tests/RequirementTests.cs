@@ -392,6 +392,33 @@ public class RequirementTests
         Assert.Equal(Outcome.Pass, open.Outcome);
     }
 
+    // A block with a shelf at its top, out to x = 20. Upside down, or standing on the block's back, nothing hangs over. Standing on the end of the
+    // shelf, the rest of the block does. The boxes overlap, because two that only touch leave a seam between them, which is an overhang too.
+    [Theory]
+    [InlineData(null, "z", Outcome.Fail)]
+    [InlineData("0, 0, 3", "z", Outcome.Fail)]
+    [InlineData("0, 0, -1", "-z", Outcome.Pass)]
+    [InlineData("2, 0, 0", "x", Outcome.Pass)]
+    [InlineData("-1, 0, 0", "-x", Outcome.Fail)]
+    public async Task The_overhang_check_uses_the_build_direction(string? direction, string up, Outcome expected)
+    {
+        double[] parts = [.. (direction ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).Select(it => double.Parse(it, System.Globalization.CultureInfo.InvariantCulture))];
+        await using var worker = await WorkerProcess.Start();
+        worker.Requirements = new() { List = [Overhang()], BuildDirection = direction is null ? null : new() { X = parts[0], Y = parts[1], Z = parts[2] } };
+
+        var result = Assert.Single((await worker.Build(Boxes("0, 0, 0, 10, 10, 10", "8, 0, 6, 12, 10, 4"), 0.2)).Checks);
+
+        Assert.True(expected == result.Outcome, result.Explanation);
+        Assert.Contains($"printed with {up} up", result.Method);
+    }
+
+    [Theory]
+    [InlineData(0, 0, 0)]
+    [InlineData(double.NaN, 0, 1)]
+    [InlineData(double.PositiveInfinity, 0, 1)]
+    public void Refuses_a_build_direction_that_points_nowhere(double x, double y, double z) => Assert.Contains("build direction",
+        Assert.Throws<BuildException>(() => RequirementChecks.EnsureValid(new() { List = [Overhang()], BuildDirection = new() { X = x, Y = y, Z = z } })).Message);
+
     /// <summary>A part whose measurements look fine, but whose surface turns out to be damaged.</summary>
     private sealed class Damaged(bool pieces) : IPrintablePart
     {

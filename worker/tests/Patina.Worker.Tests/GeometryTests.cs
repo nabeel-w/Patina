@@ -1,4 +1,5 @@
 using System.Numerics;
+using Patina.Checks;
 using Patina.Geometry;
 using PicoGK;
 using Xunit;
@@ -350,6 +351,36 @@ public sealed class GeometryTests : IDisposable
         Assert.InRange(overhang.ReachMm, 0.4 * exactMm, exactMm + 0.4);
     }
 
+    // The same part, modelled turned and printed in that direction (row 62 in docs/decisions.md). Each has a clear answer at 45°. Its verdict
+    // along z comes first, so that a wrong shape can't hide.
+    [Theory]
+    [InlineData("block", Outcome.Pass)]
+    [InlineData("arm at 55°", Outcome.Pass)]
+    [InlineData("arm at 40°", Outcome.Fail)]
+    [InlineData("shelf, 2 mm", Outcome.Fail)]
+    [InlineData("round fillet under a shelf", Outcome.Fail)]
+    [InlineData("point that hangs down", Outcome.Fail)]
+    public void A_build_direction_gives_the_same_verdict_as_a_turned_model(string shape, Outcome expected)
+    {
+        Quaternion About(float x, float y, float z, float degrees) => Quaternion.CreateFromAxisAngle(new(x, y, z), degrees * MathF.PI / 180);
+        (string Up, Quaternion Turn)[] ways = [
+            ("z", Quaternion.Identity), ("x", About(0, 1, 0, -90)), ("-x", About(0, 1, 0, 90)), ("y", About(1, 0, 0, 90)), ("-y", About(1, 0, 0, -90)),
+            ("-z", About(1, 0, 0, 180)), ("tilted", Turn)];
+        foreach (var (name, turn) in ways)
+        {
+            using var part = Standing(shape, turn, 0.2f);
+            var up = Vector3.Transform(Vector3.UnitZ, Quaternion.Inverse(turn));
+            if (name != "tilted")
+                Assert.Equal(name, PartChecks.Direction(new(MathF.Round(up.X), MathF.Round(up.Y), MathF.Round(up.Z))));
+
+            var result = PartChecks.OverhangAngle(
+                (limit, bridge) => [.. part.FindOverhangs(limit, up, bridge).Select(it => new Checks.Overhang(it.AngleDegrees, it.WidthMm, it.ReachMm, it.UnbridgedMm, it.PositionMm))],
+                0.2, 45, 0.5, 2, up);
+
+            Assert.True(expected == result.Outcome, $"{shape} with {name} up: {result.Outcome}. {result.Explanation}");
+        }
+    }
+
     [Theory]
     [InlineData("peak of a teardrop hole", false)]
     [InlineData("point that hangs down", true)]
@@ -503,9 +534,9 @@ public sealed class GeometryTests : IDisposable
         Assert.InRange(ceiling.WidthMm, 7, 8.2);
     }
 
-    private PicoGKPart Standing(string shape) => Reopen(0.25f, library => Shape(library, 16, turned =>
+    private PicoGKPart Standing(string shape, Quaternion? turn = null, float voxelSizeMm = 0.25f) => Reopen(voxelSizeMm, library => Shape(library, 16, turned =>
     {
-        var p = Vector3.Transform(turned, Turn) + new Vector3(2, 0, 6);
+        var p = Vector3.Transform(turned, turn ?? Turn) + new Vector3(2, 0, 6);
         float Slope(float degrees, float x, float z)
         {
             var (sin, cos) = MathF.SinCos(degrees * MathF.PI / 180);

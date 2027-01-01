@@ -1,5 +1,6 @@
 // Writes a part as a 3MF file, which says that its sizes are in millimetres and can carry text. It follows the 3MF Core
 // Specification 1.3 (https://github.com/3MFConsortium/spec_core), with nothing from the extensions.
+import type { Vector } from "@patina/requirements";
 import type { Mesh } from "./stl.ts";
 import { writeZip } from "./zip.ts";
 
@@ -10,6 +11,8 @@ export type Facts = {
   application: string;
   createdAt: Date;
   own: [string, string][];
+  /** The direction that is up when it is printed, with length 1. Without it, the part stays as it was modelled. */
+  up?: Vector;
 };
 
 const CONTENT_TYPES = `<?xml version="1.0" encoding="UTF-8"?>
@@ -85,6 +88,27 @@ export function shareCorners({ positions, triangles }: Mesh): { corners: Float32
   return { corners: corners.subarray(0, count * 3), indices: indices.subarray(0, used) };
 }
 
+/**
+ * Turns the part by the shortest way so that this direction is up, and puts it on the plate, where no number is negative.
+ * Returns the specification's twelve numbers: where x, y and z go, and then how far everything moves.
+ */
+export function placement([x, y, z]: Vector, corners: Float32Array): number[] {
+  // For a direction that is straight down, any half turn is as short as another. This one is about x.
+  const turn =
+    z < -1 + 1e-9
+      ? [1, 0, 0, 0, -1, 0, 0, 0, -1]
+      : [1 - (x * x) / (1 + z), (-x * y) / (1 + z), x, (-x * y) / (1 + z), 1 - (y * y) / (1 + z), y, -x, -y, z];
+  const at = (index: number) => turn[index] as number;
+  const least = [Infinity, Infinity, Infinity];
+  for (let it = 0; it < corners.length; it += 3) {
+    const [a, b, c] = [corners[it] as number, corners[it + 1] as number, corners[it + 2] as number];
+    for (let axis = 0; axis < 3; axis++)
+      least[axis] = Math.min(least[axis] as number, a * at(axis) + b * at(axis + 3) + c * at(axis + 6));
+  }
+  // Adding 0 turns -0 into 0.
+  return [...turn, ...least.map((it) => (Number.isFinite(it) ? -it : 0))].map((it) => Number(it.toFixed(9)) + 0);
+}
+
 function* lines(count: number, line: (index: number) => string): Generator<string> {
   let text = "";
   for (let index = 0; index < count; index++) {
@@ -96,7 +120,7 @@ function* lines(count: number, line: (index: number) => string): Generator<strin
   yield text;
 }
 
-function* model(mesh: Mesh, { title, description, application, createdAt, own }: Facts): Generator<string> {
+function* model(mesh: Mesh, { title, description, application, createdAt, own, up }: Facts): Generator<string> {
   const { corners, indices } = shareCorners(mesh);
   const metadata = [
     ["Title", title],
@@ -127,7 +151,7 @@ ${metadata.map(([name, text]) => ` <metadata name="${name}">${escaped(text)}</me
   </object>
  </resources>
  <build>
-  <item objectid="1"/>
+  <item objectid="1"${up ? ` transform="${placement(up, corners).join(" ")}"` : ""}/>
  </build>
 </model>
 `;

@@ -1839,5 +1839,13 @@ test("the guided mode offers blocks instead of C#, and the same rules", async ()
     expect(said).toContain("reach at most 43.2");
     expect(said).not.toContain("other inconclusive results");
   }
+  // Those sizes are for a part printed along z.
+  await writeFile(
+    file,
+    "build_direction: [1, 0, 0]\nrequirements:\n  - { check: overhang_angle, min: 45, unit: deg }\n",
+  );
+  const turned = await overhang("fail");
+  expect(turned).not.toContain("reach at most");
+  expect(turned).toContain("printed with x up");
   await guided.close();
 });

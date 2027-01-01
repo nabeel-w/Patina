@@ -6,7 +6,7 @@
 import { z } from "zod";
 
 /** Both sides must use the same version. `initialize` checks it. */
-export const PROTOCOL_VERSION = 17;
+export const PROTOCOL_VERSION = 18;
 
 /** Checks have no method of their own. They run as part of a build, on the same part that it saves. */
 export const METHODS = {
@@ -259,6 +259,9 @@ export const Requirements = define(
         "Empty if the file says that the part carries nothing. Missing if it doesn't say, and then min_frequency can't pass or fail.",
       ),
     fatigue: Fatigue.optional().describe("Only for fatigue_factor, which needs it."),
+    buildDirection: Point.optional().describe(
+      "Which way is up when the part is printed, along the model's axes, of any length over zero. Missing for z. An older worker ignores it.",
+    ),
     heat: z
       .array(HeatEntry)
       .optional()

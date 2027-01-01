@@ -206,3 +206,15 @@ test("less on the part, or a stronger material on paper, can't look like progres
     'fatigue_factor under "shelf", released each time: not compared, because its load, the supports, the fatigue strength or the material changed',
   );
 });
+
+test("an overhang isn't compared between two ways of printing", () => {
+  const overhang = (value: number) => ({
+    checks: [result("overhang_angle", value, { requirement: { check: "overhang_angle", min: [45] } })],
+  });
+  const lines = (requirements: Requirements) =>
+    describeProgress({ ...before, ...overhang(30) }, measured(0, { ...overhang(40), requirements }));
+  expect(lines({ ...asked, buildDirection: { x: 1, y: 0, z: 0 } })[0]).toBe(
+    "overhang_angle: not compared, because the build direction changed",
+  );
+  expect(lines(asked)[0]).toBe("overhang_angle: 30 → 40");
+});

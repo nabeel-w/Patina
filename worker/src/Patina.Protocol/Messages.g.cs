@@ -9,7 +9,7 @@ namespace Patina.Protocol;
 
 public static class ProtocolVersion
 {
-    public const int Current = 17;
+    public const int Current = 18;
 }
 
 public static class Methods
@@ -376,6 +376,10 @@ public sealed record Requirements
     [JsonPropertyName("fatigue")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Fatigue? Fatigue { get; init; }
+
+    [JsonPropertyName("buildDirection")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Point? BuildDirection { get; init; }
 
     [JsonPropertyName("heat")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

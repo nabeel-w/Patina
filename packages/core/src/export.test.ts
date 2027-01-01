@@ -5,8 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { inflateRawSync } from "node:zlib";
 import type { RequirementResult } from "@patina/protocol";
+import { upOf } from "@patina/requirements";
 import { type Annotate, exportPath, exportVersion, type Format, factsOf } from "./export.ts";
-import { shareCorners, shortest } from "./three-mf.ts";
+import { placement, shareCorners, shortest } from "./three-mf.ts";
 import { ProjectVersions, type RunBuild } from "./versions.ts";
 import { PatinaError } from "./worker.ts";
 
@@ -313,4 +314,86 @@ test("corners at one place are shared, whatever their number, and flat triangles
   expect(indices.length).toBe(301 * 3);
   expect([...indices.slice(-3)]).toEqual([0, 1, 2]);
   expect([...corners]).toEqual(separate);
+});
+
+/** Where the corners of the box lie once a slicer has placed it, as the 3MF specification multiplies them. */
+function placed(model: string) {
+  const [, text = ""] = /<item objectid="1" transform="([^"]*)"/.exec(model) ?? [];
+  const by = text.split(" ").map(Number);
+  expect(by).toHaveLength(12);
+  const at = (index: number) => by[index] as number;
+  const corners = (numbers(model, "vertex", ["x", "y", "z"]) as [number, number, number][]).map(([x, y, z]) =>
+    [0, 1, 2].map((axis) => x * at(axis) + y * at(axis + 3) + z * at(axis + 6) + at(axis + 9)),
+  );
+  const range = (axis: number) => {
+    const values = corners.map((it) => it[axis] as number);
+    return [Math.min(...values), Math.max(...values)] as const;
+  };
+  const [a, b, c, d, e, f, g, h, i] = by as [number, number, number, number, number, number, number, number, number];
+  // 1 for a turn. A mirrored part would have -1.
+  const size = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
+  return { ranges: [range(0), range(1), range(2)], size, up: by };
+}
+
+test.each([
+  ["[1, 0, 0]", [5, 20, 30]],
+  ["[-3, 0, 0]", [5, 20, 30]],
+  ["[0, 1, 0]", [30, 5, 20]],
+  ["[0, -1, 0]", [30, 5, 20]],
+  ["[0, 0, -1]", [30, 20, 5]],
+] as const)(
+  "a 3MF of a part printed along %s lies that way, on the plate, and isn't mirrored",
+  async (direction, sizes) => {
+    await saved(`build_direction: ${direction}\n${REQUIREMENTS}`);
+    expect(await run("3mf", "out/part.3mf")).toBeUndefined();
+
+    const model = unzip(readBytes(at("out/part.3mf"))).get("3D/3dmodel.model") ?? "";
+    const { ranges, size } = placed(model);
+    for (const axis of [0, 1, 2] as const) {
+      expect(ranges[axis]?.[0]).toBeCloseTo(0, 5);
+      expect(ranges[axis]?.[1]).toBeCloseTo(sizes[axis], 5);
+    }
+    expect(size).toBeCloseTo(1, 6);
+    // The surface itself is still the one that was checked.
+    expect(
+      numbers(model, "vertex", ["x"])
+        .flat()
+        .sort((a, b) => a - b)[0],
+    ).toBeCloseTo(START[0], 5);
+    expect(model).toContain('<metadata name="patina:build_direction">');
+  },
+);
+
+test("any direction ends up pointing up", () => {
+  for (const direction of [
+    [1, 2, 3],
+    [-1, 1, -4],
+    [0.001, 0, -1],
+    [1, 1, 0],
+  ] as [number, number, number][]) {
+    const up = upOf({ buildDirection: direction });
+    const by = placement(up, new Float32Array([0, 0, 0]));
+    const turned = [0, 1, 2].map((axis) =>
+      up.reduce((sum, value, from) => sum + value * (by[from * 3 + axis] as number), 0),
+    );
+    expect(turned).toEqual([0, 0, 1].map((it) => expect.closeTo(it, 5)));
+  }
+});
+
+test("without a direction, or with z, a 3MF stays as it was, and the others say how to turn it", async () => {
+  await saved(`build_direction: [0, 0, 2]\n${REQUIREMENTS}`);
+  await run("3mf", "out/part.3mf");
+  expect(unzip(readBytes(at("out/part.3mf"))).get("3D/3dmodel.model")).toContain('<item objectid="1"/>');
+  expect(await run("stl", "out/part.stl")).not.toContain("Turn it");
+  await writeFile(at("model/Part.cs"), "// another box\n");
+  await writeFile(at("requirements.yaml"), `build_direction: [1, 0, 0]\n${REQUIREMENTS}`);
+  const { number } = await project.save({ voxelSizeMm: 0.25, note: "" }, build);
+  const said = await exportVersion(
+    project,
+    await project.read(number),
+    { format: "stl", path: at("out/turned.stl") },
+    new AbortController().signal,
+    never,
+  );
+  expect(said).toContain("Turn it so that x is up");
 });
