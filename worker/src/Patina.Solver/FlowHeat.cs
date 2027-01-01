@@ -61,7 +61,53 @@ internal static class FlowHeat
                 throw new SolverException(Invariant($"The temperatures didn't settle in {steps:N0} steps."), SolverTrouble.TooFast);
         }
     }
+
+    /// <summary>
+    /// The fluid comes in at x = 0 with the temperature 1, above the walls' 0, and leaves at the far end. For comparing with simulations
+    /// that have an inlet; the checks use a piece that repeats.
+    /// </summary>
+    /// <param name="shape">For each open voxel, its speed along x, y and z as a share of the average speed along x in the open space.</param>
+    internal static FlowEntrySolution Entry(
+        FlowPiece piece, float[] shape, double pecletPerVoxel, double acrossVoxels, SolverOptions? options = null, CancellationToken cancel = default)
+    {
+        options ??= new SolverOptions(MostIterations: 1_000_000);
+        var fastest = 0.0;
+        for (var i = 0; i < shape.Length; i += 3)
+            fastest = Math.Max(fastest, Math.Sqrt((shape[i] * shape[i]) + (shape[i + 1] * shape[i + 1]) + (shape[i + 2] * shape[i + 2])));
+        var scale = Math.Min(MostSpeed / Math.Max(fastest, 1), MostSpreading * pecletPerVoxel);
+        var spreading = scale / pecletPerVoxel;
+        if (spreading < LeastSpreading)
+            throw new SolverException("The flow carries heat too fast for these voxels to follow how it spreads. Use smaller voxels.", SolverTrouble.TooFast);
+        var run = new FlowHeatRun(piece, shape, scale, spreading, WallHeat.SameTemperature, options.Threads, cancel, entry: true);
+        run.Start();
+        var across = acrossVoxels * acrossVoxels / spreading;
+        var window = (int)Math.Clamp(Math.Max(across / 20, piece.CountX / scale / 4), 100, 20_000);
+        var (steps, found) = (0, new List<double>());
+        while (true)
+        {
+            for (var i = 0; i < window; i++)
+            {
+                if (i % 16 == 0)
+                    cancel.ThrowIfCancellationRequested();
+                run.Step();
+            }
+            steps += window;
+            var (heat, mixed, balance) = run.Crossings();
+            var taken = heat[0] - heat[^1];
+            if (!double.IsFinite(taken))
+                throw new SolverException("The temperatures blew up. Use smaller voxels.", SolverTrouble.TooFast);
+            found.Add(taken);
+            if (found.Count >= 4 && Enumerable.Range(1, 3).All(it => Math.Abs(found[^it] - found[^(it + 1)]) <= Settled * Math.Abs(found[^1])))
+                return new(heat, mixed, balance, steps);
+            if (steps >= options.MostIterations)
+                throw new SolverException(Invariant($"The temperatures didn't settle in {steps:N0} steps."), SolverTrouble.TooFast);
+        }
+    }
 }
+
+/// <param name="Heat">The heat that crosses each boundary between slices across the flow, from the inlet to the outlet, divided by the fluid's conductivity, in voxels.</param>
+/// <param name="Mixed">The mixed temperature at each of those boundaries, above the walls'.</param>
+internal sealed record FlowEntrySolution(double[] Heat, double[] Mixed, double Balance, int Steps);
 
 /// <summary>The heat that the walls of one piece take from the flow.</summary>
 /// <param name="ConductanceMm">

@@ -53,16 +53,24 @@ internal sealed class FlowHeatRun
     private readonly float[] _speeds; // Along x, y and z, in voxels per step.
     private readonly (double Post, double Up, double Down, double Others)[] _blocks;
     private readonly double _spreading, _evenRate, _oddRate;
+    private readonly bool _entry;
+    private readonly (int Into, int Back)[] _inlets; // With an inlet: each number that comes in through it, and the one that leaves through it from the same voxel.
     private double[] _now, _next;
     private double _factor = 1, _energy, _brought;
 
     /// <param name="shape">For each open voxel, its speed along x, y and z as a share of the average speed along x in the open space.</param>
     /// <param name="spreading">How quickly heat spreads, in voxels² per step, which sets how fast the flow goes.</param>
-    public FlowHeatRun(FlowPiece piece, ReadOnlySpan<float> shape, double scale, double spreading, WallHeat wall, int? threads, CancellationToken cancel)
+    /// <param name="entry">
+    /// Instead of a piece that repeats, the fluid comes in at x = 0 with the temperature 1, above the walls' 0, and leaves at the far end,
+    /// where its temperature stops changing along x. Only with <see cref="WallHeat.SameTemperature"/>.
+    /// </param>
+    public FlowHeatRun(FlowPiece piece, ReadOnlySpan<float> shape, double scale, double spreading, WallHeat wall, int? threads, CancellationToken cancel, bool entry = false)
     {
         if (piece.HasLid)
             throw new ArgumentException("A piece with a lid carries no heat along it.", nameof(piece));
-        (_piece, _wall, _spreading) = (piece, wall, spreading);
+        if (entry && wall != WallHeat.SameTemperature)
+            throw new ArgumentException("An inlet is only for walls with one temperature.", nameof(entry));
+        (_piece, _wall, _spreading, _entry) = (piece, wall, spreading, entry);
         var depths = piece.Depths;
         var numbers = new int[depths.Length];
         Open = 0;
@@ -87,6 +95,7 @@ internal sealed class FlowHeatRun
         sbyte Crossing(int x) => x < 0 ? (sbyte)1 : x >= piece.CountX ? (sbyte)-1 : (sbyte)0;
 
         var bounces = new List<Bounce>();
+        var inlets = new List<(int, int)>();
         for (var z = 0; z < piece.CountZ; z++)
         {
             cancel.ThrowIfCancellationRequested();
@@ -101,8 +110,17 @@ internal sealed class FlowHeatRun
                     for (var way = 0; way < Ways; way++)
                     {
                         var (bx, by, bz) = (x - Way[way].X, y - Way[way].Y, z - Way[way].Z);
-                        var other = Number(bx, by, bz);
                         var into = (way * Open) + number;
+                        if (entry && Crossing(bx) != 0)
+                        {
+                            // At the outlet, what leaves the last voxel upstream comes back as it was, so the temperature stops changing there.
+                            // At the inlet it is replaced in each step.
+                            _from[into] = into;
+                            if (Crossing(bx) > 0)
+                                inlets.Add((into, (Opposite(way) * Open) + number));
+                            continue;
+                        }
+                        var other = Number(bx, by, bz);
                         if (other >= 0)
                         {
                             (_from[into], _crossing[into]) = ((way * Open) + other, Crossing(bx));
@@ -113,7 +131,7 @@ internal sealed class FlowHeatRun
                         _from[into] = into;
                         var share = Voxel(bx, by, bz) is >= 0 and var solid ? depths[here] / (depths[here] - depths[solid]) : 0.5f;
                         var (fx, fy, fz) = (x + Way[way].X, y + Way[way].Y, z + Way[way].Z);
-                        var far = Number(fx, fy, fz);
+                        var far = entry && Crossing(fx) != 0 ? -1 : Number(fx, fy, fz);
                         if (share >= 0.5f)
                             bounces.Add(new(into, (back * Open) + number, -1 / (2 * share), into, 1 - (1 / (2 * share)), 0));
                         else if (far >= 0)
@@ -124,6 +142,7 @@ internal sealed class FlowHeatRun
                 }
         }
         _bounces = [.. bounces];
+        _inlets = [.. inlets];
         var odd = (4 * spreading) + 0.5;
         (_oddRate, _evenRate) = (1 / odd, 1 / (0.5 + (Pairing / (odd - 0.5))));
     }
@@ -162,6 +181,57 @@ internal sealed class FlowHeatRun
             }
         }
         _energy = _now.Sum();
+    }
+
+    /// <summary>
+    /// With an inlet: the heat that crosses each boundary between slices across the flow in one step, from the inlet to the outlet, divided
+    /// by how fast heat spreads, and the mixed temperature at each boundary. The first is in voxels, as <see cref="Measure"/>. Also how far
+    /// the heat that the walls take is from what comes in less what goes out, as a share.
+    /// </summary>
+    public (double[] Heat, double[] Mixed, double Balance) Crossings()
+    {
+        var count = _piece.CountX;
+        var (carried, flowing) = (new double[count], new double[count]);
+        for (var number = 0; number < Open; number++)
+        {
+            var temperature = 0.0;
+            for (var way = 0; way < Ways; way++)
+                temperature += _now[(way * Open) + number];
+            carried[_plane[number]] += _speeds[3 * number] * temperature;
+            flowing[_plane[number]] += _speeds[3 * number];
+        }
+        var mixed = new double[count + 1];
+        mixed[0] = 1;
+        for (var x = 1; x < count; x++)
+            mixed[x] = ((carried[x - 1] / flowing[x - 1]) + (carried[x] / flowing[x])) / 2;
+        mixed[count] = carried[count - 1] / flowing[count - 1];
+
+        // From the numbers after they meet and before they move.
+        var saved = _now;
+        _now = (double[])saved.Clone();
+        for (var number = 0; number < Open; number++)
+            Meet(number);
+        var heat = new double[count + 1];
+        for (var number = 0; number < Open; number++)
+        {
+            var (x, up, down) = (_plane[number], Open + number, (2 * Open) + number);
+            if (x == 0)
+                heat[0] += (2 * Weight) - (2 * _now[down]);
+            else if (_from[up] != up)
+                heat[x] += _now[_from[up]];
+            if (x == count - 1)
+                heat[count] += _now[up] - _now[down];
+            else if (_from[down] != down)
+                heat[x + 1] -= _now[_from[down]];
+        }
+        var taken = 0.0;
+        foreach (var (_, near, nearShare, far, farShare, _) in _bounces)
+            taken += _now[near] - ((nearShare * _now[near]) + (farShare * _now[far]));
+        _now = saved;
+        var balance = Math.Abs(taken - (heat[0] - heat[count])) / Math.Abs(taken);
+        for (var x = 0; x <= count; x++)
+            heat[x] /= _spreading;
+        return (heat, mixed, balance);
     }
 
     /// <summary>One step of time.</summary>
@@ -223,7 +293,10 @@ internal sealed class FlowHeatRun
                     break;
             }
         }
-        if (_wall == WallHeat.SameTemperature)
+        // The inlet has the temperature 1 halfway between the first voxel and the one before it, as a wall has 0.
+        foreach (var (into, back) in _inlets)
+            _next[into] = (2 * Weight) - _now[back];
+        if (_wall == WallHeat.SameTemperature && !_entry)
         {
             // What crossed an end is scaled so that the heat in the piece stays as it was: up × f² + (rest − before) × f + down = 0.
             var b = rests - posts;

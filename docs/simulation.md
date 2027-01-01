@@ -461,9 +461,41 @@ The errors allowed were set before this solver was run on a solved flow. Tests i
 - **Voxels** are those across the channel, or between the plates.
 - **The Nusselt numbers** are those of Shah and London (1978), far from the inlet: 7.541 and 8.235 between plates, 2.976 and 3.608 in a square channel, and 3.657 and 4.364 in a round one, for a wall at one temperature and for the same heat along it.
 - **The heat in and out of a repeat** matched within 0.1% in every case, as the limit asks. For a wall at one temperature that is the heat through the two ends against what the walls take.
-- **A flow that carries heat more than 50 times as fast as it spreads over one voxel** gets no number yet. Between plates, a wall at one temperature came out about 1% low when that was 22, against 0.1% at 3.
+- **A flow whose fastest point carries heat more than 50 times as fast as it spreads over one voxel** gets no number. In a gyroid, at about 80, the temperatures blew up. In a round pipe the fastest point is twice the average, and in a gyroid about three times. Between plates, a wall at one temperature came out about 1% low when the average carried heat 22 times as fast, against 0.1% at 3.
 - **Slower than about 10 times over the channel,** heat that spreads along the flow raises the number for a wall at one temperature, as it should. Those cases aren't compared with known answers.
-- **Not yet done:** a gyroid and spheres against another method, with a limit of 10% from 32 voxels in a cell, and the gyroid of [Iyer and others (2022)](https://doi.org/10.1016/j.applthermaleng.2022.118192), with a limit of 25%.
+
+#### One cell of a lattice
+
+No answer is published for a lattice, so a second method, used only in the tests, solves the same problems: the steady temperature, solved directly by finite differences, with each wall where the shape itself crosses zero between two voxels (Shortley and Weller, Journal of Applied Physics 9, 334, 1938). It shares only the flow with the solver. Before it was used here, it met the answers for square and round channels within 2.9% with 8 voxels across and 0.2% with 32. Tests in CI solve every row, with 32 voxels in a cell and a flow that carries heat 50 times as fast as it spreads over the hydraulic diameter.
+
+| Lattice | Wall | Off by | Limit |
+| --- | --- | --- | --- |
+| Gyroid | One temperature | Under 0.1% | 10% |
+| Gyroid | The same heat along it | +0.4% | 10% |
+| Spheres 0.6 across | One temperature | −0.6% | 10% |
+| Spheres 0.6 across | The same heat along it | −0.4% | 10% |
+| Spheres 0.8 across | One temperature | +0.1% | 10% |
+| Spheres 0.8 across | The same heat along it | Under 0.1% | 10% |
+
+- **The gyroid** is one of its two channels, with a wall of no thickness. **The spheres** are in a cubic grid, with their diameter as a share of the distance between them, and the fluid around them.
+- **The second method moves** when its voxels are finer: with 64 in a cell, by under 0.1% for spheres 0.6 across and by 0.7% to 0.9% for the gyroid, and with 48, by 0.1% for spheres 0.8 across. Against those numbers, the solver with 32 voxels is off by at most 0.9%.
+- **With a slower flow,** 20 times over the hydraulic diameter, spheres 0.6 across with a wall at one temperature differed by 2.9%, and the other cases by under 0.5%. Why that one differs more isn't known.
+
+#### Iyer's gyroid
+
+[Iyer and others (2022)](https://doi.org/10.1016/j.applthermaleng.2022.118192) simulated water (Prandtl number 6.97) coming in at one temperature through a gyroid 4 cells long whose wall, of no thickness, has another, and fitted Nu = 1.48 Re^0.57 for Reynolds numbers from 25 to 250, with the hydraulic diameter 0.65 of a cell. The limit is 25%. For this comparison the solver can also take an inlet, where the fluid comes in at one temperature, and an outlet, where its temperature stops changing along the flow. The flow of one cell is repeated along the 4, as theirs repeats, and the Nusselt number is found as they find it: the heat that each of 40 slices takes, for each degree between the wall and the mean of the mixed temperatures at its two ends, averaged over the slices. Between plates, set up the same way, the solver gave the same answer far from the inlet as for a repeat. Tests in CI solve the rows with 40 voxels in a cell. The others take many minutes each, so the tests solve them only when `PATINA_SLOW_TESTS` is set.
+
+| Reynolds number | Voxels in a cell | Off by | |
+| --- | --- | --- | --- |
+| 25 | 40 | −13.4% | Within the limit |
+| 25 | 60 | −13.4% | Within the limit |
+| 50 | 40 | −13.8% | Within the limit |
+| 50 | 60 | −13.4% | Within the limit |
+| 100 | 80 | −25.6% | **Misses it** |
+
+- **The number grows more slowly with the flow than theirs.** From a Reynolds number of 50 to 100 it grows as Re^0.35, against their Re^0.57, so at 100 it misses the limit. The limit stays. At 50, finer voxels changed the number by 0.4%, so the voxels don't seem to be the reason, and we don't know what is. So a number for a lattice with a fast flow can be too low.
+- **Faster flows still can't be compared.** The solver gives no number when the fastest point carries heat more than 50 times as fast as it spreads over one voxel, and in a gyroid that point is about three times the average. So the voxels in a cell have to grow with the Reynolds number: 80 at 100, which took 25 minutes, and about 200 at 250, which is too many to solve here.
+- **Their fit** is through simulations whose grids they made finer until the answer changed by less than 10%, so part of the difference may be theirs. Where their inlet lies in the gyroid isn't given, and the wall's area in each slice depends on it. Here the inlet is at x = 0 in the equation that the tests use.
 
 ### On a finished part
 

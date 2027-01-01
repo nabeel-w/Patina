@@ -93,6 +93,24 @@ public sealed class FlowHeatTests
         Assert.Equal(4 * nusselt / (Peclet * across), found.FallPerMm * piece.SizeMm, 0.01 * found.FallPerMm * piece.SizeMm);
     }
 
+    [Fact]
+    public void Far_from_an_inlet_plates_take_the_heat_of_a_repeat()
+    {
+        // The mixed temperature falls by e^(−4 Nu x ÷ (Pe D)), so a slice takes Nu × its wall × the log mean of the temperatures at its ends.
+        const int across = 8, diameter = 2 * across, length = 10 * diameter;
+        var cell = Plates(across);
+        var shape = Flow(cell).Velocities!();
+        var cancel = TestContext.Current.CancellationToken;
+        var repeat = FlowHeat.Solve(cell, shape, Peclet / diameter, diameter, WallHeat.SameTemperature, cancel: cancel).Nusselt(2, diameter);
+        var whole = HeatEntryTests.Repeat(cell, length);
+        var found = FlowHeat.Entry(whole, HeatEntryTests.Repeat(cell, shape, whole), Peclet / diameter, diameter, cancel: cancel);
+        var (from, to) = (length - (2 * diameter), length - diameter);
+        var (first, last) = (found.Mixed[from], found.Mixed[to]);
+        var nusselt = (found.Heat[from] - found.Heat[to]) / (2.0 * diameter * (first - last) / Math.Log(first / last)) * diameter;
+        Assert.Equal(repeat, nusselt, 0.005 * repeat);
+        Assert.True(found.Balance <= MostImbalance, $"The heat in and out differ by {found.Balance:P3}.");
+    }
+
     private static (double Off, double Balance) Off(string name, string wall, int across)
     {
         var it = Cases.Single(it => it.Name == name);
