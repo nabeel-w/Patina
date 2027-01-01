@@ -112,6 +112,14 @@ export function comparedUndecided({
   return values.some(isOutside) ? "misses" : "within";
 }
 
+/** Short to read, but always on the same side of its limits as the real number. */
+export function shortNumber(value: number, limits: number[] = []): number {
+  const isSame = (short: number) => limits.every((it) => Math.sign(short - it) === Math.sign(value - it));
+  const whole = Math.trunc(Math.abs(value)).toString().length;
+  const shorts = [Math.max(3, whole), 5, 7, 9].map((digits) => Number(value.toPrecision(digits)));
+  return shorts.find(isSame) ?? value;
+}
+
 const positive: Bound = { lowest: 0, lowestAllowed: false, reason: "it must be greater than zero" };
 
 export const checks: Record<string, CheckDefinition> = {

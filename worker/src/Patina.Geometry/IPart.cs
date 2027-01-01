@@ -196,7 +196,11 @@ public sealed record ThinPlace(
 /// <param name="PositionMm">A point near the middle.</param>
 /// <param name="AreaMm2">Along the surface.</param>
 public sealed record Overhang(
-    double AngleDegrees, double WidthMm, double ReachMm, double UnbridgedMm, Vector3 PositionMm, double AreaMm2);
+    double AngleDegrees, double WidthMm, double ReachMm, double UnbridgedMm, Vector3 PositionMm, double AreaMm2)
+{
+    /// <summary>How far it reaches along x, y and z. Only for the words of a result, and never decides one.</summary>
+    public Vector3 SizeMm { get; init; }
+}
 
 /// <summary>What supports would fill, if everything straight below the undersides that need them were solid.</summary>
 /// <param name="AreaMm2">Of those undersides, seen from straight below. Supports touch the part there.</param>

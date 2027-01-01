@@ -97,23 +97,26 @@ public sealed class Manifold(Channels row, Vector3 port, float diameter)
     private string WhatFits(Corner place, Vector3 middle, Vector3 half, Vector3 at, int axis)
     {
         const int AlongChannels = 0, AcrossRow = 1, AlongHeight = 2;
-        var most = MathF.Floor(2000 * MathF.Min(half[(axis + 1) % 3], half[(axis + 2) % 3])) / 1000;
-        if (diameter <= most)
+        // Half of what the check itself allows, because the place is rounded. Every comparison here has to be the same one.
+        bool Fits(float halfSide) => (diameter / 2) - halfSide <= 0.0005f * diameter;
+        var least = MathF.Min(half[(axis + 1) % 3], half[(axis + 2) % 3]);
+        if (Fits(least))
             return $"Its {diameter:0.###} mm fit with its middle at {Nearest(middle, half, diameter)} mm.";
+        var most = MathF.Floor(2000 * least) / 1000;
         var narrower = $"It is {diameter:0.###} mm wide, and at most {most:0.###} mm fits there, with its middle at {Nearest(middle, half, most)} mm.";
-        if (axis != AcrossRow && 2 * half.Y < diameter)
+        if (axis != AcrossRow && !Fits(half.Y))
             return $"{narrower} A wider port needs a wider row.";
 
         // The space grows away from the channels, and to both sides of their height.
         var changes = new List<string>();
         var (wideMiddle, wideHalf) = (middle, half);
-        if (axis != AlongChannels && 2 * half.X < diameter)
+        if (axis != AlongChannels && !Fits(half.X))
         {
             changes.Add($"Depth = {diameter:0.###}");
             wideMiddle.X += MathF.Sign(middle.X) * ((diameter / 2) - half.X);
             wideHalf.X = diameter / 2;
         }
-        if (axis != AlongHeight && 2 * half.Z < diameter)
+        if (axis != AlongHeight && !Fits(half.Z))
         {
             changes.Add($"Extra = {(diameter - row.High) / 2:0.###}");
             wideHalf.Z = diameter / 2;

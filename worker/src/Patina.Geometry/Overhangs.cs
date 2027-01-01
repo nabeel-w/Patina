@@ -136,6 +136,7 @@ internal sealed class Overhangs(DistanceField field)
         Overhang Describe(IGrouping<int, int> patch)
         {
             var (width, reach, area, centre) = (0f, 0f, 0.0, Vector3.Zero);
+            var (min, max) = (new Vector3(float.PositiveInfinity), new Vector3(float.NegativeInfinity));
             foreach (var i in patch)
             {
                 var triangle = triangles[i];
@@ -145,6 +146,8 @@ internal sealed class Overhangs(DistanceField field)
                 var size = Size(triangle);
                 area += size;
                 centre += (float)size * middle;
+                foreach (var corner in (ReadOnlySpan<int>)[triangle.A, triangle.B, triangle.C])
+                    (min, max) = (Vector3.Min(min, points[corner]), Vector3.Max(max, points[corner]));
             }
             centre /= (float)Math.Max(area, float.Epsilon);
             var at = Middle(triangles[patch.MinBy(i => Vector3.DistanceSquared(Middle(triangles[i]), centre))]);
@@ -155,7 +158,7 @@ internal sealed class Overhangs(DistanceField field)
             }
             if (hanging.Contains(patch.Key))
                 reach = float.PositiveInfinity;
-            return new Overhang(Flattest(patch, area), width, reach, Unbridged(patch, MathF.Max(width, reach)), at, area);
+            return new Overhang(Flattest(patch, area), width, reach, Unbridged(patch, MathF.Max(width, reach)), at, area) { SizeMm = max - min };
         }
 
         // Point by point, because a ledge can be joined to a bridge.

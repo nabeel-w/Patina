@@ -14,6 +14,8 @@ import {
   isSimulated,
   parseRequirements,
   RequirementsStore,
+  SIMULATION_SPARE,
+  shortNumber,
 } from "@patina/requirements";
 import { z } from "zod";
 import exampleBracket from "../../../examples/bracket/model/Bracket.cs" with { type: "text" };
@@ -1267,58 +1269,90 @@ function whatToChange(results: CheckResult[], pieces: Piece[], up = "z"): string
   return advice.length ? ["What would help:", ...new Set(advice.map((it) => `- ${it}`))] : [];
 }
 
-/** Checks whose number a change moves in proportion, so that a share says more than where the part is wrong. */
-const STRENGTH = ["safety_factor", "max_stress", "deflection", "stiffness", "min_frequency", "buckling_factor"];
+/** Checks that more material usually helps, and whose number says how far off it is. */
+const STRENGTH = [
+  "safety_factor",
+  "max_stress",
+  "deflection",
+  "stiffness",
+  "min_frequency",
+  "buckling_factor",
+  "fatigue_factor",
+];
 /** How many times its limit a safety factor has to read before it is worth a word. The number is often one that can't be trusted. */
 const STRENGTH_TO_SPARE = 2;
 /** How much of the allowed mass a part may use and still have room for more. */
 const MASS_WITH_ROOM = 0.8;
-const short = (value: number) => Number(value.toPrecision(3));
 
 /**
  * How far off each number is, and where there is room to change, so that an agent doesn't stop with a failure that it could
  * still fix (#288). Advice only: the results above say what is true, and the next check decides.
  */
 function howFarOff(results: CheckResult[]): string[] {
-  const numbers = results.map((result) => {
-    const { requirement, values } = result;
-    const [value, min, max] = [values?.[0], requirement.min?.[0], requirement.max?.[0]];
-    return { ...result, check: requirement.check, value, min, max };
-  });
+  const numbers = results
+    .filter(({ requirement: { check } }) => check === "mass" || STRENGTH.includes(check))
+    .map((result) => {
+      const { check, min, max } = result.requirement;
+      // A simulated number at exactly its limit doesn't pass, so what to aim for is further.
+      const spare = isSimulated(check) ? SIMULATION_SPARE : 1;
+      const [least, most] = [min?.[0], max?.[0]];
+      return {
+        ...result,
+        check,
+        value: result.values?.[0],
+        least,
+        most,
+        atLeast: least === undefined ? undefined : least * spare,
+        atMost: most === undefined ? undefined : most / spare,
+        why: spare > 1 ? ", because a pass needs 10% to spare" : "",
+      };
+    });
+  type Numbered = (typeof numbers)[number];
+  const isMass = ({ check }: Numbered) => check === "mass";
+  const shown = (it: Numbered, value: number, limits: (number | undefined)[] = []) => {
+    const scale = isMass(it) ? 1000 : 1;
+    const beside = limits.flatMap((limit) => (limit === undefined ? [] : [limit * scale]));
+    return `${shortNumber(value * scale, beside)}${isMass(it) ? " g" : ""}`;
+  };
+  /** A limit or what to aim for, which rounding must not make easier. */
+  const exact = (it: Numbered, value: number) =>
+    `${Number((value * (isMass(it) ? 1000 : 1)).toPrecision(6))}${isMass(it) ? " g" : ""}`;
+  const percent = (share: number) => `${shortNumber(share * 100)}%`;
+
   const failed = numbers.filter((it) => it.outcome === "fail");
-  const shown = (check: string, value: number) => (check === "mass" ? `${short(value * 1000)} g` : `${short(value)}`);
-  const lines = failed.flatMap(({ check, value, min, max }) => {
-    if ((check !== "mass" && !STRENGTH.includes(check)) || !value || value < 0) return [];
-    if (max !== undefined && value > max)
-      return [
-        `${check}: ${shown(check, value)} has to come down by ${short((1 - max / value) * 100)}%, to ${shown(check, max)}.`,
-      ];
-    if (min !== undefined && value < min)
-      return [
-        `${check}: ${shown(check, value)} has to go up by ${short((min / value - 1) * 100)}%, to ${shown(check, min)}.`,
-      ];
+  const lines = failed.flatMap((it) => {
+    const { check, value, least, most, atLeast, atMost, why } = it;
+    if (!value || value < 0) return [];
+    const now = `${check}: ${shown(it, value, [least, most])}`;
+    if (atMost !== undefined && value > atMost)
+      return [`${now} has to come down by ${percent(1 - atMost / value)}, to ${exact(it, atMost)}${why}.`];
+    if (atLeast !== undefined && value < atLeast)
+      return [`${now} has to go up by ${percent(atLeast / value - 1)}, to ${exact(it, atLeast)}${why}.`];
     return [];
   });
-  const isTooWeak = failed.some((it) => STRENGTH.includes(it.check));
-  const mass = numbers.find((it) => it.check === "mass" && it.max !== undefined);
-  const factors = numbers.filter((it) => it.check === "safety_factor");
-  // One that Patina can't decide yet, as with the stress from heat, counts only without a doubt about its number (decision 54).
-  const isStrong = (it: (typeof factors)[number]) =>
+
+  const strengths = numbers.filter((it) => !isMass(it));
+  const factors = strengths.filter((it) => it.check === "safety_factor");
+  // One without a number, or with one that misses its limit, could only get worse with less material. One that Patina can't decide
+  // yet, as with the stress from heat, counts only without a doubt about its number (decision 54).
+  const holds = (it: Numbered) =>
     it.value !== undefined &&
-    it.min !== undefined &&
-    it.value >= STRENGTH_TO_SPARE * it.min &&
+    it.value >= (it.atLeast ?? -Infinity) &&
+    it.value <= (it.atMost ?? Infinity) &&
     comparedUndecided(it) !== "doubted";
-  if (mass?.outcome === "fail" && !isTooWeak && factors.length && factors.every(isStrong)) {
-    const read = factors
-      .map(({ value = 0, min = 0 }) => `${short(value)} where ${short(min)} is asked for`)
-      .join(", and ");
+  const isStrong = ({ value = 0, least }: Numbered) => least !== undefined && value >= STRENGTH_TO_SPARE * least;
+  const isTooHeavy = failed.some((it) => isMass(it) && (it.value ?? 0) > (it.most ?? Infinity));
+  if (isTooHeavy && factors.length && factors.every(isStrong) && strengths.every(holds)) {
+    const read = factors.map((it) => `${shown(it, it.value ?? 0)} where ${shown(it, it.least ?? 0)} is asked for`);
     lines.push(
-      `There may be room to use less material: safety_factor reads ${read}. That is a hint and not a result, so take material away where the stress is low, and check again.`,
+      `There may be room to use less material: safety_factor reads ${read.join(", and ")}. That is a hint and not a result, so take material away where the stress is low, and check again.`,
     );
   }
-  if (isTooWeak && mass?.outcome === "pass" && mass.value && mass.max && mass.value <= MASS_WITH_ROOM * mass.max)
+  const mass = numbers.find((it) => isMass(it) && it.most !== undefined);
+  const { value: heavy = 0, most: allowed = 0 } = mass ?? {};
+  if (mass?.outcome === "pass" && heavy <= MASS_WITH_ROOM * allowed && failed.some((it) => !isMass(it)))
     lines.push(
-      `There is room for more material: the part is ${shown("mass", mass.value)}, and ${shown("mass", mass.max)} is allowed.`,
+      `There is room for more material: the part is ${shown(mass, heavy)}, and ${exact(mass, allowed)} is allowed.`,
     );
   return lines.length ? ["How far off it is:", ...lines.map((it) => `- ${it}`)] : [];
 }

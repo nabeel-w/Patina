@@ -1,6 +1,6 @@
 // Counts what happened in a run. Everything comes from what Patina measured, never from what an agent said.
 import type { RequirementResult } from "@patina/protocol";
-import { comparedUndecided, isNeverDecided, isSimulated } from "@patina/requirements";
+import { comparedUndecided, isNeverDecided, isSimulated, shortNumber } from "@patina/requirements";
 import { countedTries, isCutShort, type Run, type Try } from "./record.ts";
 
 export type Scored = {
@@ -113,15 +113,6 @@ const COMPARED = {
 } as const;
 const written = (numbers: number[], unit: string) => `${numbers.join(" × ")}${unit && ` ${unit}`}`;
 
-/** Short to read, but always on the same side of its limits as the real number. */
-function rounded(value: number, limits: number[]): number {
-  const isSame = (short: number) => limits.every((it) => Math.sign(short - it) === Math.sign(value - it));
-  const shorts = [Math.abs(value) < 100 ? 3 : Math.trunc(Math.abs(value)).toString().length, 5, 7, 9].map((digits) =>
-    Number(value.toPrecision(digits)),
-  );
-  return shorts.find(isSame) ?? value;
-}
-
 /**
  * The numbers of checks that Patina can't pass or fail yet, such as heat_transfer, beside their limits (#287). Without them, a part that
  * carries a quarter of the heat looks the same as one that carries enough. Only for a person to read: it changes no result or count.
@@ -137,7 +128,7 @@ export function openNumbers({ judged }: Try): OpenNumber[] {
       {
         check: about ? `${check} of "${about}"` : check,
         value: written(
-          it.values.map((value) => rounded(value, [...(min ?? []), ...(max ?? [])])),
+          it.values.map((value) => shortNumber(value, [...(min ?? []), ...(max ?? [])])),
           it.unit,
         ),
         limit: [min && `at least ${written(min, it.unit)}`, max && `at most ${written(max, it.unit)}`]

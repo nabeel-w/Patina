@@ -100,6 +100,7 @@ public sealed class ChannelBlockTests : IDisposable
                 { "sideways, too wide for the height", cooler, new(0, 1, 2.5f), 5, 6, 0, false },
                 { "sideways, too wide for both", cooler, new(0, 1, 2.5f), 7, 5, 0.5f, false },
                 { "straight on, too wide for the height", cooler, new(34, -5, 2.5f), 5, 5, 0, false },
+                { "as wide as the side, which has no round size", cooler, new(24, 4, 0), 10f / 3, 10f / 3, 0, false },
                 { "channels at an angle", turned, new(2, 1, -4), 7, 5, 0, false },
             };
         }

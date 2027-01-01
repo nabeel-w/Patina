@@ -1707,9 +1707,40 @@ describe("check", () => {
       ).not.toContain("room to use less");
     });
 
+    test("no room is named while another number misses its limit, or is too close to it", async () => {
+      const other = (check: string, value: number[], limits: object, more: Partial<Result> = {}): Result => ({
+        requirement: { check, ...limits },
+        outcome: "inconclusive",
+        values: value,
+        voxelSizeMm: 0.25,
+        ...more,
+      });
+      const room = async (...others: Result[]) =>
+        (await said(mass(0.11), factor(12), ...others)).includes("room to use less");
+      expect(await room(other("deflection", [0.1], { max: [0.2] }))).toBe(true);
+      expect(await room(other("buckling_factor", [2.9], { min: [3] }, { because: "close" }))).toBe(false);
+      expect(await room(other("fatigue_factor", [1.2], { min: [1.5] }, { because: "undecided" }))).toBe(false);
+      expect(await room(other("deflection", [0.19], { max: [0.2] }, { because: "close" }))).toBe(false);
+      expect(await room(other("deflection", [], { max: [0.2] }))).toBe(false);
+    });
+
+    test("a part that is too light is never told to use less", async () => {
+      const light = { ...mass(0.03), requirement: { check: "mass", min: [0.05], max: [0.08] } };
+      const text = await said(light, factor(12));
+      expect(text).toContain("- mass: 30 g has to go up by 66.7%, to 50 g.");
+      expect(text).not.toContain("room to use less");
+    });
+
+    test("rounding never makes a limit look met, or easier", async () => {
+      const heavy = (kg: number, max: number) => said({ ...mass(kg), requirement: { check: "mass", max: [max] } });
+      expect(await heavy(1.004, 1)).toContain("- mass: 1004 g has to come down by 0.398%, to 1000 g.");
+      expect(await heavy(1.0004, 1)).toContain("- mass: 1000.4 g has to come down by 0.04%, to 1000 g.");
+      expect(await heavy(0.2, 0.1236)).toContain("to 123.6 g.");
+    });
+
     test("a part that is too weak, and may be heavier", async () => {
       const text = await said(mass(0.05, "pass"), factor(1.5, "fail"));
-      expect(text).toContain("- safety_factor: 1.5 has to go up by 100%, to 3.");
+      expect(text).toContain("- safety_factor: 1.5 has to go up by 120%, to 3.3, because a pass needs 10% to spare.");
       expect(text).toContain("room for more material: the part is 50 g, and 80 g is allowed");
       expect(await said(mass(0.07, "pass"), factor(1.5, "fail"))).not.toContain("room for more");
       expect(text).not.toContain("don't go on only for a simulated result");

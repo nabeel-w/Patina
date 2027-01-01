@@ -419,7 +419,7 @@ internal static class RequirementChecks
                 limit => Places(part.FindThinWalls(limit)), voxel, it.Count!.Value, it.Min![0], it.Max![0]),
             "overhang_angle" => PartChecks.OverhangAngle(
                 (limit, bridge) => [.. part.FindOverhangs(limit, Up(requirements)!.Value, bridge).Select(found => new Checks.Overhang(
-                    found.AngleDegrees, found.WidthMm, found.ReachMm, found.UnbridgedMm, found.PositionMm))],
+                    found.AngleDegrees, found.WidthMm, found.ReachMm, found.UnbridgedMm, found.PositionMm) { SizeMm = found.SizeMm })],
                 voxel, it.Min![0], it.StripMm!.Value, it.BridgeMm!.Value, requirements.BuildDirection is null ? null : Up(requirements)),
             "trapped_powder" => PartChecks.TrappedPowder([.. part.FindSealedVoids().Select(Piece)], voxel),
             _ => throw new InvalidOperationException($"{it.Check} is listed as built, but nothing runs it."),

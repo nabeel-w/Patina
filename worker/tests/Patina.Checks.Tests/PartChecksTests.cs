@@ -333,12 +333,14 @@ public class PartChecksTests
     [Fact]
     public void A_flat_underside_says_how_wide_its_slope_has_to_be()
     {
-        var one = Overhangs(0.25, Strip(11.34, 0)).Explanation;
+        var one = Overhangs(0.25, Strip(11.34, 0) with { SizeMm = new(53.04f, 11.34f, 0.1f) }).Explanation;
         Assert.Contains("Add a straight slope of at least 45° under it, not a round fillet", one);
-        Assert.Contains("under all of it, which is 11.34 mm wide. A thinner rib leaves the rest flat", one);
+        Assert.Contains("under all of it, which reaches 53 mm along x and 11.3 mm along y. Beside a thinner rib the rest stays flat", one);
 
-        var two = Overhangs(0.25, Strip(3, 0), Strip(10.09, 5)).Explanation;
-        Assert.Contains("which is 10.09 mm wide at the widest of them", two);
+        var two = Overhangs(0.25, Strip(3, 0) with { SizeMm = new(3, 90, 0) }, Strip(10, 5) with { SizeMm = new(10, 40, 2) }).Explanation;
+        Assert.Contains("under all of each. The widest reaches 10 mm along x, 40 mm along y and 2 mm along z.", two);
+
+        Assert.Contains("under all of it. Beside a thinner rib", Overhangs(0.25, Strip(3, 0)).Explanation);
     }
 
     // As the search does, it leaves a ledge of this width beside a bridge, and nothing is bridged that is longer than asked.

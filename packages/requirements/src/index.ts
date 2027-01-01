@@ -8,6 +8,7 @@ export {
   isNeverDecided,
   isSimulated,
   SIMULATION_SPARE,
+  shortNumber,
 } from "./checks.ts";
 export { type EditableLimit, type LimitEdit, type LimitField, limitsOf, withLimits } from "./limits.ts";
 export { PLAIN_CHECKS, type PlainCheck, plainName, withPlainName } from "./names.ts";

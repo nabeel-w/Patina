@@ -345,7 +345,7 @@ An earlier version passed 175 of 265 ledges with a chamfered or rounded end, unt
 
 The three barbs that passed were under 3 voxels long, and rounding had taken off most of their droop. The groove that passed was 0.04 mm deep. The check describes the exported part.
 
-**To fix an overhang,** add a straight slope of at least the limit. A round fillet doesn't work, because its top is still level. The slope has to be under all of it: beside a rib that is thinner than its shelf, the shelf is still flat. Make the rib as wide as the shelf, or the shelf as narrow as the rib. The result says how wide the flat place is.
+**To fix an overhang,** add a straight slope of at least the limit. A round fillet doesn't work, because its top is still level. The slope has to be under all of it: beside a rib that is thinner than its shelf, the shelf is still flat. Make the rib as wide as the shelf, or the shelf as narrow as the rib. The result says how far the flat place reaches.
 
 **What it doesn't cover**
 

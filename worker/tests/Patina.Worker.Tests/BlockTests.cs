@@ -126,7 +126,20 @@ public sealed class BlockTests : IDisposable
         // 8 mm of the shelf are left between the two.
         var result = Overhangs(ribs);
         Assert.Equal(Outcome.Fail, result.Outcome);
-        Assert.Matches(@"under all of it, which is (7\.\d+|8(\.\d+)?) mm wide", result.Explanation);
+        Assert.Matches(@"under all of it, which reaches 2[56]\.?\d* mm along x and (7\.\d+|8(\.\d+)?) mm along y\.", result.Explanation);
+    }
+
+    /// <summary>Its narrowest direction alone would say 10 mm, and a rib of that width leaves 30 mm of this shelf in the air.</summary>
+    [Fact]
+    public void A_shelf_wider_than_it_is_deep_says_both()
+    {
+        using var part = Open(0.2f, lib => Sum(lib, new Plate(new(0, 0, 0), new(4, 40, 20)).Build, new Plate(new(3, 0, 16), new(14, 40, 20)).Build));
+
+        var size = Assert.Single(part.FindOverhangs(45, Z, 2), it => it.WidthMm > 1).SizeMm;
+
+        Assert.InRange(size.X, 9.4, 10.2);
+        Assert.InRange(size.Y, 39.4, 40.2);
+        Assert.Matches(@"reaches (9\.\d+|10(\.\d+)?) mm along x and (39\.\d+|40(\.\d+)?) mm along y", Overhangs(part).Explanation);
     }
 
     private static Voxels Sum(Library lib, params Func<Library, Voxels>[] builds)
@@ -375,6 +388,8 @@ public sealed class BlockTests : IDisposable
     [InlineData(1.4f, 0.46f)]
     [InlineData(0.6f, 0.2f)]
     [InlineData(0.75f, 0.25f)]
+    [InlineData(0.9f, 0.3f)] // Three times 0.3 is more than 0.9 in single precision.
+    [InlineData(0.45f, 0.15f)]
     public void Something_too_thin_for_the_voxels_gets_a_voxel_size_that_fits(float thick, float voxel)
     {
         Func<Library, Voxels>[] blocks =
@@ -458,5 +473,5 @@ public sealed class BlockTests : IDisposable
     }
 
     private static CheckResult Overhangs(PicoGKPart part) => PartChecks.OverhangAngle((limit, bridge) => [.. part.FindOverhangs(limit, Z, bridge).Select(it =>
-        new Checks.Overhang(it.AngleDegrees, it.WidthMm, it.ReachMm, it.UnbridgedMm, it.PositionMm))], part.VoxelSizeMm, 45, 0.5, 2);
+        new Checks.Overhang(it.AngleDegrees, it.WidthMm, it.ReachMm, it.UnbridgedMm, it.PositionMm) { SizeMm = it.SizeMm })], part.VoxelSizeMm, 45, 0.5, 2);
 }
