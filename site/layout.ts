@@ -39,7 +39,7 @@ export function layout(head: Head, body: string): string {
 <meta property="og:description" content="${description}">
 <meta property="og:image" content="${SITE}/share.jpg">
 <meta property="og:image:width" content="1200">
-<meta property="og:image:height" content="682">
+<meta property="og:image:height" content="705">
 <meta property="og:image:alt" content="Patina's window with a lattice bracket that passed its four requirements">
 <meta name="twitter:card" content="summary_large_image">`;
   return `<!doctype html>

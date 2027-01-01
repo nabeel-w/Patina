@@ -117,7 +117,7 @@ OpenAI [documents](https://developers.openai.com/siwc) plan usage for open-sourc
 
 OpenAI's rules include the "Continue with ChatGPT" button label, a notice while plan usage is active, and a link to manage usage. Tokens must be stored so that only the user can read them.
 
-**Built**, as `patina chatgpt` in the terminal and in the desktop app's settings. Tried on macOS with one real account on 1 January 2027: it signed in from the settings, and then held conversations in the terminal app with `gpt-6-luna`.
+**Built**, as `patina chatgpt` in the terminal and in the desktop app's settings. Tried on macOS with one real account on 1 January 2027: it signed in from the settings, and then held conversations with `gpt-6-luna` in the terminal app. A day later it did so in the desktop app, and ran [three agents at once](#one-agent-for-each-shape).
 
 ```sh
 bun run patina chatgpt sign-in      # Continue with ChatGPT, in your browser
@@ -286,13 +286,17 @@ bun run patina keys remove anthropic
 - **`--max-cost` sets a limit in US dollars** for the whole conversation, resumed parts included. Patina stops before a reply that would likely go past it, judging by what the last reply cost. The first reply of a new conversation isn't checked, because nothing has been spent yet. It is refused for a model whose cost Patina can't estimate, and a reply whose cost it can't tell stops the conversation. The token limit always applies.
 - **Images aren't sent** to a model yet, because most local models can't read them. The tool reply says how many were made.
 - **The model's words are marked,** so the model can't write a line that looks like a result. The app draws a line beside them, and plain text starts each of them with `agent>` and Patina's own with `[Patina]`.
-- **The desktop app has the same conversation in a panel of its own** ([decision 45](decisions.md)): the same tools, limits and saved conversations, with a list to pick the model from, and buttons to stop, to ask for a second look and to start again. The model's Markdown is drawn without HTML or links, and never in a result's colours. Tried on macOS with a stand-in for a model, never with a real one.
+- **The desktop app has the same conversation in a panel of its own** ([decision 45](decisions.md)): the same tools, limits and saved conversations, with a list to pick the model from, and buttons to stop, to ask for a second look and to start again. The model's Markdown is drawn without HTML or links, and never in a result's colours. Tried on macOS with `gpt-6-luna` on a ChatGPT plan, as below.
 - **It fills the screen at a terminal.** Replies appear as they are written, each tool step is one line that opens, and `Ctrl+K` lists every command. With `--plain`, or when its input or output isn't a terminal, it prints lines of text.
 - **Ollama's context is short by default,** and it drops the start of a long conversation without saying so. Patina's instructions and tools alone need several thousand tokens, so start Ollama with a longer one, such as `OLLAMA_CONTEXT_LENGTH=32768 ollama serve`.
 
 Tried on Windows 11 in December 2026 with `qwen3:4b`, a 2.5 GB model, on a graphics card with 8 GB. It proposed the right requirements on its first try. In a test with the example bracket, where it could change only the parameters, it brought the mass from 109 g to 87 g, under a limit of 95 g, in 5 minutes. Both limits that were tried stopped it. Its advice after a stop was partly wrong, such as thicker walls to save mass.
 
 Tried on macOS on 1 January 2027 with `gpt-6-luna`, on a ChatGPT plan, and the [light block](../examples/light-block). Asked to make it lighter, it changed only the sizes, and went from 55.1 g to 53.1 g in under a minute, with every requirement still passed. One of its builds failed on the way, and it put that right by itself. Asked for a stricter limit on the mass "with a little room to spare", it proposed 55 g in one conversation. In another it proposed 50 g, which its own design wouldn't meet. So read what an agent proposes before you approve it.
+
+On 2 January 2027 the same model worked in the desktop app's chat, on a variation of the [example bracket](../examples/bracket). Asked "Can you make it lighter and still keep every limit?", it took the bracket from 106 g to 85.4 g in about 40 seconds and 32,979 tokens, and all four requirements passed at 0.25 mm. Asked what somebody should still look at, it said that no check covers the shelf's load, which is right.
+
+![The conversation in the desktop app: the agent's steps, Patina's own words about the result, and the agent's answer about what it changed. The bracket is still copper, because it isn't saved](assets/window-chat.webp)
 
 Not tested yet: any real API key. Smaller models may not manage that at all, which is what the [guided mode](#local-models) is for.
 
@@ -319,7 +323,15 @@ bun run patina shapes --model qwen3 --idea "Two ribs: they carry the load to the
 - **`patina shapes` needs a person at the terminal,** so that another agent doesn't start more by accident. That is no security boundary, because an agent with a shell can imitate a terminal.
 - The guided mode isn't offered here, so the model has to write C# itself. The conversations of these agents aren't kept: the copies are removed when the agents end. If Patina itself is ended first, as when you close the window while they work, they are removed the next time it opens a project or starts agents.
 
-Tried on macOS with a stand-in for the model and real builds, from the command and in the desktop app's page. **Not tested:** any real model, API key or ChatGPT plan, so nobody knows yet how different the shapes get, or what they cost.
+![Three agents at work on a small shelf: one has kept its shape, one builds and one checks. Together they have used 155,034 tokens of a ChatGPT plan](assets/window-agents.webp)
+
+**Tried once with a real model,** on macOS on 2 January 2027, with `gpt-6-luna` on a ChatGPT plan, in the desktop app. The part was a small shelf that bent too much. The model suggested two diagonal ribs, a web of triangles and a closed box. Three agents wrote them, and each had kept its shape after about a minute, with 177,865 tokens together, of the 1,500,000 that they were allowed.
+
+- **The shapes were really different,** and so was [how good they are](simulation.md#comparing-shapes). The ribs beat every good design of the other two.
+- **A kept shape isn't a good one.** Patina couldn't say how much the closed box bends at any of the 53 sizes that it tried. One of them, looked at by itself, had a gap of 0.25 mm in a corner under the shelf, which is too narrow to simulate. And the open web came out as three small ribs.
+- **That is one run.** It shows that it works, not how well.
+
+**Not tested:** an API key, or a local model. The command `patina shapes`, and stopping agents, were tried only with a stand-in for the model and real builds.
 
 ### Local models
 

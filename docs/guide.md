@@ -30,7 +30,7 @@ This guide writes commands as `patina …`. From source, that is `bun run patina
 
 ![Patina's window with a bracket that passed](assets/window.png)
 
-The line at the top always says what comes next, with a button for it.
+The line at the top always says what comes next, with a button for it. In this picture somebody has talked to an agent, on the left. The example needs none.
 
 1. Open Patina. Under **Look around first**, choose **Try the example**.
 2. Press **Read it over**. Read the requirements, then press **Approve**.
@@ -70,7 +70,9 @@ An agent's own tools, such as its shell, run outside Patina's sandbox. **Read wh
 - **What is under "not covered"?** Those are things that you have to look at yourself.
 - **Are the places held?** `regions` says where the load and the screws have to be, so that the AI can't move them to get a better result.
 
-![The review of a change that an agent suggested: the mass from at most 70 g to at most 60 g, marked as stricter](assets/window-review-change.webp)
+![The review of a change that an agent suggested: the mass from at most 70 g to at most 50 g, marked as stricter](assets/window-review-change.webp)
+
+Here the agent's reason is wrong. It calls 50 g "about 3.14 g of margin" for a block that weighs 53.14 g, so its own design would fail. That is why you read it first.
 
 **Let it work.** The agent writes the model, checks it and changes it. That usually takes a few rounds.
 
@@ -80,7 +82,7 @@ An agent's own tools, such as its shell, run outside Patina's sandbox. **Read wh
 
 **Compare.** Press a version to see its results and sizes, or put two side by side:
 
-![Two versions side by side: version 3 didn't pass and is bare copper, version 4 passed and is green](assets/window-compare.png)
+![Two versions side by side: version 3 didn't pass and is bare copper, version 5 passed and is green](assets/window-compare.png)
 
 **Use it.** Choose **Export or report…**. **3MF** is the file for your slicer, as `patina export 1` writes. **Report, PDF** is what `patina report 1 --format pdf` writes: it puts down what was asked, what was found and how, for someone else to check. To print it, go on with [Print it](#print-it).
 
@@ -149,6 +151,8 @@ An agent that makes several shapes tends to repeat itself. Patina can start one 
 2. Pick the model for all of them. It can be a local model, one with your API key, or your ChatGPT plan, but not your Claude plan. Where Patina knows the prices, you can set a limit in dollars for all agents together.
 3. Press **Suggest ideas**. Change the ideas as you like, or remove one.
 4. Press **Start**. **Shapes** then shows what each agent is doing. You can stop one or all, and what they kept stays.
+
+![Three ideas that a model suggested for a small shelf, each with a name and a text to change, and below them the limits and where your data goes](assets/window-ideas.webp)
 
 Your design and your requirements don't change. An agent can end without a shape, and then it says why. In a terminal, `patina shapes --model <name> --project ~/my-bracket` does the same.
 

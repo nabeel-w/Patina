@@ -125,7 +125,16 @@ With real builds, three brackets written by hand took 9 min 54 s for 90 designs 
 
 **It can miss a shape's best designs.** In an earlier run, a lattice that had shown nothing good after 20 designs was left out. With 28 it held the place at 250 g. If a shape matters to you, compare it with fewer others or allow more designs.
 
-**Not tested:** a real agent making the shapes. The tests use a stand-in for the AI model.
+**With shapes from real agents,** on 2 January 2027: three agents [made one each](agent.md#one-agent-for-each-shape) for a small shelf that may move 0.06 mm and weigh 150 g, and Patina compared them with the plain shelf. 150 designs took 8 min 30 s on the same kind of Mac.
+
+| Shape | Designs tried | What came out |
+| --- | --- | --- |
+| The plain shelf | 13 | Two ribs beat all of them |
+| Two diagonal ribs | 56 | No other shape beats the best of these, from 78.2 g up |
+| A web, which became three small ribs | 28 | Two ribs beat all of them |
+| A closed box | 53 | None good enough. The simulation gave no number for the movement |
+
+**The best estimate didn't become a pass.** The design with 78.2 g looked good enough, with 0.0459 mm. Used in the project and checked with 0.25 mm voxels, it gave 0.0374 mm, but that differed by 22% from the number with 0.5 mm voxels, and 10% is allowed. So the movement is inconclusive. Four thicker ones, from 104 to 137 g, differed by 11% to 15.5% and were inconclusive too. They need voxels of 0.125 mm, which we didn't try.
 
 ## What gets evaluated
 

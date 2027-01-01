@@ -190,7 +190,7 @@ export function home(release: Release | undefined, pictures: Map<string, Picture
 <h1>Describe a part. Get geometry that has been checked.</h1>
 <p class="lede">Patina is an open-source AI workbench for 3D-printed parts. An agent writes the model, and ordinary code builds it, measures it, simulates it and compares it with the requirements that you approved.</p>
 ${downloads(release)}
-${figure("docs/assets/window.png", "Patina's window: the chat on the left, a lattice bracket green with patina in the centre, its four passed requirements on the right, and four saved versions below", "A shelf bracket that passed its four checks, on macOS. Whether it holds the shelf isn't checked here, and the window says so.", "(min-width: 1180px) 1140px, (max-width: 640px) 200vw, 100vw", true)}
+${figure("docs/assets/window.png", "Patina's window: a conversation with an agent on the left, a lattice bracket green with patina in the centre, its four passed requirements on the right, and its saved versions below", "A shelf bracket that an agent made lighter, and that passed its four checks, on macOS. Whether it holds the shelf isn't checked here, and the window says so.", "(min-width: 1180px) 1140px, (max-width: 640px) 200vw, 100vw", true)}
 <p>${page("tour", "Take the tour in pictures")}, from the first approval to a finished part.</p>
 </section>
 
@@ -221,7 +221,7 @@ ${figure("docs/assets/window-passed.webp", "A saved shelf, green with patina, wi
 <p>The sizes in a model become sliders. Patina builds and checks the part again when you move one. It can also look for lighter sizes, or compare several shapes for the same job, all on your own computer.</p>
 <div class="pair">
 ${figure("docs/assets/window-sizes.webp", "A bracket cut open to show the lattice inside, with sliders for the plate, the screw hole and the lattice", "Four sliders, and the bracket cut open.", half)}
-${figure("docs/assets/window-shapes.webp", "Estimates for 150 designs of four shapes, by mass and movement, with one of them chosen and shown", "150 designs of four shapes. The points are estimates, never results.", half)}
+${figure("docs/assets/window-shapes.webp", "Estimates for 150 designs of four shapes, by mass and movement, with one of them chosen and shown", "150 designs of four shapes, three of them written by agents. The points are estimates, never results.", half)}
 </div>
 </section>
 
@@ -263,7 +263,7 @@ ${rowsOf("docs/heat.md", "## How far off it is")}
 <h2 class="mallow">${icon("bot")}Work with the agent you have</h2>
 <div class="pair">
 ${figure("site/screens/claude-code-windows.png", "Claude Code in its own tab beside a mounting plate that passed four of four requirements", "Claude Code in Patina's window, on Windows. It is your own copy, with your own sign-in.", half)}
-${figure("docs/assets/window-compare.png", "Version 3, which didn't pass, beside version 4, which did, with each requirement's result", "Two versions side by side. Only a version that passed turns green.", half)}
+${figure("docs/assets/window-agents.webp", "Three agents at work on a shelf: one has kept its shape, one builds and one checks", "Three agents on one ChatGPT plan, each with an idea of its own for the same shelf.", half)}
 </div>
 <p>${page("agent", "Connect Claude Code, a ChatGPT plan, an API key or a local model")}. ${page("mcp", "Use Patina's tools from any agent over MCP")}.</p>
 </section>

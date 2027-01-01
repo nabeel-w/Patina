@@ -67,7 +67,7 @@ Decided in [decision 46](decisions.md). Animation shows that something is runnin
 
 ## Desktop
 
-![Patina's window: the chat on the left, a lattice bracket green with patina in the centre, its four passed requirements on the right, and four versions below](assets/window.png)
+![Patina's window: a conversation with an agent on the left, a lattice bracket green with patina in the centre, its four passed requirements on the right, and its versions below](assets/window.png)
 
 - **Top:** the project, the four steps (describe, approve, check, save), and one line with what comes next and the button for it
 - **Left:** conversation, with tool steps collapsed to one line each, and Claude Code in a second tab

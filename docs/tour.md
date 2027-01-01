@@ -3,7 +3,7 @@
 What Patina looks like while you use it: first the [desktop window](#the-window), then the [terminal app](#the-terminal). The [user guide](guide.md) has the same steps in words.
 
 > [!NOTE]
-> **What is real here.** Every part was built and checked by Patina on a Mac on 1 January 2027, with the code of 0.1.0-beta.1, and every result is its own. The limits, the loads and the prices are made up. Where an agent talks, it is a real one: Patina's own agent with `gpt-6-luna`, on a ChatGPT plan. Its words are as it wrote them, mistakes included.
+> **What is real here.** Every part was built and checked by Patina on a Mac on 1 and 2 January 2027, with the code of 0.1.0-beta.1, and every result is its own. The limits, the loads and the prices are made up. Where an agent talks, it is a real one: Patina's own agent with `gpt-6-luna`, on a ChatGPT plan. Its words are as it wrote them, mistakes included.
 
 ## The window
 
@@ -37,17 +37,33 @@ This is the [print test](../examples/print-test), which fails on purpose. The bu
 
 The sizes come from the model. Move one, and Patina builds the part and checks it again, without any AI. The scissors cut the part open at any height, and solid material shows slanted lines there. The part stands on a grid in millimetres, with arrows at the origin.
 
+### Talk to an agent
+
+![A conversation in the window. The agent built, checked and changed sizes, and Patina says that every requirement passed. Asked what to look at, the agent answers that nothing checks the shelf's load. The bracket is copper, because it isn't saved yet](assets/window-chat.webp)
+
+"Can you make it lighter and still keep every limit?" It went from 106 g to 85.4 g in about 40 seconds. The line marked **Patina** comes from the checks, and the agent's own words are below it. Once saved, it turned green:
+
+![The same bracket saved as version 5, green with patina, with 4 of 4 requirements passed](assets/window.png)
+
+### Put an agent on each shape
+
+![Three agents at work on a shelf for hats: one has kept its shape, one builds and one checks. They have used 155,034 tokens together](assets/window-agents.webp)
+
+This plain shelf bends too much. Patina asked the model for three ideas, and then [started an agent for each](agent.md#one-agent-for-each-shape), which don't see each other's work. All three had kept a shape after about a minute.
+
 ### Compare shapes
 
-![Estimates for 150 designs of four shapes, by mass and movement. One of a shelf with two ribs and round windows is chosen: 102 g, 0.0431 mm](assets/window-shapes.webp)
+![Estimates for 150 designs of four shapes, by mass and movement. The lightest good one is chosen, two ribs with 78.2 g and 0.0459 mm, and shown from below](assets/window-shapes.webp)
 
-An agent keeps a few shapes for the same job. Patina then tries sizes of each, here 150 designs of a shelf for hats. Each point is an estimate, never a result. The best ones are in full colour, and the empty ones don't look good enough.
+Patina then tries sizes of each shape by itself, without any AI. Each point is an estimate, never a result. The best ones are in full colour, and the empty ones don't look good enough. Two ribs beat every good design of the others. The closed box has no point, because the simulation gave no number for it at any size.
+
+**Good enough here isn't a pass.** Checked with finer voxels, the chosen design moved 0.0374 mm where 0.06 mm is allowed. But that number still depended too much on the voxels, so the result is inconclusive. [More about this run](simulation.md#comparing-shapes).
 
 ### See the stress
 
 ![The shelf from below, coloured by stress up to 20 MPa. It is brightest beside the two screws, and dark around the windows in the ribs](assets/window-shelf-stress.webp)
 
-The chosen shelf with 6 kg on it. The stress is highest beside the screws, and low where the ribs have their windows. It moves 0.0414 mm, measured with finer voxels than the estimate.
+Another shelf for the same job, written by hand, with 6 kg on it. The stress is highest beside the screws, and low where the ribs have their windows. It moves 0.0414 mm.
 
 ### Watch it turn green
 
@@ -69,19 +85,21 @@ The [heat exchanger](../examples/heat-exchanger) has no leaks, and 0.6 mm of met
 
 ### Keep every version
 
-![The light block cut open, green, with three versions below it: version 1 didn't pass, versions 2 and 3 did](assets/window-versions.webp)
+![The light block cut open, green, with four versions below it: version 1 didn't pass, the other three did](assets/window-versions.webp)
 
-The [light block](../examples/light-block) in three versions. The first was too heavy, and stays bare copper.
+The [light block](../examples/light-block) in four versions. The first was too heavy, and stays bare copper. An agent made the last one, in [the terminal](#talk-to-an-agent-there).
 
-![Versions 2 and 3 side by side, the third cut open, with the result of each requirement for both. The mass went from 61.5 g to 55.1 g](assets/window-compare-cut.webp)
+![Versions 3 and 4 side by side, both cut open, with the result of each requirement for both. The mass went from 55.1 g to 53.1 g](assets/window-compare-cut.webp)
 
-Any two can be put side by side, with every requirement for both.
+Any two can be put side by side, with every requirement for both. The agent made the cells of the lattice larger.
 
 ### Answer an agent
 
-![The review of a change that an agent suggested, marked as stricter: the mass from at most 70 g to at most 60 g, with the agent's reason, and Skip, Reject and Approve](assets/window-review-change.webp)
+![The review of a change that an agent suggested, marked as stricter: the mass from at most 70 g to at most 50 g, with the agent's reason, and Skip, Reject and Approve](assets/window-review-change.webp)
 
 An agent can suggest a limit and give a reason. The review says whether the change is stricter or looser, and shows the whole file as it would be.
+
+**The agent made a mistake here.** It was asked for a limit with a little room to spare, and proposed 50 g for a block that weighs 53.14 g. Its own design would fail that. This is why only you can approve a requirement.
 
 ### Take it with you
 
@@ -105,13 +123,11 @@ The time and the cost come from your own numbers about your printer, which are m
 
 ![The terminal app's first screen: the logo in blocks, the model, and the keys to send, to review and to list every command](assets/terminal-start.webp)
 
-### Talk to an agent
+### Talk to an agent there
 
 ![A conversation in the terminal. The agent changed sizes, and one build failed before the next one worked. Patina says that every requirement passed. Then the agent proposed at most 50 g, which waits. The requirements and three versions are on the right](assets/terminal-chat.webp)
 
-A line runs down the side of everything that the agent says, so its words can't pass for Patina's. "Every requirement passed" comes from Patina. The line at the bottom says that a change waits for you.
-
-**The agent made a mistake here.** It was asked for a limit with a little room to spare, and proposed 50 g for a block that weighs 53.14 g. Its own design would fail that. This is why only you can approve a requirement.
+A line runs down the side of everything that the agent says, so its words can't pass for Patina's. "Every requirement passed" comes from Patina. The line at the bottom says that a change waits for you. It is the 50 g from [above](#answer-an-agent).
 
 ### Read what waits
 
@@ -153,4 +169,5 @@ Leave `patina watch` open beside Claude Code or any other agent.
 
 - **The window** is the real app on macOS, built from this repository. Nothing was drawn in afterwards. The first screen was cut to its middle, and the terminal's first screen to its top left corner, because the rest showed an email address or the path of a temporary folder.
 - **The terminal** pictures are the real `patina chat` and `patina watch`, in a terminal that [xterm.js](https://xtermjs.org) drew. A script typed the messages, and the answers came from the model. Your own terminal will use its own font. For the part in blocks, the script pretended to be connected over SSH.
+- **The conversations** in the window and the work of the three agents are from 2 January 2027, as they came. Each was run once.
 - **The shelf for hats and the heat sink** were made for these pictures and aren't among the [examples](../examples). The other parts are.

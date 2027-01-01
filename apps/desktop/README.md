@@ -6,11 +6,11 @@ Patina's desktop app ([#6](https://github.com/nabeel-w/Patina/issues/6)): a Taur
 
 ![The window with a bracket that passed](../../docs/assets/window.png)
 
-Used by hand on one Mac with Apple Silicon in December 2026, from a source checkout, with throwaway projects: a first run with the example, reviewing and approving, checking, showing a place on the part, sizes, a size changed outside the window, limits as a form, saving, comparing, settings, the columns, and windows from 720 × 480 to the whole screen. The chat was tried with a stand-in for a model, which answered with fixed text.
+Used by hand on one Mac with Apple Silicon in December 2026, from a source checkout, with throwaway projects: a first run with the example, reviewing and approving, checking, showing a place on the part, sizes, a size changed outside the window, limits as a form, saving, comparing, settings, the columns, and windows from 720 × 480 to the whole screen. The chat was tried with a stand-in for a model, which answered with fixed text. On 1 and 2 January 2027 it was tried for real, in the app bundle: signing in to a ChatGPT plan from the settings, a [conversation](../../docs/agent.md#patinas-own-agent) that made a bracket lighter, and [three agents](../../docs/agent.md#one-agent-for-each-shape) that made a shape each.
 
 Used in the same month on one Windows 11 PC, also from a source checkout, through the window's debugging port ([#240](https://github.com/nabeel-w/Patina/issues/240)): the example, reviewing and approving, checking, sizes, saving, comparing, and the real Claude Code in its tab. From an empty folder, it proposed requirements and made a plate that passed its checks, and the window shows when it checks.
 
-**Not tried:** a real AI model in the chat, signing in to a ChatGPT plan, a file saved through the system's own panel, and the reduced-motion setting. On Windows, the stress and temperature colours and updates weren't tried either. On Windows and macOS, CI opens the window from [its installer](../../docs/architecture.md#installers), and on Linux an earlier version was opened in a virtual display, before Patina could build a part there.
+**Not tried:** the chat with an API key, signing out of a ChatGPT plan, a file saved through the system's own panel, and the reduced-motion setting. On Windows, the stress and temperature colours and updates weren't tried either. On Windows and macOS, CI opens the window from [its installer](../../docs/architecture.md#installers), and on Linux an earlier version was opened in a virtual display, before Patina could build a part there.
 
 ## How it works
 
