@@ -20,7 +20,7 @@ Use only the headings you need, in this order:
 
 ## [Unreleased]
 
-## [0.1.0-beta.1] - 2027-01-01
+## [0.1.0-beta.1] - 2027-01-02
 
 ### Check results
 
