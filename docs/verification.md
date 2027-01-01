@@ -621,7 +621,7 @@ The formulas are **built** ([#73](https://github.com/nabeel-w/Patina/issues/73))
 - **Walls are taken to be smooth.** Printed ones aren't, and roughness raises both the pressure drop and the heat transfer of a turbulent flow, by about two times in one example in the textbook.
 - **Water's properties** come from the [IAPWS equations](https://iapws.org/documents/release/LiquidWater) for liquid water at 0.1 MPa, from 0 to 100 °C.
 
-**Pipe formulas are only rough guides for gyroid and other lattice channels.** They use the hydraulic diameter there, the result says so, and it can never pass or fail a requirement.
+**Pipe formulas are only rough guides for gyroid and other lattice channels.** They use the hydraulic diameter there, the result says so, and it can never pass or fail a requirement. For the pressure drop, Patina [solves the flow](simulation.md#flow-through-lattices) through the lattice instead if it can. That can't pass or fail either: two printed gyroids lost 1.7 and 3 times more pressure than calculated.
 
 The formulas are compared with worked examples that others published, which have to be met within 1%:
 
@@ -774,7 +774,7 @@ When it can't be sure, the result says so:
 - **No number at all** if the fluids leak or a channel is blocked, or the part couldn't be followed in time. The heat has no number either without a material, or if the fluids flow across each other.
 - **Channels of different sizes side by side.** The flow doesn't share evenly between them, and only the equal ones that touch the most fluid are counted.
 - **Channels one after another,** as where a fluid turns round and comes back.
-- **No straight channels for most of the way,** as in a bent or tapered one or a gyroid. The sizes are then averages over the whole space, and the pressure drop and the heat are only a rough guide.
+- **No straight channels for most of the way,** as in a bent or tapered one or a gyroid. The sizes are then averages over the whole space, and the pressure drop and the heat are only a rough guide. A lattice that repeats along the way gets its pressure drop from a [simulated flow](simulation.md#flow-through-lattices).
 - **A narrow place outside the channels,** such as a port, a header or a plate with a hole. It can lose more pressure than all the channels together, and isn't in the number. The result gives its size and how long the narrow part is. It is the least room that Patina found: a hole in a thin plate can be smaller than that. Patina looks for it by following the middle of the fluid, so it can miss one where the fluid spreads out or splits.
 - **Channels for only part of the surface.** The result says how much of it isn't in them and isn't counted for the heat.
 

@@ -121,7 +121,9 @@ For a gyroid core, all of that is one block. In counterflow:
   voxels between fluids, better 4, and lead every channel somewhere: a pocket over about 3 times as long as it is wide counts
   as blocked. End a header where its last channel is, and fill the pockets where a wall cuts a lattice.
 - pressure_drop and heat_transfer measure the channels on the finished part and put them into formulas. Straight, equal, round
-  or rectangular channels at least 8 voxels across, all side by side, give the best number. For a lattice, a bent channel or
-  fins that end in the middle it is only a rough guide. They are always "Inconclusive" for now, so never say that the part
-  meets them. estimate has the same formulas, to choose sizes before you build.
+  or rectangular channels at least 8 voxels across, all side by side, give the best number. For a bent channel or fins that end
+  in the middle it is only a rough guide, and so is the heat in a lattice. The pressure drop of a lattice that repeats along x,
+  y or z comes from a simulated flow instead, without ports and headers, and can take the whole time limit. They are always
+  "Inconclusive" for now, so never say that the part meets them. estimate has the same formulas, to choose sizes before you
+  build.
 - At most 8 fluids and 32 openings.`;

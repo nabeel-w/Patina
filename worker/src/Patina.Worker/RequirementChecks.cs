@@ -219,7 +219,21 @@ internal static class RequirementChecks
         foreach (var (index, it) in InOrder(requirements))
             results[index] = Result(it);
         simulation?.SaveFields();
+        SolveLattices();
         return results;
+
+        // Last of all, because it takes long and can't pass, so it must never take the time of a check that can. Until here these have the rough guide.
+        void SolveLattices()
+        {
+            if (paths?.Found is not { } found)
+                return;
+            // A build with smaller voxels needs the time more, and solves the flow itself.
+            var other = alwaysSimulate ? null : FinerFirst();
+            var flows = new LatticeFlows(() => simulation?.BytesLeft(), simulation?.Deadline ?? default);
+            foreach (var alsoFine in new[] { false, true })
+                foreach (var (index, it) in requirements.List.Index().Where(it => FlowingFluids.IsLattice(it.Item, found) && results[it.Index].Values.Count > 0))
+                    results[index] = Answer(it, FlowingFluids.Check(it, requirements, found, spread, part.VoxelSizeMm, lattice => other is null ? flows.Solve(lattice, alsoFine) : (null, $"The flow wasn't simulated, because {other} needs smaller voxels first, so this is the formula for a pipe.")));
+        }
 
         // Then the part is built again, and that needs the time more. The core doesn't do it if something failed.
         string? FinerFirst()
@@ -335,8 +349,8 @@ internal static class RequirementChecks
         if (fluidsPath is null || part is not IFluidPart followed)
             return (null, "The model marks no fluids, so there is nothing to follow. Mark them with Fluids.Fill and Fluids.Open.");
         using var time = CancellationTokenSource.CreateLinkedTokenSource(deadline);
-        // Measuring stops by itself, so the leaks always have the same time.
-        time.CancelAfter(MostTimeForFluids + (sizes ? (fluids.Count + 2) * MostTimeToMeasure : TimeSpan.Zero));
+        // Measuring stops by itself, so the leaks always have the same time. Each fluid's channels and the repeat of its lattice have a time each.
+        time.CancelAfter(MostTimeForFluids + (sizes ? ((2 * fluids.Count) + 2) * MostTimeToMeasure : TimeSpan.Zero));
         try
         {
             return (followed.FindFluidPaths(fluidsPath, [.. fluids.Select(it => new FluidPath(it.Name, it.Inlet, it.Outlet))], time.Token, sizes), null);

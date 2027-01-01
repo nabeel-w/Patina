@@ -109,6 +109,9 @@ internal sealed class FluidGrid
 
     public (int X, int Y, int Z) Split(int at) => (at % CountX, at % Layer / CountX, at / Layer);
 
+    /// <summary>Where a point is on one axis: 0 for x, 1 for y, 2 for z.</summary>
+    public int On(int at, int axis) => axis == 0 ? at % CountX : axis == 1 ? at % Layer / CountX : at / Layer;
+
     public Vector3 PlaceMm(int at)
     {
         var (x, y, z) = Split(at);

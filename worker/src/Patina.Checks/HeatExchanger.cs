@@ -213,7 +213,7 @@ public static class HeatExchanger
 
     private static string? Named(StreamResult stream) => stream.HeatDoubt is null ? null : $"For \"{stream.Name}\": {stream.HeatDoubt}";
 
-    private static string? Range(FluidStream stream, double celsius, string what) => stream.Fluid.Covers(celsius)
+    internal static string? Range(FluidStream stream, double celsius, string what) => stream.Fluid.Covers(celsius)
         ? null
         : Invariant($"\"{stream.Name}\" {what} {celsius:G4} degC, and its properties are only known from {stream.Fluid.LowestCelsius} to {stream.Fluid.HighestCelsius} degC.");
 

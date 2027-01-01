@@ -24,6 +24,19 @@ foreach (var part in Part.All)
         Print(part.Name, size, "Buckling", Measure(grid, part.Buckling(grid), cores));
     }
 
+Console.WriteLine("\n| Flow through a gyroid, two by three cells | Voxels in a cell | Reynolds number | Open voxels | Steps | Time | Settled | Memory estimated | Memory measured |");
+Console.WriteLine("| --- | --- | --- | --- | --- | --- | --- | --- | --- |");
+foreach (var cell in new[] { 24, 36 })
+    foreach (var flow in new[] { 1e-7, 2e-6, 1e-5 })
+    {
+        var problem = Part.Flow(cell, flow);
+        var solver = new VoxelFlowSolver();
+        FlowSolution? found = null;
+        var it = Measure(problem.Piece, (solver.Estimate(problem.Piece), (options, progress, cancel) => (found = solver.Solve(problem, options, progress, cancel)).Steps), cores);
+        Console.WriteLine($"| {flow * 6e4:0.###} L/min of water | {cell} | {found?.Reynolds:0} | {it.Size.Elements:N0} | {it.Steps:N0} | {(it.IsDone ? "" : "Stopped after ")}{Time(it.Seconds)} | " +
+            $"{(found is null ? "" : found.IsSteady ? "Yes" : "No, averaged")} | {it.Size.Bytes / 1e6:0} MB | {it.Bytes / 1e6:0} MB |");
+    }
+
 Console.WriteLine("\n| Threads | Time for the bracket at 0.5 mm | Times as fast as one |\n| --- | --- | --- |");
 var bracket = Part.All[0].Grid(0.5);
 var alone = 0.0;
@@ -41,7 +54,7 @@ static void Print(string part, double size, string solver, Result it) => Console
     $"{it.Seconds / it.Steps * 1000:0.0} ms | {it.Size.Bytes / 1e6:0} MB | {it.Bytes / 1e6:0} MB |");
 
 // The middle of three runs, or fewer if they are slow.
-Result Measure(VoxelGrid grid, (SolverEstimate Size, Func<SolverOptions, IProgress<SolverProgress>, CancellationToken, int> Solve) it, int threads)
+Result Measure(object kept, (SolverEstimate Size, Func<SolverOptions, IProgress<SolverProgress>, CancellationToken, int> Solve) it, int threads)
 {
     var (size, solve) = it;
     var runs = new List<Result>();
@@ -80,7 +93,7 @@ Result Measure(VoxelGrid grid, (SolverEstimate Size, Func<SolverOptions, IProgre
         var seconds = clock.Elapsed.TotalSeconds;
         isOver.Set();
         watcher.Join();
-        GC.KeepAlive(grid);
+        GC.KeepAlive(kept);
         return new Result(size, steps ?? Math.Max(1, reached.Steps), seconds, most - before, steps is not null);
     }
 }
