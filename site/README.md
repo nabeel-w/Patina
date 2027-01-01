@@ -16,6 +16,8 @@ bun site/serve.ts # look at it on http://localhost:4321/Patina/
 | `render.ts`, `diagram.ts` | Turn a document into a page, with links that work there, and draw its diagrams |
 | `release.ts` | Finds the newest release that has installers, for the download links |
 | `strip.ts`, `assets/play.js` | The two things to play with on the first page: a strip to make pass, and voxels around a hole. Their materials and errors are read from the repository too |
+| `search.ts`, `assets/find.js` | The search: `search.ts` finds and ranks, and `find.js` draws its window and marks the matches on a page |
+| `icons.ts`, `assets/icons.svg` | The icons, from [Lucide](https://lucide.dev) as in the desktop app. `bun site/icons.ts` draws the file again after a change |
 | `layout.ts`, `build.ts` | The frame around each page, the sitemap, and the files for AI assistants |
 | `assets/`, `screens/` | The style, the small scripts, and screenshots of the app on Windows that the documents don't show |
 
@@ -25,7 +27,22 @@ bun site/serve.ts # look at it on http://localhost:4321/Patina/
 
 - **It works on a phone.** At 320, 390, 768, 1024 and 1280 pixels no page is wider than the screen, looked at in Chrome. It hasn't been tried on a real phone or in another browser.
 - **On a small screen** the pages are in a menu that slides in from the left, and "On this page" stays at the top as a list that opens.
-- **Without JavaScript** everything can be read. The menu works, and only the two things to play with are missing.
+- **Without JavaScript** everything can be read. The menu works, and only the search and the two things to play with are missing.
+
+## Searching
+
+`/`, `Ctrl+K` or `Cmd+K` opens it on every page.
+
+- **It finds headings, not only pages.** `search.json` has the text below each heading of every page, about 160 kB compressed. It is only loaded when somebody reaches for the search.
+- **It forgives.** Endings don't matter, the last word may be half typed, and a word that no page has is replaced by the nearest one, which it says.
+- **On a page** it can look at that page only. The words are then marked there, with a bar that goes from one match to the next. In a browser without [custom highlights](https://developer.mozilla.org/en-US/docs/Web/API/CSS_Custom_Highlight_API) only the paragraph or row is marked.
+- **What is typed stays in the browser.** It isn't sent anywhere or put in an address.
+
+## Colour
+
+- **Green, red and amber are only for results,** as in [the app](../docs/design.md#colour). The chart of errors has red for a case over its limit, with a ✕ and the word.
+- **Copper is for you, mallow for agents and cobalt for code,** in the steps on the first page and in the icons of the groups of pages. A word is always beside them. Ash is for the rest.
+- The numbers and bars on the first page are counted from the documents when the site is built.
 
 ## Being found
 

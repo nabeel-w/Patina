@@ -1,11 +1,12 @@
 // The first page. Its numbers are read from the documents when the site is built, so that they can't differ from them.
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { STOPS } from "../apps/desktop/src/lib/inferno.ts";
+import { type Icon, icon } from "./icons.ts";
 import { groups } from "./pages.ts";
 import { BASE, REPO, root, toHtml } from "./paths.ts";
 import type { Release } from "./release.ts";
-import { type Picture, resolveLink } from "./render.ts";
+import { type Picture, resolveLink, slugOf } from "./render.ts";
 import type { Material } from "./strip.ts";
 
 /** Questions that people ask a search engine or an assistant. Each answer has to be true by itself. */
@@ -73,7 +74,7 @@ export function holeRows(): { voxels: number; off: string; apart: number }[] {
 }
 
 /** Chosen rows of a table in a document, by what their first cells say. */
-export function rowsOf(file: string, heading: string, wanted?: string[]): string {
+function readTable(file: string, heading: string, wanted?: string[]) {
   const after = readFileSync(join(root, file), "utf8").replaceAll("\r\n", "\n").split(`\n${heading}\n`)[1];
   const table = after?.split("\n").slice(after.split("\n").findIndex((it) => it.startsWith("|")));
   const end = table?.findIndex((it) => !it.startsWith("|")) ?? 0;
@@ -84,7 +85,12 @@ export function rowsOf(file: string, heading: string, wanted?: string[]): string
     if (!row) throw new Error(`The table under "${heading}" in ${file} has no row "${start}".`);
     return row;
   });
-  const html = Bun.markdown.html([head, line, ...(chosen ?? rows)].join("\n"));
+  return { head, line, rows: chosen ?? rows };
+}
+
+export function rowsOf(file: string, heading: string, wanted?: string[]): string {
+  const { head, line, rows } = readTable(file, heading, wanted);
+  const html = Bun.markdown.html([head, line, ...rows].join("\n"));
   const linked = new HTMLRewriter()
     .on("a[href]", {
       element: (it) => void it.setAttribute("href", resolveLink(file, it.getAttribute("href") as string)),
@@ -92,6 +98,82 @@ export function rowsOf(file: string, heading: string, wanted?: string[]): string
     .transform(html);
   return `<div class="scroll" role="region" aria-label="Table" tabindex="0">${linked}</div>`;
 }
+
+/** Some of the validation cases, shown as a chart and as a table. */
+const CASES = [
+  "Cantilever, movement | 8",
+  "Plate with a hole, highest stress | 16",
+  "Plate with a hole, highest stress | 64",
+  "Thick cylinder, highest stress | 64",
+  "Flat wall, temperature | 16",
+  "Warm cylinder, highest stress | 8 through the wall",
+  "Warm cylinder, highest stress | 64",
+];
+
+export type Share = { name: string; voxels: number; off: number; said: string; limit: number };
+/** How much of the error that is allowed each case uses, from the table of known answers. */
+export function shares(): Share[] {
+  return readTable("docs/simulation.md", "## Validation cases", CASES).rows.map((row) => {
+    const [name = "", voxels = "", off = "", , limit = ""] = row
+      .split("|")
+      .slice(1)
+      .map((it) => it.trim());
+    const number = (text: string) => Number(/[\d.]+/.exec(text)?.[0]);
+    const it = { name, voxels: number(voxels), off: number(off), said: off, limit: number(limit) };
+    if (![it.voxels, it.off, it.limit].every(Number.isFinite)) throw new Error(`This row can't be drawn: ${row}`);
+    return it;
+  });
+}
+
+function chart(): string {
+  const all = shares();
+  // Room for the largest, in whole limits.
+  const end = Math.ceil(Math.max(1, ...all.map((it) => it.off / it.limit)));
+  const rows = all.map((it) => {
+    const isOver = it.off > it.limit;
+    const wide = Math.max(0.4, (100 * it.off) / it.limit / end);
+    return `<li><span>${it.name}<small>${it.voxels} voxels</small></span><span class="track"><span class="${isOver ? "over" : "within"}" style="width:${wide.toFixed(1)}%"></span></span><span class="value">${it.said}<small>${isOver ? "✕ Over" : "Within"} ${it.limit}%</small></span></li>`;
+  });
+  return `<figure class="errors" style="--limit:${(100 / end).toFixed(2)}%">
+<figcaption><strong>How much of the allowed error was used</strong> The line is the limit.</figcaption>
+<ul>${rows.join("")}</ul>
+</figure>`;
+}
+
+/** Numbers that are counted when the site is built. The last is as true as the list of what nobody has shown yet. */
+function counts(): string {
+  const tests = readFileSync(join(root, "docs/testing.md"), "utf8").matchAll(
+    /`[\w./-]+(?:\.(?:test|e2e)\.(?:ts|tsx|mjs)|Tests\.cs|\.rs)`/g,
+  );
+  // Each name once, so that this is never more than there are.
+  const files = Math.floor(new Set([...tests].map((it) => it[0])).size / 10) * 10;
+  const answers = readTable("docs/simulation.md", "## Validation cases").rows.length;
+  const problems = readdirSync(join(root, "bench/problems"), { withFileTypes: true }).filter((it) => it.isDirectory());
+  const all: [Icon, string, string, string][] = [
+    ["flask-conical", `${files}+`, "files of tests", "tests"],
+    ["target", `${answers}`, "simulated answers beside an exact one", "simulation"],
+    ["trophy", `${problems.length}`, "design problems for AI models", "benchmark/problems"],
+    ["printer", "0", "printed parts measured so far", "status"],
+  ];
+  return `<ul class="counts">${all.map(([name, number, words, slug]) => `<li><a href="${BASE}/${slug}/">${icon(name)}<strong>${number}</strong><span>${words}</span></a></li>`).join("")}</ul>`;
+}
+
+/** Who does what, which is what makes a result worth something. */
+const STEPS: [who: "You" | "Agent" | "Code", icon: Icon, name: string, words: string][] = [
+  ["You", "messages-square", "Describe", "Say what the part is for, in your own words."],
+  ["Agent", "file-sliders", "Propose", "It suggests limits that can be measured."],
+  ["You", "user-check", "Approve", "Only you can agree to a limit, or change one."],
+  ["Agent", "code-xml", "Model", "It writes the part as a PicoGK program."],
+  ["Code", "calculator", "Measure", "The finished part is built, measured and simulated."],
+  ["Code", "scale", "Decide", "Each limit gets pass, fail or inconclusive."],
+];
+const TONES = { You: "copper", Agent: "mallow", Code: "cobalt" };
+const steps = () => `<section>
+<h2>Who does what</h2>
+<p>An AI model never marks its own work. You set the limits, an agent designs, and code decides.</p>
+<ol class="steps">${STEPS.map(([who, name, title, words]) => `<li class="${TONES[who]}"><span class="who">${icon(name)}${who}</span><strong>${title}</strong><span>${words}</span></li>`).join("")}</ol>
+<p class="small">If a limit isn't met, the agent reads the result, changes the model, and the part is built and measured again.</p>
+</section>`;
 
 const page = (slug: string, name: string) => `<a href="${BASE}/${slug}/">${name}</a>`;
 
@@ -110,15 +192,19 @@ ${downloads(release)}
 ${figure("docs/assets/window.png", "Patina's window: the chat on the left, a lattice bracket green with patina in the centre, its four passed requirements on the right, and four saved versions below", "A shelf bracket that passed its four checks, on macOS. Whether it holds the shelf isn't checked here, and the window says so.", "(min-width: 1180px) 1140px, (max-width: 640px) 200vw, 100vw", true)}
 </section>
 
+${counts()}
+
+${steps()}
+
 ${puzzle()}
 
 <section>
 <h2>An honest answer about every requirement</h2>
 <p>Each requirement gets one of three results, decided by code and never by an AI model.</p>
 <dl class="results">
-<div><dt class="pass"><span aria-hidden="true">✓</span> Pass</dt><dd>The finished part meets your limit, and the number can be trusted.</dd></div>
-<div><dt class="fail"><span aria-hidden="true">✕</span> Fail</dt><dd>It doesn't. Patina says by how much, and where on the part.</dd></div>
-<div><dt class="doubt"><span aria-hidden="true">?</span> Inconclusive</dt><dd>Patina can't be sure, and says why and what would settle it.</dd></div>
+<div class="pass"><dt><span aria-hidden="true">✓</span> Pass</dt><dd>The finished part meets your limit, and the number can be trusted.</dd></div>
+<div class="fail"><dt><span aria-hidden="true">✕</span> Fail</dt><dd>It doesn't. Patina says by how much, and where on the part.</dd></div>
+<div class="doubt"><dt><span aria-hidden="true">?</span> Inconclusive</dt><dd>Patina can't be sure, and says why and what would settle it.</dd></div>
 </dl>
 <div class="pair">
 ${figure("site/screens/review-windows.png", "The review of a change that an agent suggested: three stricter limits, and Skip, Reject and Approve", "An agent can only suggest a requirement. You approve it, in this review.", half)}
@@ -128,43 +214,36 @@ ${figure("site/screens/inconclusive-windows.png", "The example bracket: mass, si
 
 <section class="split">
 <div>
-<h2>Simulation on the part's own voxels</h2>
+<h2 class="cobalt">${icon("activity")}Simulation on the part's own voxels</h2>
 <p>Patina solves for stress, movement, vibration and buckling without a mesh to prepare, at two voxel sizes. If the two disagree, or the highest stress is at a sharp corner, the result is inconclusive.</p>
 <p>These are some of its errors against known answers. A limit is set before the first result and never raised. ${page("simulation", "How the simulation works, with every row")}.</p>
 </div>
 ${figure("docs/assets/window-stress.png", "A strip held at one end, coloured by stress from dark at the free end to bright at the held one, with its scale to 46 MPa", "Stress in a strip that is held at one end.", half)}
 ${voxels()}
-<div class="whole">${rowsOf("docs/simulation.md", "## Validation cases", [
-    "Cantilever, movement | 8",
-    "Plate with a hole, highest stress | 16",
-    "Plate with a hole, highest stress | 64",
-    "Thick cylinder, highest stress | 64",
-    "Flat wall, temperature | 16",
-    "Warm cylinder, highest stress | 8 through the wall",
-    "Warm cylinder, highest stress | 64",
-  ])}</div>
+<div class="whole">${chart()}
+<details class="numbers"><summary>The same numbers as a table</summary>${rowsOf("docs/simulation.md", "## Validation cases", CASES)}</details></div>
 </section>
 
 <section>
-<h2>Heat and flow, with the misses</h2>
+<h2 class="cobalt">${icon("thermometer")}Heat and flow, with the misses</h2>
 <p>Patina finds how hot a part gets, the stress that heat causes, how much heat goes from one fluid to another, and the pressure that each fluid loses. It measures the channels on the finished part, and follows the flow through a gyroid. <strong>These results are always inconclusive for now,</strong> and this table shows why. ${page("heat", "Heat and flow, from start to finish")}.</p>
 ${rowsOf("docs/heat.md", "## How far off it is")}
 </section>
 
 <section>
-<h2>Tested against answers that were known before</h2>
+<h2 class="cobalt">${icon("flask-conical")}Tested against answers that were known before</h2>
 <p>The worst bug that Patina can have is a wrong pass, so most tests exist to prevent one. Every pull request runs all of them on macOS, Windows and Linux.</p>
 <ul class="facts">
-<li><strong>Solvers and formulas</strong> against textbooks, published measurements and exact solutions.</li>
-<li><strong>Leaks:</strong> no hole of two voxels between two fluids ever passes.</li>
-<li><strong>The sandbox:</strong> attacks that work without it have to fail inside it.</li>
-<li><strong>Agents</strong> have no tool to approve a requirement or to mark a version as passed.</li>
+<li>${icon("calculator")}<strong>Solvers and formulas</strong> against textbooks, published measurements and exact solutions.</li>
+<li>${icon("droplets")}<strong>Leaks:</strong> no hole of two voxels between two fluids ever passes.</li>
+<li>${icon("lock")}<strong>The sandbox:</strong> attacks that work without it have to fail inside it.</li>
+<li>${icon("bot")}<strong>Agents</strong> have no tool to approve a requirement or to mark a version as passed.</li>
 </ul>
 <p>${page("tests", "Every test file, and what it proves")}. ${page("verification", "Every check, its formula and its limits")}.</p>
 </section>
 
 <section>
-<h2>Work with the agent you have</h2>
+<h2 class="mallow">${icon("bot")}Work with the agent you have</h2>
 <div class="pair">
 ${figure("site/screens/claude-code-windows.png", "Claude Code in its own tab beside a mounting plate that passed four of four requirements", "Claude Code in Patina's window, on Windows. It is your own copy, with your own sign-in.", half)}
 ${figure("docs/assets/window-compare.png", "Version 3, which didn't pass, beside version 4, which did, with each requirement's result", "Two versions side by side. Only a version that passed turns green.", half)}
@@ -174,13 +253,13 @@ ${figure("docs/assets/terminal.png", "The terminal app with the bracket's requir
 </section>
 
 <section id="install">
-<h2>Install</h2>
+<h2 class="copper">${icon("download")}Install</h2>
 ${table(release)}
 <p>Every file is signed. Your computer will warn you, because Patina has no paid Apple or Microsoft certificate yet. ${page("install", "Check the signature and get past the warning")}, or <a href="${REPO}#try-it">run Patina from source</a>.</p>
 </section>
 
 <section>
-<h2>What nobody has shown yet</h2>
+<h2 class="ash">${icon("eye-off")}What nobody has shown yet</h2>
 <ul>
 <li>No printed part has been measured, for strength, leaks, heat or size.</li>
 <li>No cloud AI model has run the ${page("benchmark", "benchmark")}. One small local model has, and solved none of its brackets.</li>
@@ -190,12 +269,12 @@ ${table(release)}
 </section>
 
 <section>
-<h2>Questions</h2>
-${questions.map(([question, answer]) => `<h3>${question}</h3>\n<p>${answer}</p>`).join("\n")}
+<h2 class="ash">${icon("messages-square")}Questions</h2>
+${questions.map(([question, answer]) => `<h3 id="${slugOf(question)}">${question}</h3>\n<p>${answer}</p>`).join("\n")}
 </section>
 
 <section>
-<h2>All pages</h2>
+<h2 class="ash">${icon("map")}All pages</h2>
 ${wikiGroups()}
 </section>
 </main>`;
@@ -250,10 +329,13 @@ const day = (date: string) =>
 function downloads(release: Release | undefined): string {
   const all = `<a href="${REPO}/releases">all releases</a>`;
   if (!release)
-    return `<p class="buttons"><a class="button main" href="${BASE}/install/">How to install Patina</a> <a class="button" href="${REPO}">Source on GitHub</a></p>
+    return `<p class="buttons"><a class="button main" href="${BASE}/install/">${icon("download")}How to install Patina</a> <a class="button" href="${REPO}">${icon("code-xml")}Source on GitHub</a></p>
 <p class="small">No installer has been published yet. The download links appear here with the first release. See ${all}.</p>`;
   const buttons = release.downloads
-    .map((it) => `<a class="button" data-system="${it.system}" href="${it.url}">Download for ${it.label}</a>`)
+    .map(
+      (it) =>
+        `<a class="button" data-system="${it.system}" href="${it.url}">${icon("download")}Download for ${it.label}</a>`,
+    )
     .join(" ");
   const beta = release.prerelease ? " This is a beta, so expect rough edges." : "";
   return `<p class="buttons">${buttons}</p>
@@ -274,8 +356,8 @@ export const wikiGroups = () =>
   groups
     .map(
       (group) =>
-        `<section class="group"><h3>${group.name}</h3><p>${group.about}</p><ul>${group.pages
-          .map((it) => `<li>${page(it.slug, it.name)}<span>${it.description}</span></li>`)
+        `<section class="group ${group.tone}"><h3>${icon(group.icon)}${group.name}</h3><p>${group.about}</p><ul>${group.pages
+          .map((it) => `<li>${icon(it.icon)}${page(it.slug, it.name)}<span>${it.description}</span></li>`)
           .join("")}</ul></section>`,
     )
     .join("\n");

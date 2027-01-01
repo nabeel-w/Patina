@@ -2,6 +2,7 @@
 import { readFileSync, statSync } from "node:fs";
 import { dirname, join, normalize } from "node:path";
 import { drawDiagram } from "./diagram.ts";
+import { type Icon, icon } from "./icons.ts";
 import { type Page, pages } from "./pages.ts";
 import { BASE, fromHtml, REPO, root, SITE, toHtml } from "./paths.ts";
 
@@ -12,11 +13,20 @@ export type Rendered = { html: string; h1: string; id: string; headings: Heading
 const text = (html: string) => fromHtml(html.replace(/<[^>]+>/g, "")).trim();
 
 /** The anchor that GitHub gives a heading, so that links into a document work in both places. */
-const slugOf = (heading: string) =>
+export const slugOf = (heading: string) =>
   heading
     .toLowerCase()
     .replace(/[^\p{L}\p{N}\s_-]/gu, "")
     .replace(/\s/g, "-");
+
+/** The icon of each kind of note that GitHub knows. */
+const NOTES: Record<string, Icon> = {
+  Note: "info",
+  Tip: "lightbulb",
+  Important: "circle-exclamation-point",
+  Warning: "triangle-exclamation-point",
+  Caution: "triangle-exclamation-point",
+};
 
 export function readPage(page: Page): string {
   const whole = readFileSync(join(root, page.file), "utf8").replaceAll("\r\n", "\n");
@@ -70,7 +80,7 @@ export function render(page: Page, pictures: Map<string, Picture>): Rendered {
   );
   html = html.replace(/<blockquote>\n<p>\[!(\w+)\]\n/g, (_, kind) => {
     const word = `${(kind as string)[0]}${(kind as string).slice(1).toLowerCase()}`;
-    return `<blockquote class="note">\n<p class="kind">${word}</p>\n<p>`;
+    return `<blockquote class="note">\n<p class="kind">${icon(NOTES[word] ?? "info")}${word}</p>\n<p>`;
   });
   html = html.replace(/<h([1-6])[^>]*>([\s\S]*?)<\/h\1>\n?/g, (_, digit, inside) => {
     const level = Number(digit);
@@ -84,7 +94,7 @@ export function render(page: Page, pictures: Map<string, Picture>): Rendered {
     used.set(slug, times + 1);
     const id = times ? `${slug}-${times}` : slug;
     headings.push({ level, id, text: words });
-    return `<h${level} id="${id}">${inside}<a class="anchor" href="#${id}" aria-label="Link to ${toHtml(words)}">#</a></h${level}>\n`;
+    return `<h${level} id="${id}">${inside}<a class="anchor" href="#${id}" aria-label="Link to ${toHtml(words)}">${icon("link")}</a></h${level}>\n`;
   });
   html = html.replace(/<table>/g, '<div class="scroll" role="region" aria-label="Table" tabindex="0"><table>');
   html = html.replace(/<\/table>/g, "</table></div>");

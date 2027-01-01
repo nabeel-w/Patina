@@ -1,8 +1,11 @@
 // Which documents the website shows, and where. The text itself stays in the documents (#241).
 
+import type { Icon } from "./icons.ts";
+
 export type Page = {
   /** The address under the site, as in /simulation/. */
   slug: string;
+  icon: Icon;
   /** The Markdown file, from the repository's folder. */
   file: string;
   /** Only this part of the file, by its heading. */
@@ -14,15 +17,20 @@ export type Page = {
   /** One or two sentences that answer what the page is about. At most 160 characters, or search engines cut them. */
   description: string;
 };
-export type Group = { name: string; about: string; pages: Page[] };
+/** What a group is mostly about, as on the first page: you, code or agents. Never a result's colour. */
+export type Tone = "copper" | "cobalt" | "mallow" | "ash";
+export type Group = { name: string; icon: Icon; tone: Tone; about: string; pages: Page[] };
 
 export const groups: Group[] = [
   {
     name: "Start",
+    icon: "rocket",
+    tone: "copper",
     about: "Get Patina, make a first part and read its results.",
     pages: [
       {
         slug: "install",
+        icon: "download",
         file: "docs/installing.md",
         name: "Installing",
         title: "Install Patina on macOS, Windows and Linux",
@@ -31,6 +39,7 @@ export const groups: Group[] = [
       },
       {
         slug: "guide",
+        icon: "book-open",
         file: "docs/guide.md",
         name: "User guide",
         title: "User guide: from a description to a checked part",
@@ -39,6 +48,7 @@ export const groups: Group[] = [
       },
       {
         slug: "status",
+        icon: "list-checks",
         file: "README.md",
         section: "What works today",
         name: "What works today",
@@ -50,10 +60,13 @@ export const groups: Group[] = [
   },
   {
     name: "Examples",
+    icon: "shapes",
+    tone: "copper",
     about: "Five projects to open and change. Tests rebuild each one.",
     pages: [
       {
         slug: "examples/bracket",
+        icon: "cuboid",
         file: "examples/bracket/README.md",
         name: "Shelf bracket",
         title: "Example: a shelf bracket with a gyroid lattice",
@@ -62,6 +75,7 @@ export const groups: Group[] = [
       },
       {
         slug: "examples/heat-exchanger",
+        icon: "waves-horizontal",
         file: "examples/heat-exchanger/README.md",
         name: "Heat exchanger",
         title: "Example: a microchannel heat exchanger",
@@ -70,6 +84,7 @@ export const groups: Group[] = [
       },
       {
         slug: "examples/light-block",
+        icon: "grid-3x3",
         file: "examples/light-block/README.md",
         name: "Light block",
         title: "Example: a lattice block for metal printing",
@@ -78,6 +93,7 @@ export const groups: Group[] = [
       },
       {
         slug: "examples/print-test",
+        icon: "printer",
         file: "examples/print-test/README.md",
         name: "Print test",
         title: "Example: a test print for overhangs, bridges and walls",
@@ -86,6 +102,7 @@ export const groups: Group[] = [
       },
       {
         slug: "examples/test-strip",
+        icon: "ruler",
         file: "examples/test-strip/README.md",
         name: "Test strip",
         title: "Example: a cantilever strip to check by hand",
@@ -96,10 +113,13 @@ export const groups: Group[] = [
   },
   {
     name: "Engineering",
+    icon: "calculator",
+    tone: "cobalt",
     about: "How each number is found, how far off it is, and what proves it.",
     pages: [
       {
         slug: "simulation",
+        icon: "activity",
         file: "docs/simulation.md",
         name: "Simulation",
         title: "Voxel FEA: stress, vibration, buckling, heat and lattice flow",
@@ -108,6 +128,7 @@ export const groups: Group[] = [
       },
       {
         slug: "heat",
+        icon: "thermometer",
         file: "docs/heat.md",
         name: "Heat and flow",
         title: "Heat transfer, heat exchangers and pressure drop",
@@ -116,6 +137,7 @@ export const groups: Group[] = [
       },
       {
         slug: "verification",
+        icon: "badge-check",
         file: "docs/verification.md",
         name: "Verification",
         title: "Every check, its formula and its limits",
@@ -124,6 +146,7 @@ export const groups: Group[] = [
       },
       {
         slug: "tests",
+        icon: "flask-conical",
         file: "docs/testing.md",
         name: "Tests",
         title: "Every test in Patina, and what it proves",
@@ -132,6 +155,7 @@ export const groups: Group[] = [
       },
       {
         slug: "benchmark",
+        icon: "trophy",
         file: "bench/README.md",
         name: "Benchmark",
         title: "A benchmark for AI models that design parts",
@@ -140,6 +164,7 @@ export const groups: Group[] = [
       },
       {
         slug: "benchmark/problems",
+        icon: "puzzle",
         file: "bench/problems/README.md",
         name: "Benchmark problems",
         title: "Seventeen design problems for AI and CAD",
@@ -150,10 +175,13 @@ export const groups: Group[] = [
   },
   {
     name: "Inside Patina",
+    icon: "cog",
+    tone: "mallow",
     about: "How it is built, and how agents connect to it.",
     pages: [
       {
         slug: "architecture",
+        icon: "layers",
         file: "docs/architecture.md",
         name: "Architecture",
         title: "Architecture: core, geometry worker and sandbox",
@@ -162,6 +190,7 @@ export const groups: Group[] = [
       },
       {
         slug: "agent",
+        icon: "bot",
         file: "docs/agent.md",
         name: "Agent",
         title: "AI agents, tools and model providers",
@@ -170,6 +199,7 @@ export const groups: Group[] = [
       },
       {
         slug: "requirements",
+        icon: "file-sliders",
         file: "packages/requirements/README.md",
         name: "requirements.yaml",
         title: "Reference for requirements.yaml",
@@ -178,6 +208,7 @@ export const groups: Group[] = [
       },
       {
         slug: "mcp",
+        icon: "plug",
         file: "packages/mcp/README.md",
         name: "MCP server",
         title: "The MCP server for PicoGK and CAD agents",
@@ -186,6 +217,7 @@ export const groups: Group[] = [
       },
       {
         slug: "desktop",
+        icon: "app-window",
         file: "apps/desktop/README.md",
         name: "Desktop app",
         title: "The desktop app: Tauri window and 3D viewer",
@@ -194,6 +226,7 @@ export const groups: Group[] = [
       },
       {
         slug: "terminal",
+        icon: "square-terminal",
         file: "apps/tui/README.md",
         name: "Terminal app",
         title: "The terminal app for designing parts",
@@ -202,6 +235,7 @@ export const groups: Group[] = [
       },
       {
         slug: "security",
+        icon: "shield",
         file: "docs/security.md",
         name: "Security",
         title: "Security: running code that an AI wrote",
@@ -210,6 +244,7 @@ export const groups: Group[] = [
       },
       {
         slug: "security/reporting",
+        icon: "shield-exclamation-point",
         file: "SECURITY.md",
         name: "Report a security problem",
         title: "How to report a security problem",
@@ -220,10 +255,13 @@ export const groups: Group[] = [
   },
   {
     name: "Project",
+    icon: "folder-open",
+    tone: "ash",
     about: "Why it exists, what was decided and what comes next.",
     pages: [
       {
         slug: "product",
+        icon: "target",
         file: "docs/product.md",
         name: "Product",
         title: "What Patina is for, and what is out of scope",
@@ -232,6 +270,7 @@ export const groups: Group[] = [
       },
       {
         slug: "landscape",
+        icon: "telescope",
         file: "docs/landscape.md",
         name: "Landscape",
         title: "AI and CAD tools compared",
@@ -240,6 +279,7 @@ export const groups: Group[] = [
       },
       {
         slug: "design",
+        icon: "palette",
         file: "docs/design.md",
         name: "Design",
         title: "Logo, colours and interface design",
@@ -247,6 +287,7 @@ export const groups: Group[] = [
       },
       {
         slug: "decisions",
+        icon: "scale",
         file: "docs/decisions.md",
         name: "Decisions",
         title: "Every decision, and its reason",
@@ -255,6 +296,7 @@ export const groups: Group[] = [
       },
       {
         slug: "roadmap",
+        icon: "milestone",
         file: "docs/roadmap.md",
         name: "Roadmap",
         title: "Roadmap and milestones",
@@ -263,6 +305,7 @@ export const groups: Group[] = [
       },
       {
         slug: "changelog",
+        icon: "rotate-ccw-clock",
         file: "CHANGELOG.md",
         name: "Changelog",
         title: "Changelog, with every change to check results",
@@ -270,6 +313,7 @@ export const groups: Group[] = [
       },
       {
         slug: "contributing",
+        icon: "git-pull-request",
         file: "CONTRIBUTING.md",
         name: "Contributing",
         title: "Contribute a fix, a test case or a correction",

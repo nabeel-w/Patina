@@ -7,10 +7,13 @@ import { join } from "node:path";
 import { COLOURS } from "../packages/ui/src/tokens.ts";
 import { build } from "./build.ts";
 import { drawDiagram, parseDiagram } from "./diagram.ts";
-import { holeRows, material, questions, rowsOf } from "./home.ts";
-import { pages } from "./pages.ts";
+import { holeRows, material, questions, rowsOf, shares } from "./home.ts";
+import { ICONS, sprite } from "./icons.ts";
+import { groups, pages } from "./pages.ts";
 import { BASE, fromHtml, REPO, root, SITE } from "./paths.ts";
 import { newestRelease } from "./release.ts";
+import { slugOf } from "./render.ts";
+import { apart, excerpt, type Library, marks, prepare, search, stem } from "./search.ts";
 import { judge, LEAST, levels, STEP } from "./strip.ts";
 
 const asset = (tag: string, name: string, size = 120_000_000) => ({
@@ -36,7 +39,8 @@ const files = new Map<string, string>();
 beforeAll(async () => {
   await build(out, newestRelease([beta]));
   for (const file of readdirSync(out, { recursive: true }) as string[])
-    if (/\.(html|md|txt|xml)$/.test(file)) files.set(file.replaceAll("\\", "/"), readFileSync(join(out, file), "utf8"));
+    if (/\.(html|md|txt|xml|svg|json)$/.test(file))
+      files.set(file.replaceAll("\\", "/"), readFileSync(join(out, file), "utf8"));
 }, 120_000);
 afterAll(() => rm(out, { recursive: true, force: true }));
 const html = () => [...files].filter(([name]) => name.endsWith(".html"));
@@ -58,7 +62,7 @@ test("every document is on the site", () => {
 });
 
 test("every link, picture and heading that a page leads to exists", () => {
-  const ids = new Map(html().map(([name, text]) => [name, attributes(text, "id")]));
+  const ids = new Map([...files].map(([name, text]) => [name, attributes(text, "id")]));
   const broken: string[] = [];
   for (const [name, text] of html()) {
     const own = ids.get(name) as string[];
@@ -134,7 +138,7 @@ test("AI assistants get every page as Markdown, with links that work from anywhe
     expect({ slug, near }).toEqual({ slug, near: [] });
   }
   for (const [question, answer] of questions)
-    expect(files.get("index.html")).toContain(`<h3>${question}</h3>\n<p>${answer}</p>`);
+    expect(files.get("index.html")).toContain(`<h3 id="${slugOf(question)}">${question}</h3>\n<p>${answer}</p>`);
 });
 
 test("the downloads are the installers of the newest release", () => {
@@ -188,6 +192,101 @@ test("the site uses Patina's colours", () => {
   // Green means a pass, here too.
   const green = [...style.matchAll(/([^{}]+)\{[^{}]*var\(--verdigris\)/g)].map((it) => (it[1] as string).trim());
   expect(green).toEqual([".pass", ".strip.passed"]);
+});
+
+test("the icons are those of the desktop app, and each one is used", async () => {
+  const drawn = readFileSync(join(root, "site/assets/icons.svg"), "utf8").replaceAll("\r\n", "\n");
+  // If this fails, run "bun site/icons.ts".
+  expect(drawn).toBe(await sprite());
+  expect(drawn).toContain("Copyright (c) 2026 Lucide Icons and Contributors");
+  const source = readdirSync(join(root, "site"))
+    .filter((it) => it.endsWith(".ts") && it !== "icons.ts" && it !== "site.test.ts")
+    .map((it) => readFileSync(join(root, "site", it), "utf8"))
+    .join("\n");
+  expect(ICONS.filter((it) => !source.includes(`"${it}"`))).toEqual([]);
+});
+
+test("no group has the colour of a result", () => {
+  for (const { name, tone } of groups)
+    expect({ name, tone, free: !["verdigris", "crimson", "amber"].includes(tone) }).toEqual({ name, tone, free: true });
+});
+
+test("the chart's bars are the published errors", () => {
+  const all = shares();
+  expect(all).toHaveLength(7);
+  expect(all).toContainEqual({
+    name: "Plate with a hole, highest stress",
+    voxels: 16,
+    off: 14.7,
+    said: "−14.7%",
+    limit: 10,
+  });
+  const first = files.get("index.html") as string;
+  const over = all.filter((it) => it.off > it.limit).length;
+  expect(over).toBe(2);
+  expect(first.match(/class="over"/g)).toHaveLength(over);
+  expect(first.match(/✕ Over 10%/g)).toHaveLength(over);
+});
+
+test("the search leads to headings that exist, and has the text of every page", () => {
+  const { places, sections } = JSON.parse(files.get("search.json") as string) as Library;
+  expect(places).toHaveLength(pages.length + 1);
+  const broken = sections.filter((it) => {
+    const page = files.get(`${places[it.place]?.path.slice(1)}index.html`) ?? "";
+    return !it.heading || !page.includes(` id="${it.id}"`);
+  });
+  expect(broken).toEqual([]);
+  expect(new Set(sections.map((it) => it.place)).size).toBe(places.length);
+  for (const { text } of sections) expect(text).not.toMatch(/<\/(p|td|code|a|svg)>/);
+});
+
+test("the search finds what people look for", () => {
+  const index = prepare(JSON.parse(files.get("search.json") as string) as Library);
+  const first = (query: string, place?: number) => {
+    const { section } = search(index, query, place).hits[0] ?? {};
+    return section && `${index.library.places[section.place]?.path}#${section.id}`;
+  };
+  expect(first("trapped powder")).toBe("/verification/#trapped-powder");
+  expect(first("overhang")).toBe("/verification/#overhangs");
+  expect(first("leaks between fluids")).toBe("/verification/#leaks-between-fluids");
+  expect(first("How do I approve a requirement?")).toBe("/agent/#approving-requirements");
+  expect(first("smartscreen")).toBe("/install/#your-computer-will-warn-you");
+  expect(first("fea")).toStartWith("/simulation/");
+  // While somebody is still typing, and with letters that are wrong or swapped.
+  expect(first("trapped pow")).toBe("/verification/#trapped-powder");
+  for (const wrong of ["overhnag", "overhangg", "ovrhang"]) {
+    expect(first(wrong)).toBe("/verification/#overhangs");
+    expect(search(index, wrong).corrected).toHaveLength(1);
+  }
+  // Only on one page.
+  const heat = index.library.places.findIndex((it) => it.path === "/heat/");
+  const inside = search(index, "pressure", heat).hits;
+  expect(inside.length).toBeGreaterThan(2);
+  expect(inside.every((it) => it.section.place === heat)).toBe(true);
+  // Nothing is made up when nothing fits, and some of the words are never shown as all of them.
+  expect(search(index, "zzqqxx").hits).toEqual([]);
+  expect(search(index, "").hits).toEqual([]);
+  expect(search(index, "pressure drop").partly).toBe(false);
+  expect(search(index, "pressure zzqqxx").partly).toBe(true);
+});
+
+test("the search marks whole words, in text that it doesn't change", () => {
+  expect(["printed", "printing", "prints", "print"].map(stem)).toEqual(Array(4).fill("print"));
+  expect(stem("vibrations")).toBe(stem("vibrate"));
+  expect(["stress", "stresses"].map(stem)).toEqual(["stress", "stress"]);
+  expect([apart("gyriod", "gyroid", 2), apart("wall", "wall", 1), apart("a", "abcd", 1)]).toEqual([1, 0, 2]);
+  const words = [["wall"], ["thin"]];
+  const text = `${"Nothing of use here. ".repeat(20)}A min_wall of 1 mm isn't thin, and walls < 1 mm are.${" More.".repeat(60)}`;
+  expect(marks("min_wall", words)).toEqual([{ from: 4, to: 8, word: 0 }]);
+  const pieces = excerpt(text, words);
+  expect(pieces.filter((it) => it.marked).map((it) => it.text)).toEqual(["wall", "thin", "walls"]);
+  expect(text).toContain(
+    pieces
+      .map((it) => it.text)
+      .join("")
+      .replace(/^… | …$/g, ""),
+  );
+  expect(excerpt("Short.", words)).toEqual([{ text: "Short.", marked: false }]);
 });
 
 test("the strip puzzle agrees with beam theory, and can be solved exactly where it says so", () => {

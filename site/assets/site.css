@@ -12,6 +12,8 @@
   --verdigris: #5dae98;
   --crimson: #ef5b5b;
   --amber: #d9a441;
+  --cobalt: #4c8fdb;
+  --mallow: #c2609c;
   --mono: "JetBrains Mono", ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
 }
 * {
@@ -45,6 +47,38 @@ img,
 svg {
   max-width: 100%;
   height: auto;
+}
+/* What something is about: copper for you, cobalt for code, mallow for agents. Only icons and lines take it, never text. */
+.copper {
+  --tone: var(--copper);
+}
+.cobalt {
+  --tone: var(--cobalt);
+}
+.mallow {
+  --tone: var(--mallow);
+}
+.ash {
+  --tone: var(--ash);
+}
+.icon {
+  width: 1.15em;
+  height: 1.15em;
+  flex: none;
+  margin-right: 0.45em;
+  vertical-align: -0.2em;
+  fill: none;
+  stroke: var(--tone, currentColor);
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+kbd {
+  padding: 1px 6px;
+  border: 1px solid var(--seam);
+  border-radius: 4px;
+  color: var(--ash);
+  font: 12px/1.5 var(--mono);
 }
 .skip {
   position: absolute;
@@ -118,10 +152,36 @@ svg {
 .menu:hover {
   background: var(--slag);
 }
-.menu path {
-  stroke: currentColor;
-  stroke-width: 1.75;
-  stroke-linecap: round;
+.menu .icon {
+  margin: 0;
+}
+.find {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  min-height: 36px;
+  padding: 0 8px 0 12px;
+  border: 1px solid var(--seam);
+  border-radius: 6px;
+  background: var(--iron);
+  color: var(--ash);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+.find:hover {
+  border-color: var(--ash);
+  color: var(--bone);
+}
+.find kbd {
+  margin-left: 20px;
+}
+/* Searching needs JavaScript, and nothing else here does. */
+@media (scripting: none) {
+  .find,
+  [data-search] {
+    display: none;
+  }
 }
 .drawer {
   inset: 0 auto 0 0;
@@ -225,6 +285,13 @@ body:has(.drawer:popover-open) {
   .bar {
     gap: 12px;
   }
+  .find {
+    min-height: 44px;
+    margin-left: auto;
+  }
+  .find kbd {
+    display: none;
+  }
 }
 @media (prefers-reduced-motion: no-preference) {
   .drawer {
@@ -293,9 +360,16 @@ h4 {
   color: var(--ash);
   font-size: 14px;
 }
+:is(h1, h2, h3) > .icon {
+  margin-right: 0.4em;
+  width: 1em;
+  height: 1em;
+  vertical-align: -0.12em;
+}
 .anchor {
   margin-left: 8px;
   color: var(--seam);
+  font-size: 16px;
   text-decoration: none;
   opacity: 0;
 }
@@ -413,6 +487,23 @@ th {
 }
 .page article img[src$=".svg"] {
   border: 0;
+}
+/* Apart by space, not by dots, because each has an icon. */
+.about {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 0.35em;
+}
+.about .icon {
+  margin: 0 0.1em 0 0;
+}
+.about > .icon:not(:first-child),
+.about a {
+  margin-left: 0.9em;
+}
+.about a .icon {
+  margin-right: 0.45em;
 }
 .crumbs {
   margin: 0 0 8px;
@@ -646,13 +737,14 @@ figcaption {
 }
 .results div {
   padding: 16px 0;
-  border-top: 1px solid var(--seam);
+  border-top: 3px solid currentColor;
 }
 .results dt {
   font: 500 15px var(--mono);
 }
 .results dd {
   margin: 6px 0 0;
+  color: var(--bone);
 }
 .pass {
   color: var(--verdigris);
@@ -664,7 +756,15 @@ figcaption {
   color: var(--amber);
 }
 .facts {
-  padding-left: 20px;
+  padding: 0;
+  list-style: none;
+}
+.facts .icon {
+  --tone: var(--cobalt);
+  margin-left: -1.6em;
+}
+.facts li {
+  padding-left: 1.6em;
 }
 .facts li,
 .home > section > ul li {
@@ -674,9 +774,16 @@ figcaption {
   padding: 24px 0;
   border-top: 1px solid var(--seam);
 }
-.group :is(h2, h3) {
+.home > .group > :is(h2, h3) {
   margin: 0;
   font-size: 19px;
+}
+.group li {
+  padding-left: 1.75em;
+}
+.group li .icon {
+  margin-left: -1.75em;
+  margin-right: 0.6em;
 }
 .group > p {
   margin: 4px 0 0;
@@ -724,6 +831,397 @@ figcaption {
     margin: 0;
   }
 }
+/* Numbers and steps on the first page */
+.counts,
+.steps,
+.errors ul {
+  margin: 24px 0;
+  padding: 0;
+  list-style: none;
+}
+.home > .counts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: -40px 0 88px;
+  border-block: 1px solid var(--seam);
+}
+.counts a {
+  display: block;
+  height: 100%;
+  padding: 20px 16px 20px 0;
+  color: var(--ash);
+  font-size: 14px;
+  line-height: 1.4;
+  text-decoration: none;
+}
+.counts a:hover span {
+  color: var(--bone);
+}
+.counts strong {
+  color: var(--bone);
+  font-size: 30px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.counts .icon {
+  --tone: var(--copper);
+  width: 22px;
+  height: 22px;
+  margin-right: 10px;
+  vertical-align: 0;
+}
+.counts span {
+  display: block;
+}
+.steps {
+  display: grid;
+  gap: 8px;
+  counter-reset: step;
+}
+.steps li {
+  counter-increment: step;
+  padding: 12px 16px 16px;
+  border: 1px solid var(--seam);
+  border-top: 3px solid var(--tone);
+  border-radius: 6px;
+  background: var(--iron);
+  line-height: 1.45;
+}
+.steps .who {
+  display: block;
+  margin-bottom: 12px;
+  color: var(--ash);
+  font-size: 14px;
+}
+.steps strong {
+  display: block;
+  font-size: 17px;
+  font-weight: 600;
+}
+.steps strong::before {
+  content: counter(step) ". ";
+}
+.steps strong + span {
+  color: var(--ash);
+  font-size: 14.5px;
+}
+.errors figcaption {
+  margin: 0;
+}
+.errors figcaption strong {
+  display: block;
+  color: var(--bone);
+  font-size: 16px;
+  font-weight: 600;
+}
+.errors ul {
+  margin: 12px 0 16px;
+}
+.errors li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  column-gap: 16px;
+  font-size: 15px;
+  line-height: 1.35;
+}
+.errors small {
+  display: block;
+  color: var(--ash);
+  font: 13px/1.4 Inter, system-ui, sans-serif;
+}
+.errors .value {
+  text-align: right;
+}
+.errors .track {
+  position: relative;
+  grid-row: 2;
+  grid-column: 1 / -1;
+  height: 28px;
+}
+.errors .track::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 var(--limit);
+  border-left: 2px solid var(--bone);
+}
+.errors .track > span {
+  position: absolute;
+  inset: 8px auto 8px 0;
+  border-radius: 0 4px 4px 0;
+}
+.within {
+  background: var(--cobalt);
+}
+.over {
+  background: var(--crimson);
+}
+.numbers summary {
+  min-height: 44px;
+  align-content: center;
+  color: var(--copper);
+  cursor: pointer;
+}
+@media (min-width: 800px) {
+  .home > .counts {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .steps {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .errors li {
+    grid-template-columns: 250px 1fr 118px;
+    min-height: 52px;
+  }
+  .errors .track {
+    grid-row: auto;
+    grid-column: auto;
+    height: 52px;
+  }
+  .errors .track > span {
+    inset-block: 18px;
+  }
+}
+@media (min-width: 1100px) {
+  .steps {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+
+/* The search window, and the matches on a page */
+mark,
+::highlight(found) {
+  background: color-mix(in srgb, var(--copper) 38%, var(--soot));
+  color: var(--bone);
+}
+mark {
+  border-radius: 2px;
+}
+::highlight(found-now) {
+  background: var(--copper);
+  color: var(--soot);
+}
+.found-here {
+  outline: 1px solid var(--copper);
+  outline-offset: 6px;
+  border-radius: 2px;
+}
+/* A table cuts off what is outside it. */
+tr.found-here {
+  outline: 0;
+  background: var(--iron);
+}
+.search {
+  width: min(680px, calc(100vw - 32px));
+  max-width: none;
+  max-height: min(720px, calc(100dvh - 120px));
+  margin: 72px auto auto;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--seam);
+  border-radius: 6px;
+  background: var(--iron);
+  color: var(--bone);
+}
+.search::backdrop {
+  background: rgb(0 0 0 / 60%);
+}
+.search > div {
+  display: flex;
+  flex-direction: column;
+  max-height: inherit;
+}
+.search p {
+  margin: 0;
+}
+.search .field {
+  display: flex;
+  align-items: center;
+  flex: none;
+  padding: 0 8px 0 16px;
+  border-bottom: 1px solid var(--seam);
+}
+.search input {
+  flex: 1;
+  min-width: 0;
+  height: 56px;
+  padding: 0 8px;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--bone);
+  font: inherit;
+  font-size: 17px;
+}
+.search input::placeholder {
+  color: var(--ash);
+}
+.search button,
+.found button {
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--ash);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+:is(.field, .found) button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+}
+:is(.field, .found) button .icon {
+  margin: 0;
+}
+:is(.search, .found) button:is(:hover, [aria-pressed="true"]) {
+  background: var(--slag);
+  color: var(--bone);
+}
+.scopes {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  padding: 8px 8px 0;
+}
+.scopes button {
+  min-height: 36px;
+  padding: 0 12px;
+}
+.status {
+  flex: none;
+  padding: 12px 16px 8px;
+  color: var(--ash);
+  font-size: 14px;
+}
+.status:empty {
+  display: none;
+}
+.hints {
+  padding: 12px 8px 16px;
+}
+.hints p {
+  padding: 0 8px 8px;
+  color: var(--ash);
+  font-size: 14px;
+}
+.hints button {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 8px;
+  color: var(--bone);
+  font-size: 15px;
+  text-align: left;
+}
+.hints .icon {
+  --tone: var(--ash);
+}
+.hits {
+  flex: 1;
+  min-height: 0;
+  padding: 0 8px 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--seam) transparent;
+}
+.hits:empty {
+  display: none;
+}
+.page-name {
+  padding: 12px 8px 4px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.page-name span {
+  margin-left: 8px;
+  color: var(--ash);
+  font-weight: 400;
+}
+.hits a {
+  display: block;
+  margin-left: 15px;
+  padding: 8px 12px;
+  border-left: 1px solid var(--seam);
+  color: var(--bone);
+  font-size: 15px;
+  line-height: 1.4;
+  text-decoration: none;
+}
+.hits a strong {
+  font-weight: 500;
+}
+.hits a > span {
+  display: block;
+  margin-top: 2px;
+  color: var(--ash);
+  font-size: 14px;
+}
+.hits a:hover {
+  background: color-mix(in srgb, var(--slag) 60%, var(--iron));
+}
+.hits a[aria-selected="true"] {
+  background: var(--slag);
+  border-left-color: var(--rust);
+  box-shadow: inset 2px 0 0 var(--rust);
+}
+.more {
+  padding: 4px 8px 4px 28px;
+  color: var(--ash);
+  font-size: 13px;
+}
+.keys {
+  display: flex;
+  flex: none;
+  gap: 20px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--seam);
+  color: var(--ash);
+  font-size: 13px;
+}
+.found {
+  position: fixed;
+  z-index: 2;
+  bottom: 16px;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  max-width: calc(100vw - 32px);
+  padding: 2px 4px 2px 14px;
+  border: 1px solid var(--ash);
+  border-radius: 6px;
+  background: var(--iron);
+  font-size: 15px;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+.found [data-is="query"] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.found [data-is="count"] {
+  margin: 0 8px 0 12px;
+  color: var(--ash);
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 640px), (pointer: coarse) {
+  .keys {
+    display: none;
+  }
+}
+@media (max-width: 640px) {
+  .search {
+    width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+  }
+}
+
 /* The two things to play with */
 .badge {
   display: inline-block;

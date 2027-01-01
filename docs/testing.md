@@ -171,7 +171,7 @@ TypeScript, next to the code that each one tests.
 | `packages/app-protocol/src`, `packages/protocol/src` | `rpc.test.ts`, `messages.test.ts` | Messages that don't match their definition are refused |
 | `packages/reference/src`, `packages/ui/src` | `index.test.ts`, `tokens.test.ts` | The PicoGK search, and colours that can be read |
 | `scripts` | `changelog.test.mjs`, `latest.test.mjs`, `licences.test.ts`, `ci.test.ts`, `tests-listed.test.ts` | Releases, licences, that CI runs every part, and that this page lists every test |
-| `site` | `site.test.ts` | The website: every link, picture and heading in it exists, the downloads are the newest release's, and its strip puzzle agrees with beam theory |
+| `site` | `site.test.ts` | The website: every link, picture and heading in it exists, the downloads are the newest release's, its search finds the right heading for real questions and misspelt words, its chart has the published errors, and its strip puzzle agrees with beam theory |
 
 ## The apps
 
