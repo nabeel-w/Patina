@@ -110,8 +110,16 @@ export type KeptConcept = {
 export interface Core {
   /** What the user types in a terminal to run Patina. "patina" unless it says otherwise. */
   command?: string;
-  /** Builds the project's current model. Throws only for a mistake in Patina itself. */
-  build(request: BuildRequest, onStage: (stage: Stage) => void, signal: AbortSignal): Promise<Built | BuildFailed>;
+  /**
+   * Builds the project's current model. Throws only for a mistake in Patina itself. `onWait` is called now and then while it
+   * waits for its turn, when several agents share one computer (#265).
+   */
+  build(
+    request: BuildRequest,
+    onStage: (stage: Stage) => void,
+    signal: AbortSignal,
+    onWait?: () => void,
+  ): Promise<Built | BuildFailed>;
   /** Text describing what changed between two saved versions. Throws an error that says what to do if it can't. */
   compare(from: number, to: number): Promise<string>;
   /**
@@ -122,6 +130,7 @@ export interface Core {
     request: BuildRequest,
     onStage: (stage: Stage, voxelSizeMm: number) => void,
     signal: AbortSignal,
+    onWait?: () => void,
   ): Promise<Checked | BuildFailed>;
   /** Makes the best design so far current again: its model and its parameters. It never touches the requirements. */
   restoreBest(): Promise<RestoredBest | Refused>;
@@ -277,6 +286,8 @@ export type ServerOptions = {
   core: Core;
   /** For small models: tools that put building blocks together, instead of the ones for writing C# (#68). */
   guided?: boolean;
+  /** For an agent that works with nobody there to approve a change (#265): no tool can even propose one. */
+  fixedRequirements?: boolean;
 };
 
 const STAGES: Record<Stage, string> = { compile: "Compiling", build: "Building", measure: "Measuring" };
@@ -298,6 +309,8 @@ export const MODEL_GUIDE = [
   "  the collections and Patina.Sdk. So System.Text.Json and System.Text.RegularExpressions are refused.",
   "- Refused with the error PATINA006: files, the network, other programs, threads, reflection, raw memory, system",
   "  libraries, Environment, reading from Console, the date and time, PicoGK's viewer and a second Library.",
+  "- Never set an element of a vector by its index, as in v[axis] = value: it is refused with the error PATINA009,",
+  "  because .NET can set X instead. Write v.Z = value, or a new Vector3 with all three. Reading v[axis] is fine.",
 ].join("\n");
 
 const NOT_CHECKED =
@@ -411,7 +424,7 @@ async function describeRequirements(store: RequirementsStore, mark: string, comm
   return [heading, `<<< ${mark}`, readable(text), `>>> ${mark}`];
 }
 
-export function createServer({ project, core, guided = false }: ServerOptions): McpServer {
+export function createServer({ project, core, guided = false, fixedRequirements = false }: ServerOptions): McpServer {
   const command = core.command ?? "patina";
   const server = new McpServer(
     { name: "patina", version: VERSION },
@@ -420,8 +433,10 @@ export function createServer({ project, core, guided = false }: ServerOptions): 
         ? GUIDED_INSTRUCTIONS
         : "Patina designs parts as C# models that use PicoGK. Start with read_project, which shows the model and the " +
           "requirements the project already has. Before writing a new model, call read_docs with " +
-          '"template", and with "requirements" before proposing any. Then: write_model, build, read the numbers, change the model or set_params, and build again. ' +
-          "Requirements change only when the user approves a proposal, and only Patina's checks can pass a design.",
+          `"template"${fixedRequirements ? "" : ', and with "requirements" before proposing any'}. Then: write_model, build, read the numbers, change the model or set_params, and build again. ` +
+          (fixedRequirements
+            ? "The user approved the requirements, and they can't be changed here. Only Patina's checks can pass a design."
+            : "Requirements change only when the user approves a proposal, and only Patina's checks can pass a design."),
     },
   );
   const example = exampleModel();
@@ -475,7 +490,7 @@ export function createServer({ project, core, guided = false }: ServerOptions): 
               ? (await requirements.approvalState().catch(() => undefined))?.state === "approved"
                 ? "Next: the requirements are approved, so don't propose others. Put the part now, with put_bracket if it is held on one side."
                 : "Next: propose requirements with propose_requirements, then put the part."
-              : 'Next: propose requirements if there are none, then call read_docs with "template" and write the model.',
+              : `Next: ${fixedRequirements ? "" : "propose requirements if there are none, then "}call read_docs with "template" and write the model.`,
           );
           return reply(lines);
         }
@@ -548,7 +563,9 @@ export function createServer({ project, core, guided = false }: ServerOptions): 
           ...(ABOUT_MODELS.test(query) ? fullGuide : []),
           requirementsGuide(materialIds()),
           "",
-          "Next: propose the requirements that the user's request needs, with propose_requirements.",
+          fixedRequirements
+            ? "Next: keep to the requirements as they are. Nobody can change them now."
+            : "Next: propose the requirements that the user's request needs, with propose_requirements.",
         ]);
       const aboutModels = ABOUT_MODELS.test(query) || (MAYBE_ABOUT_MODELS.test(query) && hits.length === 0);
       if (aboutModels && hits.length === 0)
@@ -694,8 +711,9 @@ export function createServer({ project, core, guided = false }: ServerOptions): 
           await writing;
           const saved = await readParameters(project);
           const request = { voxelSizeMm: voxelSizeMm ?? DEFAULT_VOXEL_MM, parameters: { ...saved, ...parameters } };
-          const result = await core.build(request, progress(context), context.mcpReq.signal);
-          return describeBuild(result, saved, parameters ?? {});
+          const { onStage, onWait } = progress(context);
+          const result = await core.build(request, onStage, context.mcpReq.signal, onWait);
+          return describeBuild(result, saved, parameters ?? {}, fixedRequirements);
         } finally {
           building = false;
         }
@@ -730,11 +748,12 @@ export function createServer({ project, core, guided = false }: ServerOptions): 
           const request = { voxelSizeMm: voxelSizeMm ?? DEFAULT_VOXEL_MM, parameters: parameters ?? {} };
           // Now, because they can change during the check. A model that was edited by hand has no pieces to give advice about.
           const pieces = guided ? ((await readPieces(project).catch(() => undefined))?.pieces ?? []) : undefined;
-          const result = await core.check(request, progress(context), context.mcpReq.signal);
+          const { onStage, onWait } = progress(context);
+          const result = await core.check(request, onStage, context.mcpReq.signal, onWait);
           if (!result.ok && guided) return reply([result.message, ...nextForPieces(result)], true);
-          if (!result.ok) return describeBuild(result, saved, parameters ?? {});
+          if (!result.ok) return describeBuild(result, saved, parameters ?? {}, fixedRequirements);
           const up = pieces ? await printedUp(requirements) : undefined;
-          return describeCheck(result, request.voxelSizeMm, command, pieces, up);
+          return describeCheck(result, request.voxelSizeMm, command, pieces, up, fixedRequirements);
         } finally {
           building = false;
         }
@@ -1010,6 +1029,11 @@ export function createServer({ project, core, guided = false }: ServerOptions): 
       return mine;
     });
   }
+  if (fixedRequirements) {
+    proposeTool.remove();
+    // There are no saved versions there either. The guided mode has no such tool anyway.
+    if (!guided) compareTool.remove();
+  }
 
   return server;
 }
@@ -1034,30 +1058,36 @@ export function describePart(part: DrawnPart | undefined): string {
 const formatNumber = (value: number) => String(Number(value.toPrecision(4)));
 const withUnit = (value: number, unit: string) => `${formatNumber(value)}${unit && ` ${unit}`}`;
 
-/** Sends a progress notification for each stage, when the client asked for them. */
-function progress(context: ServerContext): (stage: Stage, voxelSizeMm?: number) => void {
+/** Sends a progress notification for each stage, when the client asked for them, and while it waits for its turn. */
+function progress(context: ServerContext) {
   const token = context.mcpReq._meta?.progressToken;
   const order: Stage[] = ["compile", "build", "measure"];
-  // MCP allows progress only to go up, so the stages of a second build count on from the first.
+  // MCP allows progress only to go up, so the stages of a second build count on from the first, and all of them from the waits.
   let before = 0;
   let last = -1;
-  return (stage, voxelSizeMm) => {
-    const index = order.indexOf(stage);
-    if (index <= last) before += order.length;
-    last = index;
+  let waits = 0;
+  const send = (index: number, message: string) => {
     if (token === undefined) return;
-    const again = before > 0 && voxelSizeMm !== undefined ? ` again with ${voxelSizeMm} mm voxels` : "";
+    const done = waits + before;
     const notification = {
       method: "notifications/progress" as const,
-      params: {
-        progressToken: token,
-        progress: before + index,
-        total: before + order.length,
-        message: `${STAGES[stage]}${again}…`,
-      },
+      params: { progressToken: token, progress: done + index, total: done + order.length, message },
     };
     // Progress is a courtesy. A failed notification mustn't stop the build.
     context.mcpReq.notify(notification).catch(() => {});
+  };
+  return {
+    onStage(stage: Stage, voxelSizeMm?: number) {
+      const index = order.indexOf(stage);
+      if (index <= last) before += order.length;
+      last = index;
+      const again = before > 0 && voxelSizeMm !== undefined ? ` again with ${voxelSizeMm} mm voxels` : "";
+      send(index, `${STAGES[stage]}${again}…`);
+    },
+    onWait() {
+      send(0, "Waiting for another agent's build…");
+      waits++;
+    },
   };
 }
 
@@ -1257,6 +1287,8 @@ function describeCheck(
   command: string,
   pieces?: Piece[],
   up?: string,
+  /** Nothing about the requirements can be proposed, so nothing asks for it. */
+  isFixed = false,
 ): CallToolResult {
   const guided = pieces !== undefined;
   const lines = [result.described, "", result.summary, ...result.notes];
@@ -1276,14 +1308,14 @@ function describeCheck(
       `An earlier design did better, with a check at ${result.better.voxelSizeMm} mm voxels: ${result.better.summary} If this change didn't help, go back to that one with restore_best, and try something else.`,
     );
   // A small model takes the next two as its task, and forgets the part. The user sees both in Patina anyway.
-  if (result.openRegions?.length && !guided) {
+  if (result.openRegions?.length && !guided && !isFixed) {
     lines.push(
       'The requirements let a model shrink or move these regions, although they carry a load, a support or heat. The results count, but never change one to get a better result. If they are where the user wants them, propose these lines under "regions" with propose_requirements, and tell the user why:',
       ...result.openRegions.map(({ name, limits }) => `- ${limits ?? `${name}, whose area couldn't be measured yet`}`),
     );
   }
   lines.push(`This is about the part built with ${result.voxelSizeMm} mm voxels, and no other.`);
-  if (!result.notCovered && !guided)
+  if (!result.notCovered && !guided && !isFixed)
     lines.push(
       'The approved requirements don\'t say what no check covers, such as where the holes are. Tell the user, and propose adding "not_covered" with propose_requirements.',
     );
@@ -1377,7 +1409,17 @@ function nextForPieces(result: BuildFailed): string[] {
 }
 
 /** The next step for a failed build, which depends on why it failed. */
-function nextAfterFailure(result: BuildFailed, saved: ParameterValues, overrides: ParameterValues): string[] {
+function nextAfterFailure(
+  result: BuildFailed,
+  saved: ParameterValues,
+  overrides: ParameterValues,
+  isFixed = false,
+): string[] {
+  /** For a part that can't have what the requirements name. */
+  const otherwise = (what: string) =>
+    isFixed
+      ? `The part has to have every ${what} that requirements.yaml names, because nobody can change that now.`
+      : `If the part can't have ${what === "region" ? "a region" : "a fluid or an opening"} that requirements.yaml names, propose a change to the requirements.`;
   if (result.kind === "unapproved")
     return [
       "Next: tell the user, and ask them to approve or undo that change in Patina's desktop app. Don't edit requirements.yaml yourself: only the user can change it.",
@@ -1389,6 +1431,8 @@ function nextAfterFailure(result: BuildFailed, saved: ParameterValues, overrides
   if (result.kind === "compile") {
     if (result.codes.includes("PATINA006"))
       return ['Next: use only what a model may use, which read_docs "template" lists. Then build again.'];
+    if (result.codes.length && result.codes.every((code) => code === "PATINA009"))
+      return ["Next: write these lines as the message says, with write_model. Then build again."];
     if (result.codes.length && result.codes.every((code) => code.startsWith("PATINA")))
       return [
         'Next: follow the rules for IDesign, [MaxSize], [Param], Regions and Fluids in read_docs "template", then build again.',
@@ -1397,11 +1441,11 @@ function nextAfterFailure(result: BuildFailed, saved: ParameterValues, overrides
   }
   if (result.kind === "missing_region")
     return [
-      "Next: correct the marks in Build as the message says, using the faces that building blocks give, as read_docs \"blocks\" shows, then build again. If the part can't have a region that requirements.yaml names, propose a change to the requirements. Don't mark some other place to get past this.",
+      `Next: correct the marks in Build as the message says, using the faces that building blocks give, as read_docs "blocks" shows, then build again. ${otherwise("region")} Don't mark some other place to get past this.`,
     ];
   if (result.kind === "invalid_fluids")
     return [
-      "Next: correct the channels or the marks in Build as the message says, as read_docs \"blocks\" shows, then build again. If the part can't have a fluid or an opening that requirements.yaml names, propose a change to the requirements. Don't shrink a fluid's space or mark another place to get past this.",
+      `Next: correct the channels or the marks in Build as the message says, as read_docs "blocks" shows, then build again. ${otherwise("fluid and opening")} Don't shrink a fluid's space or mark another place to get past this.`,
     ];
   if (result.kind === "invalid_parameter") {
     const blamed = blamedSavedValues(result.message, saved, overrides);
@@ -1418,8 +1462,9 @@ function describeBuild(
   result: Built | BuildFailed,
   saved: ParameterValues,
   overrides: ParameterValues,
+  isFixed: boolean,
 ): CallToolResult {
-  if (!result.ok) return reply([result.message, ...nextAfterFailure(result, saved, overrides)], true);
+  if (!result.ok) return reply([result.message, ...nextAfterFailure(result, saved, overrides, isFixed)], true);
   const size = result.sizeMm.map((length) => length.toFixed(1)).join(" × ");
   const values = result.parameters.map((it) => `${it.name}=${it.value}`);
   const lines = [

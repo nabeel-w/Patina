@@ -879,6 +879,20 @@ describe("build", () => {
     ]);
   });
 
+  test("says that it waits for its turn, before the stages", async () => {
+    const plain = core.build.bind(core);
+    core.build = (request, onStage, signal, onWait?: () => void) => {
+      onWait?.();
+      onWait?.();
+      return plain(request, onStage, signal);
+    };
+    const progress: { progress: number; message?: string }[] = [];
+    await client.callTool({ name: "build", arguments: {} }, { onprogress: (it) => progress.push(it) });
+    expect(progress.map((it) => it.progress)).toEqual([0, 1, 2, 3, 4]);
+    expect(progress[1]?.message).toBe("Waiting for another agent's build…");
+    expect(progress[2]?.message).toBe("Compiling…");
+  });
+
   test("passes the client's cancel through to the build", async () => {
     let started = () => {};
     const running = new Promise<void>((resolve) => {
@@ -943,6 +957,18 @@ describe("build", () => {
     const { text } = await call("build");
     expect(text).toContain('Next: use only what a model may use, which read_docs "template" lists.');
     expect(text).not.toContain("real PicoGK names");
+  });
+
+  test("says to write the line another way when a vector's element is set by its index", async () => {
+    core.next = async () => ({
+      ok: false,
+      message: "Bracket.cs:4:9: PATINA009: a model can't set an element of a Vector3 by its index.",
+      kind: "compile",
+      codes: ["PATINA009", "PATINA009"],
+    });
+    const { text } = await call("build");
+    expect(text).toContain("Next: write these lines as the message says, with write_model. Then build again.");
+    expect(text).not.toContain("IDesign");
   });
 
   test("names params.json when a saved value no longer fits the model", async () => {
@@ -1683,6 +1709,27 @@ test("the guided advice leaves as much room as the wall check can be off", async
   const code = await Bun.file(file).text();
   expect(/double WidthErrorVoxels = ([\d.]+);/.exec(code)?.[1]).toBe(`${WIDTH_ERROR_VOXELS}`);
   expect(/double LeastVoxelsAcross = ([\d.]+);/.exec(code)?.[1]).toBe(`${LEAST_VOXELS_ACROSS}`);
+});
+
+test("with fixed requirements, no tool proposes a change and no answer asks for one (#265)", async () => {
+  await writeFile(join(project, "requirements.yaml"), approved);
+  const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+  await createServer({ project, core, fixedRequirements: true }).connect(serverSide);
+  await client.close();
+  client = new Client({ name: "test", version: "1" });
+  await client.connect(clientSide);
+  expect((await client.listTools()).tools.map((it) => it.name)).not.toContain("propose_requirements");
+  const said = [client.getInstructions() ?? ""];
+  said.push((await call("read_project")).text);
+  // How the file is written is the same for everyone. Only what to do next isn't.
+  const { text: guide } = await call("read_docs", { query: "requirements" });
+  said.push(guide.slice(guide.lastIndexOf("\nNext: ")));
+  for (const kind of ["missing_region", "invalid_fluids"] as const) {
+    core.next = async () => ({ ok: false, message: "It isn't marked.", kind, codes: [] });
+    said.push((await call("build")).text);
+  }
+  for (const text of said) expect(text).not.toMatch(/propose/i);
+  expect(said.at(-1)).toContain("nobody can change that now");
 });
 
 test("the guided mode offers blocks instead of C#, and the same rules", async () => {

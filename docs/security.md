@@ -16,7 +16,7 @@ What Patina protects you from, what it doesn't, and what was reviewed before the
 
 **An agent with a shell can do what you can.** Claude Code, Codex and others have their own shell and file tools, which run outside Patina's sandbox under their own permissions. Read what they ask to run.
 
-**An approval can be faked by a program that runs as you.** It can write `requirements.yaml` and its history itself, or on some systems press Approve for you. The history finds accidents, not forgery. Preventing this needs something that such a program can't use, such as Touch ID or Windows Hello, which isn't built. This is a known limit of the first release, and stays open as [#205](https://github.com/nabeel-w/Patina/issues/205). [Approving requirements](agent.md#approving-requirements) has the details.
+**An approval can be faked by a program that runs as you.** It can write `requirements.yaml` and its history itself, or on some systems press Approve for you. The history finds accidents, not forgery. We [accept this limit](decisions.md) (decision 36): the review is there to stop accidents and honest agents, not a program set on cheating. Touch ID or Windows Hello would stop only the pressing, and such a program could also replace a key that Patina keeps, or Patina itself. So read what an agent asks to run, and don't let it touch these two files. [Approving requirements](agent.md#approving-requirements) has the details.
 
 **A project from someone else brings its own history.** Before you rely on one:
 
@@ -28,6 +28,8 @@ What Patina protects you from, what it doesn't, and what was reviewed before the
 **From source, start Patina in its own folder.** Bun runs what a `bunfig.toml` in the current folder names, and loads its `.env`. So use `bun run patina … --project <folder>` in Patina's checkout, or `bun --cwd=<Patina's folder>` when [another agent starts it](../packages/mcp/README.md), and don't start `cli.ts` from inside a project you don't trust. An installed Patina loads neither.
 
 **Keys are as safe as your user account.** They are in the system's keychain, and never in a file or a project. Patina can't stop another program of yours from asking the keychain for them.
+
+**Agents that Patina starts can spend your money without asking again.** After you start [one agent for each shape](agent.md#one-agent-for-each-shape), nobody is asked until they end. One token limit for all of them always holds. A limit in dollars is up to you. They get Patina's tools and no shell, work in a copy of the project, and can't propose or approve a requirement. `patina shapes` asks for a person at the terminal, which stops an accident and not a program that imitates one.
 
 **A slicer runs outside Patina's sandbox.** `patina slice` starts one that you installed, from a [fixed list](architecture.md#opening-it-in-a-slicer) and never from the project's folder, and gives it one file that Patina wrote. That file holds a model's shape and text that Patina cleaned. What the slicer does with it is up to the slicer. The window can only send a version number.
 

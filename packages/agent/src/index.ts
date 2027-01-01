@@ -1,3 +1,4 @@
+export { BudgetSpent, SharedBudget } from "./budget.ts";
 export { type CatalogueGroup, type CatalogueProvider, catalogue } from "./catalogue.ts";
 export {
   type Account,
@@ -14,6 +15,7 @@ export {
   USING_PLAN,
   WELCOME,
 } from "./chatgpt.ts";
+export { askForIdeas, type Idea, MOST_IDEA, MOST_NAME, readIdeas } from "./ideas.ts";
 export type { Thinking } from "./local.ts";
 export { localModel, OLLAMA_URL, THINKING, toModelMessages } from "./local.ts";
 export { Agent, type AgentEvent, type AgentOptions, DEFAULT_LIMITS, type Limits, type Stop } from "./loop.ts";

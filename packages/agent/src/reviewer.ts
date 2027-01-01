@@ -78,15 +78,18 @@ export function reviewText(request: string, design: Design, mark = randomUUID().
   ].join("\n\n");
 }
 
-/** The list of concerns in a reply. Small models put words or a code fence around it, or leave out the outer object. */
-function listIn(text: string): unknown[] | undefined {
+/**
+ * The list called `name` in a reply, such as the concerns. Small models put words or a code fence around it, or leave out
+ * the outer object.
+ */
+export function listIn(text: string, name: string): unknown[] | undefined {
   const answer = text.slice(text.lastIndexOf("</think>") + 1);
   const between = (open: string, close: string) => answer.slice(answer.indexOf(open), answer.lastIndexOf(close) + 1);
   const fenced = /```(?:json)?\s*\n([\s\S]*?)```/.exec(answer)?.[1] ?? "";
   for (const candidate of [answer, fenced, between("{", "}")])
     try {
-      const json = JSON.parse(candidate) as { concerns?: unknown } | null;
-      const list = Array.isArray(json) ? json : json?.concerns;
+      const json = JSON.parse(candidate) as Record<string, unknown> | null;
+      const list = Array.isArray(json) ? json : json?.[name];
       if (Array.isArray(list)) return list;
     } catch {}
   // Brackets among other words could be anything. An empty pair must not pass for "no concerns".
@@ -102,7 +105,7 @@ const words = (value: unknown, most: number) =>
 
 /** Undefined when the reply isn't in the form that was asked for, which must never look like "no concerns". */
 export function readConcerns(text: string): Reviewed | undefined {
-  const list = listIn(text);
+  const list = listIn(text, "concerns");
   if (!list) return undefined;
   const concerns: Concern[] = [];
   for (const it of list as (Record<string, unknown> | null)[]) {

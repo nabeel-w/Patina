@@ -33,6 +33,7 @@ Use only the headings you need, in this order:
 
 ### Added
 
+- Patina can start [one agent for each shape](docs/agent.md#one-agent-for-each-shape) that you want to compare, so that no shape is led by another. The model suggests an idea for each, and you can change them first. Press **One agent for each…** under **Ask for shapes…** in the desktop app, or run `patina shapes`. It works with an API key, a local model or a ChatGPT plan. One limit on tokens holds for all agents together, and one on cost if you set it. Your design and your requirements stay as they are (#265).
 - `patina view`, and Ctrl+G or `/view` in the terminal app, open the last part built in a window of its own, to turn it, cut it open and see a simulation's colours. It shows each new build by itself. It needs the desktop app. Without it, or over SSH, Ctrl+G draws the part in the terminal as before, and `/picture` always does (#276).
 - The part stands on a grid in millimetres, with its origin and the directions of x, y and z. Seen from below, the part hides the grid. A button hides both (#276, #278).
 - `requirements.yaml` can say [which way up the part is printed](docs/verification.md#another-way-up), with `build_direction`. The overhang check looks at the part that way, and a 3MF file has it that way up. Before, up was always z, and you had to turn the model with its loads. You approve it like any other change (#84).
@@ -168,11 +169,13 @@ Use only the headings you need, in this order:
 - In the terminal app, `/clear` and Ctrl+L clear the screen, and saved conversations moved to Ctrl+S. It also has more room in a small terminal (#235).
 - In the guided mode, a wall or a gap that is too close to its limit to confirm now comes with a size that would be enough (#223).
 - Patina's own agent stops when the same error comes back four times in a row, instead of using up its limit (#68).
-- Requirements are approved only in the desktop app's review, for now. `patina review`, `/review` in `patina chat` and Ctrl+R in the terminal app show each change and can reject or skip it. An agent can no longer approve by running `patina review` in a terminal it imitates, but a program running as you can still edit the files itself (#205).
+- Requirements are approved only in the desktop app's review. `patina review`, `/review` in `patina chat` and Ctrl+R in the terminal app show each change and can reject or skip it. An agent can no longer approve by running `patina review` in a terminal it imitates, but a program running as you can still edit the files itself, which is a [known limit](docs/security.md#known-limits) (#205).
 - Stress is simulated 9 to 20 times as fast at 0.25 mm voxels, and 3 to 9 times at 0.5 mm, with the same answers. It needs about twice the memory, and works as before if that isn't there (#206).
 
 ### Fixed
 
+- A model that sets an element of a vector by its index, as in `v[axis] = 1`, no longer builds. The error names the line and [says what to write instead](docs/agent.md#what-a-model-can-use). A fault in .NET 10 could set x instead of the axis, and give the part another shape without a word (#279).
+- A building block can no longer refuse a correct direction, or mark the wrong side, because of a fault in .NET 10. It was seen only in a long test, where a plate refused to give its bottom face (#207).
 - The part drawn in the terminal app no longer covers the ends of the conversation's lines beside it (#276).
 - The guided mode for small models no longer refuses a bracket with a size that it named itself, and always says what to change (#255).
 - A build that takes longer than 10 s no longer ends now and then with "The model ended its process before saving a part". PicoGK counted the memory of shapes while they were being changed, and Patina now stops it from doing that (#230).

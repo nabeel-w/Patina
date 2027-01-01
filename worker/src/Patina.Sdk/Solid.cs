@@ -33,6 +33,18 @@ internal static class Solid
         return Render(lib, min, max, p => MathF.Max(MathF.Abs(surface(p)) - reach, edges(p) + inset));
     }
 
+    /// <summary>
+    /// The vector with another value along one axis. Use this instead of v[axis] = value, for which .NET 10 can set x whatever
+    /// the axis is, without a word, where it knows the vector and the value in advance (#207, dotnet/runtime #140155).
+    /// </summary>
+    public static Vector3 With(this Vector3 it, int axis, float value) => axis switch
+    {
+        0 => new(value, it.Y, it.Z),
+        1 => new(it.X, value, it.Z),
+        2 => new(it.X, it.Y, value),
+        _ => throw new ArgumentOutOfRangeException(nameof(axis)),
+    };
+
     public static float Box(Vector3 p, Vector3 half)
     {
         var q = Vector3.Abs(p) - half;
@@ -46,18 +58,16 @@ internal static class Solid
     {
         ArgumentNullException.ThrowIfNull(lib);
         var axis = direction.X != 0 ? 0 : direction.Y != 0 ? 1 : 2;
-        // Counted, because comparing with Vector3.Zero went wrong here after dozens of correct calls (#207).
         var parts = (direction.X != 0 ? 1 : 0) + (direction.Y != 0 ? 1 : 0) + (direction.Z != 0 ? 1 : 0);
         Need(IsFinite(direction) && parts == 1,
             $"The face of {block} is given by the direction it looks in, along one axis, such as Vector3.UnitZ for the top or -Vector3.UnitZ for the bottom.");
         var (centre, half) = ((min + max) / 2, (max - min) / 2);
         var level = direction[axis] > 0 ? max[axis] : min[axis];
         // Only a slab around the face. The whole box of a 100 mm block took 1 s and hundreds of MB for each face.
-        min[axis] = max[axis] = level;
+        (min, max) = (min.With(axis, level), max.With(axis, level));
         return Region(lib, min, max, p => p[axis] - level, edges ?? (p =>
         {
-            var q = Vector3.Abs(p - centre) - half;
-            q[axis] = float.NegativeInfinity;
+            var q = (Vector3.Abs(p - centre) - half).With(axis, float.NegativeInfinity);
             return MathF.Max(q.X, MathF.Max(q.Y, q.Z));
         }));
     }

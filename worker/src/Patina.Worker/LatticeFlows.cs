@@ -70,7 +70,7 @@ internal sealed class LatticeFlows(Func<long?> mostBytes, CancellationToken dead
 
     /// <summary>
     /// The Nusselt number of one fluid in its lattice, from the temperature that its solved flow carries through the same repeat, with all
-    /// of the walls at one temperature (docs/decisions.md, row 67), or a sentence that says why there is none. It uses the flow with the
+    /// of the walls at one temperature (docs/decisions.md, row 68), or a sentence that says why there is none. It uses the flow with the
     /// smaller voxels, or solves the flow again with yet smaller ones if the heat needs them and the memory allows. A fluid is only solved
     /// once.
     /// </summary>
@@ -87,7 +87,7 @@ internal sealed class LatticeFlows(Func<long?> mostBytes, CancellationToken dead
             if (flow is null)
                 return (null, why!.Replace(Rough, RoughHeat, StringComparison.Ordinal));
             var repeat = it.Channels.Repeat!;
-            // The larger voxels have too few across the channels for the limits of the heat (docs/decisions.md, row 67).
+            // The larger voxels have too few across the channels for the limits of the heat (docs/decisions.md, row 68).
             if (_fine.GetValueOrDefault(name) is not { Solved: { } solved })
                 return (null, $"{RoughHeat} The flow with the smaller voxels that the heat needs couldn't be solved. {_fine.GetValueOrDefault(name).Why}".TrimEnd());
             var prandtl = it.Fluid.Prandtl;

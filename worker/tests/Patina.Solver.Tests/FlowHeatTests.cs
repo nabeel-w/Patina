@@ -10,7 +10,7 @@ public sealed class FlowHeatTests
     // The answers are the same on every computer, except for rounding.
     private const double MostDrift = 0.0006;
 
-    // The limits are from docs/decisions.md, row 67. Never raise one.
+    // The limits are from docs/decisions.md, row 68. Never raise one.
     private const double LimitAt8 = 0.05, LimitFrom16 = 0.02, MostImbalance = 0.001;
 
     // How fast the flow carries heat, against how fast it spreads, over the hydraulic diameter. Slow enough for the answer not to depend on it.

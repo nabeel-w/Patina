@@ -121,7 +121,7 @@ It tries 100 designs, or as many as fit in an hour, and ends with the sizes, how
 A rib, a solid web or a lattice can do the same job. Patina can show which is lighter for the stiffness that you need.
 
 1. Approve your requirements. One of them has to be a number to compare besides mass, such as stiffness or movement.
-2. Open **Shapes** and press **Ask for shapes…**. Say how many, and what you would like. Patina's chat starts on it. For Claude Code, you get a sentence to copy into your conversation.
+2. Open **Shapes** and press **Ask for shapes…**. Say how many, and what you would like. Patina's chat starts on it. For Claude Code, you get a sentence to copy into your conversation. Or let Patina [start an agent for each shape](#one-agent-for-each-shape).
 3. The agent writes each shape and keeps it. This part uses your model or subscription, and the next one doesn't.
 4. Tick the shapes and press **Compare shapes**. Patina tries sizes of each one and draws every design as a point.
 5. Choose a point to see that part. **Use this design** puts it in your project, keeps a copy of what it replaces, and checks it. Nothing is kept as a version until you save one.
@@ -132,6 +132,17 @@ In a terminal, `patina explore --project ~/my-bracket` does step 4 and prints a 
 - **Look at what the shape lost.** Patina knows only your requirements, so a hole that none of them asks for may be gone.
 - **To go back,** choose a point of "Your design at the start". That works until you close the project or compare again. After that, the copy is in `.patina/replaced`. Save a version first if you want to be sure.
 - **If no design is good,** it says which requirement most of them missed. A safety factor at a sharp corner or screw hole often stays inconclusive at every size.
+
+### One agent for each shape
+
+An agent that makes several shapes tends to repeat itself. Patina can start one for each instead, which don't see each other's work. That costs more.
+
+1. In **Ask for shapes…**, say how many and what matters to you, and press **One agent for each…**.
+2. Pick the model for all of them. It can be a local model, one with your API key, or your ChatGPT plan, but not your Claude plan. Where Patina knows the prices, you can set a limit in dollars for all agents together.
+3. Press **Suggest ideas**. Change the ideas as you like, or remove one.
+4. Press **Start**. **Shapes** then shows what each agent is doing. You can stop one or all, and what they kept stays.
+
+Your design and your requirements don't change. An agent can end without a shape, and then it says why. In a terminal, `patina shapes --model <name> --project ~/my-bracket` does the same.
 
 ## What each check tells you
 

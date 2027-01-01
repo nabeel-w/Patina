@@ -184,7 +184,7 @@ public sealed class GyroidBlock(Vector3 min, Vector3 max, float cell, float wall
             {
                 var away = p - at;
                 var along = MathF.Abs(away[_axis]);
-                away[_axis] = 0;
+                away = away.With(_axis, 0);
                 // Only just through the rim, so that it doesn't cut the walls behind it.
                 solid = MathF.Max(solid, -MathF.Max(away.Length() - radius, along - ((_half - _halfInside)[_axis] / 2) - _voxel));
             }
@@ -210,18 +210,14 @@ public sealed class GyroidBlock(Vector3 min, Vector3 max, float cell, float wall
                     var room = MathF.Min(_halfInside[across] - MathF.Abs(a), _halfInside[up] - MathF.Abs(b));
                     for (var depth = 0f; depth < 0.25f * cell; depth += 0.05f * cell)
                     {
-                        var p = _centre;
-                        p[_axis] += end * (_halfInside[_axis] - depth);
-                        p[across] += a;
-                        p[up] += b;
+                        var p = _centre + Offset(a, b, end * (_halfInside[_axis] - depth));
                         room = MathF.Min(room, (channel * _gyroid.Distance(p)) - (_wall / 2));
                     }
                     // Enough rim is left between this hole and the last one on the same face.
                     if (_holes.Count % 2 == 1)
                     {
                         var (last, radius) = _holes[^1];
-                        var apart = _centre + Offset(a, b) - last;
-                        apart[_axis] = 0;
+                        var apart = (_centre + Offset(a, b) - last).With(_axis, 0);
                         room = MathF.Min(room, apart.Length() - radius - (1.25f * _wall));
                     }
                     room = MathF.Min(room, drain / 2);
@@ -229,16 +225,9 @@ public sealed class GyroidBlock(Vector3 min, Vector3 max, float cell, float wall
                         (widest, best) = (room, _centre + Offset(a, b));
                 }
             }
-            best[_axis] += end * (_halfInside[_axis] + (rim / 2));
-            return (best, widest);
+            return (best + Offset(0, 0, end * (_halfInside[_axis] + (rim / 2))), widest);
 
-            Vector3 Offset(float a, float b)
-            {
-                var offset = Vector3.Zero;
-                offset[across] = a;
-                offset[up] = b;
-                return offset;
-            }
+            Vector3 Offset(float a, float b, float along = 0) => Vector3.Zero.With(across, a).With(up, b).With(_axis, along);
         }
     }
 }

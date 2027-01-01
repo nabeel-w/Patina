@@ -13,7 +13,7 @@ public sealed class HeatEntryTests
     // The answers are the same on every computer, except for rounding.
     private const double MostDrift = 0.0006;
 
-    // From docs/decisions.md, row 67. Never raise it.
+    // From docs/decisions.md, row 68. Never raise it.
     private const double Limit = 0.25;
 
     // Their water: Prandtl number 6.97, and the gyroid's hydraulic diameter, 4 × volume ÷ surface, as a share of a cell (their table 2).
