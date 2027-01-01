@@ -1,5 +1,5 @@
 // "patina review" (#137): the user reads each proposed change to the requirements, and can reject it. Approving is done
-// only in the desktop window, for now (decision 36): the window writes the approval itself, from a plan made here.
+// only in the desktop window (decision 36): the window writes the approval itself, from a plan made here.
 import { statSync } from "node:fs";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline/promises";

@@ -111,8 +111,8 @@ function Look({ look }: { look: ReviewLook }) {
 
 /**
  * What waits for the person, over the whole window: proposals from agents, their own edits, and a requirements.yaml
- * changed outside Patina. They approve, reject or skip each. Approving is done only in this window, for now (decision
- * 36): the shell writes it itself, because anything with a shell could reach the core that this window talks to.
+ * changed outside Patina. They approve, reject or skip each. Approving is done only in this window (decision 36):
+ * the shell writes it itself, because anything with a shell could reach the core that this window talks to.
  */
 export function ReviewDialog({
   api,

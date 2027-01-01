@@ -6,7 +6,8 @@ using Diagnostic = Patina.Protocol.Diagnostic;
 namespace Patina.Worker;
 
 /// <summary>
-/// Refuses calls that a model has no use for, such as reading files, with an error that says what to do instead. This
+/// Refuses calls that a model has no use for, such as reading files, and code that .NET gets wrong
+/// (<see cref="VectorElements"/>), with an error that says what to do instead. This
 /// helps whoever wrote the model. It is not a security boundary: the sandbox is what stops hostile code.
 /// </summary>
 internal static class ModelScreen
@@ -101,7 +102,7 @@ internal static class ModelScreen
         ["PicoGK.Library.Library"] = OwnLibrary,
     };
 
-    /// <summary>Returns an error for each refused call. The code must already compile.</summary>
+    /// <summary>Returns an error for each refused call or line. The code must already compile.</summary>
     public static IReadOnlyList<Diagnostic> Check(CSharpCompilation compilation, SyntaxTree model, CancellationToken cancel)
     {
         var semantics = compilation.GetSemanticModel(model);
@@ -119,7 +120,7 @@ internal static class ModelScreen
                 errors.Add((ModelCompiler.At(NameIn(node).GetLocation(), NotAllowed, $"{name} can't be used in a model, because {reason}."), reason));
         }
         // One call is several nodes: the call itself, then the types it names. The whole call comes first, and is enough.
-        return [.. errors.DistinctBy(it => (it.Error.Line, it.Reason)).Select(it => it.Error)];
+        return [.. errors.DistinctBy(it => (it.Error.Line, it.Reason)).Select(it => it.Error), .. VectorElements.Check(semantics, model.GetRoot(cancel), cancel)];
     }
 
     /// <summary>The last name in a call, so that a call written over several lines is reported on the right one.</summary>

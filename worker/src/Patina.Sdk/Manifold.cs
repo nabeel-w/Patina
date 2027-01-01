@@ -88,8 +88,6 @@ public sealed class Manifold(Channels row, Vector3 port, float diameter)
             fits &= i == axis || beyond[i] + (diameter / 2) <= 0.001f * diameter;
         var (first, second) = (half[(axis + 1) % 3] * 2, half[(axis + 2) % 3] * 2);
         Solid.Need(fits, $"The port of a manifold has to fit in the side that it leaves from, which is {first:0.##} by {second:0.##} mm, and go straight out from it. Move the port, make it narrower, or change Depth or Extra.");
-        var way = Vector3.Zero;
-        way[axis] = MathF.Sign(from[axis]);
-        return new Shape(place, middle, half, at, way);
+        return new Shape(place, middle, half, at, Vector3.Zero.With(axis, MathF.Sign(from[axis])));
     }
 }

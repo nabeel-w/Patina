@@ -16,7 +16,7 @@ What Patina protects you from, what it doesn't, and what was reviewed before the
 
 **An agent with a shell can do what you can.** Claude Code, Codex and others have their own shell and file tools, which run outside Patina's sandbox under their own permissions. Read what they ask to run.
 
-**An approval can be faked by a program that runs as you.** It can write `requirements.yaml` and its history itself, or on some systems press Approve for you. The history finds accidents, not forgery. Preventing this needs something that such a program can't use, such as Touch ID or Windows Hello, which isn't built. This is a known limit of the first release, and stays open as [#205](https://github.com/nabeel-w/Patina/issues/205). [Approving requirements](agent.md#approving-requirements) has the details.
+**An approval can be faked by a program that runs as you.** It can write `requirements.yaml` and its history itself, or on some systems press Approve for you. The history finds accidents, not forgery. We [accept this limit](decisions.md) (decision 36): the review is there to stop accidents and honest agents, not a program set on cheating. Touch ID or Windows Hello would stop only the pressing, and such a program could also replace a key that Patina keeps, or Patina itself. So read what an agent asks to run, and don't let it touch these two files. [Approving requirements](agent.md#approving-requirements) has the details.
 
 **A project from someone else brings its own history.** Before you rely on one:
 
