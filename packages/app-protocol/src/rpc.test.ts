@@ -47,6 +47,9 @@ const handlers = (changes: Partial<Handlers> = {}): Handlers => ({
   "chat.concerns": async () => ({ ok: true as const }),
   "chat.stop": async () => ({}),
   "chat.sessions": async () => ({ sessions: [] }),
+  "agents.suggest": async () => ({ problem: "" }),
+  "agents.start": async () => ({ ok: true as const }),
+  "agents.stop": async () => ({}),
   "print.estimate": async () => ({ lines: [], notes: [], sources: [] }),
   ...changes,
 });

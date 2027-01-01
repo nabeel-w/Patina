@@ -50,6 +50,10 @@ A successful reply ends with a suggested next step, and a refusal says what went
 
 `estimate` and `render` use the geometry worker's `estimate` and `render` messages. Neither runs model code, so unlike `build` they work on every system. The `LatticeStiffness` formula isn't offered, because it needs a calibration that isn't a plain number. `check` builds the model and runs the checks against the approved `requirements.yaml`, through `check` on `ProjectVersions` in `packages/core`, the same as `patina check`. Saving a version is done by the user with `patina save`.
 
+## Agents that Patina starts
+
+For [one agent for each shape](../../docs/agent.md#one-agent-for-each-shape), `fixedRequirements` leaves out `propose_requirements` and `compare`, and the instructions say that the requirements are fixed. `patina mcp` doesn't offer it. A core can also report that a build waits for another one, so that the call doesn't time out meanwhile.
+
 ## The guided mode
 
 For small local models ([#68](https://github.com/nabeel-w/Patina/issues/68)), used by `patina chat --guided` and `patina bench --guided`. `patina mcp` doesn't offer it. [guided.ts](src/guided.ts) holds the blocks.

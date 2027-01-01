@@ -29,6 +29,8 @@ What Patina protects you from, what it doesn't, and what was reviewed before the
 
 **Keys are as safe as your user account.** They are in the system's keychain, and never in a file or a project. Patina can't stop another program of yours from asking the keychain for them.
 
+**Agents that Patina starts can spend your money without asking again.** After you start [one agent for each shape](agent.md#one-agent-for-each-shape), nobody is asked until they end. One token limit for all of them always holds. A limit in dollars is up to you. They get Patina's tools and no shell, work in a copy of the project, and can't propose or approve a requirement. `patina shapes` asks for a person at the terminal, which stops an accident and not a program that imitates one.
+
 **A slicer runs outside Patina's sandbox.** `patina slice` starts one that you installed, from a [fixed list](architecture.md#opening-it-in-a-slicer) and never from the project's folder, and gives it one file that Patina wrote. That file holds a model's shape and text that Patina cleaned. What the slicer does with it is up to the slicer. The window can only send a version number.
 
 **The part's own window is Patina's desktop app.** `patina view`, and Ctrl+G in the terminal app, start it from [fixed places](architecture.md#the-parts-own-window), never from a setting, the PATH or a project, and not in the project's folder. It opens no port. The program that opened it can only ask it to come to the front. That window refuses to approve anything.
