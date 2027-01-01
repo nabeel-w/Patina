@@ -158,9 +158,6 @@ internal sealed class FlowHeatRun
     /// <summary>How much the temperature above the wall's falls along one piece, as a factor: 1 for <see cref="WallHeat.SameHeat"/>.</summary>
     public double Fall => _factor;
 
-    /// <summary>About.</summary>
-    public static long BytesFor(FlowPiece piece) => piece.OpenVoxels * (((long)Ways * ((2 * sizeof(double)) + sizeof(int) + 1)) + (3 * sizeof(float)) + sizeof(int) + 24);
-
     /// <summary>
     /// What comes back from a wall: a mix of what went towards it from here (<see cref="Near"/>) and of something further from the wall
     /// (<see cref="Far"/>), which may be in the next piece.

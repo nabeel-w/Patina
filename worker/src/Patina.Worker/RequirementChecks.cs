@@ -238,8 +238,15 @@ internal static class RequirementChecks
                     results[index] = Answer(it, FlowingFluids.Check(
                         it, requirements, found, spread, part.VoxelSizeMm,
                         lattice => other is null ? flows.Solve(lattice, alsoFine) : (null, $"The flow wasn't simulated, {waits}"),
-                        !alsoFine ? null : lattice => other is null ? flows.Heat(lattice) : (null, $"The heat wasn't simulated, {waits}")));
+                        lattice => other is not null ? (null, $"The heat wasn't simulated, {waits}") : alsoFine ? flows.Heat(lattice) : FlowFirst(lattice)));
                 }
+
+            // So that every fluid has the flow with the larger voxels before any has its heat. The second round gives the answer.
+            (SimulatedFilm?, string?) FlowFirst(FlowingFluids.FlowInLattice lattice)
+            {
+                flows.Solve(lattice, alsoFine: false);
+                return (null, null);
+            }
         }
 
         // Then the part is built again, and that needs the time more. The core doesn't do it if something failed.

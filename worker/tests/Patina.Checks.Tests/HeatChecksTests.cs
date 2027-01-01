@@ -213,7 +213,7 @@ public class HeatChecksTests(ITestOutputHelper output)
     public void A_simulated_temperature_in_a_lattice_decides_nothing_either()
     {
         var lattice = Water("cold", 0.02, 20, Pipes with { Kind = ChannelKind.Lattice });
-        var film = new SimulatedFilm(25, 150, 1000, 0.2, true, true, "Test flow solver 1 and test heat solver 1");
+        var film = new SimulatedFilm(25, 150, 1000, 0.2, true, true, "Test flow solver 1 and test heat solver 1", Balance: 0.012);
         var (hot, simulated) = (Water("hot", 0.02, 80), lattice with { Film = film });
 
         // Far below the limit and far above it, on either side.
@@ -228,6 +228,7 @@ public class HeatChecksTests(ITestOutputHelper output)
                 Assert.Contains("with a simulated Nusselt number for the lattice, give", it.Explanation);
                 Assert.Contains("a simulated Nusselt number of 25 ", it.Method);
                 Assert.Contains("is from Test flow solver 1 and test heat solver 1", it.Method);
+                Assert.Contains("The heat into and out of the repeat differed by 1.2%", it.Method);
                 Assert.DoesNotContain("only a rough guide", it.Explanation);
                 Assert.DoesNotContain("For \"cold\":", it.Explanation);
             }

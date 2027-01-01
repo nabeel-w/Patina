@@ -258,6 +258,12 @@ public sealed class LatticeFlowTests(ITestOutputHelper output) : IDisposable
         var runs = 0;
         var (_, memory) = new LatticeFlows(() => runs++ < 2 ? null : 1, cancel).Heat(it);
         Assert.Contains("too little memory", memory);
+
+        // Without the flow with the smaller voxels, the larger ones have too few across for the heat.
+        var flowRuns = 0;
+        var (notFine, missing) = new LatticeFlows(() => flowRuns++ < 1 ? null : 1, cancel).Heat(it);
+        Assert.Null(notFine);
+        Assert.Contains("smaller voxels that the heat needs couldn't be solved. There was too little memory", missing);
         output.WriteLine($"{clock.Elapsed}");
     }
 

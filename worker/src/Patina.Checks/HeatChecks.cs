@@ -23,7 +23,9 @@ public sealed record LatticeFlow(
 /// <param name="IsSteady">Whether the flow settled. If not, the heat was carried by the flow of one moment.</param>
 /// <param name="IsExactAtWalls">Whether the flow's speed allowed the most exact way to treat walls.</param>
 /// <param name="Solver">The names and versions of the flow and heat solvers.</param>
-public sealed record SimulatedFilm(double Nusselt, double Reynolds, double Peclet, double VoxelMm, bool IsSteady, bool IsExactAtWalls, string Solver);
+/// <param name="Balance">How much the heat into and out of the repeat differed, as a share. It is only shown.</param>
+public sealed record SimulatedFilm(
+    double Nusselt, double Reynolds, double Peclet, double VoxelMm, bool IsSteady, bool IsExactAtWalls, string Solver, double Balance = 0);
 
 /// <summary>
 /// Holds the numbers of <see cref="HeatExchanger"/> against the limits in requirements.yaml (#73). For now every result is
@@ -124,8 +126,13 @@ public static class HeatChecks
         static string Film(StreamResult it) =>
             $"\"{it.Name}\" has a Reynolds number of {Number(it.Reynolds)}, a{(it.IsSimulated ? " simulated" : "")} Nusselt number of {Number(it.Nusselt)} and {Number(it.CoefficientWPerM2K)} W/(m² K).";
 
+        // Shown only: the check stops before the temperatures have fully settled, so the heat in and out of the repeat can differ a little.
+        static string Balanced(SimulatedFilm film) => film.Balance > 0.001
+            ? $" The heat into and out of the repeat differed by {Number(100 * film.Balance)}%, because it stops before the temperatures have fully settled."
+            : "";
+
         static string Simulated(FluidStream it) => it.Channels.Kind == ChannelKind.Lattice && it.Film is { } film
-            ? $" The Nusselt number of \"{it.Name}\" is from {film.Solver}, through one repeat of the finished part whose walls all have one temperature, on voxels of {Number(film.VoxelMm)} mm, at a Reynolds number of {Number(film.Reynolds)}. It is kept when the average temperature moves."
+            ? $" The Nusselt number of \"{it.Name}\" is from {film.Solver}, through one repeat of the finished part whose walls all have one temperature, on voxels of {Number(film.VoxelMm)} mm, at a Reynolds number of {Number(film.Reynolds)}. It is kept when the average temperature moves.{Balanced(film)}"
             : "";
     }
 

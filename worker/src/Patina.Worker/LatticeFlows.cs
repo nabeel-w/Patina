@@ -87,7 +87,9 @@ internal sealed class LatticeFlows(Func<long?> mostBytes, CancellationToken dead
             if (flow is null)
                 return (null, why!.Replace(Rough, RoughHeat, StringComparison.Ordinal));
             var repeat = it.Channels.Repeat!;
-            var solved = (_fine.GetValueOrDefault(it.Channels.Fluid).Solved ?? _coarse[it.Channels.Fluid].Solved)!;
+            // The larger voxels have too few across the channels for the limits of the heat (docs/decisions.md, row 62).
+            if (_fine.GetValueOrDefault(name) is not { Solved: { } solved })
+                return (null, $"{RoughHeat} The flow with the smaller voxels that the heat needs couldn't be solved. {_fine.GetValueOrDefault(name).Why}".TrimEnd());
             var prandtl = it.Fluid.Prandtl;
             // How much faster the fastest point carries heat than it spreads over one voxel: that falls as the voxels get smaller.
             var carried = FlowHeat.Fastest(solved.Velocities) * solved.Solution.Reynolds * prandtl / solved.Solution.AcrossVoxels;
@@ -103,6 +105,8 @@ internal sealed class LatticeFlows(Func<long?> mostBytes, CancellationToken dead
                 if (finer.Solved is not { } again)
                     return (null, $"{RoughHeat} Solving the flow again with the smaller voxels that the heat needs failed. {finer.Why}");
                 solved = again;
+                if (FlowHeat.Fastest(solved.Velocities) * solved.Solution.Reynolds * prandtl / solved.Solution.AcrossVoxels > FlowHeat.MostPecletPerVoxel)
+                    return (null, $"{RoughHeat} The flow carries heat too fast for the voxels that fit, even after solving it again with smaller ones.");
             }
             try
             {
@@ -113,15 +117,19 @@ internal sealed class LatticeFlows(Func<long?> mostBytes, CancellationToken dead
                     new SolverOptions(MostIterations: 400_000, MostBytes: mostBytes()), deadline, FlowHeat.SettledInChecks, predict: true);
                 // 4 × volume ÷ surface, so this is the surface of the piece that the heat goes through.
                 var wallMm2 = 4 * piece.OpenVoxels * piece.SizeMm * piece.SizeMm / found.AcrossVoxels;
+                var nusselt = heat.Nusselt(wallMm2, it.Channels.HydraulicDiameterMm);
+                if (!(nusselt > 0) || !double.IsFinite(nusselt))
+                    return (null, $"{RoughHeat} The simulation gave no Nusselt number above zero.");
                 return (new SimulatedFilm(
-                    heat.Nusselt(wallMm2, it.Channels.HydraulicDiameterMm), found.Reynolds, heat.Peclet, piece.SizeMm, found.IsSteady, found.IsExactAtWalls,
-                    $"{Solver.Name} {Solver.Version} and {FlowHeat.Name} {FlowHeat.Version}"), null);
+                    nusselt, found.Reynolds, heat.Peclet, piece.SizeMm, found.IsSteady, found.IsExactAtWalls,
+                    $"{Solver.Name} {Solver.Version} and {FlowHeat.Name} {FlowHeat.Version}", heat.Balance), null);
             }
             catch (SolverException error)
             {
                 return (null, $"{RoughHeat} " + error.Trouble switch
                 {
-                    SolverTrouble.TooFast => "The temperatures didn't settle. Try a slower flow, or more room for it.",
+                    // The voxels are chosen here, so advice about them wouldn't help.
+                    SolverTrouble.TooFast => error.Message.Replace(" Use smaller voxels.", "", StringComparison.Ordinal),
                     SolverTrouble.Memory => "There was too little memory left for it. Allow the build more.",
                     _ => error.Message,
                 });
