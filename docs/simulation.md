@@ -431,6 +431,40 @@ The error allowed was [set before the solver was written](decisions.md). The lim
 - **"Measured" is the formula that the authors fitted through all their speeds.** At this speed the pressure is only about 2% of the highest one, so the formula is uncertain here. G3 and G4 show it: in the paper's figure 7 their points lie on top of each other, but their formulas differ by 10%.
 - **At higher speeds the calculation needs finer voxels.** For G3 at a Reynolds number of 450, it was 28% too high with 32 voxels in a cell, and 24% with 48. This isn't part of the tests.
 
+### Heat with a known answer
+
+**Partly built** ([#267](https://github.com/nabeel-w/Patina/issues/267)). A second solver carries heat through the solved flow of one repeat, on the same voxels, to find how much heat the walls take ([Wang, Shang and Zhang, 2017](https://doi.org/10.1103/PhysRevE.95.063309)). Curved walls lie between voxels ([Li, Mei and Klausner, 2013](https://doi.org/10.1016/j.jcp.2012.11.027)). No check uses it yet, and when one does its result stays inconclusive (row 62 in [decisions](decisions.md)).
+
+The errors allowed were set before this solver was run on a solved flow. Tests in CI solve every row, with a flow that carries heat 100 times as fast as it spreads over the hydraulic diameter.
+
+| Case | Wall | Voxels | Off by | Limit |
+| --- | --- | --- | --- | --- |
+| Between plates | One temperature | 8 across | −0.6% | 5% |
+| Between plates | One temperature | 16 | −0.1% | 2% |
+| Between plates | One temperature | 32 | Under 0.1% | 2% |
+| Between plates | The same heat along it | 8 across | +1.1% | 5% |
+| Between plates | The same heat along it | 16 | +0.3% | 2% |
+| Between plates | The same heat along it | 32 | +0.1% | 2% |
+| Square channel | One temperature | 8 across | +0.4% | 5% |
+| Square channel | One temperature | 16 | +0.2% | 2% |
+| Square channel | One temperature | 32 | +0.1% | 2% |
+| Square channel | The same heat along it | 8 across | +4.1% | 5% |
+| Square channel | The same heat along it | 16 | +1.1% | 2% |
+| Square channel | The same heat along it | 32 | +0.3% | 2% |
+| Round pipe | One temperature | 8 across | −1.3% | 5% |
+| Round pipe | One temperature | 16 | −0.4% | 2% |
+| Round pipe | One temperature | 32 | −0.1% | 2% |
+| Round pipe | The same heat along it | 8 across | +2.2% | 5% |
+| Round pipe | The same heat along it | 16 | +0.4% | 2% |
+| Round pipe | The same heat along it | 32 | +0.1% | 2% |
+
+- **Voxels** are those across the channel, or between the plates.
+- **The Nusselt numbers** are those of Shah and London (1978), far from the inlet: 7.541 and 8.235 between plates, 2.976 and 3.608 in a square channel, and 3.657 and 4.364 in a round one, for a wall at one temperature and for the same heat along it.
+- **The heat in and out of a repeat** matched within 0.1% in every case, as the limit asks. For a wall at one temperature that is the heat through the two ends against what the walls take.
+- **A flow that carries heat more than 50 times as fast as it spreads over one voxel** gets no number yet. Between plates, a wall at one temperature came out about 1% low when that was 22, against 0.1% at 3.
+- **Slower than about 10 times over the channel,** heat that spreads along the flow raises the number for a wall at one temperature, as it should. Those cases aren't compared with known answers.
+- **Not yet done:** a gyroid and spheres against another method, with a limit of 10% from 32 voxels in a cell, and the gyroid of [Iyer and others (2022)](https://doi.org/10.1016/j.applthermaleng.2022.118192), with a limit of 25%.
+
 ### On a finished part
 
 **Built**, for a `pressure_drop` requirement on a lattice ([#80](https://github.com/nabeel-w/Patina/issues/80)). `patina check` and `patina save` run it.
@@ -453,7 +487,7 @@ The error allowed was [set before the solver was written](decisions.md). The lim
 - **At 1 L/min the numbers are likely to be too high,** because the flow is fast for such voxels. The result says so. More time in `patina.yaml` (`limits`, `time_seconds`) allows the smaller voxels.
 - **It takes the fluid to go straight along the lattice,** spread over all of it. Where long headers feed a lattice from the side, that is wrong, and Patina can't tell yet.
 - **It leaves out** rough printed walls, a lattice whose cells change along the way or don't lie along x, y or z, and turbulence.
-- **Heat transfer** still uses the formula for a pipe ([#267](https://github.com/nabeel-w/Patina/issues/267)).
+- **Heat transfer** still uses the formula for a pipe. Its own solver is being built (#267, [above](#heat-with-a-known-answer)).
 
 ## Choosing a solver
 

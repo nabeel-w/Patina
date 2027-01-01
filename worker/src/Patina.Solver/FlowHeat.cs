@@ -70,8 +70,8 @@ internal static class FlowHeat
 /// </param>
 /// <param name="FallPerMm">For <see cref="WallHeat.SameTemperature"/>, how quickly the temperature above the wall's falls: it is e^(−this × length). Otherwise 0.</param>
 /// <param name="Balance">
-/// For <see cref="WallHeat.SameHeat"/>, how far the heat that the walls give is from the heat that the fluid takes, as a share. For
-/// <see cref="WallHeat.SameTemperature"/> the heat is kept in balance, so 0.
+/// How far the heat that the walls take is from what it should be, as a share: for <see cref="WallHeat.SameHeat"/> the heat that the fluid
+/// gives, and for <see cref="WallHeat.SameTemperature"/> the heat that comes in through the ends of the piece.
 /// </param>
 /// <param name="Peclet">The average speed in the open space times the hydraulic diameter, divided by how fast heat spreads.</param>
 public sealed record FlowHeatSolution(double ConductanceMm, double FallPerMm, double Balance, double Peclet, int Steps, TimeSpan Time)

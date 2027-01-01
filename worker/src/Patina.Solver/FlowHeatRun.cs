@@ -54,7 +54,7 @@ internal sealed class FlowHeatRun
     private readonly (double Post, double Up, double Down, double Others)[] _blocks;
     private readonly double _spreading, _evenRate, _oddRate;
     private double[] _now, _next;
-    private double _factor = 1, _energy;
+    private double _factor = 1, _energy, _brought;
 
     /// <param name="shape">For each open voxel, its speed along x, y and z as a share of the average speed along x in the open space.</param>
     /// <param name="spreading">How quickly heat spreads, in voxels² per step, which sets how fast the flow goes.</param>
@@ -230,6 +230,9 @@ internal sealed class FlowHeatRun
             var root = (b * b) - (4 * ups * downs);
             if (ups > 0 && root >= 0)
                 _factor = Math.Max(1, (-b + Math.Sqrt(root)) / (2 * ups));
+
+            // What the ends of the piece brought in: what crossed the upstream one was that much warmer, and what crossed the downstream one cooler.
+            _brought = ((_factor - 1) * ups) - ((1 - (1 / _factor)) * downs);
             ScaleCrossings();
             var total = 0.0;
             foreach (var it in _next)
@@ -326,6 +329,6 @@ internal sealed class FlowHeatRun
         _now = saved;
         if (_wall == WallHeat.SameHeat)
             return (made / (_spreading * mixed), Math.Abs(taken - made) / Math.Abs(made)); // Heat is taken out of the fluid where it flows, and the walls give it back.
-        return (taken / (_spreading * mixed), 0);
+        return (taken / (_spreading * mixed), Math.Abs(taken - _brought) / Math.Abs(taken)); // What the walls take has to come in through the ends.
     }
 }
