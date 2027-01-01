@@ -111,6 +111,32 @@ public sealed class BlockTests : IDisposable
             new Known("wall", 12 * around, 2 * around, hole.Wall));
     }
 
+    /// <summary>The example in blocks-guide.ts, which a test there compares with this one, and the mistake that it warns about (#285).</summary>
+    [Fact]
+    public void A_shelf_prints_without_supports_on_a_rib_as_wide_as_it_and_not_on_thin_ones()
+    {
+        var wall = new Plate(new(0, 0, 0), new(4, 24, 40));
+        var shelf = new Plate(new(3, 6, 36), new(30, 18, 40));
+        var rib = new Rib(new(4, 12, 36), new(26, 0, 0), new(0, 0, -30), 12);
+        Rib Thin(float y) => new(new(4, y, 36), new(26, 0, 0), new(0, 0, -30), 2);
+        using var whole = Open(0.1f, lib => Sum(lib, wall.Build, shelf.Build, rib.Build));
+        using var ribs = Open(0.1f, lib => Sum(lib, wall.Build, shelf.Build, Thin(7).Build, Thin(17).Build));
+
+        Assert.True(Overhangs(whole).Outcome == Outcome.Pass, Overhangs(whole).Explanation);
+        // 8 mm of the shelf are left between the two.
+        var result = Overhangs(ribs);
+        Assert.Equal(Outcome.Fail, result.Outcome);
+        Assert.Matches(@"under all of it, which is (7\.\d+|8(\.\d+)?) mm wide", result.Explanation);
+    }
+
+    private static Voxels Sum(Library lib, params Func<Library, Voxels>[] builds)
+    {
+        var part = builds[0](lib);
+        foreach (var build in builds[1..])
+            part.BoolAdd(build(lib));
+        return part;
+    }
+
     [Fact]
     public void Teardrop_prints_without_supports_and_still_counts_as_a_round_hole()
     {

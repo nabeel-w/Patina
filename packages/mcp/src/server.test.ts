@@ -1245,6 +1245,18 @@ describe("blocks and regions", () => {
     expect(source("BoltHole")).toContain("TeardropAngle { get; init; } = 50;");
   });
 
+  test("the guide's shelf is the one that a test builds and checks", () => {
+    const tests = readFileSync(
+      join(import.meta.dir, "../../../worker/tests/Patina.Worker.Tests/BlockTests.cs"),
+      "utf8",
+    );
+    const about = BLOCKS_GUIDE.split("\n- new ").find((it) => it.startsWith("Rib(")) ?? "";
+    const code = about.split("\n").filter((line) => line.startsWith("    var "));
+    expect(code).toHaveLength(3);
+    for (const line of code) expect(tests).toContain(line.trim());
+    expect(about).toContain("the rib as wide\n  as the shelf");
+  });
+
   test("read_docs finds the blocks, and keeps what PicoGK has too", async () => {
     for (const query of ["blocks", "building blocks", "bolt hole", "fillet", "regions", "fluids", "teardrop"])
       expect((await call("read_docs", { query })).text).toStartWith("Building blocks for models.");

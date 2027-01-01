@@ -430,9 +430,13 @@ public static class PartChecks
             var midAir = too.Any(it => double.IsInfinity(it.ReachMm))
                 ? " Whatever starts in mid-air needs something under it."
                 : "";
+            // A thin rib under a wide shelf is steep enough, but the shelf beside it still hangs (#285).
+            var whole = $" The slope has to be under all of it, which is {Rounded(too.Max(it => it.WidthMm))} mm wide" +
+                $"{(too.Count == 1 ? "" : " at the widest of them")}. A thinner rib leaves the rest flat, so make the rib as wide as what it " +
+                "holds up, or that as narrow as the rib.";
             return Result(Outcome.Fail, too,
                 $"{Count(too.Count, "underside")} flatter than {limit}: {List(too)}. Add a straight slope of at least " +
-                $"{Number(minDegrees)}° under {(too.Count == 1 ? "it" : "them")}, not a round fillet, or turn the part.{midAir}");
+                $"{Number(minDegrees)}° under {(too.Count == 1 ? "it" : "them")}, not a round fillet, or turn the part.{whole}{midAir}");
         }
         double WidestMm(Overhang it) => it.UnbridgedMm + voxelSizeMm *
             (it.AngleDegrees > minDegrees - NearLimitDegrees ? NarrowVoxelsNearLimit : NarrowVoxels);

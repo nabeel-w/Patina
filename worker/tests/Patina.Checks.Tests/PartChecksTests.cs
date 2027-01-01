@@ -329,6 +329,18 @@ public class PartChecksTests
     private static CheckResult Overhangs(double voxelSizeMm, params Overhang[] found) => PartChecks.OverhangAngle(
         (limit, _) => [.. found.Where(it => it.AngleDegrees < limit)], voxelSizeMm, 45, 0.5, 0);
 
+    /// <summary>An agent put thin ribs under a wide shelf, which leaves the shelf beside them flat (#285).</summary>
+    [Fact]
+    public void A_flat_underside_says_how_wide_its_slope_has_to_be()
+    {
+        var one = Overhangs(0.25, Strip(11.34, 0)).Explanation;
+        Assert.Contains("Add a straight slope of at least 45° under it, not a round fillet", one);
+        Assert.Contains("under all of it, which is 11.34 mm wide. A thinner rib leaves the rest flat", one);
+
+        var two = Overhangs(0.25, Strip(3, 0), Strip(10.09, 5)).Explanation;
+        Assert.Contains("which is 10.09 mm wide at the widest of them", two);
+    }
+
     // As the search does, it leaves a ledge of this width beside a bridge, and nothing is bridged that is longer than asked.
     private static CheckResult Bridges(double voxelSizeMm, double spanMm, double ledgeMm = 0) => PartChecks.OverhangAngle(
         (_, bridgeMm) => [new(5, spanMm, spanMm / 2, spanMm <= bridgeMm ? Math.Max(ledgeMm, 2 * voxelSizeMm) : spanMm, default)],
