@@ -2,7 +2,7 @@
 
 Patina's desktop app ([#6](https://github.com/nabeel-w/Patina/issues/6)): a Tauri 2 window around a static export of a Next.js app, in Patina's colours. So far it has the shell ([#50](https://github.com/nabeel-w/Patina/issues/50)), the shared colours and components ([#51](https://github.com/nabeel-w/Patina/issues/51)), the requirements panel ([#54](https://github.com/nabeel-w/Patina/issues/54)), the part viewer ([#52](https://github.com/nabeel-w/Patina/issues/52)), the stress and temperature overlays ([#57](https://github.com/nabeel-w/Patina/issues/57)), parameter sliders ([#55](https://github.com/nabeel-w/Patina/issues/55)), comparing versions ([#56](https://github.com/nabeel-w/Patina/issues/56)), the agent panel ([#53](https://github.com/nabeel-w/Patina/issues/53)), settings ([#58](https://github.com/nabeel-w/Patina/issues/58)), the first run ([#59](https://github.com/nabeel-w/Patina/issues/59)), and the chat, the steps and export ([#235](https://github.com/nabeel-w/Patina/issues/235)).
 
-**Status:** built, with [installers](../../docs/architecture.md#installers) that aren't released yet. No fonts are bundled, so Inter and JetBrains Mono are used only if they are installed.
+**Status:** built, with [installers](../../docs/architecture.md#installers) on the [releases page](https://github.com/nabeel-w/Patina/releases). No fonts are bundled, so Inter and JetBrains Mono are used only if they are installed.
 
 ![The window with a bracket that passed](../../docs/assets/window.png)
 

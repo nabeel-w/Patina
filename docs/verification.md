@@ -1,6 +1,6 @@
 # Verification
 
-> **Status:** partly built. The [mass, size, single body, minimum wall, minimum gap, through hole, overhang, trapped powder and leak](#level-1-geometry-and-printability) checks run with [`patina check`](#checking-a-part), and agents can run them over MCP with the `check` tool. Agents can run the [formulas](#level-2-formulas) for strength, heat transfer and pressure drop over MCP with `estimate`, as estimates that never pass a requirement. See [what works today](../README.md#what-works-today).
+> **Status:** built, at all three levels: [geometry and printability](#level-1-geometry-and-printability), [formulas](#level-2-formulas) and [simulation](#level-3-simulation). They run with [`patina check`](#checking-a-part), and agents can run them over MCP with the `check` tool. Some results [can't pass yet](#three-possible-results). No printed part has been measured against any of them. See [what works today](../README.md#what-works-today).
 
 This is the part of Patina that has to be right. Every check runs as ordinary, tested code, and every result says how it was obtained.
 
@@ -851,11 +851,11 @@ PicoGK's voxels can be used directly as simulation elements, which removes the m
 
 **Version 1:** linear elastic stress and steady heat conduction. The solver treats each voxel as an eight-node brick and solves iteratively without storing the full matrix, which saves memory. We start on the CPU, inside the worker, and move to the GPU only if measurements show we need to.
 
-**Partly built:** `patina check` simulates strength and movement, which can pass or fail, and temperature and the [stress that it causes](simulation.md#stress-from-temperature), which are always inconclusive for now. The solver interface, materials, loads and the way results guide the next design are described in [simulation](simulation.md).
+**Built:** `patina check` simulates strength and movement, which can pass or fail, and temperature and the [stress that it causes](simulation.md#stress-from-temperature), which are always inconclusive for now. The solver interface, materials, loads and the way results guide the next design are described in [simulation](simulation.md).
 
 It also finds [how a part shakes and buckles](simulation.md#how-a-part-shakes-and-buckles).
 
-**Later:** fluid flow.
+For the pressure drop in a lattice, it [follows the flow](simulation.md#flow-through-lattices) through one repeat. Flow through any other shape isn't simulated.
 
 ### When a simulation passes or fails
 
@@ -919,7 +919,7 @@ Version 1 ships a small set of common metals and plastics, with only the propert
 
 ## Proving the checks work
 
-Every check is tested against a known answer before release:
+Every check is tested against a known answer before release. [Tests](testing.md) lists every test file. These are the known answers:
 
 | Case | Known answer |
 | --- | --- |

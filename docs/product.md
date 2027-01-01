@@ -1,6 +1,6 @@
 # Product
 
-> **Status:** planned. No product features are built yet. See [what works today](../README.md#what-works-today).
+> **Status:** the features of version 1 are built, and tested by code more than by people. See [what works today](../README.md#what-works-today) for each of them, and [how we will know it works](#how-we-will-know-it-works) for what nobody has shown yet.
 
 ## In one sentence
 
@@ -37,7 +37,7 @@ PicoGK is good at shapes that conventional CAD struggles with, such as lattices,
 | Requirements sheet | Every limit has a value, a unit and a check. The agent cannot loosen one without your approval |
 | Design loop | The agent writes, compiles, builds, checks and revises until it passes or reaches your attempt or cost limit |
 | Three levels of checks | See [verification](verification.md) |
-| Simulation-driven refinement (proposed) | The agent uses FEA results to improve a part, and the benchmark shows that this helps. See [simulation](simulation.md) |
+| Simulation-driven refinement | The agent uses FEA results to improve a part, and the benchmark shows that this helps. See [simulation](simulation.md) |
 | 3D viewer | Orbit, section cut, and stress or temperature overlay |
 | Parameter sliders | Generated from the model code. Moving one rebuilds the part without an AI call |
 | Version history | Each version stores code, parameters, requirements and results, and can be compared or restored |
@@ -53,10 +53,10 @@ PicoGK is good at shapes that conventional CAD struggles with, such as lattices,
 Ordered by how much we expect each to help:
 
 1. **Optimiser.** Searches parameters automatically, for example "lightest version that still passes". It uses ordinary numerical search, so it costs no tokens. **Built** as [`patina optimise`](simulation.md#the-optimiser). The desktop app starts it from the sizes.
-2. **Model benchmark.** `patina bench` runs a fixed set of design problems and reports which AI models solve them, and at what cost.
+2. **Model benchmark.** `patina bench` runs a fixed set of design problems and reports which AI models solve them, and at what cost. **Built** as [`patina bench`](../bench/README.md). No cloud model has been measured yet.
 3. **Design comparison.** Explore several concepts at once and plot mass against stiffness. **Built** as [`patina explore`](simulation.md#comparing-shapes) and in the desktop app, for shapes that an agent makes in a conversation that you start. Patina starting several agents by itself is [#265](https://github.com/nabeel-w/Patina/issues/265).
-4. **Fluid flow simulation** for heat exchangers.
-5. **Fatigue, buckling and vibration checks** by simulation.
+4. **Fluid flow simulation** for heat exchangers. **Built** for the [pressure drop in a lattice](simulation.md#flow-through-lattices), always inconclusive for now. Heat in a lattice is [#267](https://github.com/nabeel-w/Patina/issues/267).
+5. **Fatigue, buckling and vibration checks** by simulation. **[Built](simulation.md#how-a-part-shakes-and-buckles).** Only the lowest frequency can pass for now.
 6. **Shared model library.** Reusable, verified building blocks.
 7. **Printing features.** **Built:** the [direction a part is printed in](verification.md#another-way-up), [time and cost estimates](verification.md#time-and-cost-of-a-print), [opening a slicer](architecture.md#opening-it-in-a-slicer) and [comparing a scan](verification.md#compared-with-a-scan). Nobody has printed or scanned a part with them yet.
 

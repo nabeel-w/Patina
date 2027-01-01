@@ -13,6 +13,7 @@
 </p>
 
 <p align="center">
+  <a href="https://nabeel-w.github.io/Patina/">Website</a> ·
   <a href="docs/guide.md">User guide</a> ·
   <a href="docs/product.md">Product</a> ·
   <a href="docs/architecture.md">Architecture</a> ·
@@ -22,7 +23,7 @@
 </p>
 
 > [!NOTE]
-> **Status: early development.** There is [nothing to download yet](docs/installing.md), but you can [build a part from source](#try-it). Much of this page describes what we are building. See [what works today](#what-works-today).
+> **Status: first beta, 0.1.0-beta.1.** [Download it](https://github.com/nabeel-w/Patina/releases) for macOS, Windows or Linux, and read [how to install it](docs/installing.md), because your computer will warn you. Expect rough edges: few people have used it, and no printed part has been measured. See [what works today](#what-works-today).
 
 ![Patina's window: the chat on the left, a lattice bracket green with patina in the centre, its four passed requirements on the right, and four saved versions below](docs/assets/window.png)
 
@@ -70,12 +71,12 @@ Patina closes that loop. You state what the part must do, the agent writes a Pic
 | Formulas for strength, and for heat transfer and pressure drop in channels, tested against published examples | **Built**. Agents can run them over MCP with `estimate`. `requirements.yaml` can ask for a largest `pressure_drop` and a least `heat_transfer`, which show a number from the measured channels, or for the pressure drop of a lattice from a [simulated flow](docs/simulation.md#flow-through-lattices), and are [always inconclusive for now](docs/verification.md#pressure-drop-and-heat-transfer-of-a-part). They have not been compared with a printed part |
 | Reading, validating and approving `requirements.yaml` | **Built**. `patina check` and `patina save` read it. Agents can propose changes over MCP. You approve them in the desktop app's review, for now, and [`patina review`](docs/agent.md#approving-requirements) shows them in a terminal, to reject or skip ([#205](https://github.com/nabeel-w/Patina/issues/205)) |
 | Agent tools over MCP, for Claude Code and other agents | **Built**. `patina mcp` offers all the tools in the agent document. Tried by hand on macOS with [Claude Code and with the client in Codex](packages/mcp/README.md) |
-| Installers for macOS, Windows and Linux, with the app, the `patina` command and everything they need | **Built** and [tested on CI](docs/architecture.md#installers), but nothing is released yet. macOS and Windows [warn about them](docs/installing.md#your-computer-will-warn-you), because we have no paid certificates |
-| Updates in the desktop app, signed, with your agreement, and saying first which checks give different results | **Built** and [tested](docs/architecture.md#updates) with a stand-in for GitHub, because nothing is released yet. On Linux it only downloads the package |
+| Installers for macOS, Windows and Linux, with the app, the `patina` command and everything they need | **Built** and [tested on CI](docs/architecture.md#installers), for the first time in 0.1.0-beta.1. macOS and Windows [warn about them](docs/installing.md#your-computer-will-warn-you), because we have no paid certificates |
+| Updates in the desktop app, signed, with your agreement, and saying first which checks give different results | **Built** and [tested](docs/architecture.md#updates) with a stand-in for GitHub. Nobody has updated from one release to another yet, and a pre-release isn't offered. On Linux it only downloads the package |
 | Connecting your own Claude Code | **Built**, as [`patina connect claude`](docs/agent.md#connecting-your-own-claude-code). It never sees your login |
 | Connecting Gemini CLI, Copilot CLI, OpenCode or Codex over ACP | **Built**, as [`patina agent`](docs/agent.md#connecting-other-agents) in the terminal. On macOS, [Codex and Copilot CLI have each taken a bracket from a request to a checked part](docs/agent.md#connecting-other-agents). OpenCode was tried on Windows, before Patina could build a part there. Gemini CLI was tried only up to its sign-in |
 | Patina's own agent, with a local model or your own API key | **Built**, as [`patina chat`](docs/agent.md#patinas-own-agent) in the terminal, with Ollama, Anthropic, OpenAI, Amazon Bedrock, OpenRouter or Vercel AI Gateway. It [fills the screen](apps/tui/README.md) at a terminal, with the requirements and versions beside the conversation, a list to pick the model from, the last part drawn on request, and saved versions you can open. Keys stay in the system keychain, and each reply shows tokens and an estimated cost, with a limit. Code decides when it stops, and conversations can be resumed. [Tried on Windows with a small local model](docs/agent.md#patinas-own-agent), before Patina could build a part there. Small models can use a [guided mode](docs/agent.md#local-models) that puts building blocks together. API keys are tested only with stand-in providers |
-| A desktop app | **Built**, in [apps/desktop](apps/desktop/README.md), and not released yet. One line always says what comes next: describe, approve, check, save. It shows the part in 3D with a section cut and the simulated stress or temperature, the requirements in plain words with where each problem is on the part, sliders for the sizes, limits to edit as a form, and the versions as pictures, two of which can be compared. Changes wait for you to approve them in the window ([#205](https://github.com/nabeel-w/Patina/issues/205)), and versions can be exported or written up from it. It has a [conversation with Patina's own agent](docs/agent.md#patinas-own-agent), and your own Claude Code in a terminal tab. An example works without any AI model. Used by hand on one Mac, with a stand-in for the AI model, and on one Windows PC, with the real Claude Code. On Linux only a virtual display has shown it |
+| A desktop app | **Built**, in [apps/desktop](apps/desktop/README.md). One line always says what comes next: describe, approve, check, save. It shows the part in 3D with a section cut and the simulated stress or temperature, the requirements in plain words with where each problem is on the part, sliders for the sizes, limits to edit as a form, and the versions as pictures, two of which can be compared. Changes wait for you to approve them in the window ([#205](https://github.com/nabeel-w/Patina/issues/205)), and versions can be exported or written up from it. It has a [conversation with Patina's own agent](docs/agent.md#patinas-own-agent), and your own Claude Code in a terminal tab. An example works without any AI model. Used by hand on one Mac, with a stand-in for the AI model, and on one Windows PC, with the real Claude Code. On Linux only a virtual display has shown it |
 | Looking for the lightest sizes that keep to the requirements, without any AI | **Built**, as [`patina optimise`](docs/simulation.md#the-optimiser) and in the desktop app. It tries other sizes, builds the best design again with fine voxels, and leaves saving it to you |
 | Comparing several shapes by mass and stiffness | **Built**, as [`patina explore`](docs/simulation.md#comparing-shapes) and in the desktop app. An agent makes the shapes when you ask it to, and Patina tries their sizes without any AI and plots them. The points are estimates until you use one and save it. Tried with brackets written by hand, and not yet with a real agent |
 | Watching a project while any agent works on it, and rejecting its proposals | **Built**, as [`patina watch`](docs/agent.md#watching-a-project) in the terminal. It needs no model. Approving them is done in the desktop app |
@@ -88,10 +89,11 @@ Patina closes that loop. You state what the part must do, the agent writes a Pic
 | Stress from temperature | **Built**, with [tests](docs/simulation.md#stress-from-temperature). A load can count how much the part wants to grow as it gets warmer. Its results are always inconclusive for now, and PETG, PA12 and heat-treated Ti-6Al-4V lack a value that it needs ([#75](https://github.com/nabeel-w/Patina/issues/75)) |
 | Refining designs from simulation results | **Built**, for the built-in agent and over MCP. The user can [hold the places in place](docs/simulation.md#holding-a-region-in-place) that carry loads and supports, and Patina keeps the best design so far. Nobody has measured yet whether it [solves more problems](bench/README.md#what-the-simulation-is-worth) ([#89](https://github.com/nabeel-w/Patina/issues/89)) |
 | A [user guide](docs/guide.md) and five example projects | **Built**. Tests rebuild the examples on macOS, Windows and Linux and compare them with what their pages say |
+| A [website](https://nabeel-w.github.io/Patina/) with these documents and the downloads | **Built** from the [same files](site/README.md), and tested. It is online once GitHub Pages is switched on |
 
 ## Install
 
-[Installing](docs/installing.md) covers macOS, Windows and Linux. There is nothing to download yet, so until the first release, [build from source](#try-it).
+[Installing](docs/installing.md) covers macOS, Windows and Linux. The files are on the [releases page](https://github.com/nabeel-w/Patina/releases). You can also [build from source](#try-it).
 
 > [!NOTE]
 > **Check each download with [minisign](https://jedisct1.github.io/minisign/) before you open it.** Every release file has a `.minisig` beside it, signed with this key, which is also in [minisign.pub](minisign.pub):
@@ -148,7 +150,9 @@ macOS on Apple Silicon, Windows x64 and Linux x64. These are the platforms PicoG
 | [Agent](docs/agent.md) | The design loop, tools, and model providers |
 | [Verification](docs/verification.md) | Every check, its formula, and its limits |
 | [Security](docs/security.md) | What isn't trusted, known limits, and the review before the first release |
-| [Simulation](docs/simulation.md) | The FEA loop, partly built: solvers, materials, loads and results |
+| [Simulation](docs/simulation.md) | The FEA loop: solvers, materials, loads, results, and how far off they are |
+| [Heat and flow](docs/heat.md) | Temperature, stress from heat, heat exchangers and pressure drop, from start to finish |
+| [Tests](docs/testing.md) | Every test file, and what it proves |
 | [Design](docs/design.md) | Logo, colours, screens and terminal layout |
 | [Roadmap](docs/roadmap.md) | Milestones and what finishes each one |
 | [Landscape](docs/landscape.md) | Similar projects and what we learned from them |

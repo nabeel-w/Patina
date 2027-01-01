@@ -1,6 +1,6 @@
 # Agent
 
-> **Status:** mostly planned. The [PicoGK reference](#helping-models-write-picogk-code) and the [list of what a model can use](#what-a-model-can-use) are built, [other agents](#connecting-other-agents) can connect over ACP, and all twelve [tools](#tools) are offered over MCP by `patina mcp` ([packages/mcp](../packages/mcp/README.md)). You can [connect your own Claude Code](#connecting-your-own-claude-code) with one command. The rest is not. See [what works today](../README.md#what-works-today).
+> **Status:** built. Patina's [own agent](#patinas-own-agent), [your own Claude Code](#connecting-your-own-claude-code) and [other agents](#connecting-other-agents) all use the same [tools](#tools), which `patina mcp` offers ([packages/mcp](../packages/mcp/README.md)). Each section says what has been tried with a real model, and what only with a stand-in. See [what works today](../README.md#what-works-today).
 
 ## The loop
 
@@ -59,7 +59,7 @@ Other agents, such as your own Claude Code, have no `/concerns`, because Patina 
 | `write_model` | Creates or edits model code. To replace a whole model, the agent must give the revision it read |
 | `build` | Compiles and voxelises, returning errors or measurements |
 | `render` | Returns images from chosen angles and section cuts, for models that accept images |
-| `check` | Runs the checks for every approved requirement and returns each outcome with its values. Locations on the part are planned |
+| `check` | Runs the checks for every approved requirement and returns each outcome with its values, the reason, and where on the part a problem is |
 | `set_params` | Changes parameters without editing code |
 | `restore_best` | Goes back to the best design so far. What it replaces is kept |
 | `keep_concept` | Keeps the current model as one of the shapes that you will [compare](simulation.md#comparing-shapes). It can't choose or use one, or start the comparison |

@@ -1,10 +1,18 @@
 # Simulation-driven design
 
-> **Status: being built, for milestone [M2](roadmap.md#m2-simulation). The [material list](#material-properties), the [stress solver](#the-stress-solver), the [heat solver](#the-heat-solver) and [loads and supports](#boundary-conditions) are built, and `patina check` [shows what the stress solver finds](#reading-stress-and-movement), and the [heat solver's highest temperature](#reading-the-temperature). A load can also count the [stress from temperature](#stress-from-temperature). Stress and movement [can pass or fail](verification.md#when-a-simulation-passes-or-fails). Temperature, and any load that counts it, can't yet. Patina also finds [how a part shakes and buckles](#how-a-part-shakes-and-buckles): the lowest frequency can pass or fail, a buckling factor can only fail, and a load that repeats is always inconclusive.** The rest of this page is a plan. For what works today, see the [README](../README.md#what-works-today).
+> **Status:** built. `patina check` simulates [stress and movement](#reading-stress-and-movement), [temperature](#reading-the-temperature), the [stress that heat causes](#stress-from-temperature), [how a part shakes and buckles](#how-a-part-shakes-and-buckles), and the [flow through a lattice](#flow-through-lattices).
+>
+> | Result | Can it pass or fail? |
+> | --- | --- |
+> | Safety factor, stress, movement, stiffness, lowest frequency | [Yes, where the number can be trusted](verification.md#when-a-simulation-passes-or-fails) |
+> | Buckling | It can fail, and never passes for now |
+> | Temperature, any load that counts it, repeated loads, pressure drop | No. Always inconclusive for now |
+>
+> Whether simulation helps an agent solve more problems [hasn't been measured](#building-it). [Heat and flow](heat.md) is a shorter way into the thermal parts, and [tests](testing.md) lists what proves each of them.
 
-Finite Element Analysis (FEA) divides a part into small elements and calculates how it responds to loads. This page plans how Patina will use FEA to improve a design, not only to approve or reject it.
+Finite Element Analysis (FEA) divides a part into small elements and calculates how it responds to loads. This page says how Patina uses FEA to improve a design, not only to approve or reject it, and how far off it is.
 
-It adds detail to three existing plans and does not replace them: the [design loop](agent.md#the-loop), [level 3 checks](verification.md#level-3-simulation) and the [architecture](architecture.md).
+It adds detail to three other documents: the [design loop](agent.md#the-loop), [level 3 checks](verification.md#level-3-simulation) and the [architecture](architecture.md).
 
 ## The loop
 
@@ -121,7 +129,7 @@ With real builds, three brackets written by hand took 9 min 54 s for 90 designs 
 
 ## What gets evaluated
 
-| Requirement | From the simulation | Planned for |
+| Requirement | From the simulation | Milestone |
 | --- | --- | --- |
 | Maximum stress | Peak von Mises stress, with its location | M2 |
 | Safety factor | Yield strength ÷ peak von Mises stress. Ductile materials only | M2 |
@@ -198,20 +206,19 @@ Wherever the two agreed, the finer was at most 6% off, also with the pipe loaded
 
 ## How it connects to PicoGK
 
-The worker reads PicoGK's voxels through the planned adapter, so the solver doesn't depend on PicoGK directly.
+The worker reads PicoGK's voxels through a small adapter, `PicoGKPart.cs` in `Patina.Geometry`, so the solver doesn't depend on PicoGK.
 
 | Step | PicoGK feature | Use |
 | --- | --- | --- |
 | Find solid voxels | `Voxels.GetVoxelDimensions`, `GetVoxelSlice` | One solver element for each solid voxel |
-| Attach loads and supports | `Voxels` for each named region, `BoolIntersect` | Select the elements a region covers |
-| Direction of pressure | `Voxels.vecSurfaceNormal` | Use the smooth surface, not the voxel steps |
-| Store stress and temperature | `ScalarField.SetValue` | One value per voxel |
-| Store movement and heat flow | `VectorField.SetValue` | One vector per voxel |
-| Record settings with the data | `FieldMetadata.SetValue` | Units, load case, solver version |
-| Save everything together | `OpenVdbFile.nAdd`, `SaveToFile` | Geometry and results in one file |
+| Attach loads and supports | `Voxels.mshAsMesh`, and `Voxels` for each named region | Find the part's surface inside a region |
+| Direction of pressure | `Voxels.mshAsMesh` | Use the smooth surface, not the voxel steps |
+| Store stress | `ScalarField.SetValue` | One value per voxel |
+| Store movement | `VectorField.SetValue` | One vector per voxel |
+| Save everything together | `OpenVdbFile.nAdd`, `SaveToFile` | Geometry and results [in one file](#what-is-stored) |
 | Compare with another solver | `Voxels.mshAsMesh` | Surface mesh for a separate meshing tool |
 
-These methods exist in PicoGK 2.4.1. Using them for simulation is untested. LEAP 71's [simulation example](https://github.com/leap71/PicoGK_SimulationExample) stores geometry and physical fields in one VDB file in the same way.
+LEAP 71's [simulation example](https://github.com/leap71/PicoGK_SimulationExample) stores geometry and physical fields in one VDB file in the same way.
 
 ### Size of the problem
 
@@ -645,12 +652,12 @@ Loads and supports attach to [**named regions**](architecture.md#named-regions) 
 
   A force doesn't depend on any of this.
 
-| Type | Example | Applied as | Planned for |
+| Type | Example | Applied as | Status |
 | --- | --- | --- | --- |
-| Fixed support | Bolt hole | No movement in chosen directions | M2 |
-| Force | 500 N on a shelf face | Shared across the region by area | M2 |
-| Pressure | Fluid on a wall | Along the smooth surface normal | M2 |
-| Gravity or acceleration | Part's own weight | From density | M2 |
+| Fixed support | Bolt hole | No movement in chosen directions | **Built** |
+| Force | 500 N on a shelf face | Shared across the region by area | **Built** |
+| Pressure | Fluid on a wall | Along the smooth surface normal | **Built** |
+| Gravity or acceleration | Part's own weight | From density | Not built. Give the weight as a force if it matters |
 | Fixed temperature | Cooled face | Set value | **Built** |
 | Heat flow, convection | Heated face, air cooling | Across the region by area | **Built** |
 | Bolt preload, contact | Clamped joint | Needs a more advanced solver | Not planned |
@@ -715,9 +722,9 @@ Since version 4, saved last:
 - **Change since the last version** shows whether the last edit helped. Only the same requirement is compared, under the same load, supports and material, so an easier one can't look like progress. The agent is told if the voxel size, or the version of PicoGK, the worker or the solver, is another one.
 - **An error isn't a judgement on the design,** and the agent is told so.
 
-Showing where material could be removed, and pictures of the stress, aren't built yet.
+Showing an agent where material could be removed, or pictures of the stress, isn't built yet.
 
-People see the same data as [overlays in the desktop app](design.md#desktop), planned for M3.
+People see the same data as [colours on the part in the desktop app](design.md#desktop).
 
 ## Building it
 
@@ -738,7 +745,6 @@ The solver must pass its validation cases before the refinement loop is used for
 
 ## Open questions
 
-- Is a CPU solver fast enough for several refinements in one sitting?
 - Is a text summary enough, or do agents do noticeably better with stress images?
 - How many attempts does a typical bracket need? This sets the default limit.
 - Can the coarse run reliably rank designs, even when its stress values can't be trusted?

@@ -76,14 +76,14 @@ These are not final. Each is confirmed or changed when its work begins.
 
 | Proposal | Reason | Confirm by |
 | --- | --- | --- |
-| MFEM is the first fallback | Its BSD licence allows us to include it | After speed tests in M2 |
+| MFEM is the first fallback | Its BSD licence allows us to include it | If our own solver turns out too slow or wrong. The [speed tests](simulation.md#speed-and-memory) gave no reason to (row 34) |
 
 ## Alternatives we set aside
 
 - **Everything in Rust.** Smaller and faster, but AI provider support is thinner and two interfaces would take longer.
 - **Electron.** Easier in places, but larger, and Tauri was the preference from the start.
 - **WebAssembly PicoGK instead of .NET.** Attractive for ARM and isolation. Too new to depend on today, and it lacks ShapeKernel.
-- **CalculiX as the main solver.** Well proven, but needs a mesh, which is hard for lattices. We will use it to cross-check.
+- **CalculiX as the main solver.** Well proven, but needs a mesh, which is hard for lattices. We [cross-check with it](simulation.md#compared-with-calculix) instead.
 
 ## Open
 
@@ -93,7 +93,6 @@ These are not final. Each is confirmed or changed when its work begins.
 | Can we use ChatGPT plan sign-in? OpenAI's pages disagree on who has access | Build it now and ask OpenAI. Fall back to Codex over ACP or MCP | First public release |
 | Does opening Claude Code inside Patina meet Anthropic's terms? The docs don't cover this exact case | Build it now and ask Anthropic. Fall back to the user adding our MCP server themselves | First public release |
 | May a Claude plan be used for the benchmark? Anthropic's page says limits assume "ordinary, individual usage" | Ask Anthropic. Until then, Claude is measured with an API key only | Before we publish solve rates |
-| Is the CPU solver fast enough? | Measure first | Milestone 2 |
 | Which lattice prints without supports at any cell size? An ordinary gyroid has level strips about 0.3 of a cell wide | `BeamLattice` passes the overhang check with cells of 4 to 10 mm (#21), but hasn't been printed. A gyroid would still need a modified shape | Not decided |
 | Light theme? | Dark only at launch | After release |
 | How will the project be funded, if at all? | Not decided | Not urgent |

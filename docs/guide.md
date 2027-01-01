@@ -3,7 +3,7 @@
 This takes you from installing Patina to a part that has been checked, and explains what each check can and can't tell you. No engineering degree is needed, but **Patina doesn't replace an engineer.** If a part could hurt someone when it breaks, have a qualified person look at it, and test a real one.
 
 > [!NOTE]
-> **Nothing has been released yet,** so for now you [set Patina up from source](../README.md#try-it) and [start the app from there](../apps/desktop/README.md#running-it). The app has been tried on one Mac, and on Windows and Linux only by automatic tests, so expect rough edges.
+> **Patina is in beta.** The app has been used by hand on one Mac and one Windows PC, and on Linux only by automatic tests, so expect rough edges. No printed part has been measured yet.
 
 ## How it works
 

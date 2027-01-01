@@ -20,6 +20,8 @@ Use only the headings you need, in this order:
 
 ## [Unreleased]
 
+## [0.1.0-beta.1] - 2027-01-01
+
 ### Check results
 
 - `pressure_drop` in a gyroid or another lattice now comes from a [simulated flow](docs/simulation.md#flow-through-lattices) through the finished part, if the lattice repeats along the way. Before, it was the formula for a pipe, which can be far too low: 13.5 Pa instead of about 286 Pa in one gyroid cooler with 1 L/min of water. The check can take the whole time limit now. The result is still always inconclusive, leaves out ports and headers, and can be up to three times too low in a dense gyroid (#80).
@@ -32,6 +34,8 @@ Use only the headings you need, in this order:
 
 ### Added
 
+- Patina has a [website](https://nabeel-w.github.io/Patina/) with its documents, screenshots and the downloads of the newest release, and a part to make pass yourself. It is made from the same files as the documents here (#241).
+- [Heat and flow](docs/heat.md) follows heat and fluids from the requirements to the number, with every miss in one table, and [Tests](docs/testing.md) lists every test and what it proves (#241).
 - `requirements.yaml` can say [which way up the part is printed](docs/verification.md#another-way-up), with `build_direction`. The overhang check looks at the part that way, and a 3MF file has it that way up. Before, up was always z, and you had to turn the model with its loads. You approve it like any other change (#84).
 - [`patina print-estimate`](docs/guide.md#print-it) shows how much space supports would fill under a saved version, and a time and a cost for a metal powder bed printer, from your own numbers in `printer.yaml`. It is an estimate and never a result: in five jobs that others timed, it was 2% to 27% too low (#84). The desktop app has it under **Printing…** (#272).
 - `patina slice` opens a saved version in PrusaSlicer, OrcaSlicer or Bambu Studio, if you have one of them. So does the desktop app, under **Export or report…** (#269).
@@ -204,3 +208,6 @@ Use only the headings you need, in this order:
 - On Windows, somebody else's project could run a program of its own outside the sandbox when you connected Claude Code, opened its panel or started another agent there, if that agent was installed with npm. Patina now starts agents so that Windows doesn't look for programs in the project. On every system, it also ignores folders such as `.` on the PATH (#63).
 - When Patina runs from source, agents no longer load a project's `bunfig.toml` and `.env` with Patina's tools, which could run code that the project chose. The compiled `patina` never did. If you connected an agent by hand, connect it again with the [new command](packages/mcp/README.md) (#63).
 - `patina connect claude` and the desktop app warn when a project already has instructions for Claude that Patina didn't write, and the lists of saved conversations no longer print control characters or line breaks from a project (#63).
+
+[Unreleased]: https://github.com/nabeel-w/Patina/compare/v0.1.0-beta.1...HEAD
+[0.1.0-beta.1]: https://github.com/nabeel-w/Patina/releases/tag/v0.1.0-beta.1

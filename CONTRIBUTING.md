@@ -1,11 +1,11 @@
 # Contributing
 
-Patina is at the design stage, so the most useful contributions right now are ideas, corrections and test cases.
+Patina is in beta, so the most useful contributions right now are trying it, corrections and test cases.
 
 - **Found an error in a formula or a limit?** Open an issue with a source. Mistakes in [verification](docs/verification.md) matter more than any other kind.
 - **Found a security problem?** [Report it privately](SECURITY.md), not in an issue.
 - **Disagree with a choice?** Check [decisions](docs/decisions.md) first. If your reason isn't covered there, open an issue.
-- **Have a part with a known answer?** Tested parts, textbook problems and measured prints all make good validation cases.
+- **Have a part with a known answer?** Tested parts, textbook problems and measured prints all make good validation cases. [Tests](docs/testing.md) lists what there is.
 
 ## How work is organised
 
@@ -65,6 +65,8 @@ The [release workflow](.github/workflows/release.yml) then makes the installers,
 Patina's window then offers it as an [update](docs/architecture.md#updates), except a pre-release. It shows what **Check results** in the changelog says before anything else, so write every change to a result there.
 
 To rehearse without publishing, run the workflow by hand from the Actions tab. It signs with a key that it makes and throws away.
+
+After a release, the [website](site/README.md) is published again by itself, so that its download links lead to the new files.
 
 ## Ground rules
 

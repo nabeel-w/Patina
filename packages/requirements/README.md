@@ -274,4 +274,4 @@ Keeping `approve` out of the agent's reach is the job of the tools ([#31](https:
 
 ## Tested
 
-`bun test packages/requirements` covers parsing, every error above, unit conversion against NIST values, change descriptions, and the store on a temporary folder. It has not been used by any other part of Patina yet.
+`bun test packages/requirements` covers parsing, every error above, unit conversion against NIST values, change descriptions, and the store on a temporary folder. `patina check`, `patina save`, the review and the agent tools all use it, and [have tests of their own](../../docs/testing.md#the-core-and-the-agents).
