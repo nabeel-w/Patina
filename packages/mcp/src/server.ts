@@ -5,6 +5,7 @@ import { type CallToolResult, McpServer, type ServerContext } from "@modelcontex
 import { VERSION } from "@patina/protocol";
 import { examplesFor, format, reference, search } from "@patina/reference";
 import {
+  comparedUndecided,
   describeDirection,
   FINE_VOXEL_MM,
   formatErrors,
@@ -681,10 +682,7 @@ export function createServer({ project, core, guided = false, fixedRequirements 
         const lines = text.split("\n").length;
         // Not after edits alone: an agent that never read the rest must not be able to replace it.
         const next = isKnown ? `Its revision is ${revisionOf(text)}.` : 'More edits need no "replaces".';
-        return reply([
-          `${created ? "Created" : "Wrote"} model/${file} (${lines} lines). ${next}`,
-          "Next: build it.",
-        ]);
+        return reply([`${created ? "Created" : "Wrote"} model/${file} (${lines} lines). ${next}`, "Next: build it."]);
       }),
   );
 
@@ -1181,23 +1179,8 @@ function isTooCloseToLimit({ requirement, outcome, values, voxelSizeMm, finerVox
   );
 }
 
-/**
- * Whether the number of a check that Patina can't pass or fail yet is on the wrong side of its limit, with no doubt about the number.
- * Then changing the model does help, although the result stays inconclusive. Advice only (decision 54).
- */
-const missesUndecided = ({ requirement, outcome, values, because }: CheckResult): boolean => {
-  const { min, max } = requirement;
-  // A buckling factor just below its limit is too close to call a fail, but it is on the wrong side.
-  const isSure = because === "undecided" || (because === "close" && isNeverDecided(requirement));
-  return (
-    outcome === "inconclusive" &&
-    isSure &&
-    values.some(
-      (value, index) =>
-        value > (max?.[index] ?? max?.[0] ?? Infinity) || value < (min?.[index] ?? min?.[0] ?? -Infinity),
-    )
-  );
-};
+/** Whether changing the model does help, although the result stays inconclusive. Advice only (decision 54). */
+const missesUndecided = (result: CheckResult): boolean => comparedUndecided(result) === "misses";
 
 /** Sizes for a bracket whose slope is what an overhang check is about. Undefined if the slope isn't too flat. */
 function slopeFor({ requirement, outcome }: CheckResult, results: CheckResult[], pieces: Piece[]): string | undefined {

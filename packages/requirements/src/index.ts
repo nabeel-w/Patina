@@ -1,7 +1,14 @@
 export type { ApprovalRecord, ApproveResult, Change, Proposal, ProposeResult } from "./changes.ts";
 export { approveProposal, diffRequirements, hashText, proposeChange, rejectProposal } from "./changes.ts";
 export type { CheckDefinition } from "./checks.ts";
-export { checks, FLAT_STRIP_DEFAULTS, isNeverDecided, isSimulated, SIMULATION_SPARE } from "./checks.ts";
+export {
+  checks,
+  comparedUndecided,
+  FLAT_STRIP_DEFAULTS,
+  isNeverDecided,
+  isSimulated,
+  SIMULATION_SPARE,
+} from "./checks.ts";
 export { type EditableLimit, type LimitEdit, type LimitField, limitsOf, withLimits } from "./limits.ts";
 export { PLAIN_CHECKS, type PlainCheck, plainName, withPlainName } from "./names.ts";
 export type {

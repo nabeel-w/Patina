@@ -1,6 +1,6 @@
 // Writes a run, or two side by side, as Markdown that also reads well in a terminal.
 import { countedTries, isCutShort, type Run, type Try } from "./record.ts";
-import { type Counts, countTries, describeTry, type Sum, sumOf, tokensOf, uncheckedIn } from "./score.ts";
+import { type Counts, countTries, describeTry, openNumbers, type Sum, sumOf, tokensOf, uncheckedIn } from "./score.ts";
 
 /** One line, without the control characters or table marks that an agent or a program could have put in it. */
 const line = (text: string) => text.replace(/\s+/g, " ").replace(/\p{C}/gu, "�").replaceAll("|", "/").trim();
@@ -42,6 +42,30 @@ function neverSolved(problems: Run["problems"]): string[] {
   return never.length
     ? [
         `Patina can't pass ${checks.join(" or ")} for any design yet, so these can't count as solved, whatever the model does: ${never.map((it) => it.id).join(", ")}.`,
+      ]
+    : [];
+}
+
+/** What the counts above can't show: how close a number comes that Patina can't pass or fail yet (#287). */
+function numbersToRead(run: Run, counted: Try[]): string[] {
+  const rows = run.problems.flatMap(({ id }) =>
+    counted
+      .filter((it) => it.problem === id)
+      .flatMap((it) =>
+        openNumbers(it).map(({ check, value, limit, compared }) => [
+          run.repeats > 1 ? `${id}, go ${it.repeat}` : id,
+          check,
+          value,
+          limit,
+          compared,
+        ]),
+      ),
+  );
+  return rows.length
+    ? [
+        "## Numbers that Patina can't pass or fail yet",
+        "These change no result and no count above. Read them yourself: a part can pass every check Patina has and still miss one of these limits.",
+        table([["Problem", "Check", "Number", "Asked for", "Beside its limit"], ...rows]),
       ]
     : [];
 }
@@ -130,6 +154,7 @@ export function report(run: Run, tries: Try[]): string {
           "A model gives a different answer each time, so one try says little. Use --repeat to run each problem several times.",
         ]
       : []),
+    ...numbersToRead(run, counted),
     "## Every try",
     ...run.problems.flatMap(({ id }) => counted.filter((it) => it.problem === id).map((it) => detail(run, it))),
     "## Setup",

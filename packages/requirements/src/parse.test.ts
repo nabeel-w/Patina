@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse as parseYaml } from "yaml";
-import { FLAT_STRIP_DEFAULTS, isNeverDecided, SIMULATION_SPARE } from "./checks.ts";
+import { comparedUndecided, FLAT_STRIP_DEFAULTS, isNeverDecided, SIMULATION_SPARE } from "./checks.ts";
 import {
   describeDirection,
   formatErrors,
@@ -632,6 +632,28 @@ describe("loads that count the temperatures (#75)", () => {
     expect(isNeverDecided({ check: "max_stress", heated: true })).toBe(true);
     expect(isNeverDecided({ check: "max_stress" })).toBe(false);
     expect(isNeverDecided({ check: "max_temperature" })).toBe(true);
+  });
+
+  test("their numbers are compared with the limit only if there is no doubt about them", () => {
+    const heat = (value: number, because?: string) =>
+      comparedUndecided({
+        requirement: { check: "heat_transfer", min: [200] },
+        outcome: "inconclusive",
+        values: [value],
+        because,
+      });
+    expect([heat(150, "undecided"), heat(250, "undecided"), heat(150), heat(250)]).toEqual([
+      "misses",
+      "within",
+      "doubted",
+      "doubted",
+    ]);
+    const factor = { requirement: { check: "buckling_factor", min: [3] }, values: [2.9], because: "close" };
+    expect(comparedUndecided({ ...factor, outcome: "inconclusive" })).toBe("misses");
+    expect(comparedUndecided({ ...factor, outcome: "fail" })).toBeUndefined();
+    // Patina can pass or fail this one, so its result says all there is.
+    const strength = { requirement: { check: "safety_factor", min: [2] }, outcome: "inconclusive", values: [1.9] };
+    expect(comparedUndecided({ ...strength, because: "close" })).toBeUndefined();
   });
 
   test.each([
