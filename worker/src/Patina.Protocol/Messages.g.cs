@@ -22,6 +22,7 @@ public static class Methods
     public const string Render = "render";
     public const string Annotate = "annotate";
     public const string PrintEstimate = "printEstimate";
+    public const string CompareScan = "compareScan";
 }
 
 public static class ErrorCodes
@@ -1150,6 +1151,73 @@ public sealed record PrintEstimateResult
     [JsonPropertyName("cost")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PrintCost? Cost { get; init; }
+}
+
+/// <summary>Lays a scan of a printed part over the part, and finds where they differ. Never decides a result.</summary>
+public sealed record CompareScanParams
+{
+    [JsonPropertyName("stlPath")]
+    public required string StlPath { get; init; }
+
+    [JsonPropertyName("scanPath")]
+    public required string ScanPath { get; init; }
+
+    [JsonPropertyName("outputFolder")]
+    public required string OutputFolder { get; init; }
+
+    [JsonPropertyName("limits")]
+    public required Limits Limits { get; init; }
+}
+
+/// <summary>A place where a scan differs from the part. Positive where the scan has more material.</summary>
+public sealed record ScanDifference
+{
+    [JsonPropertyName("at")]
+    public required Point At { get; init; }
+
+    [JsonPropertyName("differenceMm")]
+    public required double DifferenceMm { get; init; }
+}
+
+/// <summary>How much of a scan is this close to the part.</summary>
+public sealed record ScanShare
+{
+    [JsonPropertyName("limitMm")]
+    public required double LimitMm { get; init; }
+
+    [JsonPropertyName("share")]
+    public required double Share { get; init; }
+}
+
+/// <summary>Where a scan differs from the part. Data, never a result.</summary>
+public sealed record CompareScanResult
+{
+    [JsonPropertyName("scanTriangles")]
+    public required int ScanTriangles { get; init; }
+
+    [JsonPropertyName("within")]
+    public required IReadOnlyList<ScanShare> Within { get; init; }
+
+    [JsonPropertyName("meanMm")]
+    public required double MeanMm { get; init; }
+
+    [JsonPropertyName("covered")]
+    public required double Covered { get; init; }
+
+    [JsonPropertyName("outwards")]
+    public required IReadOnlyList<ScanDifference> Outwards { get; init; }
+
+    [JsonPropertyName("inwards")]
+    public required IReadOnlyList<ScanDifference> Inwards { get; init; }
+
+    [JsonPropertyName("doubts")]
+    public required IReadOnlyList<string> Doubts { get; init; }
+
+    [JsonPropertyName("fieldPath")]
+    public required string FieldPath { get; init; }
+
+    [JsonPropertyName("triangles")]
+    public required int Triangles { get; init; }
 }
 
 /// <summary>What a build is doing.</summary>

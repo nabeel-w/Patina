@@ -1,10 +1,8 @@
 using System.Numerics;
-using System.Text.Json;
 using Patina.Checks;
 using Patina.Checks.Materials;
 using Patina.Geometry;
 using Patina.Protocol;
-using Patina.Runner;
 using PrinterSpeed = Patina.Checks.PrinterSpeed;
 using PrintPrices = Patina.Checks.PrintPrices;
 
@@ -18,12 +16,11 @@ internal static class PrintMeasure
 {
     public const string Command = "measure-print";
 
-    private const string ReplyFile = "reply.json";
     private const int MostCopies = 10_000;
 
-    private sealed record Job(string VdbPath, string Folder, float VoxelSizeMm, Point Up, double OverhangDegrees, double StripMm, double BridgeMm);
+    private sealed record Job(string VdbPath, float VoxelSizeMm, Point Up, double OverhangDegrees, double StripMm, double BridgeMm);
 
-    private sealed record Reply(double VolumeMm3, double HeightMm, double SupportMm3, double SupportAreaMm2, int Places, string? Error = null);
+    private sealed record Reply(double VolumeMm3, double HeightMm, double SupportMm3, double SupportAreaMm2, int Places);
 
     public static async Task<PrintEstimateResult> Estimate(ISandbox sandbox, PrintEstimateParams request, CancellationToken cancel)
     {
@@ -38,7 +35,7 @@ internal static class PrintMeasure
         if (!(request.OverhangDegrees is > 0 and <= 90) || !(request.StripMm is >= 0 and < 1e6) || !(request.BridgeMm is >= 0 and < 1e6))
             throw Wrong("The limits for overhangs can't be used. The angle must be over 0° and at most 90°, and the widths 0 mm or more.");
         if (request.Copies is < 1 or > MostCopies)
-            throw Wrong($"There can be 1 to {MostCopies:N0} copies.");
+            throw Wrong($"There can be 1 to {MostCopies} copies.");
         if (request.SupportDensity is not null and not (>= 0 and <= 1))
             throw Wrong("How dense the supports are must be from 0 to 1.");
 
@@ -84,55 +81,17 @@ internal static class PrintMeasure
 
     private static BuildException Wrong(string message) => new(FailureKind.InvalidParameter, message);
 
-    private static async Task<Reply> Measure(ISandbox sandbox, PrintEstimateParams request, Point up, CancellationToken cancel)
-    {
-        var temporary = Directory.CreateDirectory(Path.Combine(request.OutputFolder, $".print-{Guid.NewGuid():N}")).FullName;
-        try
-        {
-            var job = JsonSerializer.Serialize(
-                new Job(request.VdbPath, temporary, (float)request.VoxelSizeMm, up, request.OverhangDegrees, request.StripMm, request.BridgeMm), Wire.Options);
-            var result = await Builder.Within(request.Limits, "Measuring the part",
-                deadline => new ChildProcess(sandbox, request.Limits.MemoryMb).Run("patina-worker", [Command], job, temporary, [request.VdbPath], deadline), cancel);
-            if (result.OutOfMemory || result.ExitCode == RunnerExitCodes.OutOfMemory)
-                throw new BuildException(FailureKind.OutOfMemory, $"Measuring the part needed more than {request.Limits.MemoryMb} MB of memory. Raise the project's memory limit and try again.");
-            var replyPath = Path.Combine(temporary, ReplyFile);
-            if (result.ExitCode != 0 || !File.Exists(replyPath)
-                || JsonSerializer.Deserialize<Reply>(await File.ReadAllTextAsync(replyPath, cancel), Wire.Options) is not { } reply)
-            {
-                throw new BuildException(FailureKind.InvalidOutput, "The saved voxels can't be read. Run \"patina rebuild\" for this version, then try again.")
-                { Log = result.Errors };
-            }
-            return reply.Error is null ? reply : throw new BuildException(FailureKind.InvalidOutput, reply.Error);
-        }
-        finally
-        {
-            Builder.Delete(temporary);
-        }
-    }
+    private static Task<Reply> Measure(ISandbox sandbox, PrintEstimateParams request, Point up, CancellationToken cancel) => SecondCopy.Run<Job, Reply, Reply>(
+        sandbox, Command, request.OutputFolder, new(request.VdbPath, (float)request.VoxelSizeMm, up, request.OverhangDegrees, request.StripMm, request.BridgeMm),
+        [request.VdbPath], request.Limits, "Measuring the part", "The saved voxels can't be read. Run \"patina rebuild\" for this version, then try again.",
+        (found, _) => found, cancel);
 
     /// <summary>What the second copy does.</summary>
-    public static int Answer()
+    public static int Answer() => SecondCopy.Do<Job, Reply>((job, _) =>
     {
-        StartMarker.Print();
-        if (JsonSerializer.Deserialize<Job>(Console.In.ReadLine() ?? "null", Wire.Options) is not { } job)
-            return RunnerExitCodes.BadJob;
-        Reply reply;
-        try
-        {
-            using var part = PicoGKPart.Open(job.VdbPath, job.VoxelSizeMm);
-            var up = new Vector3((float)job.Up.X, (float)job.Up.Y, (float)job.Up.Z);
-            var space = part.FindSupportSpace(job.OverhangDegrees, up, job.StripMm, job.BridgeMm);
-            reply = new Reply(part.Measure().VolumeMm3, part.HeightAlong(up), space.VolumeMm3, space.AreaMm2, space.Places);
-        }
-        catch (PartException error)
-        {
-            reply = new Reply(0, 0, 0, 0, 0, error.Message);
-        }
-        catch (Exception error) when (Measurement.IsOutOfMemory(error))
-        {
-            return RunnerExitCodes.OutOfMemory;
-        }
-        File.WriteAllText(Path.Combine(job.Folder, ReplyFile), JsonSerializer.Serialize(reply, Wire.Options));
-        return 0;
-    }
+        using var part = PicoGKPart.Open(job.VdbPath, job.VoxelSizeMm);
+        var up = new Vector3((float)job.Up.X, (float)job.Up.Y, (float)job.Up.Z);
+        var space = part.FindSupportSpace(job.OverhangDegrees, up, job.StripMm, job.BridgeMm);
+        return new Reply(part.Measure().VolumeMm3, part.HeightAlong(up), space.VolumeMm3, space.AreaMm2, space.Places);
+    }, error => error is PartException ? error.Message : null);
 }

@@ -1,0 +1,19 @@
+{
+  "envelope": "Response",
+  "body": "CompareScanResult",
+  "message": {
+    "jsonrpc": "2.0",
+    "id": 7,
+    "result": {
+      "scanTriangles": 250000,
+      "within": [{ "limitMm": 0.1, "share": 0.81 }, { "limitMm": 0.2, "share": 0.97 }],
+      "meanMm": -0.02,
+      "covered": 0.92,
+      "outwards": [{ "at": { "x": 30, "y": 10, "z": 8 }, "differenceMm": 0.5 }],
+      "inwards": [],
+      "doubts": ["The scan covers less than half of the part, so its position is less certain."],
+      "fieldPath": "/tmp/patina-scan/scan.bin",
+      "triangles": 1364420
+    }
+  }
+}

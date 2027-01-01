@@ -18,6 +18,7 @@ export const METHODS = {
   render: "render",
   annotate: "annotate",
   printEstimate: "printEstimate",
+  compareScan: "compareScan",
 } as const;
 
 /** The first five are set by JSON-RPC. `failed` covers everything Patina reports, with the reason in `data.kind`. */
@@ -777,6 +778,53 @@ export const PrintEstimateResult = define(
   }),
 );
 export type PrintEstimateResult = z.infer<typeof PrintEstimateResult>;
+
+export const CompareScanParams = define(
+  "CompareScanParams",
+  "Lays a scan of a printed part over the part, and finds where they differ. Never decides a result.",
+  z.object({
+    stlPath: z.string().describe("Absolute path of the STL that a build wrote."),
+    scanPath: z.string().describe("Absolute path of the scan, an STL in mm."),
+    outputFolder: z.string().describe("Absolute path of a folder for the differences on each triangle."),
+    limits: Limits,
+  }),
+);
+export type CompareScanParams = z.infer<typeof CompareScanParams>;
+
+export const ScanDifference = define(
+  "ScanDifference",
+  "A place where a scan differs from the part. Positive where the scan has more material.",
+  z.object({ at: Point, differenceMm: z.number() }),
+);
+export type ScanDifference = z.infer<typeof ScanDifference>;
+
+export const ScanShare = define(
+  "ScanShare",
+  "How much of a scan is this close to the part.",
+  z.object({ limitMm: z.number(), share: z.number().describe("From 0 to 1, by area.") }),
+);
+export type ScanShare = z.infer<typeof ScanShare>;
+
+export const CompareScanResult = define(
+  "CompareScanResult",
+  "Where a scan differs from the part. Data, never a result.",
+  z.object({
+    scanTriangles: z.int32(),
+    within: z.array(ScanShare),
+    meanMm: z.number().describe("Positive if the scan is larger on the whole."),
+    covered: z.number().describe("The share of the part's surface that the scan has something for, from 0 to 1."),
+    outwards: z.array(ScanDifference).describe("The largest differences where the scan has more, the largest first."),
+    inwards: z.array(ScanDifference).describe("The same where it has less."),
+    doubts: z.array(z.string()).describe("Why this may not say what it seems to."),
+    fieldPath: z
+      .string()
+      .describe(
+        "The difference on each triangle of the part: a 32-bit float in mm each, in the STL's order, then a byte each, 1 where the scan has nothing.",
+      ),
+    triangles: z.int32().describe("How many the part has."),
+  }),
+);
+export type CompareScanResult = z.infer<typeof CompareScanResult>;
 
 export const Stage = define("Stage", "What a build is doing.", z.enum(["compile", "build", "measure"]));
 export type Stage = z.infer<typeof Stage>;
