@@ -67,7 +67,7 @@ export type LastBuild = z.infer<typeof LastBuild>;
 export const sha256 = (data: Buffer | string) => createHash("sha256").update(data).digest("hex");
 
 /** Copied beside the target and renamed, so that a hard link or a link made meanwhile is replaced, not written through. */
-async function replaceWith(target: string, write: (temporary: string) => Promise<void>) {
+export async function replaceWith(target: string, write: (temporary: string) => Promise<void>) {
   const temporary = `${target}.${randomUUID()}.tmp`;
   try {
     await write(temporary);

@@ -5,9 +5,11 @@ import { parseArgs } from "node:util";
 import type { FluidSpace, Region } from "@patina/protocol";
 import { hashText } from "@patina/requirements";
 import { explain, interruptible, parseNumber, parseParameters, printable, runBuild, UsageError } from "./build.ts";
+import { compareScan, describeScan } from "./compare-scan.ts";
 import { describeVerdict, exportPath, exportVersion, FORMATS, nameOf, verdictOfVersion } from "./export.ts";
 import { describeFluids } from "./fluids.ts";
 import { keepLastBuild } from "./last-build.ts";
+import { describeEstimate, estimatePrint } from "./print-estimate.ts";
 import { readStartVoxel } from "./project.ts";
 import { describeRegionChange, describeRegions } from "./regions.ts";
 import { REPORT_FORMATS, writeReport } from "./report.ts";
@@ -20,6 +22,7 @@ import {
   openRegionsIn,
   summarise,
 } from "./requirements.ts";
+import { openInSlicer, SLICERS } from "./slicers.ts";
 import {
   approvalOf,
   type Comparison,
@@ -41,12 +44,31 @@ export const VERSION_USAGE = `       patina check [--voxel <mm>] [--param <Name=
                                        Write a version's part, with its results where the format has room
        patina report <n> [--format md|pdf] [--out <file>]
                                        Write what was required, what was found and how, for another engineer
+       patina slice <n> [--with prusaslicer|orcaslicer|bambustudio]
+                                       Open a version in a slicer that you installed
+       patina print-estimate <n> [--copies <n>]
+                                       Estimate the supports, time and cost in a metal powder bed printer, with the
+                                       numbers in the project's printer.yaml
+       patina compare-scan <n> <scan.stl>
+                                       Show where a scan of a printed part, in mm, differs from a version
 
   These work on the project in this folder. Use --project <folder> for another.
   check and save start with 0.5 mm voxels, and use smaller ones if a check needs them to be sure. With --voxel, they
   use exactly that size`;
 
-const COMMANDS = ["check", "save", "versions", "compare", "restore", "rebuild", "export", "report"] as const;
+const COMMANDS = [
+  "check",
+  "save",
+  "versions",
+  "compare",
+  "restore",
+  "rebuild",
+  "export",
+  "report",
+  "print-estimate",
+  "slice",
+  "compare-scan",
+] as const;
 type Command = (typeof COMMANDS)[number];
 
 export const isVersionCommand = (name: string | undefined): name is Command => COMMANDS.includes(name as Command);
@@ -118,6 +140,8 @@ function parse(args: string[]) {
         discard: { type: "boolean" },
         format: { type: "string" },
         out: { type: "string" },
+        copies: { type: "string" },
+        with: { type: "string" },
       },
     });
   } catch (error) {
@@ -125,7 +149,7 @@ function parse(args: string[]) {
   }
 }
 
-const ALLOWED: Record<Command, { numbers: number; options: string[] }> = {
+const ALLOWED: Record<Command, { numbers: number; options: string[]; file?: string }> = {
   check: { numbers: 0, options: ["voxel", "param"] },
   save: { numbers: 0, options: ["voxel", "param", "note"] },
   versions: { numbers: 0, options: [] },
@@ -134,18 +158,21 @@ const ALLOWED: Record<Command, { numbers: number; options: string[] }> = {
   rebuild: { numbers: 1, options: [] },
   export: { numbers: 1, options: ["format", "out"] },
   report: { numbers: 1, options: ["format", "out"] },
+  "print-estimate": { numbers: 1, options: ["copies"] },
+  slice: { numbers: 1, options: ["with"] },
+  "compare-scan": { numbers: 1, options: [], file: "a scan as an STL file" },
 };
 
 export function parseVersionCommand(command: Command, args: string[]) {
   const { values, positionals } = parse(args);
-  const { numbers, options } = ALLOWED[command];
+  const { numbers, options, file } = ALLOWED[command];
   const extra = Object.keys(values).find((name) => name !== "project" && !options.includes(name));
   if (extra) throw new UsageError(`"patina ${command}" has no option --${extra}.`);
-  if (positionals.length !== numbers) {
+  if (positionals.length !== numbers + (file ? 1 : 0)) {
     const wanted = ["no version numbers", "one version number", "two version numbers"][numbers];
-    throw new UsageError(`"patina ${command}" takes ${wanted}.`);
+    throw new UsageError(`"patina ${command}" takes ${wanted}${file ? ` and ${file}` : ""}.`);
   }
-  const versions = positionals.map((text) => {
+  const versions = positionals.slice(0, numbers).map((text) => {
     if (!/^0*[1-9]\d{0,8}$/.test(text)) throw new UsageError(`A version is a number such as 3, not "${text}".`);
     return Number(text);
   });
@@ -160,9 +187,17 @@ export function parseVersionCommand(command: Command, args: string[]) {
     throw new UsageError(
       `--format must be ${(command === "report" ? REPORT_FORMATS : FORMATS).join(", ")}, not "${values.format}".`,
     );
+  if (values.copies !== undefined && !/^0*[1-9]\d{0,3}$/.test(values.copies))
+    throw new UsageError(`--copies must be a whole number from 1 to 9999, not "${values.copies}".`);
+  if (values.with !== undefined && !SLICERS.some((it) => it.id === values.with))
+    throw new UsageError(`--with must be ${SLICERS.map((it) => it.id).join(", ")}, not "${values.with}".`);
   return {
     project,
     versions,
+    slicer: values.with,
+    /** From where the command was run, not from the project. */
+    file: file ? resolve(positionals[numbers] ?? "") : "",
+    copies: Number(values.copies ?? 1),
     voxelSizeMm,
     /** A size that the user chose is used as it is. */
     exactVoxelSize: values.voxel !== undefined,
@@ -296,6 +331,30 @@ export async function runVersionCommand(command: Command, args: string[]): Promi
         console.log(printable(`Checks  ${summarise(version.results.checks)}`));
         console.log(printable(`\n${describeVerdict(verdictOfVersion(version))}`));
         if (missing) console.log(missing);
+        return 0;
+      }
+      case "slice": {
+        const version = await project.read(first);
+        const { slicer, path } = await interruptible((signal) =>
+          openInSlicer(project, version, options.slicer, signal),
+        );
+        console.log(printable(`Wrote   ${path}`));
+        console.log(`Opened  in ${slicer.name}, which knows your printer's settings, supports and time.`);
+        console.log(printable(`\n${describeVerdict(verdictOfVersion(version))}`));
+        return 0;
+      }
+      case "compare-scan": {
+        modelPath = `version ${first}`;
+        const version = await project.read(first);
+        const found = await interruptible((signal) => compareScan(project, version, options.file, signal));
+        console.log(printable(describeScan(found)));
+        return 0;
+      }
+      case "print-estimate": {
+        modelPath = `version ${first}`;
+        const version = await project.read(first);
+        const estimate = await interruptible((signal) => estimatePrint(project, version, options.copies, signal));
+        console.log(printable(describeEstimate(estimate)));
         return 0;
       }
       case "report": {

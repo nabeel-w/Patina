@@ -4,6 +4,7 @@ import type { ShownPart } from "@patina/app-protocol";
 import { Button, IconButton, Menu, Panel, ResultBadge } from "@patina/ui";
 import { Box as BoxIcon, Check, ChevronDown, House, Lock, LockOpen, Palette, Scissors } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { DIFFERENCE_GRADIENT, difference, NOT_SCANNED_RGB } from "@/lib/difference.ts";
 import type { LoadedPart } from "@/lib/fetch-part.ts";
 import { INFERNO_GRADIENT, inferno } from "@/lib/inferno.ts";
 import type { Axes, PartScene } from "@/lib/scene.ts";
@@ -15,9 +16,11 @@ import {
   rangeOf,
   readingAt,
   sectionPlane,
+  UNSURE_RGB,
   type Vec3,
   VIEWS,
   type ViewName,
+  valueText,
 } from "@/lib/view.ts";
 import { exactly, when } from "@/lib/when.ts";
 
@@ -35,6 +38,14 @@ export type LockedRange = {
   range?: [number, number];
   kind?: FieldKind;
   lock: (range?: [number, number], kind?: FieldKind) => void;
+};
+
+const SIMULATED = { scale: inferno, gradient: INFERNO_GRADIENT, unsure: UNSURE_RGB };
+/** The colours of each kind of value. A difference has two sides, so it has a scale with two. */
+const SCALES: Record<FieldKind, { scale: (t: number) => Vec3; gradient: string; unsure: Vec3 }> = {
+  stress: SIMULATED,
+  temperature: SIMULATED,
+  scan: { scale: difference, gradient: DIFFERENCE_GRADIENT, unsure: NOT_SCANNED_RGB },
 };
 
 const AXES = ["x", "y", "z"] as const;
@@ -101,6 +112,8 @@ export function Viewer({
   patina: wantedPatina = "none",
   title = "Part",
   offer,
+  colourBy,
+  coloured,
   news,
   compact = false,
   empty,
@@ -117,6 +130,10 @@ export function Viewer({
   patina?: "none" | "kept" | "spread";
   /** Told what the part can be coloured by, and how, so that the list of everything offers it too. */
   offer?: (colours: { label: string; run: () => void }[]) => void;
+  /** What to colour the part by once it is fetched. Leave it out after `coloured`, or it goes over the person's own choice. */
+  colourBy?: FieldKind | undefined;
+  /** The part is coloured as `colourBy` asked. */
+  coloured?: () => void;
   /** Something to say over the part for a moment, such as a milestone. Told which part that is. */
   news?: (caption: Caption | undefined) => ReactNode;
   /** Fewer controls and no caption, for two beside each other. */
@@ -145,6 +162,8 @@ export function Viewer({
   const [lifted, setLifted] = useState(false);
   /** Which simulated value colours the part, or -1 for its shape alone. */
   const [colour, setColour] = useState(-1);
+  const wish = useRef({ colourBy, coloured });
+  wish.current = { colourBy, coloured };
   const [hover, setHover] = useState<string>();
   const [axes, setAxes] = useState<Axes>();
   const field = part?.fields[colour];
@@ -180,7 +199,12 @@ export function Viewer({
         } else scene.current?.setPart(loaded.positions, loaded.box, false);
         setPart(loaded);
         setFetched({ load, version });
-        setColour((it) => (it < loaded.fields.length ? it : -1));
+        const wanted = wish.current;
+        const index = loaded.fields.findIndex((it) => it.kind === wanted.colourBy);
+        if (index >= 0) {
+          setColour(index);
+          wanted.coloured?.();
+        } else setColour((it) => (it < loaded.fields.length ? it : -1));
       } catch (error) {
         if (current) setProblem(error instanceof Error ? error.message : String(error));
       }
@@ -203,7 +227,9 @@ export function Viewer({
   useEffect(() => {
     if (!part) return;
     scene.current?.setColours(
-      field && low !== undefined && high !== undefined ? colourTriangles(field, [low, high], inferno) : undefined,
+      field && low !== undefined && high !== undefined
+        ? colourTriangles(field, [low, high], SCALES[field.kind].scale, SCALES[field.kind].unsure)
+        : undefined,
     );
   }, [part, field, low, high]);
 
@@ -425,14 +451,14 @@ export function Viewer({
               {field && range && words ? (
                 <div className="pointer-events-auto w-72 max-w-full rounded-md border border-seam bg-iron p-2 text-xs text-ash">
                   <div className="flex items-center gap-2 font-mono text-bone">
-                    <span>{range[0].toFixed(words.fromZero ? 0 : words.digits)}</span>
+                    <span>{valueText(field.kind, range[0], words.fromZero ? 0 : words.digits)}</span>
                     <span
                       aria-hidden="true"
                       className="h-2.5 flex-1 rounded-sm"
-                      style={{ background: INFERNO_GRADIENT }}
+                      style={{ background: SCALES[field.kind].gradient }}
                     />
                     <span>
-                      {range[1].toFixed(words.fromZero ? 0 : words.digits)} {words.unit}
+                      {valueText(field.kind, range[1], words.fromZero ? 0 : words.digits)} {words.unit}
                     </span>
                     {locked ? (
                       <IconButton
@@ -452,7 +478,7 @@ export function Viewer({
                     <summary>What the colours mean</summary>
                     <p className="mt-1">
                       {part.cellMm
-                        ? `Each triangle shows the highest ${words.noun} of the part's own triangles that it stands for. `
+                        ? `Each triangle shows the ${words.most} of the part's own triangles that it stands for. `
                         : ""}
                       {words.explain}
                       {lockedHere ? " The range is locked, so versions compare on the same scale." : ""}

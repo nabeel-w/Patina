@@ -5,6 +5,7 @@ import { type CallToolResult, McpServer, type ServerContext } from "@modelcontex
 import { VERSION } from "@patina/protocol";
 import { examplesFor, format, reference, search } from "@patina/reference";
 import {
+  describeDirection,
   FINE_VOXEL_MM,
   formatErrors,
   hashText,
@@ -732,7 +733,8 @@ export function createServer({ project, core, guided = false }: ServerOptions): 
           const result = await core.check(request, progress(context), context.mcpReq.signal);
           if (!result.ok && guided) return reply([result.message, ...nextForPieces(result)], true);
           if (!result.ok) return describeBuild(result, saved, parameters ?? {});
-          return describeCheck(result, request.voxelSizeMm, command, pieces);
+          const up = pieces ? await printedUp(requirements) : undefined;
+          return describeCheck(result, request.voxelSizeMm, command, pieces, up);
         } finally {
           building = false;
         }
@@ -1199,8 +1201,9 @@ function distanceAdvice({ requirement, values }: CheckResult, pieces: Piece[]): 
  * be sure about. Advice only: the results above say what is true.
  *
  * @param pieces What the part is made of, so that sizes for a slope can be worked out.
+ * @param up Which way is up when the part is printed. The sizes for a slope are only right for z.
  */
-function whatToChange(results: CheckResult[], pieces: Piece[]): string[] {
+function whatToChange(results: CheckResult[], pieces: Piece[], up = "z"): string[] {
   const advice = results.flatMap((result) => {
     const { requirement, outcome, values, voxelSizeMm } = result;
     const { check, max } = requirement;
@@ -1216,7 +1219,7 @@ function whatToChange(results: CheckResult[], pieces: Piece[]): string[] {
           ]
         : [`min_gap: ${why}Make that gap or hole at least ${enough} mm wide.`];
     }
-    const slope = slopeFor(result, results, pieces);
+    const slope = up === "z" ? slopeFor(result, results, pieces) : undefined;
     if (slope) return [`overhang_angle: ${slope}`];
     if (outcome !== "fail") return [];
     const [value, limit] = [values[0], max?.[0]];
@@ -1234,6 +1237,10 @@ function whatToChange(results: CheckResult[], pieces: Piece[]): string[] {
       return ["buckling_factor: make the thinnest piece that the load presses on thicker, or shorter."];
     if (check === "size") return ["size: make reach, width or height fit the limit exactly."];
     if (check === "distance") return [distanceAdvice(result, pieces)];
+    if (check === "overhang_angle" && up !== "z")
+      return [
+        `overhang_angle: the results above say where the flat place is. The part is printed with ${up} up, so put a slope under it that rises that way and is as wide as it.`,
+      ];
     if (check === "overhang_angle")
       return [
         "overhang_angle: the results above say where the flat place is. If it is a slope, make it steeper, with a longer upright side or a shorter level one. If not, put a slope under it that is as wide as it.",
@@ -1244,7 +1251,13 @@ function whatToChange(results: CheckResult[], pieces: Piece[]): string[] {
   return advice.length ? ["What would help:", ...new Set(advice.map((it) => `- ${it}`))] : [];
 }
 
-function describeCheck(result: Checked, askedMm: number, command: string, pieces?: Piece[]): CallToolResult {
+function describeCheck(
+  result: Checked,
+  askedMm: number,
+  command: string,
+  pieces?: Piece[],
+  up?: string,
+): CallToolResult {
   const guided = pieces !== undefined;
   const lines = [result.described, "", result.summary, ...result.notes];
   if (result.regions.length)
@@ -1303,7 +1316,7 @@ function describeCheck(result: Checked, askedMm: number, command: string, pieces
   // Patina's own rule, decided by code when a version is saved: only a check this fine can pass one.
   const fine = result.voxelSizeMm <= FINE_VOXEL_MM;
   const results = result.results ?? [];
-  const advice = pieces ? whatToChange(results, pieces) : [];
+  const advice = pieces ? whatToChange(results, pieces, up) : [];
   const othersOpen = results.some(
     (it) =>
       it.outcome === "inconclusive" &&
@@ -1424,6 +1437,12 @@ function describeBuild(
     "Next: check it against the requirements with check, or change the model or parameters and build again.",
   );
   return reply(lines);
+}
+
+/** Which way is up when the part is printed, in words, as the approved requirements say. "z" if they don't. */
+async function printedUp(store: RequirementsStore): Promise<string> {
+  const parsed = parseRequirements(await store.readApproved().catch(() => ""), store.options);
+  return describeDirection((parsed.ok && parsed.value.buildDirection) || [0, 0, 1]);
 }
 
 /** The regions that the approved requirements name, so that a missing one is noticed before a build. */

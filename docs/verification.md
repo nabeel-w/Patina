@@ -287,7 +287,7 @@ The voxel was decided before the first result (row 55 in [decisions](decisions.m
 - { check: overhang_angle, min: 45, unit: deg, strip_mm: 0.3, bridge_mm: 1 }   # stricter
 ```
 
-The limit is the smallest angle to the build plate that prints without supports: 0° is a level ceiling and 90° an upright wall. The part is built along +Z. `requirements.yaml` has no other direction yet, so turn the model instead. What stands on the plate is left out. Supports that are removed after printing are not modelled, so a part that relies on them fails.
+The limit is the smallest angle to the build plate that prints without supports: 0° is a level ceiling and 90° an upright wall. The part is built along +Z, unless `requirements.yaml` has a [`build_direction`](#another-way-up). What stands on the plate is left out. Supports that are removed after printing are not modelled, so a part that relies on them fails.
 
 Patina takes the angle from the distances around each triangle, not from the triangle itself, which can be 8° to 22° off on a curved surface. From distances, 98% of readings were within 2°. Undersides that are too flat and touch each other form a strip, and Patina measures how wide it is and how far it is from something that holds it up.
 
@@ -358,6 +358,73 @@ The three barbs that passed were under 3 voxels long, and rounding had taken off
 - **Heat, warping and the printer's own limits** aren't considered.
 
 On the 100 mm lattice above, at 0.25 mm voxels, the check took 23 s and memory reached 3.7 GB, measured on one Windows x64 PC. On one Apple Silicon Mac, `patina check` took 19 s without this check and 45 s with it, and the largest process went from 3.0 to 3.3 GB. That was one run of each.
+
+#### Another way up
+
+A part often prints better lying down. Turning the model would turn its loads and regions too, so `requirements.yaml` can say which way is up instead, in the model's own coordinates:
+
+```yaml
+build_direction: [1, 0, 0]   # x is up when the part is printed. Any length will do
+```
+
+The pass rule stays the same. Only you can approve a direction, and a change is shown as unclear, because a turned part can pass more easily or less easily. In the tests, a part with a direction gets the same verdict as a copy of the model that was turned instead, in every case that isn't close to a limit. An exported 3MF has the part the way up that it is printed. The VDB and STL files keep it as it was modelled, and the command says so.
+
+### Space for supports
+
+**Built**, as part of `patina print-estimate` ([row 62](decisions.md)). It is an estimate, never a result.
+
+It takes every underside that is too flat, or that the overhang check can't be sure about, and counts everything straight below it, down to the part or to the build plate. That is the space which supports would fill, not their material: real ones are mostly air, and a slicer may lean them or place fewer. A part that passes the overhang check needs none. Compared with shapes that can be worked out by hand, at 0.25 mm voxels:
+
+| Shape | Error | Limit |
+| --- | --- | --- |
+| A shelf on a post | −3.5% | 5% |
+| A table on one leg | −1.6% | 5% |
+| A shelf above a step | −3.7% | 5% |
+| A sealed box | −0.03% | 5% |
+| A ball, and a ball above a slab | −0.6%, −0.3% | 10% |
+| A level round bar | −1.9% | 10% |
+
+### Time and cost of a print
+
+**Built**, as `patina print-estimate` ([row 63](decisions.md)), for metal powder beds only. Nothing passes or fails by it, and no requirement can use it.
+
+Time = volume of the parts and their supports ÷ scan rate + layers × time between layers + a fixed time. The formula is from [Schwerz and others, 2022](https://doi.org/10.1016/j.jmapro.2022.04.013), with the fixed time from Baumers and others, *Combined build-time, energy consumption and cost estimation for direct metal laser sintering*, Solid Freeform Fabrication Symposium, 2012. Every number about the printer comes from you. It leaves out the laser's jumps and the slower lines around the edges, so **real jobs take longer**:
+
+| A job that others timed | Estimate | Limit |
+| --- | --- | --- |
+| Baumers, full plate with 85 parts | 8.9% too low | 10% |
+| Baumers, one bearing block | 2.0% too low | 10% |
+| Baumers, one turbine wheel | 8.1% too low | 10% |
+| [A thesis at the Politecnico di Torino](https://webthesis.biblio.polito.it/35024), 27 blocks, layers of 0.04 mm | **27% too low** | None |
+| The same with layers of 0.06 mm | **27% too low** | None |
+
+- **The turbine wheel depends on a choice.** The paper gives its two single parts without their supports. Without any, the wheel came out 10.01% too low, over the limit. We then gave both the share of supports that the full plate has, 4.7%.
+- **The two misses stay in the table.** The thesis gives its 12 s between layers only as an example, so part of the miss may be that number.
+- **Cost** is time × price per hour, plus powder, plus a fixed cost. For the full plate, with the time and energy that the paper measured, it gives £3,218.90. The paper says £3,218.87.
+
+Nothing here has been compared with a print of our own.
+
+### Compared with a scan
+
+**Built**, as `patina compare-scan` ([row 64](decisions.md)). It is data, never a result: it can't tell a bad scan from a bad print.
+
+Patina turns and moves the scan until it lies over the part as well as it can, and never stretches it, so that shrinkage stays visible. Then it measures how far each place is from the other surface. These are made-up scans of parts of about 50 mm, each with its own triangles and in another position:
+
+| Scan | Should be | Found | Limit |
+| --- | --- | --- | --- |
+| The part itself | 0 mm | At most 0.0001 mm off | 0.02 mm |
+| With 0.05 mm of random noise | In the right position | 0.003 mm off | 0.02 mm |
+| A box that is 0.2 mm larger on every side | 0.2 mm | 0.1999 to 0.2001 mm | 5% |
+| A bump of 0.5 mm | 0.5 mm | 0.498 mm, 0.04 mm from its place | 5%, 1 mm |
+| A dent of 0.5 mm | −0.5 mm | −0.496 mm, 0.05 mm from its place | 5%, 1 mm |
+| The same bump and dent, without the underside | The same | 0.496 and −0.498 mm, up to 0.07 mm from their place | 5%, 1 mm |
+
+- **A doubt is said,** such as a scan that fits about as well in another position, one that is far from the part, or one that covers less than half of it.
+- **Places that weren't scanned** have no value. A wall behind a missing side never counts for it.
+- **An STL file has no unit,** so a scan that looks like inches, cm or metres is refused, not converted.
+- **An error in one place spreads.** The best fit moves the whole scan a little towards it.
+
+**No real scan has been tried** ([#273](https://github.com/nabeel-w/Patina/issues/273)). A scanner's noise isn't random in the same way, and it can bend a whole part.
 
 ### Trapped powder
 
@@ -575,7 +642,7 @@ In 280 of the good parts above, the limit was half a voxel under the wall. With 
 | Most metals | 45° | 0.5 mm | 2 mm | 1 mm |
 | 316L stainless steel and CuNi2SiCr copper | 55° | 0.5 mm | 2 mm | 1 mm |
 
-The values are from Protolabs' [design guide](https://www.protolabs.com/media/bn1dvyuy/pl_3dp_dmls_design_guide_en.pdf) and [design tips](https://www.protolabs.com/resources/design-tips/how-to-design-and-manufacture-metal-3d-printed-parts/). Other printers and suppliers differ. No part has been printed to test them. There are no presets for plastic.
+The values are from Protolabs' [design guide](https://www.protolabs.com/media/bn1dvyuy/pl_3dp_dmls_design_guide_en.pdf) and [design tips](https://www.protolabs.com/resources/design-tips/how-to-design-and-manufacture-metal-3d-printed-parts/). Other printers and suppliers differ. No part has been printed to test them. There are no presets for plastic. The [print test](../examples/print-test) has pieces on both sides of each, to try on your own printer. A default only changes after a real print.
 
 ## Level 2: formulas
 
@@ -867,6 +934,8 @@ Every check is tested against a known answer before release:
 | Heat exchangers, channels and fins | [Published examples](#heat-transfer-and-pressure-drop), within 1% |
 | Known thin wall, sealed void, overhang, hole between two fluids, blocked channel | Built deliberately, and must be caught |
 | Round, rectangular and finned channels | [Exact sizes](#measuring-channels), within 3% |
+| Space for supports, and the time and cost of a print | [Worked out by hand](#space-for-supports), and [jobs that others timed](#time-and-cost-of-a-print). Two of five are misses |
+| A scan with a known position, bump and dent | [Made for the test](#compared-with-a-scan) |
 | Two measured heat exchangers | [Their experiments](#compared-with-measured-heat-exchangers). One is within its limits, and one isn't |
 
 Stress cases must also move closer to the answer as voxels shrink, or stay within their limit. We publish the errors with each release, and compare selected parts against an established solver such as CalculiX.

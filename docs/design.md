@@ -44,6 +44,8 @@ Shapes that are compared take copper, cobalt and mallow in turn, and each has a 
 
 Stress and temperature maps use a perceptually even scale such as Inferno. Rainbow scales, like the one in the mock-up, create false edges and are hard to read for colour-blind users.
 
+A difference to a scan goes two ways, so its scale does too: cobalt where there is less material, Bone where it is the same, copper where there is more. A place that wasn't scanned is Slag, which isn't on the scale. None of them is the colour of a result.
+
 ## Type and shape
 
 - **Interface:** Inter. **Code and measurements:** JetBrains Mono, so digits line up in columns.

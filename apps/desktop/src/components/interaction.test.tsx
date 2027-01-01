@@ -1396,6 +1396,7 @@ test("a version opens as its verdict, its results and its sizes, with a way to t
       close={NOTHING}
       show={NOTHING}
       share={NOTHING}
+      print={NOTHING}
       compare={(from, to) => compared.push([from, to])}
     />,
   );
@@ -1406,6 +1407,214 @@ test("a version opens as its verdict, its results and its sizes, with a way to t
     expect(text).toContain(words);
   expect(text).not.toContain("Passed");
   expect(text).not.toContain("PLAIN TEXT");
+});
+
+const SAVED: ProjectView["versions"] = [
+  { mark: "pass", label: "✓ Passed", text: "v2", version: 2 },
+  { mark: "none", label: "– Not passed", text: "v1", version: 1, note: "First" },
+];
+
+async function change(container: HTMLElement, id: string, value: string) {
+  const { act } = await import("react");
+  const field = container.ownerDocument.getElementById(id) as HTMLInputElement | HTMLSelectElement;
+  const type = field instanceof HTMLSelectElement ? HTMLSelectElement : HTMLInputElement;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(type.prototype, "value")?.set?.call(field, value);
+    field.dispatchEvent(new Event(field instanceof HTMLSelectElement ? "change" : "input", { bubbles: true }));
+  });
+}
+
+test("a version opens in a slicer by its number alone, and a refusal is said (#269)", async () => {
+  const { ShareDialog } = await import("./version-dialogs.tsx");
+  const asked: unknown[][] = [];
+  const api = {
+    share: async (...it: unknown[]) => {
+      asked.push(["share", ...it]);
+      return null;
+    },
+    slice: async (...it: unknown[]) => {
+      asked.push(["slice", ...it]);
+      if (it[0] === 2) throw new Error("Patina found no slicer in the Applications folder.");
+      return "Opened  in PrusaSlicer";
+    },
+  };
+  const container = await show(<ShareDialog versions={SAVED} api={api} close={NOTHING} />);
+  await click(container, "Open in a slicer");
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain("found no slicer");
+  await change(container, "share-version", "1");
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+  await click(container, "Open in a slicer");
+  expect(container.querySelector('[role="status"]')?.textContent).toBe("Opened  in PrusaSlicer");
+  expect(asked).toEqual([
+    ["slice", 2],
+    ["slice", 1],
+  ]);
+});
+
+test("a print is estimated from a version and a number, and looks like no result (#272)", async () => {
+  const { PrintDialog } = await import("./print-dialog.tsx");
+  const asked: number[][] = [];
+  const api = {
+    estimate: async (version: number, copies: number): Promise<Result<"print.estimate">> => {
+      asked.push([version, copies]);
+      if (copies === 5) throw new Error("printer.yaml has a mistake.");
+      return {
+        lines: [{ name: "Supports", text: "none needed", more: "Patina's defaults." }],
+        notes: ["Without a time or a cost, because this is missing: layer_height."],
+        sources: [{ name: "scan_rate", source: "parameter <b>sheet</b>" }],
+      };
+    },
+    compareScan: async () => null,
+  };
+  const container = await show(<PrintDialog versions={SAVED} first={1} api={api} close={NOTHING} showScan={NOTHING} />);
+  await change(container, "print-copies", "3");
+  await click(container, "Estimate");
+  const text = container.textContent;
+  for (const words of [
+    "An estimate, not a result",
+    "none needed",
+    "is missing: layer_height",
+    "parameter <b>sheet</b>",
+  ])
+    expect(text).toContain(words);
+  // Only the version's own verdict has a badge, and the estimate none.
+  expect(container.querySelector('[role="status"]')?.innerHTML).not.toMatch(/verdigris|crimson|amber|✓|✕/);
+
+  // Another number makes the old answer go, and one that can't be is never asked about.
+  for (const copies of ["0", "1.5", "", "10000"]) {
+    await change(container, "print-copies", copies);
+    expect(container.textContent).not.toContain("none needed");
+    await click(container, "Estimate");
+  }
+  await change(container, "print-copies", "5");
+  await click(container, "Estimate");
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain("printer.yaml has a mistake");
+  expect(asked).toEqual([
+    [1, 3],
+    [1, 5],
+  ]);
+
+  // While one is worked out, the number can't change, so its answer never stands beside another number.
+  let answer = NOTHING;
+  const slow = {
+    ...api,
+    estimate: () =>
+      new Promise<Result<"print.estimate">>((resolve) => {
+        answer = () => resolve({ lines: [], notes: [], sources: [] });
+      }),
+  };
+  const other = await show(<PrintDialog versions={SAVED} api={slow} close={NOTHING} showScan={NOTHING} />);
+  const locked = () => other.querySelector<HTMLInputElement>("#print-copies")?.disabled;
+  await click(other, "Estimate");
+  expect(locked()).toBe(true);
+  const { act } = await import("react");
+  await act(async () => answer());
+  expect(locked()).toBe(false);
+});
+
+test("a scan is chosen outside the page, and then shown on its own version (#270)", async () => {
+  const { PrintDialog } = await import("./print-dialog.tsx");
+  const answers: (string | null)[] = [null, "A comparison, not a result."];
+  const asked: unknown[][] = [];
+  const shown: number[] = [];
+  const api = {
+    estimate: async () => {
+      throw new Error("not used");
+    },
+    compareScan: async (...it: unknown[]) => {
+      asked.push(it);
+      return answers.shift() ?? null;
+    },
+  };
+  const container = await show(
+    <PrintDialog versions={SAVED} api={api} close={NOTHING} showScan={(it) => shown.push(it)} />,
+  );
+  await click(container, "Choose a scan…");
+  // Nothing was chosen, so nothing is said.
+  expect(labels(container)).not.toContain("Show it on the part");
+  await change(container, "print-version", "1");
+  await click(container, "Choose a scan…");
+  expect(container.textContent).toContain("A comparison, not a result.");
+  await click(container, "Show it on the part");
+  expect([asked, shown]).toEqual([[[2], [1]], [1]]);
+});
+
+test("the part is coloured by a scan when that is asked for, once (#270)", async () => {
+  const colours: (number | undefined)[] = [];
+  mock.module("@/lib/scene.ts", () => ({
+    PartScene: {
+      create: async () => ({
+        canvas: document.createElement("canvas"),
+        setPart: NOTHING,
+        setPatina: NOTHING,
+        setColours: (it?: Float32Array) => colours.push(it?.length),
+        setCut: NOTHING,
+        mark: NOTHING,
+        stop: NOTHING,
+      }),
+    },
+  }));
+  const { useState } = await import("react");
+  const { Viewer } = await import("./viewer.tsx");
+  const field = { name: "", values: Float32Array.from([0.3]), unsure: new Uint8Array(1) };
+  const part = {
+    positions: new Float32Array(9),
+    box: { min: [0, 0, 0], max: [1, 1, 1] },
+    fullTriangles: 1,
+    fields: [
+      { ...field, kind: "stress", name: "shelf", lowest: 0, highest: 80 },
+      { ...field, kind: "scan", lowest: -0.5, highest: 0.5 },
+    ],
+  } as unknown as LoadedPart;
+  const load = async () => part;
+  // biome-ignore lint/correctness/noComponentHookFactories: React may only load once happy-dom has given it a document.
+  function Scanned() {
+    const [key, setKey] = useState(0);
+    const [wanted, setWanted] = useState(false);
+    const [again, setAgain] = useState(0);
+    return (
+      <>
+        <button
+          type="button"
+          onClick={() => {
+            setKey(1);
+            setWanted(true);
+          }}
+        >
+          scan
+        </button>
+        <button type="button" onClick={() => setAgain((it) => it + 1)}>
+          again
+        </button>
+        <Viewer
+          key={Math.floor(again / 2)}
+          load={load}
+          version={`${key}|${again}`}
+          colourBy={wanted ? "scan" : undefined}
+          coloured={() => setWanted(false)}
+        />
+      </>
+    );
+  }
+  const container = await show(<Scanned />);
+  await wait(5);
+  expect(container.textContent).not.toContain("+0.50");
+  await click(container, "scan");
+  await wait(5);
+  expect(container.textContent).toContain("−0.50");
+  expect(container.textContent).toContain("+0.50 mm");
+  expect(container.textContent).toContain("it isn't a result");
+  expect(colours.at(-1)).toBe(9);
+  // The person's own choice stays when the part is fetched again.
+  await click(container, "Colour the part by");
+  await click(container, "Shape only");
+  await click(container, "again");
+  await wait(5);
+  expect(container.textContent).not.toContain("+0.50 mm");
+  // So it does when the viewer made way for a comparison and comes back.
+  await click(container, "again");
+  await wait(5);
+  expect(container.textContent).not.toContain("+0.50 mm");
 });
 
 /** The shapes and their comparison, with what the window keeps above them. */

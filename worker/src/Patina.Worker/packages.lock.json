@@ -81,6 +81,9 @@
       "patina.protocol": {
         "type": "Project"
       },
+      "patina.scan": {
+        "type": "Project"
+      },
       "patina.sdk": {
         "type": "Project",
         "dependencies": {

@@ -14,6 +14,7 @@
     <ProjectReference Include="../Patina.Geometry/Patina.Geometry.csproj" />
     <ProjectReference Include="../Patina.Preview/Patina.Preview.csproj" />
     <ProjectReference Include="../Patina.Protocol/Patina.Protocol.csproj" />
+    <ProjectReference Include="../Patina.Scan/Patina.Scan.csproj" />
     <ProjectReference Include="../Patina.Solver/Patina.Solver.csproj" />
     <!-- Referenced so that patina-runner is copied next to the worker. The worker only ever starts it as a process. -->
     <ProjectReference Include="../Patina.Runner/Patina.Runner.csproj" />

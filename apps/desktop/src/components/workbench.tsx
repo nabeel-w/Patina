@@ -12,6 +12,7 @@ import { ExplorePanel } from "@/components/explore-panel.tsx";
 import { type NextActions, NextStep, Steps } from "@/components/guide.tsx";
 import { type LimitsApi, LimitsDialog } from "@/components/limits-dialog.tsx";
 import { type Command, Palette } from "@/components/palette.tsx";
+import { type PrintApi, PrintDialog } from "@/components/print-dialog.tsx";
 import { RequirementsPanel } from "@/components/requirements-panel.tsx";
 import { type ReviewApi, ReviewDialog } from "@/components/review-panel.tsx";
 import { type SettingsApi, SettingsPanel } from "@/components/settings-panel.tsx";
@@ -118,7 +119,7 @@ type Side = "requirements" | "sizes" | "shapes";
 type Narrow = "chat" | Side | "versions";
 type Over =
   | { what: "review" | "limits" | "save" | "settings" | "palette" | "shapes" }
-  | { what: "share"; version?: number }
+  | { what: "share" | "print"; version?: number }
   | { what: "version"; number: number };
 
 const isNumber = (value: unknown): value is number => typeof value === "number";
@@ -202,7 +203,11 @@ function Project({
       saveDefaults: (defaults) => ask("settings.defaults", { defaults }),
     };
     const detail = (number: number) => ask("version.detail", { number });
-    return { review, design, shapes, limits, chat, settings, detail };
+    const print: PrintApi = {
+      estimate: (number, copies) => ask("print.estimate", { number, copies }),
+      compareScan: shareApi.compareScan,
+    };
+    return { review, design, shapes, limits, chat, settings, detail, print };
   }, [session]);
 
   const partKey = view.part?.key ?? "";
@@ -223,6 +228,8 @@ function Project({
     setChosen(undefined);
     setFocus(undefined);
   }, [partKey]);
+  /** Counts the scans to show, so that the part is fetched again with the newest one on it. */
+  const [scanned, setScanned] = useState({ key: 0, wanted: false });
   const loadPart = useMemo(() => (stopped: () => boolean) => fetchPart(session, chosen, stopped), [session, chosen]);
   const chosenRow = view.versions.find((it) => it.version === chosen);
   const caption: Caption | undefined =
@@ -377,7 +384,9 @@ function Project({
     { label: "Compare shapes", detail: "By mass and stiffness, without any AI", run: () => toSide("shapes") },
     { label: "Talk to Patina's agent", run: act.describe },
     { label: "Go to Claude Code", run: () => toAgent("claude") },
-    { label: "Export or report", detail: "3MF, STL, VDB, PDF or Markdown", run: act.share },
+    { label: "Estimate a print", detail: "Supports, time and cost in metal", run: () => setOver({ what: "print" }) },
+    { label: "Compare a scan", detail: "Of a printed part, with a version", run: () => setOver({ what: "print" }) },
+    { label: "Export or report", detail: "3MF, STL, VDB, PDF, Markdown or your slicer", run: act.share },
     ...view.versions.flatMap((it) =>
       it.version
         ? [
@@ -565,7 +574,9 @@ function Project({
             <Viewer
               key="part"
               load={loadPart}
-              version={`${partKey}|${restarts}`}
+              version={`${partKey}|${restarts}|${scanned.key}`}
+              colourBy={scanned.wanted ? "scan" : undefined}
+              coloured={() => setScanned((it) => ({ ...it, wanted: false }))}
               caption={caption}
               patina={patina}
               focus={focus}
@@ -712,6 +723,24 @@ function Project({
           close={close}
         />
       ) : null}
+      {over?.what === "print" ? (
+        <PrintDialog
+          versions={view.versions}
+          first={over.version}
+          api={api.print}
+          close={close}
+          showScan={(number) => {
+            setCompared(undefined);
+            setFocus(undefined);
+            setChosen(number);
+            setScanned((it) => ({ key: it.key + 1, wanted: true }));
+            // The comparison of shapes would stay over it.
+            if (side === "shapes") setSide("requirements");
+            setNarrowTab((it) => (it === "shapes" ? "requirements" : it));
+            close();
+          }}
+        />
+      ) : null}
       {over?.what === "version" ? (
         <VersionDialog
           number={over.number}
@@ -728,6 +757,7 @@ function Project({
             void compare(from, to);
           }}
           share={() => setOver({ what: "share", version: over.number })}
+          print={() => setOver({ what: "print", version: over.number })}
         />
       ) : null}
       {over?.what === "settings" ? (

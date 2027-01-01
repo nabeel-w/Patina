@@ -696,3 +696,23 @@ describe("changes to what the part carries and what its material takes", () => {
     expect(found.map((it) => it.kind).sort()).toEqual(["added", "removed"]);
   });
 });
+
+test("a build direction that turns the part is unclear, and the same one written differently isn't a turn", () => {
+  const read = (direction?: string): Requirements => {
+    const text = `${direction ? `build_direction: ${direction}\n` : ""}requirements:\n  - { check: single_body }\n`;
+    const result = parseRequirements(text);
+    if (!result.ok) throw new Error(JSON.stringify(result.errors));
+    return result.value;
+  };
+  const changed = (before?: string, after?: string) =>
+    diffRequirements(read(before), read(after)).map((it) => [it.kind, it.description, it.direction]);
+  expect(changed(undefined, "[1, 0, 0]")).toEqual([["added", "The part is printed with x up instead of z", "unclear"]]);
+  expect(changed("[1, 0, 0]", "[-1, 0, 0]")).toEqual([
+    ["changed", "The part is printed with -x up instead of x", "unclear"],
+  ]);
+  expect(changed("[0, 1, 0]")).toEqual([["removed", "The part is printed with z up instead of y", "unclear"]]);
+  expect(changed(undefined, "[0, 0, 2]")).toEqual([
+    ["added", "Build direction written as [0, 0, 2], the same direction as before", undefined],
+  ]);
+  expect(changed("[1, 0, 0]", "[1, 0, 0]")).toEqual([]);
+});

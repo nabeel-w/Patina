@@ -5,6 +5,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import { type AnnotateParams, type AnnotateResult, VERSION } from "@patina/protocol";
+import { describeDirection, parseRequirements, upOf, type Vector } from "@patina/requirements";
 import { printable, UsageError } from "./build.ts";
 import { readLimits } from "./project.ts";
 import { describeNotCovered, describeResults, notCoveredBy, summarise, type Verdict } from "./requirements.ts";
@@ -40,9 +41,16 @@ export const verdictOfVersion = ({ results }: SavedVersion): Verdict =>
 
 export const describeVerdict = ({ passed, reason }: Verdict) => `${passed ? "✓ Passed." : "Not passed."} ${reason}`;
 
+/** Which way is up when the version is printed, if its requirements say so. */
+export function directionOf({ requirements }: SavedVersion): Vector | undefined {
+  const parsed = parseRequirements(requirements?.toString("utf8") ?? "");
+  return parsed.ok ? parsed.value.buildDirection : undefined;
+}
+
 /** What Patina recorded about a version, by name. Names and texts from a model lose anything that isn't plain text. */
 export function factsOf(version: SavedVersion): [string, string][] {
   const { results, requirements, number } = version;
+  const direction = directionOf(version);
   const notCovered = results.checks.length
     ? describeNotCovered(notCoveredBy(requirements?.toString("utf8") ?? ""))
     : undefined;
@@ -51,6 +59,7 @@ export function factsOf(version: SavedVersion): [string, string][] {
     ["verdict", describeVerdict(verdictOfVersion(version))],
     ["results", results.checks.length ? describeResults(results.checks) : summarise(results.checks)],
     ["not_covered", notCovered],
+    ["build_direction", direction && `${describeDirection(direction)} is up, along the part's own x, y and z`],
     ["voxel_size_mm", String(results.voxelSizeMm)],
     ["saved_at", results.createdAt],
     ["picogk_version", results.picogkVersion],
@@ -91,6 +100,11 @@ export async function exportVersion(
 ): Promise<string | undefined> {
   const folder = await mkdtemp(join(tmpdir(), "patina-"));
   const fresh = join(folder, `fresh.${format}`);
+  const direction = directionOf(version);
+  const turned = direction && upOf({ buildDirection: direction })[2] < 1 ? direction : undefined;
+  const asModelled = turned
+    ? `It holds the part as it was modelled. Turn it so that ${describeDirection(turned)} is up before you print it.`
+    : undefined;
   let missing: string | undefined;
   const stop = () => {
     if (signal.aborted) throw new PatinaError({ message: "The export was cancelled." });
@@ -110,12 +124,14 @@ export async function exportVersion(
       const { vdbPath: from } = await write(params, signal);
       stop();
       await putInPlace(from, path);
-      return missing;
+      return asModelled;
     }
     const surface = await project.surfaceOf(version);
     if (format === "stl") {
       await writeFile(fresh, surface);
-      missing = "An STL file has no room for its unit, the version or the results. Its sizes are in mm.";
+      missing = ["An STL file has no room for its unit, the version or the results. Its sizes are in mm.", asModelled]
+        .filter(Boolean)
+        .join(" ");
     } else {
       await write3mf(fresh, readMesh(surface), {
         title: printable(`${basename(version.results.modelFile, ".cs")}, version ${version.number}`),
@@ -125,6 +141,7 @@ export async function exportVersion(
         application: `Patina ${VERSION}`,
         createdAt: new Date(version.results.createdAt),
         own: factsOf(version),
+        ...(turned ? { up: upOf({ buildDirection: turned }) } : {}),
       });
     }
     stop();

@@ -5,6 +5,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../../examples/heat-exchanger/model/WaterToWater.cs" Link="WaterToWater.cs" />
+    <Compile Include="../../../examples/print-test/model/PrintTest.cs" Link="PrintTest.cs" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="xunit.v3" Version="4.0.4" />

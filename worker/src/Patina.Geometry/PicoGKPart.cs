@@ -379,16 +379,54 @@ public sealed class PicoGKPart : IPrintablePart, ISolidPart, IFluidPart
 
     public IReadOnlyList<Overhang> FindOverhangs(double limitDegrees, Vector3 up, double bridgeMm = 0)
     {
+        var (way, rounding) = Ready(limitDegrees, up, bridgeMm);
+        return (_overhangs ??= new Overhangs(Field)).Find(Surface, (float)limitDegrees, way, (float)bridgeMm, rounding);
+    }
+
+    /// <summary>The space that supports would fill under the undersides that need them, straight down to the part or the plate.</summary>
+    /// <param name="limitDegrees">Undersides flatter than this angle to the build plate need supports, as in <see cref="FindOverhangs"/>.</param>
+    /// <param name="up">Points away from the build plate. Any length.</param>
+    /// <param name="stripMm">Flat strips up to this wide need none, if something holds them up.</param>
+    /// <param name="bridgeMm">Nor do bridges up to this long.</param>
+    public SupportSpace FindSupportSpace(double limitDegrees, Vector3 up, double stripMm, double bridgeMm)
+    {
+        if (!double.IsFinite(stripMm) || stripMm < 0)
+            throw new ArgumentOutOfRangeException(nameof(stripMm), stripMm, "The widest strip must be 0 mm or more.");
+        var (way, rounding) = Ready(limitDegrees, up, bridgeMm);
+        var patches = (_overhangs ??= new Overhangs(Field)).FindPatches(Surface, (float)limitDegrees, way, (float)bridgeMm, rounding);
+        return Supports.Measure(Field, Surface, way, [.. patches.Where(it => it.Found.UnbridgedMm > stripMm).Select(it => it.Triangles)]);
+    }
+
+    /// <summary>How tall the part is in a direction, which is what the number of layers depends on.</summary>
+    public double HeightAlong(Vector3 up)
+    {
+        var way = Direction(up);
+        var (low, high) = (float.PositiveInfinity, float.NegativeInfinity);
+        for (var i = 0; i < Surface.nVertexCount(); i++)
+        {
+            var height = Vector3.Dot(Surface.vecVertexAt(i), way);
+            (low, high) = (MathF.Min(low, height), MathF.Max(high, height));
+        }
+        return high >= low ? high - low : throw new PartException("The part is empty.");
+    }
+
+    private static Vector3 Direction(Vector3 up)
+    {
+        var length = up.Length();
+        return float.IsFinite(length) && length > 0
+            ? up / length
+            : throw new ArgumentOutOfRangeException(nameof(up), up, "The build direction needs a length and must be finite.");
+    }
+
+    private (Vector3 Up, IReadOnlySet<int> Rounding) Ready(double limitDegrees, Vector3 up, double bridgeMm)
+    {
         if (!(limitDegrees is > 0 and <= 90))
             throw new ArgumentOutOfRangeException(nameof(limitDegrees), limitDegrees, "An angle to the build plate must be over 0° and at most 90°.");
-        var length = up.Length();
-        if (!float.IsFinite(length) || length == 0)
-            throw new ArgumentOutOfRangeException(nameof(up), up, "The build direction needs a length and must be finite.");
+        var way = Direction(up);
         if (!double.IsFinite(bridgeMm) || bridgeMm < 0)
             throw new ArgumentOutOfRangeException(nameof(bridgeMm), bridgeMm, "The longest bridge must be 0 mm or more.");
         // As for thin places, this refuses a damaged surface. In an inside-out one, down would look like up.
-        var rounding = Surfaces.Rounding;
-        return (_overhangs ??= new Overhangs(Field)).Find(Surface, (float)limitDegrees, up / length, (float)bridgeMm, rounding);
+        return (way, Surfaces.Rounding);
     }
 
     public IReadOnlyList<RoundHole> FindRoundHoles(double fromMm, double toMm)

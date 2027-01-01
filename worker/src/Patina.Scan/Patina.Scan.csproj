@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Plain C# on purpose: no PicoGK. It only compares two surfaces made of triangles. -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="Patina.Scan.Tests" />
+  </ItemGroup>
+</Project>

@@ -70,6 +70,7 @@
           "Patina.Geometry": "[0.0.0, )",
           "Patina.Preview": "[0.0.0, )",
           "Patina.Protocol": "[0.0.0, )",
+          "Patina.Scan": "[0.0.0, )",
           "Patina.Sdk": "[0.0.0, )",
           "Patina.Solver": "[0.0.0, )",
           "patina-runner": "[0.0.0, )"
@@ -91,6 +92,9 @@
         "type": "Project"
       },
       "patina.protocol": {
+        "type": "Project"
+      },
+      "patina.scan": {
         "type": "Project"
       },
       "patina.sdk": {

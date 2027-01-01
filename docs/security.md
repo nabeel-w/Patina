@@ -8,6 +8,7 @@ What Patina protects you from, what it doesn't, and what was reviewed before the
 | --- | --- |
 | **The models that an AI writes** | They run in a [sandbox](architecture.md#running-generated-code-safely) on every system, and Patina refuses to run them without one. What they leave behind is read as if an attacker wrote it |
 | **A project from someone else** | Its files are data. Patina doesn't follow links in it, checks what it reads, and removes control characters before it prints. The project's model runs only in the sandbox |
+| **A scan of a printed part** | Our own code reads it in the sandbox, in a second copy of the worker. It can only give numbers to show, never a result |
 | **AI agents** | Patina's tools can change only the model, its parameters and proposals. None can approve a requirement or pass a design |
 | **The page in the desktop window** | It loads nothing from the internet, and can only ask the shell and the core for things on a fixed list |
 
@@ -27,6 +28,8 @@ What Patina protects you from, what it doesn't, and what was reviewed before the
 **From source, start Patina in its own folder.** Bun runs what a `bunfig.toml` in the current folder names, and loads its `.env`. So use `bun run patina … --project <folder>` in Patina's checkout, or `bun --cwd=<Patina's folder>` when [another agent starts it](../packages/mcp/README.md), and don't start `cli.ts` from inside a project you don't trust. An installed Patina loads neither.
 
 **Keys are as safe as your user account.** They are in the system's keychain, and never in a file or a project. Patina can't stop another program of yours from asking the keychain for them.
+
+**A slicer runs outside Patina's sandbox.** `patina slice` starts one that you installed, from a [fixed list](architecture.md#opening-it-in-a-slicer) and never from the project's folder, and gives it one file that Patina wrote. That file holds a model's shape and text that Patina cleaned. What the slicer does with it is up to the slicer. The window can only send a version number.
 
 **The installers have no paid certificate** ([#211](https://github.com/nabeel-w/Patina/issues/211)), so check a download's [signature](installing.md#check-the-download-first).
 

@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { materialIds, VIEWS } from "@patina/mcp";
 import { type RenderParams, type RenderResult, type RequirementResult, VERSION } from "@patina/protocol";
-import { hashText, isSimulated, parseRequirements } from "@patina/requirements";
+import { describeDirection, hashText, isSimulated, parseRequirements } from "@patina/requirements";
 import { printable } from "./build.ts";
 import { describeVerdict, verdictOfVersion } from "./export.ts";
 import { describeFlow, describeFluids } from "./fluids.ts";
@@ -276,6 +276,12 @@ export function reportOf(version: SavedVersion, { image, noImage, approvedNow }:
         [0.35, 0.2, 0.45],
         [[`${asked.fatigue.strength.working} MPa`, asked.fatigue.cycles.toLocaleString("en-GB"), asked.fatigue.source]],
       ),
+    );
+
+  if (asked?.buildDirection)
+    blocks.push(
+      heading(2, "Build direction"),
+      paragraph(`The part is printed with ${describeDirection(asked.buildDirection)} up, along its own x, y and z.`),
     );
 
   const loose = openRegionsIn(text);
