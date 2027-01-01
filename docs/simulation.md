@@ -433,7 +433,7 @@ The error allowed was [set before the solver was written](decisions.md). The lim
 
 ### Heat with a known answer
 
-**Partly built** ([#267](https://github.com/nabeel-w/Patina/issues/267)). A second solver carries heat through the solved flow of one repeat, on the same voxels, to find how much heat the walls take ([Wang, Shang and Zhang, 2017](https://doi.org/10.1103/PhysRevE.95.063309)). Curved walls lie between voxels ([Li, Mei and Klausner, 2013](https://doi.org/10.1016/j.jcp.2012.11.027)). No check uses it yet, and when one does its result stays inconclusive (row 62 in [decisions](decisions.md)).
+**Partly built** ([#267](https://github.com/nabeel-w/Patina/issues/267)). A second solver carries heat through the solved flow of one repeat, on the same voxels, to find how much heat the walls take ([Wang, Shang and Zhang, 2017](https://doi.org/10.1103/PhysRevE.95.063309)). Curved walls lie between voxels ([Li, Mei and Klausner, 2013](https://doi.org/10.1016/j.jcp.2012.11.027)). `heat_transfer` uses it for a lattice on a [finished part](#on-a-finished-part), and its result stays inconclusive (row 62 in [decisions](decisions.md)).
 
 The errors allowed were set before this solver was run on a solved flow. Tests in CI solve every row, with a flow that carries heat 100 times as fast as it spreads over the hydraulic diameter.
 
@@ -501,11 +501,12 @@ No answer is published for a lattice, so a second method, used only in the tests
 
 ### On a finished part
 
-**Built**, for a `pressure_drop` requirement on a lattice ([#80](https://github.com/nabeel-w/Patina/issues/80)). `patina check` and `patina save` run it.
+**Built**, for a `pressure_drop` requirement on a lattice ([#80](https://github.com/nabeel-w/Patina/issues/80)), and for a `heat_transfer` requirement where a fluid flows through one ([#267](https://github.com/nabeel-w/Patina/issues/267)). `patina check` and `patina save` run it.
 
 1. **It looks for the repeat on the part,** not in what a block or the model says. It shifts the fluid's space along x, y or z until it covers itself, at least twice in a row. A plain channel matches after any shift, so that doesn't count as a lattice. The inlet also has to reach where the repeats begin, and the outlet where they end, without going through them. So a fluid that turns round and comes back gets no simulated number, which would be far too low.
 2. **It cuts out one repeat** and solves it at the fluid's average temperature, with about 12 voxels across the channels and then with about 18. If the two differ by more than 10%, the result says so.
 3. **The pressure drop is for the length that repeats,** and the result says how long that is. Headers, ports and bends come on top of it, and can lose more than the lattice does.
+4. **For the heat, the temperature is solved in the same repeat,** through the flow with the smaller voxels, with every wall at one temperature. If the fastest point would carry heat more than 50 times as fast as it spreads over one voxel, the flow is solved again with voxels small enough, if they fit in memory. The Nusselt number that comes out takes the place of the pipe's in the formulas, which are otherwise the same. It is found at the average temperatures that the formulas gave first, and kept when they move. The check doesn't wait for the number to settle as the tests above do. In built gyroid cores it levels off quickly and then creeps by 0.3 to 1.5% more, as heat evens out between slower and faster paths across the whole section, with each change a steady share of the one before. So the check predicts where it settles from the last three numbers (Aitken's extrapolation), and stops once that prediction, or the number itself, moves less than 0.1% for a while. In two such cores that landed within 0.3% of the settled number, in a quarter of the steps. With 75,000 to 160,000 open voxels, each fluid took 40 s to 2 minutes on a computer with 4 cores, more at faster flows, so the 2 minutes that a build has by default are often not enough for two fluids. A check that runs out of time falls back to the pipe's formula and says so.
 
 **Without a simulated number, the result shows the formula for a pipe as before,** with the reason: no repeat, a fluid that turns back, too few voxels across, a flow that is too fast, or no time or memory left. If another check needs smaller voxels first, the flow waits for that build. Every fluid is solved with the larger voxels first, so that one can't take all the time. The flow comes after every other check, because it can't pass.
 
@@ -521,7 +522,7 @@ No answer is published for a lattice, so a second method, used only in the tests
 - **At 1 L/min the numbers are likely to be too high,** because the flow is fast for such voxels. The result says so. More time in `patina.yaml` (`limits`, `time_seconds`) allows the smaller voxels.
 - **It takes the fluid to go straight along the lattice,** spread over all of it. Where long headers feed a lattice from the side, that is wrong, and Patina can't tell yet.
 - **It leaves out** rough printed walls, a lattice whose cells change along the way or don't lie along x, y or z, and turbulence.
-- **Heat transfer** still uses the formula for a pipe. Its own solver is being built (#267, [above](#heat-with-a-known-answer)).
+- **For the heat,** the walls of a real exchanger don't all have one temperature, and the formulas still take all of a channel's surface to be as warm as the wall between the fluids. At a Reynolds number of 100, the number for [Iyer's gyroid](#iyers-gyroid) was 22 to 26% too low, and the result says so from there on. Below a Péclet number of 10 over the channels, heat that spreads along the flow counts too, which wasn't compared with known answers, and the result says that as well.
 
 ## Choosing a solver
 

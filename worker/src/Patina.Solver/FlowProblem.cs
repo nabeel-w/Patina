@@ -75,9 +75,12 @@ public sealed record FlowSolution(
 
     /// <summary>
     /// The speed in each open voxel along x, y and z, as a share of the average speed along x in the open space, for the heat that the flow
-    /// carries (<see cref="FlowHeatRun"/>). Made only when asked for, because it needs three numbers for each open voxel.
+    /// carries (<see cref="FlowHeat"/>). Made only when asked for, because it needs three numbers for each open voxel.
     /// </summary>
-    internal Func<float[]>? Velocities { get; init; }
+    public Func<float[]>? Velocities { get; internal init; }
+
+    /// <summary>The same answer without <see cref="Velocities"/>, so that the memory that the run still holds can be freed.</summary>
+    public FlowSolution WithoutRun() => this with { Speed = null, Velocities = null };
 
     /// <summary>How easily the fluid gets through at this speed, in mm²: flow ÷ area × viscosity ÷ pressure loss for each metre.</summary>
     public double PermeabilityMm2(FlowProblem it) =>

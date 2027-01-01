@@ -230,9 +230,16 @@ internal static class RequirementChecks
             // A build with smaller voxels needs the time more, and solves the flow itself.
             var other = alwaysSimulate ? null : FinerFirst();
             var flows = new LatticeFlows(() => simulation?.BytesLeft(), simulation?.Deadline ?? default);
+            var waits = $"because {other} needs smaller voxels first, so this is the formula for a pipe.";
+            // The heat needs the flow with the smaller voxels, so it comes after every fluid has had the larger ones.
             foreach (var alsoFine in new[] { false, true })
                 foreach (var (index, it) in requirements.List.Index().Where(it => FlowingFluids.IsLattice(it.Item, found) && results[it.Index].Values.Count > 0))
-                    results[index] = Answer(it, FlowingFluids.Check(it, requirements, found, spread, part.VoxelSizeMm, lattice => other is null ? flows.Solve(lattice, alsoFine) : (null, $"The flow wasn't simulated, because {other} needs smaller voxels first, so this is the formula for a pipe.")));
+                {
+                    results[index] = Answer(it, FlowingFluids.Check(
+                        it, requirements, found, spread, part.VoxelSizeMm,
+                        lattice => other is null ? flows.Solve(lattice, alsoFine) : (null, $"The flow wasn't simulated, {waits}"),
+                        !alsoFine ? null : lattice => other is null ? flows.Heat(lattice) : (null, $"The heat wasn't simulated, {waits}")));
+                }
         }
 
         // Then the part is built again, and that needs the time more. The core doesn't do it if something failed.

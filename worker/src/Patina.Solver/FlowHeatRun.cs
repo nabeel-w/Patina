@@ -31,6 +31,12 @@ internal sealed class FlowHeatRun
 {
     private const int Ways = 7, InBlock = 4096;
 
+    /// <summary>
+    /// Memory for each open voxel: three speeds, where each way comes from and whether it crosses an end, two sets of numbers, and room for the
+    /// walls that it touches.
+    /// </summary>
+    internal const long BytesPerOpenVoxel = 12 + (Ways * (4 + 1 + 8 + 8)) + 4 + 40;
+
     // Each way and the opposite one follow each other, as in FlowRun.
     private static readonly (int X, int Y, int Z)[] Way = [(0, 0, 0), (1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)];
 

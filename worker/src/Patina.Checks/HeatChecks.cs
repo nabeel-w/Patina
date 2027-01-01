@@ -15,6 +15,16 @@ namespace Patina.Checks;
 public sealed record LatticeFlow(
     double PressureDropPa, double LengthMm, double PeriodMm, double VoxelMm, double ComparedWithMm, double? Difference, bool IsSteady, bool IsExactAtWalls, double Reynolds, string Solver, string? NotFiner = null);
 
+/// <summary>The heat that the walls of a lattice take from its flow, from a simulated temperature in one repeat of the finished part (#267).</summary>
+/// <param name="Nusselt">With the hydraulic diameter of the fluid's channels as they were measured: the average heat transfer coefficient times that, divided by the fluid's conductivity.</param>
+/// <param name="Reynolds">Of the simulated flow that carried the heat.</param>
+/// <param name="Peclet">How much faster that flow carries heat than it spreads, over the hydraulic diameter.</param>
+/// <param name="VoxelMm">Of the simulation.</param>
+/// <param name="IsSteady">Whether the flow settled. If not, the heat was carried by the flow of one moment.</param>
+/// <param name="IsExactAtWalls">Whether the flow's speed allowed the most exact way to treat walls.</param>
+/// <param name="Solver">The names and versions of the flow and heat solvers.</param>
+public sealed record SimulatedFilm(double Nusselt, double Reynolds, double Peclet, double VoxelMm, bool IsSteady, bool IsExactAtWalls, string Solver);
+
 /// <summary>
 /// Holds the numbers of <see cref="HeatExchanger"/> against the limits in requirements.yaml (#73). For now every result is
 /// inconclusive: it shows the number and the limit, and the maintainer decides what may pass or fail once the formulas have been
@@ -30,6 +40,9 @@ public static class HeatChecks
 
     private const string OnlySimulated =
         " It can never pass or fail a requirement: printed gyroids that were 55 to 70% open lost up to three times more pressure than Patina calculated.";
+
+    private const string OnlySimulatedHeat =
+        " It can never pass or fail a requirement: for a gyroid, the simulated Nusselt number was 13 to 26% lower than that of another simulation (Iyer and others, 2022), and no printed part has been compared yet.";
 
     private const string NoNumber = "The formulas gave no usable number. Check the sizes, the flow and the fluid's properties.";
 
@@ -75,8 +88,9 @@ public static class HeatChecks
     }
 
     /// <summary>The heat that goes from one fluid to the other, for the whole part.</summary>
+    /// <param name="notSimulated">Why a lattice has no simulated Nusselt number, as sentences, or null if nothing tried.</param>
     public static CheckResult HeatTransfer(
-        FluidStream first, FluidStream second, SeparatingWall wall, FlowDirection direction, double minWatts)
+        FluidStream first, FluidStream second, SeparatingWall wall, FlowDirection direction, double minWatts, string? notSimulated = null)
     {
         const string check = "heat_transfer";
         if (HeatExchanger.Problem(first, second, wall) is { } problem)
@@ -87,13 +101,17 @@ public static class HeatChecks
         var along = found.AxialConduction < HeatFormulas.SmallAxialConduction
             ? ""
             : $" Heat that runs along the wall between the fluids can matter here: k A / (L C) is {Number(found.AxialConduction)}, and is usually left out only below {Number(HeatFormulas.SmallAxialConduction)}. {AlongWall(found.LostAlongWall)}";
+        var simulated = found.First.IsSimulated || found.Second.IsSimulated;
         return Decided(
-            check, "W", found.Watts, [first.Channels.Kind, second.Channels.Kind], Join(wall.CountsSpread ? null : OnlyStraight, Doubt(first), Doubt(second), found.Doubt),
-            $"The formulas give {Number(found.Watts)} W from \"{warm.Name}\" to \"{cold.Name}\", which leave at {Number(warm.OutletCelsius)} and {Number(cold.OutletCelsius)} degC. " +
+            check, "W", found.Watts, [first.Channels.Kind, second.Channels.Kind],
+            Join(notSimulated, wall.CountsSpread ? null : OnlyStraight, Doubt(first), Doubt(second), FilmDoubt(first, found.First), FilmDoubt(second, found.Second), found.Doubt),
+            $"The formulas{(simulated ? ", with a simulated Nusselt number for the lattice," : "")} give {Number(found.Watts)} W from \"{warm.Name}\" to \"{cold.Name}\", which leave at {Number(warm.OutletCelsius)} and {Number(cold.OutletCelsius)} degC. " +
             $"At least {Number(minWatts)} W is asked for.{LeavesOut}{Uncounted(first)}{Uncounted(second)}{along}",
             $"\"{first.Name}\" flows through {Channels(first.Channels)}, and \"{second.Name}\" through {Channels(second.Channels)}, with a wall of {Number(wall.ThicknessMm)} mm between them. " +
             $"Effectiveness {Number(found.Effectiveness)} from {Number(found.TransferUnits)} transfer units, in {(direction == FlowDirection.Counterflow ? "counterflow" : "parallel flow")}, with the heat along that wall counted by Kroeger's energy balances. " +
-            $"{Film(found.First)} {Film(found.Second)} Properties at the average temperatures, for {first.Fluid.Description} and {second.Fluid.Description}.");
+            $"{Film(found.First)} {Film(found.Second)} Properties at the average temperatures, for {first.Fluid.Description} and {second.Fluid.Description}." +
+            Simulated(first) + Simulated(second),
+            simulated ? OnlySimulatedHeat : RoughGuide);
 
         // In parallel flow the wall has nearly one temperature from end to end, so it can also cost nothing, or even help a little.
         static string AlongWall(double lost) => lost switch
@@ -104,7 +122,11 @@ public static class HeatChecks
         };
 
         static string Film(StreamResult it) =>
-            $"\"{it.Name}\" has a Reynolds number of {Number(it.Reynolds)}, a Nusselt number of {Number(it.Nusselt)} and {Number(it.CoefficientWPerM2K)} W/(m² K).";
+            $"\"{it.Name}\" has a Reynolds number of {Number(it.Reynolds)}, a{(it.IsSimulated ? " simulated" : "")} Nusselt number of {Number(it.Nusselt)} and {Number(it.CoefficientWPerM2K)} W/(m² K).";
+
+        static string Simulated(FluidStream it) => it.Channels.Kind == ChannelKind.Lattice && it.Film is { } film
+            ? $" The Nusselt number of \"{it.Name}\" is from {film.Solver}, through one repeat of the finished part whose walls all have one temperature, on voxels of {Number(film.VoxelMm)} mm, at a Reynolds number of {Number(film.Reynolds)}. It is kept when the average temperature moves."
+            : "";
     }
 
     /// <summary>For a requirement without a number, such as one whose channels aren't measured.</summary>
@@ -134,6 +156,20 @@ public static class HeatChecks
         it.Difference is not { } difference ? $"It was only solved with voxels of {Number(it.VoxelMm)} mm, so nothing says how much the voxels matter.{(it.NotFiner is null ? "" : $" {it.NotFiner}")}"
             : difference > MostDifference || !double.IsFinite(difference) ? $"The number changes by {Number(100 * difference)}% between voxels of {Number(it.ComparedWithMm)} and {Number(it.VoxelMm)} mm, so it isn't exact." : null,
         it.IsExactAtWalls ? null : "The flow is fast for these voxels, which usually gives too high a number.");
+
+    // Below this, heat that spreads along the flow raises the number, and no known answer was compared (docs/simulation.md).
+    private const double SlowestCompared = 10;
+
+    // From here on, the number for Iyer's gyroid was more than 20% too low.
+    private const double FastestCompared = 100;
+
+    private static string? FilmDoubt(FluidStream stream, StreamResult found) => found.IsSimulated && stream.Film is { } it
+        ? Join(
+            it.Peclet < SlowestCompared ? $"The flow of \"{stream.Name}\" is so slow that heat spreading along it counts too, and the simulation wasn't compared with known answers for that." : null,
+            it.Reynolds >= FastestCompared ? $"The flow of \"{stream.Name}\" is fast, and at a Reynolds number of 100 the simulated number for a gyroid was 22 to 26% too low." : null,
+            it.IsSteady ? null : $"The flow of \"{stream.Name}\" doesn't settle, so the heat was carried by the flow of one moment.",
+            it.IsExactAtWalls ? null : $"The flow of \"{stream.Name}\" is fast for the voxels of its simulation.")
+        : null;
 
     private static string? Doubt(FluidStream it) => it.Channels.Doubt is { } doubt ? $"For \"{it.Name}\": {doubt}" : null;
 

@@ -73,6 +73,30 @@ public sealed class FlowHeatTests
     }
 
     [Fact]
+    public void Where_answers_settle_is_predicted_only_from_changes_that_shrink_evenly()
+    {
+        // 10, 10 + 0.5, 10 + 0.5 + 0.25: each change half the one before, so they settle at 11.
+        Assert.Equal(11, FlowHeat.Predicted([10, 10.5, 10.75])!.Value, 12);
+        Assert.Null(FlowHeat.Predicted([10, 10.5]));
+        Assert.Null(FlowHeat.Predicted([10, 10.5, 10.25])); // Turning back.
+        Assert.Null(FlowHeat.Predicted([10, 10.1, 10.2])); // Not shrinking.
+        Assert.Null(FlowHeat.Predicted([10, 10.1, 10.199])); // So slowly that the prediction would move it by much more than 5%.
+    }
+
+    [Fact]
+    public void A_check_stops_sooner_and_lands_close_to_the_strict_answer()
+    {
+        const int across = 16;
+        var piece = FlowCases.Round(across);
+        var shape = Flow(piece).Velocities!();
+        var cancel = TestContext.Current.CancellationToken;
+        var strict = FlowHeat.Solve(piece, shape, Peclet / across, across, WallHeat.SameTemperature, cancel: cancel);
+        var quick = FlowHeat.Solve(piece, shape, Peclet / across, across, WallHeat.SameTemperature, cancel: cancel, settled: FlowHeat.SettledInChecks, predict: true);
+        Assert.True(quick.Steps < strict.Steps, $"{quick.Steps} steps against {strict.Steps}.");
+        Assert.Equal(strict.ConductanceMm, quick.ConductanceMm, 0.005 * strict.ConductanceMm);
+    }
+
+    [Fact]
     public void A_flow_too_fast_for_its_voxels_has_no_answer()
     {
         var piece = FlowCases.Round(8);

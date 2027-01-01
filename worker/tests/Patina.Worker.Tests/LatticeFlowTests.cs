@@ -217,7 +217,54 @@ public sealed class LatticeFlowTests(ITestOutputHelper output) : IDisposable
         Assert.Contains("fewer than 9 voxels across", few);
     }
 
-    private const string Core = """
+    /// <summary>The heat goes on from the flow with the smaller voxels, and from smaller voxels still when it needs them (#267).</summary>
+    [Fact]
+    public void The_heat_takes_the_same_repeat_and_what_is_missing_is_said()
+    {
+        var cancel = TestContext.Current.CancellationToken;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var it = new FlowingFluids.FlowInLattice(Made(0.5, 8), 1e-5, Water);
+        var flows = new LatticeFlows(() => null, cancel);
+        var (film, why) = flows.Heat(it);
+        output.WriteLine($"{clock.Elapsed}: {film} {why}");
+        Assert.Null(why);
+        var flow = flows.Solve(it).Solved!;
+        Assert.Equal((flow.VoxelMm, flow.Reynolds, flow.IsSteady), (film!.VoxelMm, film.Reynolds, film.IsSteady));
+        Assert.True(double.IsFinite(film.Nusselt) && film.Nusselt > 0);
+        Assert.Contains("Patina voxel flow solver 1 and Patina voxel heat solver 1", film.Solver);
+        Assert.Same(film, flows.Heat(it).Film);
+
+        // Faster, and with fewer voxels across: the fastest point carries heat too fast for those voxels, so the flow is solved again with
+        // smaller ones. Few voxels keep it quick.
+        var fast = it with { Channels = Made(0.5, 16), MassFlowKgPerS = 2.5e-4 };
+        var faster = new LatticeFlows(() => null, cancel);
+        var (finer, reason) = faster.Heat(fast);
+        output.WriteLine($"{clock.Elapsed}: {finer} {reason}");
+        Assert.Null(reason);
+        var coarse = faster.Solve(fast).Solved!;
+        Assert.True(finer!.VoxelMm < coarse.VoxelMm, $"{finer}");
+
+        // Without room for more voxels than the flow had, there is no number.
+        var repeat = it.Channels.Repeat!;
+        var room = repeat.CountFor((int)Math.Round(repeat.PeriodMm / coarse.VoxelMm));
+        var (none, full) = new LatticeFlows(() => null, cancel, room).Heat(fast);
+        output.WriteLine($"{clock.Elapsed}: {full}");
+        Assert.Null(none);
+        Assert.StartsWith("Patina couldn't simulate the heat in this lattice, so this is the formula for a pipe. The flow carries heat too fast for the voxels that fit", full);
+
+        // Nothing to go on, no time, or no memory.
+        Assert.Contains("simulate the heat", new LatticeFlows(() => null, cancel).Heat(it with { Channels = Made(0.5, 0.5) }).Why);
+        Assert.Contains("no time left", new LatticeFlows(() => null, new CancellationToken(canceled: true)).Heat(it).Why);
+        var runs = 0;
+        var (_, memory) = new LatticeFlows(() => runs++ < 2 ? null : 1, cancel).Heat(it);
+        Assert.Contains("too little memory", memory);
+        output.WriteLine($"{clock.Elapsed}");
+    }
+
+    private static readonly string Core = CoreOf(20, 24);
+
+    /// <summary>A gyroid core 48 mm long with cells of 8 mm, and two fluids.</summary>
+    private static string CoreOf(int wide, int high) => """
         [MaxSize(60, 40, 40)]
         public sealed class Test : IDesign
         {
@@ -225,7 +272,7 @@ public sealed class LatticeFlowTests(ITestOutputHelper output) : IDisposable
 
             public Voxels Build(Library lib)
             {
-                var core = new GyroidCore(new(0, 0, 0), new(48, 20, 24), 8, 0.9f) { Rim = 1.5f, Header = 3, Window = 6, Port = 4.5f };
+                var core = new GyroidCore(new(0, 0, 0), new(48, WIDE, HIGH), 8, 0.9f) { Rim = 1.5f, Header = 3, Window = 6, Port = 4.5f };
                 foreach (var isFirst in new[] { true, false })
                 {
                     var name = isFirst ? "hot" : "cold";
@@ -236,7 +283,7 @@ public sealed class LatticeFlowTests(ITestOutputHelper output) : IDisposable
                 return core.Build(lib);
             }
         }
-        """;
+        """.Replace("WIDE", $"{wide}").Replace("HIGH", $"{high}");
 
     [Fact]
     public async Task A_lattice_gets_a_simulated_number_that_decides_nothing()
@@ -259,6 +306,31 @@ public sealed class LatticeFlowTests(ITestOutputHelper output) : IDisposable
             Assert.Contains("Patina voxel flow solver", it.Method);
             Assert.True(it.Values[0] > 0);
         }
+    }
+
+    [Fact]
+    public async Task A_lattice_gets_a_simulated_heat_number_that_decides_nothing()
+    {
+        await using var worker = await WorkerProcess.Start();
+        Fluid Flowing(string name, double celsius) => new() { Name = name, Inlet = $"{name}_in", Outlet = $"{name}_out", Known = KnownFluid.Water, VolumeFlowM3PerS = 2e-7, InletCelsius = celsius };
+        Requirement Heat(double min) => new() { Check = "heat_transfer", Min = [min] };
+        worker.Requirements = new() { Material = "alsi10mg-lpbf-as-built", List = [Heat(1e-3), Heat(1e6)], Fluids = [Flowing("hot", 50), Flowing("cold", 20)] };
+
+        // A smaller section, so that both fluids fit in the time.
+        var result = await worker.Build(CoreOf(14, 18), 0.3);
+
+        // Far above one limit and far below the other.
+        foreach (var it in result.Checks)
+        {
+            output.WriteLine($"{it.Values[0]} {it.Explanation} {it.Method}");
+            Assert.Equal((Protocol.Outcome.Inconclusive, null), (it.Outcome, it.Because));
+            Assert.Contains("with a simulated Nusselt number for the lattice", it.Explanation);
+            Assert.Contains("can never pass or fail", it.Explanation);
+            Assert.Contains("The Nusselt number of \"hot\" is from Patina voxel flow solver 1 and Patina voxel heat solver 1", it.Method);
+            Assert.Contains("The Nusselt number of \"cold\" is from", it.Method);
+            Assert.True(it.Values[0] > 0);
+        }
+        Assert.Equal(result.Checks[0].Values, result.Checks[1].Values);
     }
 
     /// <summary>The build with smaller voxels needs the time more, and solves the flow itself.</summary>

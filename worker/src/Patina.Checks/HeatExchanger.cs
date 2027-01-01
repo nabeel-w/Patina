@@ -39,7 +39,8 @@ public sealed record FlowChannels(
 /// <summary>One fluid on its way through the part.</summary>
 /// <param name="Name">Its name in requirements.yaml.</param>
 /// <param name="MassFlowKgPerS">Through all of its channels together.</param>
-public sealed record FluidStream(string Name, WorkingFluid Fluid, double MassFlowKgPerS, double InletCelsius, FlowChannels Channels);
+/// <param name="Film">For a lattice, what a simulated temperature gave in place of the pipe's formula, or null.</param>
+public sealed record FluidStream(string Name, WorkingFluid Fluid, double MassFlowKgPerS, double InletCelsius, FlowChannels Channels, SimulatedFilm? Film = null);
 
 /// <summary>What keeps the two fluids apart.</summary>
 /// <param name="AreaMm2">Area that heat goes through, from one fluid to the other.</param>
@@ -62,9 +63,10 @@ public sealed record SeparatingWall(double ThicknessMm, double AreaMm2, double C
 /// <param name="CoefficientWPerM2K">The heat transfer coefficient between the fluid and the wall.</param>
 /// <param name="FlowDoubt">Why the pressure drop can't be trusted, or null.</param>
 /// <param name="HeatDoubt">Why the heat transfer coefficient can't, or null.</param>
+/// <param name="IsSimulated">Whether the Nusselt number is the simulated one of <see cref="FluidStream.Film"/>.</param>
 public sealed record StreamResult(
     string Name, double MeanCelsius, double OutletCelsius, double VelocityMPerS, double Reynolds, double Prandtl, double Nusselt,
-    double CoefficientWPerM2K, double PressureDropPa, string? FlowDoubt, string? HeatDoubt);
+    double CoefficientWPerM2K, double PressureDropPa, string? FlowDoubt, string? HeatDoubt, bool IsSimulated = false);
 
 /// <summary>What the formulas say about two fluids that exchange heat.</summary>
 /// <param name="Watts">The heat that goes from the warmer fluid to the colder one.</param>
@@ -110,6 +112,8 @@ public static class HeatExchanger
             if (!double.IsFinite(value) || value <= 0)
                 return $"The {what} of the fluid \"{stream.Name}\" has to be over zero.";
         }
+        if (stream.Film is { } film && !(double.IsFinite(film.Nusselt) && film.Nusselt > 0))
+            return $"The simulated Nusselt number of the fluid \"{stream.Name}\" has to be over zero.";
         if (channels.Kind == ChannelKind.Rectangular && channels.AspectRatio is not (>= 0 and <= 1))
             return $"The fluid \"{stream.Name}\" flows in rectangular channels, which need the short side divided by the long side, from 0 to 1.";
         return stream.Fluid.Covers(stream.InletCelsius)
@@ -149,11 +153,13 @@ public static class HeatExchanger
             ? HeatFormulas.NusseltRectangular(
                 reynolds, fluid.Prandtl, channels.LengthMm, channels.HydraulicDiameterMm, channels.AspectRatio!.Value)
             : HeatFormulas.NusseltRound(reynolds, fluid.Prandtl, channels.LengthMm, channels.HydraulicDiameterMm);
-        var nu = Number(nusselt);
+        // A simulated number was found at one average temperature, and is kept when that moves. HeatChecks says what it is worth.
+        var film = channels.Kind == ChannelKind.Lattice ? stream.Film : null;
+        var nu = film?.Nusselt ?? Number(nusselt);
         return new StreamResult(
             stream.Name, meanCelsius, double.NaN, velocity, reynolds, fluid.Prandtl, nu,
             nu * fluid.ConductivityWPerMK / (channels.HydraulicDiameterMm / 1000), Number(drop),
-            Join(drop.InconclusiveReason, Range(stream, meanCelsius, "is at")), nusselt.InconclusiveReason);
+            Join(drop.InconclusiveReason, Range(stream, meanCelsius, "is at")), film is null ? nusselt.InconclusiveReason : null, film is not null);
     }
 
     /// <exception cref="ArgumentException"><see cref="Problem(FluidStream, FluidStream, SeparatingWall)"/> says why.</exception>

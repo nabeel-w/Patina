@@ -51,8 +51,10 @@ internal static class FlowingFluids
     /// <summary>The pressure drop of one fluid or the heat between two, for channels as they were measured on the part (#72).</summary>
     /// <param name="spread">From <see cref="Conductance"/>, for the fluids that were found.</param>
     /// <param name="solve">Solves the flow through a lattice. Without it, a lattice gets the rough guide.</param>
+    /// <param name="heat">Solves the heat that the walls of a lattice take from its flow. Without it, the pipe's formula is used.</param>
     public static CheckResult Check(
-        Requirement it, Requirements requirements, Geometry.FluidPaths found, double? spread, double voxelSizeMm, Func<FlowInLattice, (LatticeFlow? Solved, string? Why)>? solve = null)
+        Requirement it, Requirements requirements, Geometry.FluidPaths found, double? spread, double voxelSizeMm, Func<FlowInLattice, (LatticeFlow? Solved, string? Why)>? solve = null,
+        Func<FlowInLattice, (SimulatedFilm? Film, string? Why)>? heat = null)
     {
         if (FluidChecks.SeparateFluids(RequirementChecks.Paths(found), voxelSizeMm) is { Outcome: not Checks.Outcome.Pass } leaks)
             return HeatChecks.NoAnswer(it.Check, $"Patina measures channels only in a part whose fluids stay apart and get through. {leaks.Explanation}");
@@ -76,17 +78,39 @@ internal static class FlowingFluids
                 ? solve(new(found.Channels!.First(channel => channel.Fluid == asked.Name), stream.MassFlowKgPerS, stream.Fluid.At(Math.Clamp(mean, stream.Fluid.LowestCelsius, stream.Fluid.HighestCelsius)))) : default;
             return HeatChecks.PressureDrop(stream, mean, it.Max![0], flow, why);
         }
-        return exchanger is ({ } between, { } direction, _)
-            ? HeatChecks.HeatTransfer(Stream(fluids[0])!, Stream(fluids[1])!, between, direction, it.Min![0])
-            : HeatChecks.NoAnswer(it.Check, exchanger.Problem!);
+        if (exchanger is not ({ } between, { } direction, _))
+            return HeatChecks.NoAnswer(it.Check, exchanger.Problem!);
+        var (first, second) = (Stream(fluids[0])!, Stream(fluids[1])!);
+        if (heat is null || HeatExchanger.Problem(first, second, between) is not null)
+            return HeatChecks.HeatTransfer(first, second, between, direction, it.Min![0]);
+        // The formulas give the average temperatures, at which the flow and its heat are simulated.
+        var formulas = HeatExchanger.Solve(first, second, between, direction);
+        var reasons = new List<string>();
+        FluidStream Simulated(FluidStream stream, double mean)
+        {
+            if (stream.Channels.Kind != ChannelKind.Lattice)
+                return stream;
+            mean = double.IsFinite(mean) ? mean : stream.InletCelsius;
+            var channels = found.Channels!.First(channel => channel.Fluid == stream.Name);
+            var (film, why) = heat(new(channels, stream.MassFlowKgPerS, stream.Fluid.At(Math.Clamp(mean, stream.Fluid.LowestCelsius, stream.Fluid.HighestCelsius))));
+            if (why is not null)
+                reasons.Add($"For \"{stream.Name}\": {why}");
+            return stream with { Film = film };
+        }
+        (first, second) = (Simulated(first, formulas.First.MeanCelsius), Simulated(second, formulas.Second.MeanCelsius));
+        return HeatChecks.HeatTransfer(first, second, between, direction, it.Min![0], reasons.Count == 0 ? null : string.Join(' ', reasons));
     }
 
     /// <summary>A fluid on its way through a lattice, at its average temperature.</summary>
     public sealed record FlowInLattice(ChannelSizes Channels, double MassFlowKgPerS, Checks.Fluids.FluidProperties Fluid);
 
-    /// <summary>Whether a requirement asks for the pressure drop in a lattice, which takes a simulation.</summary>
-    public static bool IsLattice(Requirement it, Geometry.FluidPaths found) =>
-        it.Check == "pressure_drop" && found.Channels?.Any(channel => channel.Fluid == it.Fluid && channel.Outline == ChannelOutline.Lattice) == true;
+    /// <summary>Whether a requirement asks for the pressure drop in a lattice, or the heat between fluids of which one flows through a lattice, which take a simulation.</summary>
+    public static bool IsLattice(Requirement it, Geometry.FluidPaths found) => it.Check switch
+    {
+        "pressure_drop" => found.Channels?.Any(channel => channel.Fluid == it.Fluid && channel.Outline == ChannelOutline.Lattice) == true,
+        "heat_transfer" => found.Channels?.Any(channel => channel.Outline == ChannelOutline.Lattice) == true,
+        _ => false,
+    };
 
     /// <summary>What is between the two fluids and how they flow past each other, or why that can't be used.</summary>
     private static (SeparatingWall? Wall, FlowDirection? Way, string? Problem) Exchanger(Requirements requirements, Geometry.FluidPaths found, double? spread, FluidStream? first, FluidStream? second)
