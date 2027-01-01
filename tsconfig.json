@@ -13,7 +13,7 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["packages", "apps", "scripts"],
+  "include": ["packages", "apps", "scripts", "site"],
   // The desktop app's pages and their components run in a browser, so they have their own settings, which "bun run check" runs.
   "exclude": ["apps/desktop", "packages/ui"]
 }

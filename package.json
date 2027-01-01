@@ -19,6 +19,7 @@
     "test": "bun scripts/dev.ts test",
     "package": "bun scripts/package.ts",
     "installer": "bun scripts/installer.ts",
+    "site": "bun site/build.ts",
     "format": "bun scripts/dev.ts format",
     "generate": "bun packages/protocol/scripts/generate-csharp.ts"
   },
