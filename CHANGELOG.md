@@ -167,11 +167,12 @@ Use only the headings you need, in this order:
 - In the terminal app, `/clear` and Ctrl+L clear the screen, and saved conversations moved to Ctrl+S. It also has more room in a small terminal (#235).
 - In the guided mode, a wall or a gap that is too close to its limit to confirm now comes with a size that would be enough (#223).
 - Patina's own agent stops when the same error comes back four times in a row, instead of using up its limit (#68).
-- Requirements are approved only in the desktop app's review, for now. `patina review`, `/review` in `patina chat` and Ctrl+R in the terminal app show each change and can reject or skip it. An agent can no longer approve by running `patina review` in a terminal it imitates, but a program running as you can still edit the files itself (#205).
+- Requirements are approved only in the desktop app's review. `patina review`, `/review` in `patina chat` and Ctrl+R in the terminal app show each change and can reject or skip it. An agent can no longer approve by running `patina review` in a terminal it imitates, but a program running as you can still edit the files itself, which is a [known limit](docs/security.md#known-limits) (#205).
 - Stress is simulated 9 to 20 times as fast at 0.25 mm voxels, and 3 to 9 times at 0.5 mm, with the same answers. It needs about twice the memory, and works as before if that isn't there (#206).
 
 ### Fixed
 
+- A building block can no longer refuse a correct direction, or mark the wrong side, because of a fault in .NET 10. It was seen only in a long test, where a plate refused to give its bottom face (#207).
 - The part drawn in the terminal app no longer covers the ends of the conversation's lines beside it (#276).
 - The guided mode for small models no longer refuses a bracket with a size that it named itself, and always says what to change (#255).
 - A build that takes longer than 10 s no longer ends now and then with "The model ended its process before saving a part". PicoGK counted the memory of shapes while they were being changed, and Patina now stops it from doing that (#230).

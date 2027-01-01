@@ -35,12 +35,11 @@ public sealed class Plate(Vector3 min, Vector3 max)
         if (direction[Thin] != 0)
             return Solid.Face(lib, "a plate", min, max, direction, Outline);
         // The flat part of a narrow face ends where its corners start.
-        var room = new Vector3(CornerRadius);
-        room[Thin] = 0;
+        var room = new Vector3(CornerRadius).With(Thin, 0);
         for (var axis = 0; axis < 3; axis++)
         {
             if (direction[axis] != 0)
-                room[axis] = 0;
+                room = room.With(axis, 0);
         }
         return Solid.Face(lib, "a plate", min + room, max - room, direction);
     }

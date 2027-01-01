@@ -145,7 +145,7 @@ An external agent also has its own tools, such as a shell, which run under that 
 
 ### Approving requirements
 
-**Built**, in the review of the [desktop app](../apps/desktop/README.md), for now ([decision 36](decisions.md)). `patina review` and the review in the [terminal app](#watching-a-project) show the same changes, but can only reject or skip them.
+**Built**, in the review of the [desktop app](../apps/desktop/README.md) only ([decision 36](decisions.md)). `patina review` and the review in the [terminal app](#watching-a-project) show the same changes, but can only reject or skip them.
 
 ```sh
 bun run patina review --project /path/to/project
@@ -156,7 +156,7 @@ Each waiting proposal shows the reason, the whole file, and every change. Those 
 - **Only the window approves.** When you press Approve, the window asks its own core what approving would write, which writes nothing, and writes it itself. No Patina command, `patina serve` message or agent tool approves, so an agent can no longer approve by running `patina review` in a terminal it imitates, which it could before ([#205](https://github.com/nabeel-w/Patina/issues/205)).
 - **You approve what you saw.** If a proposal changed after it was shown, or `requirements.yaml` changed after it was made, approving it is refused.
 - **A change made outside Patina waits for you too.** If `requirements.yaml` isn't the file you last approved, because you or an agent edited it, the review shows it first, and you approve it in the window or undo it yourself. Until then the `check` tool refuses to check against it, no version can pass with it, and no proposal can be approved on top of it.
-- **This still stops accidents, not every trick.** A program that you let run as you can still write `requirements.yaml` and `requirements-history.jsonl` itself to fake an approval, or press Approve for you: on Linux any program can, and on macOS one that you gave Accessibility permission can. Patina can't tell that apart from your own approval. Stopping that would need something an agent can't use, such as a key that only Patina can use and Touch ID or a password for each approval, which isn't built ([#205](https://github.com/nabeel-w/Patina/issues/205)). `patina connect claude` tells Claude to do none of these, and you should not allow it to.
+- **This still stops accidents, not every trick.** A program that you let run as you can still write `requirements.yaml` and `requirements-history.jsonl` itself to fake an approval, or press Approve for you: on Linux any program can, and on macOS one that you gave Accessibility permission can. Patina can't tell that apart from your own approval, and we [accept that limit](security.md#known-limits). `patina connect claude` tells Claude to do none of these, and you should not allow it to.
 
 ### Watching a project
 
