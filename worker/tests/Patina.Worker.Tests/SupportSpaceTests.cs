@@ -1,4 +1,5 @@
 using System.Numerics;
+using Patina.Checks;
 using Patina.Geometry;
 using PicoGK;
 using Xunit;
@@ -15,16 +16,19 @@ public sealed class SupportSpaceTests : IDisposable
     private const float VoxelMm = 0.25f;
     private const double Level = 0.05, Round = 0.10;
 
+    // As "patina print-estimate" asks for a limit of 45°.
+    private static readonly double TooFlat = PartChecks.TooFlatDegrees(45);
+
     private readonly string _folder = Directory.CreateTempSubdirectory("patina-test-").FullName;
 
     public void Dispose() => Directory.Delete(_folder, recursive: true);
 
-    private PicoGKPart Part(Func<Vector3, float> distance, float reach = 30)
+    private PicoGKPart Part(Func<Vector3, float> distance, float reach = 30, float voxelMm = VoxelMm)
     {
         var vdb = Path.Combine(_folder, "part.vdb");
-        using (var library = KernelLibrary.Open(VoxelMm))
+        using (var library = KernelLibrary.Open(voxelMm))
             new Voxels(library, new Implicit(distance), new BBox3(new Vector3(-reach), new Vector3(reach))).SaveToVdbFile(vdb);
-        return PicoGKPart.Open(vdb, VoxelMm);
+        return PicoGKPart.Open(vdb, voxelMm);
     }
 
     private sealed class Implicit(Func<Vector3, float> distance) : IImplicit
@@ -64,7 +68,7 @@ public sealed class SupportSpaceTests : IDisposable
     {
         using var part = Part(shape switch { "shelf" => Shelf, "table" => Table, "above a step" => AboveStep, _ => Sealed });
 
-        var space = part.FindSupportSpace(45, Vector3.UnitZ, 0.5, 2);
+        var space = part.FindSupportSpace(TooFlat, Vector3.UnitZ, 0.5, 2);
 
         Assert.InRange(space.VolumeMm3 / volumeMm3, 1 - Level, 1 + Level);
         Assert.InRange(space.AreaMm2 / areaMm2, 1 - Level, 1 + Level);
@@ -93,7 +97,7 @@ public sealed class SupportSpaceTests : IDisposable
         };
         using var part = Part(distance);
 
-        var space = part.FindSupportSpace(45, Vector3.UnitZ, 0.5, 2);
+        var space = part.FindSupportSpace(TooFlat, Vector3.UnitZ, 0.5, 2);
 
         Assert.InRange(space.VolumeMm3 / volume, 1 - Round, 1 + Round);
     }
@@ -105,10 +109,25 @@ public sealed class SupportSpaceTests : IDisposable
         using var cone = Part(p => MathF.Max(MathF.Max((new Vector2(p.X, p.Y).Length() - 4) * 0.866f - p.Z * 0.5f, -p.Z), p.Z - 12));
         using var bridge = Part(p => MathF.Max(Box(p, -8, -5, 0, 8, 5, 12), -Box(p, -0.75f, -9, -1, 0.75f, 9, 6)));
 
-        Assert.Equal(new SupportSpace(0, 0, 0), cone.FindSupportSpace(45, Vector3.UnitZ, 0.5, 2));
-        Assert.Equal(new SupportSpace(0, 0, 0), bridge.FindSupportSpace(45, Vector3.UnitZ, 0.5, 2));
+        Assert.Equal(new SupportSpace(0, 0, 0), cone.FindSupportSpace(TooFlat, Vector3.UnitZ, 0.5, 2));
+        Assert.Equal(new SupportSpace(0, 0, 0), bridge.FindSupportSpace(TooFlat, Vector3.UnitZ, 0.5, 2));
         // Without bridges, the ceiling needs 1.5 × 10 × 6 mm³.
-        Assert.InRange(bridge.FindSupportSpace(45, Vector3.UnitZ, 0.5, 0).VolumeMm3, 90 * (1 - Level), 90 * (1 + Level));
+        Assert.InRange(bridge.FindSupportSpace(TooFlat, Vector3.UnitZ, 0.5, 0).VolumeMm3, 90 * (1 - Level), 90 * (1 + Level));
+    }
+
+    // Voxels make such a slope read as 44.99° in places, which the overhang check allows for. Without that, the estimate found up to 1,218 mm³
+    // here.
+    [Theory]
+    [InlineData(0.1f, 0.11f)]
+    [InlineData(0.2f, 0.03f)]
+    [InlineData(0.25f, 0f)]
+    public void Nothing_below_a_slope_at_exactly_the_limit(float voxelMm, float raisedMm)
+    {
+        // A block with a shelf 14 mm out, held up by a slope of 45° all the way.
+        using var part = Part(
+            p => Any(Box(p, -6, -5, 0, 0.1f, 5, 20), MathF.Max(Box(p, 0, -5, 0, 14, 5, 20), (p.X + 4 + raisedMm - p.Z) * MathF.Sqrt(0.5f))), 22, voxelMm);
+
+        Assert.Equal(new SupportSpace(0, 0, 0), part.FindSupportSpace(TooFlat, Vector3.UnitZ, 0.5, 2));
     }
 
     [Fact]
@@ -117,10 +136,10 @@ public sealed class SupportSpaceTests : IDisposable
         using var part = Part(Shelf);
 
         // Upside down, the shelf lies on the plate. On its back, the block stands on the wall it had.
-        Assert.Equal(0, part.FindSupportSpace(45, -Vector3.UnitZ, 0.5, 2).VolumeMm3);
-        Assert.Equal(0, part.FindSupportSpace(45, Vector3.UnitX * 3, 0.5, 2).VolumeMm3);
+        Assert.Equal(0, part.FindSupportSpace(TooFlat, -Vector3.UnitZ, 0.5, 2).VolumeMm3);
+        Assert.Equal(0, part.FindSupportSpace(TooFlat, Vector3.UnitX * 3, 0.5, 2).VolumeMm3);
         // Standing on the end of the shelf, 12 mm are free below the block: 8 × 10 × 12 again.
-        Assert.InRange(part.FindSupportSpace(45, -Vector3.UnitX, 0.5, 2).VolumeMm3, 960 * (1 - Level), 960 * (1 + Level));
+        Assert.InRange(part.FindSupportSpace(TooFlat, -Vector3.UnitX, 0.5, 2).VolumeMm3, 960 * (1 - Level), 960 * (1 + Level));
         Assert.Equal((20, 20, 12), (Math.Round(part.HeightAlong(Vector3.UnitX)), Math.Round(part.HeightAlong(-Vector3.UnitX)), Math.Round(part.HeightAlong(Vector3.UnitZ * 9))));
     }
 
@@ -129,10 +148,10 @@ public sealed class SupportSpaceTests : IDisposable
     {
         using var part = Part(Shelf);
 
-        Assert.Throws<ArgumentOutOfRangeException>(() => part.FindSupportSpace(45, Vector3.Zero, 0.5, 2));
+        Assert.Throws<ArgumentOutOfRangeException>(() => part.FindSupportSpace(TooFlat, Vector3.Zero, 0.5, 2));
         Assert.Throws<ArgumentOutOfRangeException>(() => part.FindSupportSpace(0, Vector3.UnitZ, 0.5, 2));
-        Assert.Throws<ArgumentOutOfRangeException>(() => part.FindSupportSpace(45, Vector3.UnitZ, -1, 2));
-        Assert.Throws<ArgumentOutOfRangeException>(() => part.FindSupportSpace(45, Vector3.UnitZ, 0.5, double.NaN));
+        Assert.Throws<ArgumentOutOfRangeException>(() => part.FindSupportSpace(TooFlat, Vector3.UnitZ, -1, 2));
+        Assert.Throws<ArgumentOutOfRangeException>(() => part.FindSupportSpace(TooFlat, Vector3.UnitZ, 0.5, double.NaN));
         Assert.Throws<ArgumentOutOfRangeException>(() => part.HeightAlong(new(float.NaN, 0, 1)));
     }
 }

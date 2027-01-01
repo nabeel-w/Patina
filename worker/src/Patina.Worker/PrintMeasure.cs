@@ -91,7 +91,7 @@ internal static class PrintMeasure
     {
         using var part = PicoGKPart.Open(job.VdbPath, job.VoxelSizeMm);
         var up = new Vector3((float)job.Up.X, (float)job.Up.Y, (float)job.Up.Z);
-        var space = part.FindSupportSpace(job.OverhangDegrees, up, job.StripMm, job.BridgeMm);
+        var space = part.FindSupportSpace(PartChecks.TooFlatDegrees(job.OverhangDegrees), up, job.StripMm, job.BridgeMm);
         return new Reply(part.Measure().VolumeMm3, part.HeightAlong(up), space.VolumeMm3, space.AreaMm2, space.Places);
     }, error => error is PartException ? error.Message : null);
 }

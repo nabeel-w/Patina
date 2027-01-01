@@ -1493,6 +1493,23 @@ test("a print is estimated from a version and a number, and looks like no result
     [1, 3],
     [1, 5],
   ]);
+
+  // While one is worked out, the number can't change, so its answer never stands beside another number.
+  let answer = NOTHING;
+  const slow = {
+    ...api,
+    estimate: () =>
+      new Promise<Result<"print.estimate">>((resolve) => {
+        answer = () => resolve({ lines: [], notes: [], sources: [] });
+      }),
+  };
+  const other = await show(<PrintDialog versions={SAVED} api={slow} close={NOTHING} showScan={NOTHING} />);
+  const locked = () => other.querySelector<HTMLInputElement>("#print-copies")?.disabled;
+  await click(other, "Estimate");
+  expect(locked()).toBe(true);
+  const { act } = await import("react");
+  await act(async () => answer());
+  expect(locked()).toBe(false);
 });
 
 test("a scan is chosen outside the page, and then shown on its own version (#270)", async () => {
@@ -1553,16 +1570,29 @@ test("the part is coloured by a scan when that is asked for, once (#270)", async
   // biome-ignore lint/correctness/noComponentHookFactories: React may only load once happy-dom has given it a document.
   function Scanned() {
     const [key, setKey] = useState(0);
+    const [wanted, setWanted] = useState(false);
     const [again, setAgain] = useState(0);
     return (
       <>
-        <button type="button" onClick={() => setKey(1)}>
+        <button
+          type="button"
+          onClick={() => {
+            setKey(1);
+            setWanted(true);
+          }}
+        >
           scan
         </button>
-        <button type="button" onClick={() => setAgain(1)}>
+        <button type="button" onClick={() => setAgain((it) => it + 1)}>
           again
         </button>
-        <Viewer load={load} version={`${key}|${again}`} {...(key ? { colourBy: { kind: "scan", key } } : {})} />
+        <Viewer
+          key={Math.floor(again / 2)}
+          load={load}
+          version={`${key}|${again}`}
+          colourBy={wanted ? "scan" : undefined}
+          coloured={() => setWanted(false)}
+        />
       </>
     );
   }
@@ -1578,6 +1608,10 @@ test("the part is coloured by a scan when that is asked for, once (#270)", async
   // The person's own choice stays when the part is fetched again.
   await click(container, "Colour the part by");
   await click(container, "Shape only");
+  await click(container, "again");
+  await wait(5);
+  expect(container.textContent).not.toContain("+0.50 mm");
+  // So it does when the viewer made way for a comparison and comes back.
   await click(container, "again");
   await wait(5);
   expect(container.textContent).not.toContain("+0.50 mm");

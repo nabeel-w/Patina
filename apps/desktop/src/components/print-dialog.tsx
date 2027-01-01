@@ -135,6 +135,7 @@ export function PrintDialog({
               max={9999}
               className={`${FIELD} w-24`}
               value={copies}
+              disabled={busy !== undefined}
               onChange={(event) => {
                 setCopies(event.target.value);
                 clear();

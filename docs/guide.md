@@ -263,7 +263,7 @@ fixed_cost: { value: 25, source: our own price list }
 
 These numbers are made up. **Expect it to take longer than the estimate:** in five jobs that others timed, it was [2% to 27% too low](verification.md#time-and-cost-of-a-print). `--copies 4` puts four on the plate. Patina doesn't know whether they fit.
 
-**Compare a scan of the print.** `patina compare-scan 3 scan.stl` lays a scan over the version and says where there is more or less material than there should be. The app colours the part by it: blue is less, copper is more, grey wasn't scanned. Save the scan as STL in mm, without the table it stood on. Patina can't tell a bad scan from a bad print, so [compare the numbers](verification.md#compared-with-a-scan) with how exact your scanner is.
+**Compare a scan of the print.** `patina compare-scan 3 scan.stl` lays a scan over the version and says where there is more or less material than there should be. The app colours the part by it: blue is less, copper is more, and dark places weren't scanned. Save the scan as STL in mm, without the table it stood on. Patina can't tell a bad scan from a bad print, so [compare the numbers](verification.md#compared-with-a-scan) with how exact your scanner is.
 
 **Find out what your printer can do.** The [print test](../examples/print-test) is a small plate with slopes, bridges, ledges, walls and gaps in steps.
 

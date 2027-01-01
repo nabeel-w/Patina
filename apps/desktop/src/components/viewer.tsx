@@ -113,6 +113,7 @@ export function Viewer({
   title = "Part",
   offer,
   colourBy,
+  coloured,
   news,
   compact = false,
   empty,
@@ -129,8 +130,10 @@ export function Viewer({
   patina?: "none" | "kept" | "spread";
   /** Told what the part can be coloured by, and how, so that the list of everything offers it too. */
   offer?: (colours: { label: string; run: () => void }[]) => void;
-  /** What to colour the part by once it is fetched, each time that `key` changes. */
-  colourBy?: { kind: FieldKind; key: number } | undefined;
+  /** What to colour the part by once it is fetched. Leave it out after `coloured`, or it goes over the person's own choice. */
+  colourBy?: FieldKind | undefined;
+  /** The part is coloured as `colourBy` asked. */
+  coloured?: () => void;
   /** Something to say over the part for a moment, such as a milestone. Told which part that is. */
   news?: (caption: Caption | undefined) => ReactNode;
   /** Fewer controls and no caption, for two beside each other. */
@@ -159,10 +162,8 @@ export function Viewer({
   const [lifted, setLifted] = useState(false);
   /** Which simulated value colours the part, or -1 for its shape alone. */
   const [colour, setColour] = useState(-1);
-  /** The wish that the latest part was coloured by, so that the person's own choice after it stays. */
-  const granted = useRef(0);
-  const wish = useRef(colourBy);
-  wish.current = colourBy;
+  const wish = useRef({ colourBy, coloured });
+  wish.current = { colourBy, coloured };
   const [hover, setHover] = useState<string>();
   const [axes, setAxes] = useState<Axes>();
   const field = part?.fields[colour];
@@ -199,10 +200,10 @@ export function Viewer({
         setPart(loaded);
         setFetched({ load, version });
         const wanted = wish.current;
-        const index = loaded.fields.findIndex((it) => it.kind === wanted?.kind);
-        if (wanted && wanted.key !== granted.current && index >= 0) {
-          granted.current = wanted.key;
+        const index = loaded.fields.findIndex((it) => it.kind === wanted.colourBy);
+        if (index >= 0) {
           setColour(index);
+          wanted.coloured?.();
         } else setColour((it) => (it < loaded.fields.length ? it : -1));
       } catch (error) {
         if (current) setProblem(error instanceof Error ? error.message : String(error));

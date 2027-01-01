@@ -228,8 +228,8 @@ function Project({
     setChosen(undefined);
     setFocus(undefined);
   }, [partKey]);
-  /** Counts the scans that were compared, so that the part is fetched again with the newest one on it. */
-  const [scanned, setScanned] = useState<{ kind: "scan"; key: number }>();
+  /** Counts the scans to show, so that the part is fetched again with the newest one on it. */
+  const [scanned, setScanned] = useState({ key: 0, wanted: false });
   const loadPart = useMemo(() => (stopped: () => boolean) => fetchPart(session, chosen, stopped), [session, chosen]);
   const chosenRow = view.versions.find((it) => it.version === chosen);
   const caption: Caption | undefined =
@@ -574,8 +574,9 @@ function Project({
             <Viewer
               key="part"
               load={loadPart}
-              version={`${partKey}|${restarts}|${scanned?.key ?? 0}`}
-              colourBy={scanned}
+              version={`${partKey}|${restarts}|${scanned.key}`}
+              colourBy={scanned.wanted ? "scan" : undefined}
+              coloured={() => setScanned((it) => ({ ...it, wanted: false }))}
               caption={caption}
               patina={patina}
               focus={focus}
@@ -732,7 +733,10 @@ function Project({
             setCompared(undefined);
             setFocus(undefined);
             setChosen(number);
-            setScanned((it) => ({ kind: "scan", key: (it?.key ?? 0) + 1 }));
+            setScanned((it) => ({ key: it.key + 1, wanted: true }));
+            // The comparison of shapes would stay over it.
+            if (side === "shapes") setSide("requirements");
+            setNarrowTab((it) => (it === "shapes" ? "requirements" : it));
             close();
           }}
         />

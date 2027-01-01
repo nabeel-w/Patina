@@ -373,7 +373,7 @@ The pass rule stays the same. Only you can approve a direction, and a change is 
 
 **Built**, as part of `patina print-estimate` ([row 62](decisions.md)). It is an estimate, never a result.
 
-It takes the undersides that the overhang check would fail, and counts everything straight below them, down to the part or to the build plate. That is the space which supports would fill, not their material: real ones are mostly air, and a slicer may lean them or place fewer. Compared with shapes that can be worked out by hand, at 0.25 mm voxels:
+It takes every underside that is too flat, or that the overhang check can't be sure about, and counts everything straight below it, down to the part or to the build plate. That is the space which supports would fill, not their material: real ones are mostly air, and a slicer may lean them or place fewer. A part that passes the overhang check needs none. Compared with shapes that can be worked out by hand, at 0.25 mm voxels:
 
 | Shape | Error | Limit |
 | --- | --- | --- |
@@ -381,7 +381,7 @@ It takes the undersides that the overhang check would fail, and counts everythin
 | A table on one leg | −1.6% | 5% |
 | A shelf above a step | −3.7% | 5% |
 | A sealed box | −0.03% | 5% |
-| A ball, and a ball above a slab | −0.2%, −0.04% | 10% |
+| A ball, and a ball above a slab | −0.6%, −0.3% | 10% |
 | A level round bar | −1.9% | 10% |
 
 ### Time and cost of a print

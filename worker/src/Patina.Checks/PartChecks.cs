@@ -336,6 +336,12 @@ public static class PartChecks
     }
 
     /// <summary>
+    /// The angle to look below for undersides that are flatter than a limit. A little less than the limit, so that a slope made at exactly
+    /// the limit isn't one. The estimate of supports uses it too: it then never finds any under a part that passes.
+    /// </summary>
+    public static double TooFlatDegrees(double minDegrees) => Math.Max(minDegrees - AngleRoundingDegrees, minDegrees / 2);
+
+    /// <summary>
     /// Half the size, or the size that a pass needs if that is a little smaller, so that no build is spent on voxels with which
     /// nothing can pass. If it is less than 0.4 times the size, it stays at half: one step that large could run out of
     /// memory, and nextVoxelSize in refine.ts, which has the same limit, would prefer what another check asks for.
@@ -409,7 +415,7 @@ public static class PartChecks
         };
 
         var all = find(
-            Math.Max(minDegrees - AngleRoundingDegrees, minDegrees / 2), Math.Max(bridgeMm - BridgeErrorVoxels * voxelSizeMm, 0));
+            TooFlatDegrees(minDegrees), Math.Max(bridgeMm - BridgeErrorVoxels * voxelSizeMm, 0));
         if (all.Any(it => !double.IsFinite(it.AngleDegrees + it.WidthMm) || it.WidthMm < 0 || !(it.ReachMm >= 0) || !(it.UnbridgedMm >= 0)))
             return Result(Outcome.Inconclusive, [], "An overhang could not be measured. Build the part again.");
 
