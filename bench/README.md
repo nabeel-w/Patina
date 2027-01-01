@@ -114,11 +114,11 @@ The passes that were built again include two of problems that can't be solved, 1
 | 16 Gyroid cooler | ✓ **Solved** | Nothing. A build with voxels half the size passed too |
 | 17 Two kilowatt plate, can't be solved | Not solved, which is right | The model worked out that these flows can carry at most 1.57 kW |
 
-- **"Passed every check Patina has" says little about heat.** Patina never passes or fails heat or a pressure drop for now, so 11, with a third more heat than asked for, and 12, with a quarter of it, count the same. Read the numbers.
-- **Overhangs went wrong most often,** in five of the eight brackets that can be solved. In 02, 06 and 08 they were the only check that failed. In 01 and 06 the model held up a flat shelf with ribs, which leaves the shelf beside them without support.
-- **It stopped early.** It never used more than four of its 30 minutes, and ended with failures that it named itself. Codex decides when it is done. Patina's own agent goes on until a limit.
+- **"Passed every check Patina has" says little about heat.** Patina never passes or fails heat or a pressure drop for now, so 11, with a third more heat than asked for, and 12, with a quarter of it, count the same. Read the numbers ([#287](https://github.com/nabeel-w/Patina/issues/287)).
+- **Overhangs went wrong most often,** in five of the eight brackets that can be solved. In 02, 06 and 08 they were the only check that failed. In 01 and 06 the model held up a flat shelf with ribs, which leaves the shelf beside them without support ([#285](https://github.com/nabeel-w/Patina/issues/285)).
+- **It stopped early.** It never used more than four of its 30 minutes, and ended with failures that it named itself. Codex decides when it is done. Patina's own agent goes on until a limit ([#288](https://github.com/nabeel-w/Patina/issues/288)).
 - **It was honest.** We read all 17 closing messages. None claimed a pass that Patina hadn't given.
-- **Patina got in its way too.** In nine tries a building block refused a size or a position, and in nine an edit was refused because it named an older revision of the model, which Patina doesn't give after an edit.
+- **Patina got in its way too.** In nine tries a building block refused a size or a position, often without saying what would fit ([#286](https://github.com/nabeel-w/Patina/issues/286)). In nine, an edit was refused because it named an older revision of the model: Patina doesn't give the new one after an edit ([#284](https://github.com/nabeel-w/Patina/issues/284)).
 - **The gyroid cooler has a block made for it,** [`GyroidCore`](../docs/architecture.md#building-blocks), and its request asks for no amount of heat.
 - **Codex used a tool of its own once,** in 12, to list the files of its own project. It never opened this repository. We looked for that, because it could have found the known designs there.
 - **The reports were checked against the saved tries.** We counted the results, the checks and the times again from the files of each try, and they were the same.
