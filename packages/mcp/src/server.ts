@@ -13,7 +13,6 @@ import {
   isSimulated,
   parseRequirements,
   RequirementsStore,
-  upOf,
 } from "@patina/requirements";
 import { z } from "zod";
 import exampleBracket from "../../../examples/bracket/model/Bracket.cs" with { type: "text" };
@@ -1443,7 +1442,7 @@ function describeBuild(
 /** Which way is up when the part is printed, in words, as the approved requirements say. "z" if they don't. */
 async function printedUp(store: RequirementsStore): Promise<string> {
   const parsed = parseRequirements(await store.readApproved().catch(() => ""), store.options);
-  return describeDirection(parsed.ok ? upOf(parsed.value) : [0, 0, 1]);
+  return describeDirection((parsed.ok && parsed.value.buildDirection) || [0, 0, 1]);
 }
 
 /** The regions that the approved requirements name, so that a missing one is noticed before a build. */

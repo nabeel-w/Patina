@@ -140,6 +140,12 @@ test("shows what the job takes, where the numbers are from, and that it is no re
   expect((await readdir(join(folder, "versions/0001"))).filter((it) => /print|estimate/.test(it))).toEqual([]);
 });
 
+test("names a slanted direction as the user wrote it", async () => {
+  const { text, asked } = await run(REQUIREMENTS.replace("[2, 0, 0]", "[1, 1, 0]"), PRINTER);
+  expect(text).toContain("mm tall with [1, 1, 0] up");
+  expect(asked.buildDirection?.x).toBeCloseTo(Math.SQRT1_2, 6);
+});
+
 test("names what is missing instead of guessing it", async () => {
   const none = await run(PLAIN, undefined, { ...MEASURED, densityKgPerMm3: undefined });
   expect(none.asked).toMatchObject({ overhangDegrees: 45, stripMm: 0.5, bridgeMm: 2 });

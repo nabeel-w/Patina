@@ -228,7 +228,8 @@ export async function estimatePrint(
     const time = needed.filter((name) => !values[name]);
     const cost: string[] = PRICES.filter((name) => !values[name]);
     if (result.densityKgPerMm3 === undefined) cost.push("the material in requirements.yaml");
-    return { ...result, copies, up, overhang, printer, missing: { time, cost } };
+    // As the user wrote it, rather than with a length of 1.
+    return { ...result, copies, up: asked?.buildDirection ?? up, overhang, printer, missing: { time, cost } };
   } finally {
     await rm(folder, { recursive: true, force: true });
   }
