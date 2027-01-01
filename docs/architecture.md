@@ -232,6 +232,16 @@ Measured on one Windows 11 x64 PC, three images each.
 
 **Tried** with the real PrusaSlicer 2.9.8 on macOS. The other two, and every path on Windows and Linux, are only tested with stand-ins.
 
+## The part's own window
+
+**Built**, as `patina view`, and as Ctrl+G in the terminal app ([#276](https://github.com/nabeel-w/Patina/issues/276), [row 66](decisions.md)). `view.ts` in `packages/core` starts `patina-desktop --view --project <folder>`. That window runs a core of its own, as the whole desktop app does, and draws only the part.
+
+- **Where it looks:** beside the `patina` program, where every installer puts the desktop app. From a source checkout, it is the release build in `apps/desktop/src-tauri/target/release`. The folder that `bun run package` writes has no desktop app.
+- **When no window can open:** over SSH on macOS and Windows, on Linux without a display, without the desktop app, or when it ends within about a second. `patina view` then says why, and the terminal app draws the part itself.
+- **One window for each terminal app.** Ctrl+G again writes one word to the window's standard input, which brings it to the front. The window stays when the terminal app ends.
+
+**Tried** on one Mac with Apple Silicon. Windows and Linux are only tested with stand-ins.
+
 ## Comparing a scan
 
 **Built**, `Patina.Scan`, in plain C# without PicoGK. `patina compare-scan <version> <scan.stl>` reaches it through the worker's `compareScan` message. [Verification](verification.md#compared-with-a-scan) has the method and its errors.

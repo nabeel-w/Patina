@@ -65,6 +65,79 @@ export function sectionPlane(box: Box, axis: Axis, fraction: number): { normal: 
   return { normal, constant: atMm, atMm };
 }
 
+/** The smallest of 1, 2 and 5 times a power of ten that is at least this, so that a grid's lines are at round numbers. */
+export function roundStep(atLeast: number): number {
+  const power = 10 ** Math.floor(Math.log10(atLeast));
+  const times = [1, 2, 5, 10].find((it) => it * power >= atLeast * (1 - 1e-9)) ?? 10;
+  // Dividing keeps 0.2 from becoming 0.20000000000000001.
+  return power < 1 ? times / Math.round(1 / power) : times * power;
+}
+
+/** The grid that the part stands on (#276), in mm. Its lines are at whole multiples of `step` from the origin. */
+export type Grid = {
+  step: number;
+  /** Between the finer lines. */
+  fine: number;
+  min: [number, number];
+  max: [number, number];
+  /** The height of the part's lowest point, which needn't be 0. */
+  z: number;
+  /** Whether the grid reaches the origin. A part far from it would look tiny on one that did. */
+  hasOrigin: boolean;
+};
+
+export function gridFor(box: Box): Grid {
+  const size = Math.max(box.max[0] - box.min[0], box.max[1] - box.min[1], radiusOf(box) / 2);
+  const step = roundStep(size / 6);
+  const near = [0, 1].every((axis) => (box.min[axis as 0 | 1] ?? 0) <= size && (box.max[axis as 0 | 1] ?? 0) >= -size);
+  const reach = (axis: 0 | 1): [number, number] => {
+    const [low, high] = [box.min[axis] - step / 4, box.max[axis] + step / 4];
+    const to = (it: number) => round(it * step, step);
+    return [
+      to(Math.floor((near ? Math.min(low, 0) : low) / step)),
+      to(Math.ceil((near ? Math.max(high, 0) : high) / step)),
+    ];
+  };
+  const [x, y] = [reach(0), reach(1)];
+  // 1, 2 and 5 divide into 5, 4 and 5 parts that are round numbers too.
+  const first = Math.round(step / 10 ** Math.floor(Math.log10(step) + 1e-9));
+  return {
+    step,
+    fine: step / (first === 2 ? 4 : 5),
+    min: [x[0], y[0]],
+    max: [x[1], y[1]],
+    z: box.min[2],
+    hasOrigin: near,
+  };
+}
+
+/** Takes away what adding up leaves behind the digits that a step has, and the sign of a zero. */
+const round = (value: number, step: number) => Number(value.toFixed(Math.max(0, 2 - Math.floor(Math.log10(step))))) + 0;
+
+/**
+ * The edge across x and the one across y that the numbers stand along, so that the part is never behind or before them:
+ * the two nearest to the person, and from below the two furthest away, because the part rises over the near ones there.
+ */
+export function edgesForNumbers(grid: Grid, from: readonly [number, number, number]): [number, number] {
+  const below = from[2] < grid.z;
+  const edge = (axis: 0 | 1) =>
+    from[axis] < (grid.min[axis] + grid.max[axis]) / 2 !== below ? grid.min[axis] : grid.max[axis];
+  return [edge(0), edge(1)];
+}
+
+/** Where the grid's numbers stand along one axis, and what they say. */
+export function gridNumbers(grid: Grid, axis: 0 | 1): { at: number; text: string }[] {
+  const count = Math.round((grid.max[axis] - grid.min[axis]) / grid.step);
+  return Array.from({ length: count + 1 }, (_, index) => {
+    const at = round(grid.min[axis] + index * grid.step, grid.step);
+    return { at, text: String(at).replace("-", "−") };
+  });
+}
+
+/** How far the part's nearest point is from the origin, in mm. 0 when its box holds the origin. */
+export const fromOrigin = ({ min, max }: Box) =>
+  Math.hypot(...min.map((low, axis) => Math.max(low, 0, -(max[axis] as number))));
+
 /** Joins the pieces from the core, base64 of little-endian 32-bit floats, into nine numbers for each triangle. */
 export function decodeChunks(chunks: string[], triangles: number): Float32Array {
   const parts = chunks.map((chunk) => Uint8Array.from(atob(chunk), (it) => it.charCodeAt(0)));

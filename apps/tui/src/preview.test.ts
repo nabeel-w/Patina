@@ -43,9 +43,23 @@ const empty: ProjectView = { waiting: 0, notes: [], requirements: [], versions: 
 
 async function app(
   draw: DrawPreview,
-  { chat = true, send }: { chat?: boolean; send?: (emit: (event: AgentEvent) => void) => Promise<Stop> } = {},
+  {
+    chat = true,
+    send,
+    width = 100,
+    intro = "Hello.",
+    panelsHidden = false,
+    window,
+  }: {
+    chat?: boolean;
+    send?: (emit: (event: AgentEvent) => void) => Promise<Stop>;
+    width?: number;
+    intro?: string;
+    panelsHidden?: boolean;
+    window?: AppOptions["window"];
+  } = {},
 ) {
-  screen = await createTestRenderer({ width: 100, height: 30, exitOnCtrlC: false });
+  screen = await createTestRenderer({ width, height: 50, exitOnCtrlC: false });
   let update: (view: ProjectView) => void = () => {};
   const options: AppOptions = {
     project: "/work/bracket-demo",
@@ -57,12 +71,14 @@ async function app(
     },
     review: async () => ({ steps: [], afterApproval: "" }),
     preview: draw,
+    panelsHidden,
+    ...(window ? { window } : {}),
     renderer: screen.renderer,
     ...(chat
       ? {
           chat: {
             model: "local/test",
-            intro: "Hello.",
+            intro,
             open: async (_session, emit) => ({
               sessionId: 1,
               messages: [],
@@ -215,7 +231,7 @@ describe("the part preview", () => {
     keys.pressKey("k", { ctrl: true });
     const frame = await shows("Type to filter");
     // The rows reach across the part, so they would be cut where it covered them.
-    expect(frame).toContain("Show the part, or draw it again");
+    expect(frame).toContain("Draw the part here, or draw it again");
     expect(frame).toContain("Review the changes that wait for you");
   });
 
@@ -234,5 +250,85 @@ describe("the part preview", () => {
     keys.pressKey("g", { ctrl: true });
     const frame = await shows("No part\uFFFD[2J here\uFFFD.");
     expect(frame).not.toContain("\u001b");
+  });
+
+  // Each word is another one, so that a covered or cut word can't pass for its neighbour.
+  const words = Array.from({ length: 60 }, (_, it) => `word${String(it).padStart(3, "0")}`);
+  for (const width of [100, 124, 200])
+    for (const panelsHidden of [false, true])
+      test(`covers no word of the conversation at ${width} columns, ${panelsHidden ? "without" : "with"} the panels`, async () => {
+        const { draw } = drawing();
+        const { shows, keys } = await app(draw, { width, panelsHidden, intro: words.join(" ") });
+        const all = (frame: string) => words.every((it) => frame.includes(it));
+        await screen.waitForFrame(all);
+        keys.pressKey("g", { ctrl: true });
+        await shows("Part: Isometric");
+        // The lines were written again for the room that is left.
+        const frame = await screen.waitForFrame((it) => it.includes("Part: Isometric") && all(it));
+        expect(frame).toContain("word059");
+        // Showing or hiding the panels behind it changes nothing for the words.
+        keys.pressKey("p", { ctrl: true });
+        await Bun.sleep(50);
+        expect(all(await shows("Part: Isometric"))).toBe(true);
+        keys.pressKey("g", { ctrl: true });
+        await screen.waitForFrame((it) => !it.includes("Part:") && all(it));
+      });
+});
+
+describe("the part in a window of its own (#276)", () => {
+  test("Ctrl+G and /view open it, and nothing is drawn in the terminal", async () => {
+    const { draw, asked } = drawing();
+    let opened = 0;
+    const { shows, keys } = await app(draw, {
+      width: 140,
+      window: async () => {
+        opened++;
+        return {};
+      },
+    });
+    keys.pressKey("g", { ctrl: true });
+    await shows("The part is in its own window.");
+    await keys.typeText("/view");
+    keys.pressEnter();
+    await Bun.sleep(50);
+    expect(opened).toBe(2);
+    expect(asked).toEqual([]);
+  });
+
+  test("where no window can open, the part is drawn here with the reason, and the same key closes it", async () => {
+    const { draw, asked } = drawing();
+    const { shows, keys } = await app(draw, {
+      width: 140,
+      window: async () => ({ problem: "This terminal is on another\u001b[2J computer." }),
+    });
+    keys.pressKey("g", { ctrl: true });
+    await shows("Part: Isometric");
+    const frame = await shows("This terminal is on another");
+    expect(frame).not.toContain("\u001b");
+    expect(asked).toHaveLength(1);
+    keys.pressKey("g", { ctrl: true });
+    await screen.waitForFrame((it) => !it.includes("Part:"));
+  });
+
+  test("/picture draws it here also where a window could open", async () => {
+    const { draw, asked } = drawing();
+    const { shows, keys } = await app(draw, { window: async () => ({}) });
+    await keys.typeText("/picture");
+    keys.pressEnter();
+    await shows("Part: Isometric");
+    expect(asked).toHaveLength(1);
+  });
+
+  test("works without a conversation too, and a window that fails in an unexpected way is told", async () => {
+    const { draw } = drawing();
+    const { shows, keys } = await app(draw, {
+      chat: false,
+      window: async () => {
+        throw new Error("Nothing to open.");
+      },
+    });
+    keys.pressKey("g", { ctrl: true });
+    await shows("Part: Isometric");
+    await shows("Nothing to open.");
   });
 });

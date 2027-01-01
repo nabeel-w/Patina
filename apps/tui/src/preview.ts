@@ -35,6 +35,8 @@ export class PreviewScreen {
     private readonly renderer: CliRenderer,
     private readonly theme: Theme,
     private readonly draw: DrawPreview,
+    /** Why the part is drawn here rather than in a window of its own. */
+    why?: string,
   ) {
     this.box = new BoxRenderable(renderer, {
       position: "absolute",
@@ -56,7 +58,7 @@ export class PreviewScreen {
       flexShrink: 0,
       wrapMode: "word",
       paddingLeft: 1,
-      content: "Left and Right change the view. Esc closes it.",
+      content: `${why ? `${clean(why)} ` : ""}Left and Right change the view. Esc closes it.`,
     });
     for (const part of [this.#image, this.#caption, this.#hint]) this.box.add(part);
   }

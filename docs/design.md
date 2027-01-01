@@ -69,7 +69,7 @@ Decided in [decision 46](decisions.md). Animation shows that something is runnin
 
 - **Top:** the project, the four steps (describe, approve, check, save), and one line with what comes next and the button for it
 - **Left:** conversation, with tool steps collapsed to one line each, and Claude Code in a second tab
-- **Centre:** the part, with section cut, overlays and view controls, and a caption that says which part it is
+- **Centre:** the part, with section cut, overlays and view controls, and a caption that says which part it is. It stands on a [grid with the origin](#the-part-on-screen)
 - **Right:** requirements in plain words with rounded values, which open for the method, the source and the exact number. A second tab has the sizes, and "Make it lighter…", which shows what it tries and what it proposes above the sliders. A third has the shapes to compare. Their plot stands under the part, with a marker shape as well as a colour for each, and the same designs in a table
 - **Bottom:** version history, as pictures
 - `Ctrl+K` or `Cmd+K` finds everything the window can do
@@ -88,13 +88,26 @@ What changed from the [mock-up](assets/mockup-gui.png):
 - Pass changes from bright green to verdigris.
 - The top navigation goes away in favour of a project switcher, giving the part more room.
 
+## The part on screen
+
+Decided in [decision 66](decisions.md), for the desktop window and for the part's own window, which a terminal opens:
+
+![The part's own window: a copper bracket with a lattice, cut open at 30 mm, on a grid numbered in millimetres, with arrows for x, y and z at the origin](assets/window-part.png)
+
+- **It looks like the metal part it is,** in a small photo studio: soft shadows on the ground, and darker corners and holes where less light reaches. The light is worked out once for each part and each cut, from 192 directions, so turning the part costs nothing more.
+- **Only the light is smoothed, never the shape.** Voxels leave a surface that wobbles a little, which metal shows as ripples. The direction of each triangle is evened out with its neighbours for the light, but not across an edge, and no corner moves.
+- **The edges get finer when the part rests.** Then 16 pictures, each moved by less than a pixel, are averaged. After that, nothing is drawn until something changes.
+- **A cut shows solid material as solid,** with the slanted lines of an engineering drawing. While the part has a simulation's colours, its face is grey, because nothing was simulated there.
+- **The grid is in millimetres,** with numbered lines at 1, 2 or 5 times a power of ten. It lies under the part's lowest point, and never crosses the part: seen from below, the part hides it, and its numbers move to the far edges. The lines through the origin are brighter, and arrows show x, y and z at the origin itself, faintly where the part hides them. For a part far from the origin, the caption says how far it is instead.
+- **Its colours are neutral,** not the usual red, green and blue, because red and green are only for results.
+
 ## Terminal
 
 ![The terminal app: each requirement with its result, and four saved versions](assets/terminal.png)
 
 - Same colours, with a 16-colour fallback
 - Below 100 columns, requirements move under the conversation
-- Previews appear as images in terminals that support them, and as block characters elsewhere
+- The part opens in [a window of its own](#the-part-on-screen) with Ctrl+G. Where none can open, it appears as an image in terminals that support them, and as block characters elsewhere. It never covers the conversation beside it
 - Every action has a key and appears in a `Ctrl+K` command menu. A letter alone is never a key, because people type there
 - "Leave" comes last in that menu, and asks first
 

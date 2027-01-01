@@ -14,6 +14,7 @@ import { OPTIMISE_USAGE, runOptimise } from "./optimise.ts";
 import { REVIEW_USAGE, runApprovalPlan, runReview } from "./review.ts";
 import { runServe, SERVE_USAGE } from "./serve.ts";
 import { isVersionCommand, runVersionCommand, VERSION_USAGE } from "./version-commands.ts";
+import { runView, VIEW_USAGE } from "./view.ts";
 import { runWatch, WATCH_USAGE } from "./watch.ts";
 
 const USAGE = `${BUILD_USAGE}
@@ -27,6 +28,8 @@ ${EXPLORE_USAGE}
 ${REVIEW_USAGE}
 
 ${WATCH_USAGE}
+
+${VIEW_USAGE}
 
 ${SERVE_USAGE}
 
@@ -65,6 +68,7 @@ export async function run([command, ...rest]: string[]): Promise<number> {
     if (command === "optimise") return await runOptimise(rest);
     if (command === "explore") return await runExplore(rest);
     if (command === "watch") return await runWatch(rest);
+    if (command === "view") return await runView(rest);
     if (command === "mcp") return await serveMcp(rest);
     if (command === "serve") return await runServe(rest);
     if (command === "example") return await runExample(rest);

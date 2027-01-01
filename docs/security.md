@@ -31,6 +31,8 @@ What Patina protects you from, what it doesn't, and what was reviewed before the
 
 **A slicer runs outside Patina's sandbox.** `patina slice` starts one that you installed, from a [fixed list](architecture.md#opening-it-in-a-slicer) and never from the project's folder, and gives it one file that Patina wrote. That file holds a model's shape and text that Patina cleaned. What the slicer does with it is up to the slicer. The window can only send a version number.
 
+**The part's own window is Patina's desktop app.** `patina view`, and Ctrl+G in the terminal app, start it from [fixed places](architecture.md#the-parts-own-window), never from a setting, the PATH or a project, and not in the project's folder. It opens no port. The program that opened it can only ask it to come to the front. That window refuses to approve anything.
+
 **The installers have no paid certificate** ([#211](https://github.com/nabeel-w/Patina/issues/211)), so check a download's [signature](installing.md#check-the-download-first).
 
 **The sandboxes have limits of their own,** listed under [macOS](architecture.md#the-macos-sandbox), [Windows](architecture.md#the-windows-sandbox) and [Linux](architecture.md#the-linux-sandbox). On Windows, for example, a model can read the programs in `C:\Program Files`.

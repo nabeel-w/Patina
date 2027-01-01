@@ -12,6 +12,7 @@ import { ExplorePanel } from "@/components/explore-panel.tsx";
 import { type NextActions, NextStep, Steps } from "@/components/guide.tsx";
 import { type LimitsApi, LimitsDialog } from "@/components/limits-dialog.tsx";
 import { type Command, Palette } from "@/components/palette.tsx";
+import { captionOf, PartWindow, passedOf, usePatina } from "@/components/part-window.tsx";
 import { type PrintApi, PrintDialog } from "@/components/print-dialog.tsx";
 import { RequirementsPanel } from "@/components/requirements-panel.tsx";
 import { type ReviewApi, ReviewDialog } from "@/components/review-panel.tsx";
@@ -24,13 +25,13 @@ import { VersionDialog, VersionsPanel } from "@/components/versions-panel.tsx";
 import { type Caption, type LockedRange, type Place, Viewer } from "@/components/viewer.tsx";
 import { type Recent, Welcome } from "@/components/welcome.tsx";
 import { fetchPart } from "@/lib/fetch-part.ts";
-import { keep, kept } from "@/lib/kept.ts";
-import { MILESTONES, mayTell, patinaOf, useMilestones } from "@/lib/milestones.ts";
-import { type CoreState, Session } from "@/lib/session.ts";
+import { MILESTONES, mayTell, useMilestones } from "@/lib/milestones.ts";
+import type { CoreState, Session } from "@/lib/session.ts";
 import {
   approveChange,
   coreStatus,
   inWindow,
+  onlyPart,
   projectsApi,
   restartCore,
   shareApi,
@@ -41,6 +42,7 @@ import {
 import { type Updates, useUpdates } from "@/lib/updates.ts";
 import { type ChatApi, useChat } from "@/lib/use-chat.ts";
 import { type DesignApi, useDesign, workFacts } from "@/lib/use-design.ts";
+import { useSession } from "@/lib/use-session.ts";
 import { type ShapesApi, useShapes } from "@/lib/use-shapes.ts";
 import type { FieldKind } from "@/lib/view.ts";
 
@@ -61,8 +63,18 @@ const Outside = () => (
   </main>
 );
 
-/** What there is to say about updates is above everything, whether or not a project is open. */
+/** The whole of Patina, or only the part in a window of its own, as the terminal app opens it (#276). */
 function Inside() {
+  const [alone, setAlone] = useState<boolean>();
+  useEffect(() => {
+    onlyPart().then(setAlone, () => setAlone(false));
+  }, []);
+  if (alone === undefined) return null;
+  return alone ? <PartWindow bridge={tauriBridge} status={coreStatus} restart={restartCore} /> : <Whole />;
+}
+
+/** What there is to say about updates is above everything, whether or not a project is open. */
+function Whole() {
   const updates = useUpdates(updatesApi);
   return (
     <div className="flex h-full flex-col">
@@ -75,22 +87,7 @@ function Inside() {
 }
 
 function Window({ updates }: { updates: Updates }) {
-  const session = useMemo(() => new Session(tauriBridge), []);
-  const state = useSyncExternalStore(session.subscribe, () => session.state);
-
-  useEffect(() => {
-    let gone = false;
-    void session.connect().then(async () => {
-      // The core may have started, or stopped, before the window listened.
-      const last = await coreStatus().catch(() => null);
-      if (!gone) session.resume(last);
-    });
-    return () => {
-      gone = true;
-      session.disconnect();
-    };
-  }, [session]);
-
+  const { session, state } = useSession(tauriBridge, coreStatus);
   if (state.status === "closed") return <Welcome api={projectsApi} />;
   if (state.status === "stopped")
     return (
@@ -121,17 +118,6 @@ type Over =
   | { what: "review" | "limits" | "save" | "settings" | "palette" | "shapes" }
   | { what: "share" | "print"; version?: number }
   | { what: "version"; number: number };
-
-const isNumber = (value: unknown): value is number => typeof value === "number";
-
-/** What the core says about the part on screen, with its verdict when it is a saved version. */
-function captionOf(view: ProjectView): Caption | undefined {
-  if (!view.part) return undefined;
-  const { key: _, ...rest } = view.part;
-  return { ...rest, passed: passedOf(view, rest.version) };
-}
-const passedOf = (view: ProjectView, version: number | undefined) =>
-  version !== undefined && view.versions.find((it) => it.version === version)?.mark === "pass";
 
 function Project({
   session,
@@ -242,16 +228,7 @@ function Project({
         }
       : captionOf(view);
 
-  // The patina grows only over a version that has just passed, once. Any that passed before simply has it.
-  const patinaFor = caption?.passed ? caption.version : undefined;
-  const [patina, setPatina] = useState<"none" | "kept" | "spread">("none");
-  useEffect(() => {
-    if (patinaFor === undefined) return setPatina("none");
-    const key = `patina:${project}`;
-    const seen = kept(key, isNumber) ?? 0;
-    setPatina(patinaOf(patinaFor, seen));
-    if (patinaFor > seen) keep(key, patinaFor);
-  }, [patinaFor, project]);
+  const patina = usePatina(project, caption);
 
   /** Two versions side by side, or a reason they can't be. */
   const [compared, setCompared] = useState<VersionComparison>();
