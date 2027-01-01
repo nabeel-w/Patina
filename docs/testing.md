@@ -200,6 +200,6 @@ TypeScript, next to the code that each one tests.
 ## What no test shows
 
 - **No printed part has been measured,** for strength, leaks, heat or size ([#273](https://github.com/nabeel-w/Patina/issues/273), [#253](https://github.com/nabeel-w/Patina/issues/253)).
-- **No cloud AI model has run the benchmark** ([#199](https://github.com/nabeel-w/Patina/issues/199)). The tests use stand-ins for models, so they show that the rules hold and not how well a model designs.
+- **How well an AI model designs.** The [benchmark](../bench/README.md#result-with-a-cloud-model) measures that, by hand, and one cloud model has run it once. The tests use stand-ins for models, so they show only that the rules hold.
 - **Nobody new to Patina has been watched using it** ([#232](https://github.com/nabeel-w/Patina/issues/232)).
 - **Known answers are for simple shapes.** Between them and a real lattice there is only the comparison with CalculiX, of three parts.
