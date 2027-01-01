@@ -17,6 +17,9 @@ switch (args)
     case [VoxelNotes.Command]:
         return VoxelNotes.Answer();
 
+    case [PrintMeasure.Command]:
+        return PrintMeasure.Answer();
+
     case ["--version"]:
         Console.WriteLine($"patina-worker {Versions.Of(typeof(Server))} (.NET {Environment.Version}, PicoGK {PicoGKPart.KernelVersion})");
         return 0;

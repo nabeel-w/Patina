@@ -12,6 +12,8 @@ import {
   InitializeResult,
   METHODS,
   PROTOCOL_VERSION,
+  type PrintEstimateParams,
+  PrintEstimateResult,
   ProgressParams,
   type RenderParams,
   RenderResult,
@@ -187,6 +189,12 @@ export class GeometryWorker {
   /** Writes a part's voxels to a new file with text beside them. Runs no model code. */
   annotate(params: AnnotateParams): { result: Promise<AnnotateResult>; cancel: () => void } {
     const { id, answer } = this.#ask(METHODS.annotate, params, AnnotateResult);
+    return { result: answer, cancel: () => this.#send({ method: METHODS.cancel, params: { requestId: id } }) };
+  }
+
+  /** Measures the supports of a saved part, and estimates the time and cost of printing it. */
+  printEstimate(params: PrintEstimateParams): { result: Promise<PrintEstimateResult>; cancel: () => void } {
+    const { id, answer } = this.#ask(METHODS.printEstimate, params, PrintEstimateResult);
     return { result: answer, cancel: () => this.#send({ method: METHODS.cancel, params: { requestId: id } }) };
   }
 

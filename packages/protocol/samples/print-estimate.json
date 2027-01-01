@@ -1,0 +1,24 @@
+{
+  "envelope": "Request",
+  "body": "PrintEstimateParams",
+  "message": {
+    "jsonrpc": "2.0",
+    "id": 6,
+    "method": "printEstimate",
+    "params": {
+      "vdbPath": "/tmp/patina-print/saved.vdb",
+      "outputFolder": "/tmp/patina-print",
+      "voxelSizeMm": 0.25,
+      "buildDirection": { "x": 1, "y": 0, "z": 0 },
+      "overhangDegrees": 45,
+      "stripMm": 0.5,
+      "bridgeMm": 2,
+      "copies": 2,
+      "material": "alsi10mg-lpbf-as-built",
+      "supportDensity": 0.3,
+      "speed": { "layerMm": 0.04, "secondsPerLayer": 12, "scanRateMm3PerS": 7.5, "fixedSeconds": 600 },
+      "prices": { "perHour": 60, "powderPerKg": 80, "powderLost": 0.1, "fixed": 25 },
+      "limits": { "timeSeconds": 120, "memoryMb": 4096 }
+    }
+  }
+}

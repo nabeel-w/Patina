@@ -8,6 +8,7 @@ import { explain, interruptible, parseNumber, parseParameters, printable, runBui
 import { describeVerdict, exportPath, exportVersion, FORMATS, nameOf, verdictOfVersion } from "./export.ts";
 import { describeFluids } from "./fluids.ts";
 import { keepLastBuild } from "./last-build.ts";
+import { describeEstimate, estimatePrint } from "./print-estimate.ts";
 import { readStartVoxel } from "./project.ts";
 import { describeRegionChange, describeRegions } from "./regions.ts";
 import { REPORT_FORMATS, writeReport } from "./report.ts";
@@ -41,12 +42,25 @@ export const VERSION_USAGE = `       patina check [--voxel <mm>] [--param <Name=
                                        Write a version's part, with its results where the format has room
        patina report <n> [--format md|pdf] [--out <file>]
                                        Write what was required, what was found and how, for another engineer
+       patina print-estimate <n> [--copies <n>]
+                                       Estimate the supports, time and cost in a metal powder bed printer, with the
+                                       numbers in the project's printer.yaml
 
   These work on the project in this folder. Use --project <folder> for another.
   check and save start with 0.5 mm voxels, and use smaller ones if a check needs them to be sure. With --voxel, they
   use exactly that size`;
 
-const COMMANDS = ["check", "save", "versions", "compare", "restore", "rebuild", "export", "report"] as const;
+const COMMANDS = [
+  "check",
+  "save",
+  "versions",
+  "compare",
+  "restore",
+  "rebuild",
+  "export",
+  "report",
+  "print-estimate",
+] as const;
 type Command = (typeof COMMANDS)[number];
 
 export const isVersionCommand = (name: string | undefined): name is Command => COMMANDS.includes(name as Command);
@@ -118,6 +132,7 @@ function parse(args: string[]) {
         discard: { type: "boolean" },
         format: { type: "string" },
         out: { type: "string" },
+        copies: { type: "string" },
       },
     });
   } catch (error) {
@@ -134,6 +149,7 @@ const ALLOWED: Record<Command, { numbers: number; options: string[] }> = {
   rebuild: { numbers: 1, options: [] },
   export: { numbers: 1, options: ["format", "out"] },
   report: { numbers: 1, options: ["format", "out"] },
+  "print-estimate": { numbers: 1, options: ["copies"] },
 };
 
 export function parseVersionCommand(command: Command, args: string[]) {
@@ -160,9 +176,12 @@ export function parseVersionCommand(command: Command, args: string[]) {
     throw new UsageError(
       `--format must be ${(command === "report" ? REPORT_FORMATS : FORMATS).join(", ")}, not "${values.format}".`,
     );
+  if (values.copies !== undefined && !/^0*[1-9]\d{0,3}$/.test(values.copies))
+    throw new UsageError(`--copies must be a whole number from 1 to 9999, not "${values.copies}".`);
   return {
     project,
     versions,
+    copies: Number(values.copies ?? 1),
     voxelSizeMm,
     /** A size that the user chose is used as it is. */
     exactVoxelSize: values.voxel !== undefined,
@@ -296,6 +315,13 @@ export async function runVersionCommand(command: Command, args: string[]): Promi
         console.log(printable(`Checks  ${summarise(version.results.checks)}`));
         console.log(printable(`\n${describeVerdict(verdictOfVersion(version))}`));
         if (missing) console.log(missing);
+        return 0;
+      }
+      case "print-estimate": {
+        modelPath = `version ${first}`;
+        const version = await project.read(first);
+        const estimate = await interruptible((signal) => estimatePrint(project, version, options.copies, signal));
+        console.log(printable(describeEstimate(estimate)));
         return 0;
       }
       case "report": {
