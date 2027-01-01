@@ -78,7 +78,7 @@ An agent's own tools, such as its shell, run outside Patina's sandbox. **Read wh
 
 ![Two versions side by side: version 3 didn't pass and is bare copper, version 4 passed and is green](assets/window-compare.png)
 
-**Use it.** Choose **Export or report…**. **3MF** is the file for your slicer, as `patina export 1` writes. **Report, PDF** is what `patina report 1 --format pdf` writes: it puts down what was asked, what was found and how, for someone else to check.
+**Use it.** Choose **Export or report…**. **3MF** is the file for your slicer, as `patina export 1` writes. **Report, PDF** is what `patina report 1 --format pdf` writes: it puts down what was asked, what was found and how, for someone else to check. To print it, go on with [Print it](#print-it).
 
 ## 5. Read the results
 
@@ -153,7 +153,7 @@ In a terminal, `patina explore --project ~/my-bracket` does step 4 and prints a 
 | --- | --- | --- |
 | **Thinnest wall** (`min_wall`) | Is anything thinner than your printer can make? | Anything thinner than the voxels, because it isn't in the part at all. Sharp edges are "Inconclusive", since every edge ends in nothing |
 | **Narrowest gap** (`min_gap`) | Is any gap so narrow that it could close up? | The same, for gaps thinner than the voxels |
-| **Overhang** (`overhang_angle`) | Is any underside too flat to print without supports? | Whether it warps. A part that you print *with* supports fails, so leave this check out then. Up is always z |
+| **Overhang** (`overhang_angle`) | Is any underside too flat to print without supports? | Whether it warps. A part that you print *with* supports fails, so leave this check out then. Up is z, unless the file [says otherwise](#print-it) |
 | **Trapped powder** (`trapped_powder`) | Is any space sealed, so that powder stays inside? | Whether an opening is large enough for the powder to come out. Look at long, narrow channels yourself |
 
 A narrow flat strip of up to 0.5 mm and a bridge of up to 2 mm still pass the overhang check. Both widths come from advice for metal. We have none for plastic.
@@ -238,6 +238,35 @@ For the same kind of part. A pressure drop needs its fluid in `requirements.yaml
 
 The result lists what was measured: how many channels, how long, and how large. Compare that with what you wanted. Straight, equal, round or rectangular channels at least 8 voxels across work best. For any other shape the number is only a rough guide. For a gyroid or another lattice that repeats along the way, Patina simulates the water or oil flowing through it, which can take the whole time limit of 2 minutes. That gives the pressure drop of the lattice alone, without ports and headers, and it can still be up to three times too low in a dense gyroid. The heat stays a rough guide there. There is no number if the fluids leak, and none for the heat if they flow across each other or the file names no material.
 
+## Print it
+
+None of this changes a result. Everything here works on a saved version, and the app has it under **Printing…** and **Export or report…**.
+
+**Say which way up it is printed.** Up is z, unless `requirements.yaml` has a line such as `build_direction: [1, 0, 0]`, which stands the part on its side with x up. The overhang check then looks at it that way, and the 3MF file has it that way up. You approve it like any other change.
+
+**Open it in your slicer.** `patina slice 3` writes version 3 as 3MF and opens it in PrusaSlicer, OrcaSlicer or Bambu Studio, whichever it finds first. `--with orcaslicer` picks one. Patina brings no slicer. The print time that your slicer shows, for your own printer, is the one to go by for plastic.
+
+**Estimate a print in metal.** `patina print-estimate 3` shows how much space supports would fill, and a time and a cost for a metal powder bed. Patina knows nothing about your printer, so write a `printer.yaml` in the project first. It takes only what you give it, and says what is missing:
+
+```yaml
+currency: EUR
+layer_height: { value: 30, unit: µm, source: our build settings }
+time_between_layers: { value: 10, unit: s, source: timed on our printer }
+scan_rate: { value: 7.5, unit: mm3/s, source: speed × line distance × layer height }
+fixed_time: { value: 1, unit: h, source: timed on our printer }
+support_density: { value: 30, unit: "%", source: our slicer }
+price_per_hour: { value: 60, source: our own price list }
+powder_price: { value: 80, unit: per kg, source: the last invoice }
+powder_lost: { value: 10, unit: "%", source: our records }
+fixed_cost: { value: 25, source: our own price list }
+```
+
+These numbers are made up. **Expect it to take longer than the estimate:** in five jobs that others timed, it was [2% to 27% too low](verification.md#time-and-cost-of-a-print). `--copies 4` puts four on the plate. Patina doesn't know whether they fit.
+
+**Compare a scan of the print.** `patina compare-scan 3 scan.stl` lays a scan over the version and says where there is more or less material than there should be. The app colours the part by it: blue is less, copper is more, grey wasn't scanned. Save the scan as STL in mm, without the table it stood on. Patina can't tell a bad scan from a bad print, so [compare the numbers](verification.md#compared-with-a-scan) with how exact your scanner is.
+
+**Find out what your printer can do.** The [print test](../examples/print-test) is a small plate with slopes, bridges, ledges, walls and gaps in steps.
+
 ## Examples to look at
 
 Each is a project of its own. Patina's tests build them and check that they still give the same results.
@@ -247,6 +276,7 @@ Each is a project of its own. Patina's tests build them and check that they stil
 | [Bracket](../examples/bracket) | A shelf bracket with a light web. Sliders, regions, and a safety factor that stays inconclusive because the lattice is too fine for the voxels |
 | [Light block](../examples/light-block) | A block with a lattice inside, 37% lighter than a solid one: thinnest wall and trapped powder |
 | [Heat exchanger](../examples/heat-exchanger) | Fine channels for two streams of water, like one that was measured. Leaks, the wall between the two, and a pressure drop and heat that stay inconclusive. It needs voxels of 0.05 mm |
+| [Print test](../examples/print-test) | Pieces in steps on both sides of the printing limits, to print and measure. It fails its checks on purpose. It needs voxels of 0.1 mm |
 | [Test strip](../examples/test-strip) | A strip held at one end, simple enough to work out by hand. Patina's movement is within 1% of the formula, and the safety factor stays inconclusive at the held end |
 
 To try one, copy its folder first, so that the original stays as it is. For the bracket, use `patina example <folder>` instead.

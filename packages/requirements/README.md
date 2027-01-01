@@ -23,6 +23,7 @@ requirements:
   - { check: min_wall,        min: 1.5, unit: mm }
   - { check: overhang_angle,  min: 45,  unit: deg }
   - { check: through_holes,   count: 4, min: 3.9, max: 4.3, unit: mm }
+build_direction: [0, 0, 1]        # optional: which way is up when the part is printed
 not_covered:                      # optional
   - The holes are 5 mm from the corners
 ```
@@ -30,6 +31,7 @@ not_covered:                      # optional
 - A load has either `force: [x, y, z]` or `pressure: …`, with a `unit`. It can also count the [stress from temperature](#stress-from-temperature), or be nothing else. A positive pressure pushes into the surface, and a negative one pulls outwards, like suction.
 - Every limit has a `unit`, except a safety factor, which is a plain number.
 - `source` is optional free text on loads, supports and requirements, saying where a value came from.
+- `build_direction` is the direction in the model that is [up when the part is printed](../../docs/verification.md#another-way-up), as `[x, y, z]` of any length. Left out, it is z. It changes what `overhang_angle` looks at and how a 3MF file is turned, never a load or a region. Every change is unclear, because a turned part can pass more easily or less easily.
 - `not_covered` lists what the part needs that no check looks at, such as where the holes are, one short line each. It never changes a result. `patina check`, `patina save` and the `check` tool repeat it, so that nobody forgets to look. An agent must give it when it proposes a file, as a list or as `[]`.
 - Regions and materials are names only. A model has to mark every region that the file names, or `patina check` and `patina save` stop. A region's name has at most 64 characters. A material is referred to by its id in the [material list](../../worker/src/Patina.Checks/Materials/materials.yaml). When the model's regions or the material ids are passed in, unknown names are errors, with the closest real names suggested.
 
