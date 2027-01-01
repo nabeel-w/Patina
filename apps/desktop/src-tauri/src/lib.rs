@@ -235,19 +235,50 @@ fn share_version(
     let out = path
         .to_str()
         .ok_or("That name has a character Patina can't use. Choose another.")?;
+    said_by(format.args(&project, version, out), "write the file").map(Some)
+}
+
+/// Opens a saved version in the first slicer that `patina slice` finds (#269). Returns what the command said.
+#[tauri::command(async)]
+fn slice_version(state: State<'_, App>, version: u32) -> Result<String, String> {
+    let project = current_project(&state)?;
+    said_by(projects::slice_args(&project, version), "open a slicer")
+}
+
+/// Compares a scan that the person chooses with a saved version, with Patina's own `patina compare-scan` (#270). Returns
+/// what the command said, or None when the person chose nothing.
+#[tauri::command(async)]
+fn compare_scan(
+    app: AppHandle,
+    state: State<'_, App>,
+    version: u32,
+) -> Result<Option<String>, String> {
+    let project = current_project(&state)?;
+    let Some(scan) = projects::choose_scan(&app)? else {
+        return Ok(None);
+    };
+    said_by(
+        projects::scan_args(&project, version, &scan)?,
+        "compare the scan",
+    )
+    .map(Some)
+}
+
+/// What Patina's own command said, or why it couldn't do `what`.
+fn said_by(args: Vec<String>, what: &str) -> Result<String, String> {
     let output = patina_command()?
-        .args(format.args(&project, version, out))
+        .args(args)
         // Not the project folder, for the same reason as in approve_change.
         .current_dir(std::env::temp_dir())
         .output()
-        .map_err(|error| format!("Patina couldn't write the file. {error}"))?;
+        .map_err(|error| format!("Patina couldn't {what}. {error}"))?;
     let said = |bytes: &[u8]| String::from_utf8_lossy(bytes).trim().to_string();
     if output.status.success() {
-        return Ok(Some(said(&output.stdout)));
+        return Ok(said(&output.stdout));
     }
     let problem = said(&output.stderr);
     Err(if problem.is_empty() {
-        "Patina couldn't write the file, and didn't say why.".into()
+        format!("Patina couldn't {what}, and didn't say why.")
     } else {
         problem
     })
@@ -538,6 +569,8 @@ pub fn run() {
             recent_projects,
             make_example,
             share_version,
+            slice_version,
+            compare_scan,
             approve_change,
             restart_core,
             core_send,

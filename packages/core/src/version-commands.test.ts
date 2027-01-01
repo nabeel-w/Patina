@@ -46,6 +46,9 @@ test.each([
   ["export", ["1", "--copies", "2"], "has no option --copies"],
   ["slice", ["1", "--with", "/tmp/evil"], "prusaslicer, orcaslicer, bambustudio"],
   ["slice", ["1", "--out", "x.3mf"], "has no option --out"],
+  ["compare-scan", ["1"], "takes one version number and a scan as an STL file"],
+  ["compare-scan", ["1", "a.stl", "b.stl"], "takes one version number and a scan as an STL file"],
+  ["compare-scan", ["a.stl", "1"], "A version is a number"],
   ["versions", ["--project", "/no/such/folder"], "There is no folder"],
 ] as const)("refuses patina %s %p", (command, args, reason) => {
   expect(() => parseVersionCommand(command, [...args])).toThrow(UsageError);

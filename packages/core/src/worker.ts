@@ -6,6 +6,8 @@ import {
   AnnotateResult,
   type BuildParams,
   BuildResult,
+  type CompareScanParams,
+  CompareScanResult,
   type EstimateParams,
   EstimateResult,
   type Failure,
@@ -195,6 +197,12 @@ export class GeometryWorker {
   /** Measures the supports of a saved part, and estimates the time and cost of printing it. */
   printEstimate(params: PrintEstimateParams): { result: Promise<PrintEstimateResult>; cancel: () => void } {
     const { id, answer } = this.#ask(METHODS.printEstimate, params, PrintEstimateResult);
+    return { result: answer, cancel: () => this.#send({ method: METHODS.cancel, params: { requestId: id } }) };
+  }
+
+  /** Lays a scan of a printed part over the part, and finds where they differ. */
+  compareScan(params: CompareScanParams): { result: Promise<CompareScanResult>; cancel: () => void } {
+    const { id, answer } = this.#ask(METHODS.compareScan, params, CompareScanResult);
     return { result: answer, cancel: () => this.#send({ method: METHODS.cancel, params: { requestId: id } }) };
   }
 

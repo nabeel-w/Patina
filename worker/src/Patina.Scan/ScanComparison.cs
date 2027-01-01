@@ -76,7 +76,8 @@ public static class ScanComparison
         Parallel.For(0, points.Length, i =>
         {
             var found = solid.Nearest(points[i].At, points[i].Normal);
-            if (found.Triangle < 0)
+            // A small triangle of a rough scan can face any way, and would otherwise find a surface across the part.
+            if (found.Triangle < 0 || !BelongTogether(laid, points[i].At, solid, found.At, found.Triangle, 0))
                 found = solid.Nearest(points[i].At);
             on[i] = found.At;
             away[i] = Vector3.Dot(points[i].At - found.At, solid.Normal(found.Triangle)) < 0 ? -found.Distance : found.Distance;
@@ -95,8 +96,12 @@ public static class ScanComparison
                 return;
             var front = normal == Vector3.Zero ? distance : Vector3.Dot(at - from, normal);
             var aside = MathF.Sqrt(MathF.Max(0, distance * distance - front * front));
-            if (aside <= MathF.Abs(front) + AsideMm)
-                field[i] = front < 0 ? -distance : distance;
+            if (aside > MathF.Abs(front) + AsideMm)
+                return;
+            // A side that wasn't scanned would otherwise show the distance to the next surface behind it.
+            if (!BelongTogether(solid, from, laid, at, triangle, AsideMm))
+                return;
+            field[i] = front < 0 ? -distance : distance;
         });
         var (covered, all) = (0.0, 0.0);
         for (var i = 0; i < field.Length; i++)
@@ -133,6 +138,17 @@ public static class ScanComparison
             }
             return places;
         }
+    }
+
+    /// <summary>
+    /// Whether the place found on <paramref name="other"/> stands for this one on <paramref name="own"/>. If it is much nearer to another
+    /// place there, it belongs to that one.
+    /// </summary>
+    private static bool BelongTogether(Surface own, Vector3 from, Surface other, Vector3 found, int triangle, float slackMm)
+    {
+        var half = Vector3.Distance(from, found) / 2;
+        var back = own.Nearest(found, other.Normal(triangle));
+        return back.Triangle < 0 || back.Distance >= half || Vector3.Distance(back.At, from) <= half + slackMm;
     }
 
     /// <summary>An STL file has no unit. One in inches or metres is refused instead of guessed at.</summary>

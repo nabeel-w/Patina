@@ -100,7 +100,7 @@ type Pending = {
 /** Ids are unique across clients, so that an answer from an earlier core can't settle a request to a later one. */
 let nextId = 1;
 
-/** How long a request waits for its answer. Every request here is quick: none builds or checks a part. */
+/** How long a request waits for its answer. Every request here is quick, except those in SLOW: none builds or checks a part. */
 export const ANSWER_MS = 60_000;
 /** The slow ones can wait for the person, whom the system asks before it gives out a key. */
 const SLOWER = 10;

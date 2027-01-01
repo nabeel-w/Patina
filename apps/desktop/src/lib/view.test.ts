@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { difference } from "./difference.ts";
 import { inferno } from "./inferno.ts";
 import {
   asLight,
@@ -134,6 +135,24 @@ test("temperature is coloured from its lowest, and read in °C", () => {
   expect(readingAt(field, 1)).toBe("50.0 °C here.");
   expect(readingAt(field, 2)).toBe("? The temperature here couldn't be read.");
   expect(() => decodeField([], 1, "temperature")).toThrow("The temperature arrived with the wrong size");
+});
+
+test("a difference always says which way, and a place without a scan is no doubt about one (#270)", () => {
+  const field = {
+    kind: "scan" as const,
+    values: Float32Array.from([0.314, -0.5, 0.001, Number.NaN, 0.2]),
+    unsure: Uint8Array.from([0, 0, 0, 1, 1]),
+  };
+  expect([0, 1, 2, 3, 4].map((it) => readingAt(field, it))).toEqual([
+    "+0.31 mm here.",
+    "−0.50 mm here.",
+    "0.00 mm here.",
+    "The scan has nothing here.",
+    "About +0.20 mm here, beside a place where the scan has nothing.",
+  ]);
+  expect(rangeOf({ kind: "scan", lowest: -0.5, highest: 0.5 })).toEqual([-0.5, 0.5]);
+  const dark: [number, number, number] = [0, 0, 0];
+  expect([...colourTriangles(field, [-0.5, 0.5], difference, dark).subarray(27, 30)]).toEqual(dark);
 });
 
 test("a colour from the scale is the same colour on the part (#235)", () => {

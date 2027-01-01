@@ -5,6 +5,7 @@ import { parseArgs } from "node:util";
 import type { FluidSpace, Region } from "@patina/protocol";
 import { hashText } from "@patina/requirements";
 import { explain, interruptible, parseNumber, parseParameters, printable, runBuild, UsageError } from "./build.ts";
+import { compareScan, describeScan } from "./compare-scan.ts";
 import { describeVerdict, exportPath, exportVersion, FORMATS, nameOf, verdictOfVersion } from "./export.ts";
 import { describeFluids } from "./fluids.ts";
 import { keepLastBuild } from "./last-build.ts";
@@ -48,6 +49,8 @@ export const VERSION_USAGE = `       patina check [--voxel <mm>] [--param <Name=
        patina print-estimate <n> [--copies <n>]
                                        Estimate the supports, time and cost in a metal powder bed printer, with the
                                        numbers in the project's printer.yaml
+       patina compare-scan <n> <scan.stl>
+                                       Show where a scan of a printed part, in mm, differs from a version
 
   These work on the project in this folder. Use --project <folder> for another.
   check and save start with 0.5 mm voxels, and use smaller ones if a check needs them to be sure. With --voxel, they
@@ -64,6 +67,7 @@ const COMMANDS = [
   "report",
   "print-estimate",
   "slice",
+  "compare-scan",
 ] as const;
 type Command = (typeof COMMANDS)[number];
 
@@ -145,7 +149,7 @@ function parse(args: string[]) {
   }
 }
 
-const ALLOWED: Record<Command, { numbers: number; options: string[] }> = {
+const ALLOWED: Record<Command, { numbers: number; options: string[]; file?: string }> = {
   check: { numbers: 0, options: ["voxel", "param"] },
   save: { numbers: 0, options: ["voxel", "param", "note"] },
   versions: { numbers: 0, options: [] },
@@ -156,18 +160,19 @@ const ALLOWED: Record<Command, { numbers: number; options: string[] }> = {
   report: { numbers: 1, options: ["format", "out"] },
   "print-estimate": { numbers: 1, options: ["copies"] },
   slice: { numbers: 1, options: ["with"] },
+  "compare-scan": { numbers: 1, options: [], file: "a scan as an STL file" },
 };
 
 export function parseVersionCommand(command: Command, args: string[]) {
   const { values, positionals } = parse(args);
-  const { numbers, options } = ALLOWED[command];
+  const { numbers, options, file } = ALLOWED[command];
   const extra = Object.keys(values).find((name) => name !== "project" && !options.includes(name));
   if (extra) throw new UsageError(`"patina ${command}" has no option --${extra}.`);
-  if (positionals.length !== numbers) {
+  if (positionals.length !== numbers + (file ? 1 : 0)) {
     const wanted = ["no version numbers", "one version number", "two version numbers"][numbers];
-    throw new UsageError(`"patina ${command}" takes ${wanted}.`);
+    throw new UsageError(`"patina ${command}" takes ${wanted}${file ? ` and ${file}` : ""}.`);
   }
-  const versions = positionals.map((text) => {
+  const versions = positionals.slice(0, numbers).map((text) => {
     if (!/^0*[1-9]\d{0,8}$/.test(text)) throw new UsageError(`A version is a number such as 3, not "${text}".`);
     return Number(text);
   });
@@ -190,6 +195,8 @@ export function parseVersionCommand(command: Command, args: string[]) {
     project,
     versions,
     slicer: values.with,
+    /** From where the command was run, not from the project. */
+    file: file ? resolve(positionals[numbers] ?? "") : "",
     copies: Number(values.copies ?? 1),
     voxelSizeMm,
     /** A size that the user chose is used as it is. */
@@ -334,6 +341,13 @@ export async function runVersionCommand(command: Command, args: string[]): Promi
         console.log(printable(`Wrote   ${path}`));
         console.log(`Opened  in ${slicer.name}, which knows your printer's settings, supports and time.`);
         console.log(printable(`\n${describeVerdict(verdictOfVersion(version))}`));
+        return 0;
+      }
+      case "compare-scan": {
+        modelPath = `version ${first}`;
+        const version = await project.read(first);
+        const found = await interruptible((signal) => compareScan(project, version, options.file, signal));
+        console.log(printable(describeScan(found)));
         return 0;
       }
       case "print-estimate": {

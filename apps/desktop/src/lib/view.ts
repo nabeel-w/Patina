@@ -90,12 +90,12 @@ export function decodeChunks(chunks: string[], triangles: number): Float32Array 
 }
 
 /**
- * What a simulation can colour the part by (#57): each load's stress, and the temperature from the heat in
- * requirements.yaml. The values always come from the worker's solvers. Nothing here makes one up.
+ * What the part can be coloured by: each load's stress and the temperature, from a simulation (#57), and how far a scan of
+ * the printed part lies from it (#270). The values always come from the worker. Nothing here makes one up.
  */
-export type FieldKind = "stress" | "temperature";
+export type FieldKind = "stress" | "temperature" | "scan";
 
-/** How each kind of value is named and shown. A new kind needs its words here, and its values from a solver. */
+/** How each kind of value is named and shown. A new kind needs its words here, and its values from the worker. */
 export const FIELD_WORDS: Record<
   FieldKind,
   {
@@ -105,6 +105,13 @@ export const FIELD_WORDS: Record<
     option: (name: string) => string;
     /** Whether the scale starts at nothing, rather than at the lowest value. */
     fromZero: boolean;
+    /** Which value a simplified triangle shows of those it stands for. */
+    most: string;
+    /** Whether a value says which way too, and so always has its sign. */
+    signed: boolean;
+    /** What is said where there is no value, and where a value is in doubt. */
+    unread: string;
+    doubtful: (reading: string) => string;
     /** What the colours mean, said under the scale. */
     explain: string;
   }
@@ -115,6 +122,10 @@ export const FIELD_WORDS: Record<
     digits: 1,
     option: (name) => `stress under ${name}`,
     fromZero: true,
+    most: "highest stress",
+    signed: false,
+    unread: "? The stress here couldn't be read.",
+    doubtful: (reading) => `? About ${reading} here, but it can't be trusted.`,
     explain:
       "Von Mises stress on the surface, from the simulation, dark to light. Grey marks where it could be the highest " +
       "but can't be trusted, or couldn't be read. It shows where the part works hardest, not whether it passes.",
@@ -125,17 +136,43 @@ export const FIELD_WORDS: Record<
     digits: 1,
     option: () => "temperature",
     fromZero: false,
+    most: "highest temperature",
+    signed: false,
+    unread: "? The temperature here couldn't be read.",
+    doubtful: (reading) => `? About ${reading} here, but it can't be trusted.`,
     explain:
       "Temperature on the surface once it no longer changes, from the heat in requirements.yaml, dark to light. Grey " +
       "marks where it could be the highest but can't be trusted, or couldn't be read. It shows where the part runs " +
       "hottest, not whether it passes.",
   },
+  scan: {
+    noun: "difference",
+    unit: "mm",
+    digits: 2,
+    option: () => "difference to the scan",
+    fromZero: false,
+    most: "largest difference",
+    signed: true,
+    unread: "The scan has nothing here.",
+    doubtful: (reading) => `About ${reading} here, beside a place where the scan has nothing.`,
+    explain:
+      "How far the scan of the printed part lies from it: blue where the scan has less, copper where it has more, and " +
+      "pale where they agree. Dark marks where the scan has nothing. Larger differences than the scale have its end " +
+      "colours. It can't tell a bad scan from a bad print, and it isn't a result.",
+  },
 };
 
-/** One simulated value on each shown triangle, as the core sends it: a load's stress, or the temperature. */
+/** A value with its unit's digits, and its sign when that says which way. */
+export function valueText(kind: FieldKind, value: number, digits = FIELD_WORDS[kind].digits): string {
+  const text = Math.abs(value).toFixed(digits);
+  if (!FIELD_WORDS[kind].signed) return value.toFixed(digits);
+  return Number(text) === 0 ? text : `${value < 0 ? "−" : "+"}${text}`;
+}
+
+/** One value on each shown triangle, as the core sends it: a load's stress, the temperature, or the difference to a scan. */
 export type Field = {
   kind: FieldKind;
-  /** What it was simulated for, such as the load's name. Empty for the temperature, which has one case. */
+  /** What it was simulated for, such as the load's name. Empty for the temperature and the scan, which have one case. */
   name: string;
   lowest: number;
   highest: number;
@@ -181,13 +218,14 @@ export function colourTriangles(
   field: Pick<Field, "values" | "unsure">,
   range: [number, number],
   scale: (t: number) => Vec3,
+  unsure: Vec3 = UNSURE_RGB,
 ): Float32Array {
   const colours = new Float32Array(field.values.length * 9);
   const span = range[1] - range[0];
   for (let index = 0; index < field.values.length; index++) {
     const value = field.values[index] as number;
     const rgb =
-      field.unsure[index] || !Number.isFinite(value) ? UNSURE_RGB : scale(span > 0 ? (value - range[0]) / span : 1);
+      field.unsure[index] || !Number.isFinite(value) ? unsure : scale(span > 0 ? (value - range[0]) / span : 1);
     for (let corner = 0; corner < 3; corner++) colours.set(rgb, index * 9 + corner * 3);
   }
   return colours;
@@ -205,7 +243,7 @@ export function readingAt(field: Pick<Field, "kind" | "values" | "unsure">, tria
   if (triangle < 0 || triangle >= field.values.length) return undefined;
   const words = FIELD_WORDS[field.kind];
   const value = field.values[triangle] as number;
-  if (!Number.isFinite(value)) return `? The ${words.noun} here couldn't be read.`;
-  const reading = `${value.toFixed(words.digits)} ${words.unit}`;
-  return field.unsure[triangle] ? `? About ${reading} here, but it can't be trusted.` : `${reading} here.`;
+  if (!Number.isFinite(value)) return words.unread;
+  const reading = `${valueText(field.kind, value)} ${words.unit}`;
+  return field.unsure[triangle] ? words.doubtful(reading) : `${reading} here.`;
 }

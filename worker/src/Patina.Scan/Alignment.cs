@@ -22,11 +22,17 @@ internal sealed class Alignment(Surface part, CancellationToken cancel)
     // The furthest points don't count at first. The scan may have parts of its table, and a wrong start puts many points far away.
     private const double Counted = 0.8;
 
+    // No point makes a position look worse than one this far away would, as a share of the part's size.
+    private const double WorstShare = 0.02;
+
     // Two positions are different from this on.
     private const double DegreesApart = 10;
     private const float ShareApart = 0.03f;
 
-    /// <summary>A position, and how far the scan is from the part in it: the root of the mean square of the nearest 80%, in mm.</summary>
+    /// <summary>
+    /// A position, and how far the scan is from the part in it: the root of the mean square of all its points, in mm. All of them, because one
+    /// small hole may be all that says which way round a part lies.
+    /// </summary>
     public readonly record struct Fit(Pose Pose, double Error);
 
     /// <summary>The best position, and the next best one that is clearly another, if any is left.</summary>
@@ -51,7 +57,13 @@ internal sealed class Alignment(Surface part, CancellationToken cancel)
                 different.Add(fit);
         }
         var better = new Fit[different.Count];
-        Parallel.For(0, better.Length, new ParallelOptions { CancellationToken = cancel }, i => better[i] = Settle(some, different[i].Pose, 40, 1e-4));
+        Parallel.For(0, better.Length, new ParallelOptions { CancellationToken = cancel }, i =>
+        {
+            var near = Settle(some, different[i].Pose, 40, 1e-4);
+            // Once more with every point, or nothing would turn a round part until its holes lie over each other.
+            var all = Settle(some, near.Pose, 40, 1e-4, 1);
+            better[i] = all.Error < near.Error ? all : near;
+        });
         var sorted = better.OrderBy(it => it.Error).ToList();
         var best = new Fit(Finish(scan.Sample(ManyPoints), sorted[0].Pose), sorted[0].Error);
         var next = sorted.Skip(1).Where(it => AreApart(it.Pose, best.Pose, scan.Middle)).Select(it => (Fit?)it).FirstOrDefault();
@@ -59,7 +71,7 @@ internal sealed class Alignment(Surface part, CancellationToken cancel)
     }
 
     /// <summary>Goes downhill with the nearest points, until it hardly moves.</summary>
-    private Fit Settle(SurfacePoint[] points, Pose pose, int steps, double stopMm)
+    private Fit Settle(SurfacePoint[] points, Pose pose, int steps, double stopMm, double counted = Counted)
     {
         var (away, at, normals) = (new double[points.Length], new Vector3[points.Length], new Vector3[points.Length]);
         var weights = new double[points.Length];
@@ -68,10 +80,11 @@ internal sealed class Alignment(Surface part, CancellationToken cancel)
             cancel.ThrowIfCancellationRequested();
             for (var i = 0; i < points.Length; i++)
                 Look(points[i], pose, i, at, normals, away);
-            var limit = Math.Sqrt(Nth(away, it => it * it, Counted));
+            var limit = Math.Sqrt(Nth(away, it => it * it, counted));
             for (var i = 0; i < points.Length; i++)
                 weights[i] = Math.Abs(away[i]) <= limit ? 1 : 0;
-            var error = Math.Sqrt(away.Where(it => Math.Abs(it) <= limit).Average(it => it * it));
+            var worst = WorstShare * part.SizeMm;
+            var error = Math.Sqrt(away.Average(it => Math.Min(it * it, worst * worst)));
             if (step >= steps)
                 return new Fit(pose, error);
             var (moved, distance) = Step(pose, at, normals, away, weights);

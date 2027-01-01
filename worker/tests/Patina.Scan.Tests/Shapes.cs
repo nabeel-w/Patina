@@ -70,6 +70,52 @@ internal static class Shapes
         return [.. corners];
     }
 
+    /// <summary>
+    /// A flat part 8 mm thick with one straight hole, which alone says which way round it lies.
+    /// </summary>
+    /// <param name="edge">How far the outline is from the middle of the hole, in this direction.</param>
+    /// <param name="outer">The outline's corners, where a triangle always ends, so that none is cut off.</param>
+    private static Vector3[] WithHole(Vector2 hole, float radiusMm, Func<Vector2, float> edge, int parts, params Vector2[] outer)
+    {
+        var corners = new List<Vector3>();
+        void Four(Vector3 a, Vector3 b, Vector3 c, Vector3 d) => corners.AddRange([a, b, c, a, c, d]);
+        Vector2[] ways =
+        [
+            .. Enumerable.Range(0, parts).Select(i => 2 * MathF.PI * i / parts - MathF.PI)
+                .Concat(outer.Select(it => MathF.Atan2(it.Y - hole.Y, it.X - hole.X))).Order().Select(it => new Vector2(MathF.Cos(it), MathF.Sin(it))),
+        ];
+        for (var i = 0; i < ways.Length; i++)
+        {
+            var (a, b) = (ways[i], ways[(i + 1) % ways.Length]);
+            Vector3 At(Vector2 way, bool outside, float z) => new(hole + way * (outside ? edge(way) : radiusMm), z);
+            Four(At(a, false, 8), At(a, true, 8), At(b, true, 8), At(b, false, 8));
+            Four(At(a, true, 0), At(a, false, 0), At(b, false, 0), At(b, true, 0));
+            Four(At(a, true, 0), At(b, true, 0), At(b, true, 8), At(a, true, 8));
+            Four(At(b, false, 0), At(a, false, 0), At(a, false, 8), At(b, false, 8));
+        }
+        return [.. corners];
+    }
+
+    /// <summary>A plate of 50 × 30 mm with a hole of 5 mm near one corner.</summary>
+    public static Vector3[] Plate(int parts = 720)
+    {
+        var hole = new Vector2(17, 8);
+        return WithHole(hole, 2.5f, way => MathF.Min(
+            way.X == 0 ? float.MaxValue : ((way.X > 0 ? 25 : -25) - hole.X) / way.X,
+            way.Y == 0 ? float.MaxValue : ((way.Y > 0 ? 15 : -15) - hole.Y) / way.Y), parts, new(25, 15), new(-25, 15), new(-25, -15), new(25, -15));
+    }
+
+    /// <summary>A round disc of 50 mm with a hole of 6 mm away from its middle.</summary>
+    public static Vector3[] Disc(int parts = 720)
+    {
+        var hole = new Vector2(16, 0);
+        return WithHole(hole, 3, way =>
+        {
+            var along = Vector2.Dot(hole, way);
+            return -along + MathF.Sqrt(along * along - hole.LengthSquared() + 25 * 25);
+        }, parts);
+    }
+
     /// <summary>A box around the origin.</summary>
     public static Vector3[] Box(float x, float y, float z)
     {

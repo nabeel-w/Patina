@@ -11,6 +11,18 @@ public class ScanComparisonTests
     // As a scanner would give it: lying anywhere.
     public static TheoryData<int> Ways => [0, 1, 2, 3, 4, 5];
 
+    // Each of these takes seconds on a computer with few processors. Twelve ways passed when this was written.
+    public static TheoryData<int, bool> WaysOfBoth()
+    {
+        var all = new TheoryData<int, bool>();
+        for (var way = 0; way < 3; way++)
+        {
+            all.Add(way, false);
+            all.Add(way, true);
+        }
+        return all;
+    }
+
     private static (Quaternion Turn, Vector3 By) Way(int i)
     {
         var random = new Random(i);
@@ -107,6 +119,59 @@ public class ScanComparisonTests
         }
         var total = surface.AreaMm2;
         Assert.InRange(it.Covered, 1 - 46 * 20 / total, 1 - 44 * 18 / total);
+    }
+
+    // One small hole is all that says which way round these lie. It is a few hundredths of their surface.
+    [Theory]
+    [MemberData(nameof(WaysOfBoth))]
+    public void One_small_hole_says_which_way_round_a_part_lies(int way, bool round)
+    {
+        var make = round ? (Func<int, Vector3[]>)Shapes.Disc : Shapes.Plate;
+        var it = Compare(make(720), make(500), way);
+
+        Assert.InRange(Largest(it), 0, SameMm);
+        IsEverywhere(SameMm, it.Field);
+    }
+
+    // Errors of a scanner, which could hide that one hole.
+    [Theory]
+    [MemberData(nameof(WaysOfBoth))]
+    public void One_small_hole_is_found_through_noise(int way, bool round)
+    {
+        var random = new Random(way);
+        float Noise() => (random.NextSingle() - 0.5f) * 0.1f;
+        var make = round ? (Func<int, Vector3[]>)Shapes.Disc : Shapes.Plate;
+
+        var it = Compare(make(720), [.. make(500).Select(corner => corner + new Vector3(Noise(), Noise(), Noise()))], way);
+
+        Assert.InRange(Largest(it), 0, 0.15);
+    }
+
+    // A plate on a table, scanned from above, with a step cut into its underside. What was scanned inside the step is the
+    // nearest surface that faces down, and it isn't the underside.
+    [Fact]
+    public void A_side_that_was_not_scanned_never_shows_the_surface_behind_it()
+    {
+        // The underside at 0, and the step's roof 3 mm above it.
+        Vector3[] sides = [new(0, 0, 0), new(40, 0, 0), new(40, 30, 0), new(0, 30, 0)];
+        Vector3[] Down(float x0, float x1, float z) =>
+            [new(x0, 0, z), new(x0, 30, z), new(x1, 30, z), new(x0, 0, z), new(x1, 30, z), new(x1, 0, z)];
+        Vector3[] Wall(Vector3 a, Vector3 b, float from, float to) =>
+            [a with { Z = from }, b with { Z = from }, b with { Z = to }, a with { Z = from }, b with { Z = to }, a with { Z = to }];
+        Vector3[] rest =
+        [
+            .. Enumerable.Range(0, 4).SelectMany(i => Wall(sides[i], sides[(i + 1) % 4], i == 1 ? 3 : 0, 8)),
+            .. Down(0, 40, 8).Chunk(3).SelectMany(it => it.Reverse()),
+            .. Down(32, 40, 3),
+            .. Wall(new(32, 0, 0), new(32, 30, 0), 0, 3),
+        ];
+        // In strips, so that there is a triangle near the step.
+        Vector3[] underside = [.. Enumerable.Range(0, 32).SelectMany(i => Down(i, i + 1, 0))];
+
+        var it = Compare([.. rest, .. underside], rest, 0);
+
+        Assert.All(it.Field.Where(value => !float.IsNaN(value)), value => Assert.InRange(MathF.Abs(value), 0, SameMm));
+        Assert.All(it.Field.TakeLast(60), value => Assert.True(float.IsNaN(value)));
     }
 
     // Never stretched: a part that shrank by 1% still shows it.

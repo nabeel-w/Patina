@@ -208,31 +208,36 @@ internal sealed class Surface
     private static float ToBox(Vector3 from, in Node node) =>
         (from - Vector3.Min(Vector3.Max(from, node.Low), node.High)).LengthSquared();
 
-    /// <summary>The nearest point of a triangle, by the region that the point lies in front of.</summary>
+    /// <summary>
+    /// The nearest point of a triangle, by the region that the point lies in front of (Ericson, "Real-Time Collision Detection", 2005). With
+    /// 7 digits, the differences of large products put a place on a long, thin triangle up to 0.04 mm wrong, so they have 15.
+    /// </summary>
     private static Vector3 OnTriangle(Vector3 p, Vector3 a, Vector3 b, Vector3 c)
     {
+        static double Dot(Vector3 x, Vector3 y) => (double)x.X * y.X + (double)x.Y * y.Y + (double)x.Z * y.Z;
+        static Vector3 Along(Vector3 from, Vector3 way, double share) => from + way * (float)share;
         Vector3 ab = b - a, ac = c - a, ap = p - a;
-        float d1 = Vector3.Dot(ab, ap), d2 = Vector3.Dot(ac, ap);
+        double d1 = Dot(ab, ap), d2 = Dot(ac, ap);
         if (d1 <= 0 && d2 <= 0)
             return a;
         var bp = p - b;
-        float d3 = Vector3.Dot(ab, bp), d4 = Vector3.Dot(ac, bp);
+        double d3 = Dot(ab, bp), d4 = Dot(ac, bp);
         if (d3 >= 0 && d4 <= d3)
             return b;
         var vc = d1 * d4 - d3 * d2;
         if (vc <= 0 && d1 >= 0 && d3 <= 0)
-            return a + ab * (d1 / (d1 - d3));
+            return Along(a, ab, d1 / (d1 - d3));
         var cp = p - c;
-        float d5 = Vector3.Dot(ab, cp), d6 = Vector3.Dot(ac, cp);
+        double d5 = Dot(ab, cp), d6 = Dot(ac, cp);
         if (d6 >= 0 && d5 <= d6)
             return c;
         var vb = d5 * d2 - d1 * d6;
         if (vb <= 0 && d2 >= 0 && d6 <= 0)
-            return a + ac * (d2 / (d2 - d6));
+            return Along(a, ac, d2 / (d2 - d6));
         var va = d3 * d6 - d5 * d4;
         if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0)
-            return b + (c - b) * ((d4 - d3) / (d4 - d3 + d5 - d6));
+            return Along(b, c - b, (d4 - d3) / (d4 - d3 + d5 - d6));
         var all = va + vb + vc;
-        return all > 0 ? a + ab * (vb / all) + ac * (vc / all) : a;
+        return all > 0 ? Along(Along(a, ab, vb / all), ac, vc / all) : a;
     }
 }

@@ -4,7 +4,7 @@ import type { Row } from "@patina/app-protocol";
 import { Button, Dialog, ResultBadge } from "@patina/ui";
 import { useState } from "react";
 
-const FIELD = "rounded-md border border-seam bg-slag px-2 py-1.5 text-sm text-bone placeholder:text-ash";
+export const FIELD = "rounded-md border border-seam bg-slag px-2 py-1.5 text-sm text-bone placeholder:text-ash";
 
 /** Keeping the design as it is now. The save itself, its checks and its verdict are the core's. */
 export function SaveDialog({
@@ -81,7 +81,46 @@ export type ShareApi = {
    * person chose no place.
    */
   share(version: number, format: Format): Promise<string | null>;
+  /** Opens the version in the first slicer that Patina's own command finds. Resolves with what it said. */
+  slice(version: number): Promise<string>;
 };
+
+/** Which saved version a dialog is about, with its verdict beside it. */
+export function VersionPicker({
+  id,
+  saved,
+  number,
+  choose,
+  disabled = false,
+}: {
+  id: string;
+  saved: Row[];
+  number: number;
+  choose: (number: number) => void;
+  disabled?: boolean;
+}) {
+  const row = saved.find((it) => it.version === number);
+  return (
+    <label className="flex flex-wrap items-center gap-2 text-sm" htmlFor={id}>
+      Version
+      <select
+        id={id}
+        className={FIELD}
+        value={number}
+        disabled={disabled}
+        onChange={(event) => choose(Number(event.target.value))}
+      >
+        {saved.map((it) => (
+          <option key={it.version} value={it.version}>
+            v{it.version}
+            {it.note ? `, ${it.note}` : ""}
+          </option>
+        ))}
+      </select>
+      {row ? <ResultBadge mark={row.mark} label={row.label} /> : null}
+    </label>
+  );
+}
 
 const FORMATS: { format: Format; name: string; about: string }[] = [
   { format: "3mf", name: "3MF", about: "For a slicer. It has the shape, its unit and what Patina found." },
@@ -105,15 +144,14 @@ export function ShareDialog({
 }) {
   const saved = versions.filter((it) => it.version !== undefined);
   const [number, setNumber] = useState(first ?? saved[0]?.version);
-  const [busy, setBusy] = useState<Format>();
+  const [busy, setBusy] = useState<Format | "slicer">();
   const [said, setSaid] = useState<{ text: string; failed: boolean }>();
-  const row = saved.find((it) => it.version === number);
-  const share = async (format: Format) => {
+  const run = async (what: Format | "slicer") => {
     if (number === undefined) return;
-    setBusy(format);
+    setBusy(what);
     setSaid(undefined);
     try {
-      const text = await api.share(number, format);
+      const text = what === "slicer" ? await api.slice(number) : await api.share(number, what);
       if (text !== null) setSaid({ text, failed: false });
     } catch (error) {
       setSaid({ text: error instanceof Error ? error.message : String(error), failed: true });
@@ -123,29 +161,29 @@ export function ShareDialog({
   };
   return (
     <Dialog title="Export or report" close={close}>
-      {row ? (
+      {number !== undefined ? (
         <div className="flex flex-col gap-3">
-          <label className="flex flex-wrap items-center gap-2 text-sm" htmlFor="share-version">
-            Version
-            <select
-              id="share-version"
-              className={FIELD}
-              value={number}
-              onChange={(event) => {
-                setNumber(Number(event.target.value));
-                setSaid(undefined);
-              }}
-            >
-              {saved.map((it) => (
-                <option key={it.version} value={it.version}>
-                  v{it.version}
-                  {it.note ? `, ${it.note}` : ""}
-                </option>
-              ))}
-            </select>
-            <ResultBadge mark={row.mark} label={row.label} />
-          </label>
+          <VersionPicker
+            id="share-version"
+            saved={saved}
+            number={number}
+            choose={(it) => {
+              setNumber(it);
+              setSaid(undefined);
+            }}
+          />
           <ul className="flex flex-col">
+            <li className="flex items-center justify-between gap-3 border-b border-seam py-2">
+              <span>
+                <span className="block text-sm font-medium">Open in a slicer</span>
+                <span className="block text-xs text-ash">
+                  PrusaSlicer, OrcaSlicer or Bambu Studio, whichever you have. It knows your printer, supports and time.
+                </span>
+              </span>
+              <Button disabled={busy !== undefined} aria-label="Open in a slicer" onClick={() => void run("slicer")}>
+                {busy === "slicer" ? "Opening…" : "Open"}
+              </Button>
+            </li>
             {FORMATS.map(({ format, name, about }) => (
               <li
                 key={format}
@@ -155,7 +193,7 @@ export function ShareDialog({
                   <span className="block text-sm font-medium">{name}</span>
                   <span className="block text-xs text-ash">{about}</span>
                 </span>
-                <Button disabled={busy !== undefined} aria-label={`Save as ${name}`} onClick={() => void share(format)}>
+                <Button disabled={busy !== undefined} aria-label={`Save as ${name}`} onClick={() => void run(format)}>
                   {busy === format ? "Writing…" : "Save as…"}
                 </Button>
               </li>

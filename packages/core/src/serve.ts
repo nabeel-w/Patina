@@ -31,14 +31,15 @@ import { type ChatDeps, chatFor } from "./app-chat.ts";
 import { readShapes, readSliders, shownFolder, workFor } from "./app-work.ts";
 import { runBuild, UsageError } from "./build.ts";
 import { removeConcept } from "./concepts.ts";
-import { chunksOf, PartMeshError, readPart, readStress, readTemperature, simplify } from "./part-mesh.ts";
+import { chunksOf, PartMeshError, readPart, readScan, readStress, readTemperature, simplify } from "./part-mesh.ts";
 import { picturesFor } from "./pictures.ts";
+import { type Estimate, estimateParts, estimatePrint } from "./print-estimate.ts";
 import { compareInApp, readProject, versionDetail, watcherOf } from "./project-view.ts";
 import { parseReview, reviewInWindow, type WindowReviewStep } from "./review.ts";
 import { readSettings, type SettingsDeps, saveDefaults } from "./settings.ts";
 import { partToShow } from "./shown-part.ts";
 import { boundsOf, type Mesh } from "./stl.ts";
-import { approvalOf } from "./versions.ts";
+import { approvalOf, ProjectVersions } from "./versions.ts";
 import { PatinaError } from "./worker.ts";
 
 /** Parts kept for the window to fetch: the latest, and room for two versions side by side and one more. */
@@ -107,6 +108,7 @@ export function handlersFor(
     materials: materialIds(),
   }),
   chatDeps: ChatDeps = { secrets: keychain },
+  estimate?: Estimate,
 ) {
   let watcher: ReturnType<typeof watcherOf> | undefined;
   const work = workFor(project, notify, build, async () => watcher?.look());
@@ -125,6 +127,8 @@ export function handlersFor(
   };
   /** The review the person started last. Its steps are looked at and decided by their place in it. */
   let review: WindowReviewStep[] = [];
+  /** Stops the estimate that is running, because the window shows only the last one it asked for. */
+  let stopEstimate: AbortController | undefined;
   /** Meshes made ready for the window, as their pieces. */
   const meshes = new Map<string, string[]>();
   let meshCount = 0;
@@ -227,6 +231,9 @@ export function handlersFor(
       const heat = await readTemperature(folder, version, shown, mesh.triangles);
       const temperature = heat && { ...heat, id: `${id}.${++meshCount}`, chunks: heat.chunks.length };
       if (heat && temperature) meshes.set(temperature.id, heat.chunks);
+      const compared = await readScan(folder, version, shown, mesh.triangles);
+      const scan = compared && { ...compared, id: `${id}.${++meshCount}`, chunks: compared.chunks.length };
+      if (compared && scan) meshes.set(scan.id, compared.chunks);
       // Only the latest few parts are kept, so that a window that asks again and again can't fill the memory.
       const parts = [...new Set([...meshes.keys()].map((it) => it.split(".")[0]))].slice(0, -KEPT_MESHES);
       for (const key of [...meshes.keys()]) if (parts.includes(key.split(".")[0])) meshes.delete(key);
@@ -241,7 +248,19 @@ export function handlersFor(
         fullTriangles: mesh.triangles,
         stress,
         ...(temperature ? { temperature } : {}),
+        ...(scan ? { scan } : {}),
       };
+    },
+    "print.estimate": async ({ number, copies }) => {
+      const versions = new ProjectVersions(project);
+      stopEstimate?.abort();
+      const stop = new AbortController();
+      stopEstimate = stop;
+      try {
+        return estimateParts(await estimatePrint(versions, await versions.read(number), copies, stop.signal, estimate));
+      } catch (error) {
+        throw new RequestFailed(messageOf(error));
+      }
     },
     "version.compare": async ({ from, to }) => compareInApp(project, from, to),
     "version.pictures": async ({ numbers }) => {
@@ -294,6 +313,7 @@ export function handlersFor(
       watcher?.stop();
       work.stop();
       pictures.stop();
+      stopEstimate?.abort();
       await chat.close();
     },
   };

@@ -4,7 +4,7 @@
 import { z } from "zod";
 
 /** Raise it whenever a message changes. The first message carries it, and a mismatch is refused. */
-export const APP_PROTOCOL_VERSION = 7;
+export const APP_PROTOCOL_VERSION = 8;
 
 /** Which colour a label gets. The label itself always says the same in words, with an icon. */
 export const Mark = z.enum(["pass", "fail", "doubt", "none"]);
@@ -284,6 +284,18 @@ export const PartMesh = z.union([
       .object({
         lowestCelsius: z.number(),
         highestCelsius: z.number(),
+        id: z.string().max(100),
+        chunks: z.number().int().nonnegative(),
+      })
+      .optional(),
+    /**
+     * How far a scan of the printed part lies outwards (positive) or inwards on the triangles shown, in mm (#270), laid out
+     * like the stress. The byte is 1 where the scan has nothing. Never a result.
+     */
+    scan: z
+      .object({
+        /** How far the colours go to each side. */
+        scaleMm: z.number().positive(),
         id: z.string().max(100),
         chunks: z.number().int().nonnegative(),
       })
@@ -738,6 +750,17 @@ export const REQUESTS = {
       since: z.string(),
     }),
   },
+  /** What printing a saved version would take (#272). The page names only the version and how many. Never a result. */
+  "print.estimate": {
+    params: z.object({ number: z.number().int().positive(), copies: z.number().int().min(1).max(9999) }),
+    result: z.object({
+      lines: z.array(z.object({ name: z.string(), text: z.string(), more: z.string().optional() })).max(10),
+      /** What is missing, and what the estimate leaves out. */
+      notes: z.array(z.string()).max(20),
+      /** Where each of the person's own numbers is from. */
+      sources: z.array(z.object({ name: z.string(), source: z.string() })).max(50),
+    }),
+  },
 } as const;
 
 export type Method = keyof typeof REQUESTS;
@@ -758,10 +781,11 @@ export type Notification = keyof typeof NOTIFICATIONS;
 export type Said<N extends Notification> = z.infer<(typeof NOTIFICATIONS)[N]>;
 
 /**
- * Requests that ask something outside this computer's own files, such as a provider's list of models. The core answers
+ * Requests that take a while: they ask something outside this computer's own files, such as a provider's list of models,
+ * or the worker has to measure something. The core answers
  * them when they are ready, so that a slow one doesn't hold up the requests after it.
  */
-export const SLOW: ReadonlySet<Method> = new Set(["chat.models", "chat.open", "settings.read"]);
+export const SLOW: ReadonlySet<Method> = new Set(["chat.models", "chat.open", "settings.read", "print.estimate"]);
 
 export const isMethod = (name: unknown): name is Method => typeof name === "string" && Object.hasOwn(REQUESTS, name);
 

@@ -7,7 +7,7 @@ export type LoadedPart = {
   box: Box;
   cellMm?: number;
   fullTriangles: number;
-  /** What a simulation found on each triangle, such as each load's stress. */
+  /** What a simulation found on each triangle, such as each load's stress, and how far a scan lies from it. */
   fields: Field[];
 };
 
@@ -48,6 +48,14 @@ export async function fetchPart(
       lowest: mesh.temperature.lowestCelsius,
       highest: mesh.temperature.highestCelsius,
       ...decodeField(await pieces(mesh.temperature.id, mesh.temperature.chunks), mesh.triangles, "temperature"),
+    });
+  if (mesh.scan)
+    fields.push({
+      kind: "scan",
+      name: "",
+      lowest: -mesh.scan.scaleMm,
+      highest: mesh.scan.scaleMm,
+      ...decodeField(await pieces(mesh.scan.id, mesh.scan.chunks), mesh.triangles, "scan"),
     });
   return {
     positions,

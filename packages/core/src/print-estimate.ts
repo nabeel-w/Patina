@@ -250,26 +250,35 @@ export const PRINT_CAVEATS = [
   "Patina doesn't know whether the copies fit on your printer's plate, or what happens after printing, such as heat treatment and removing supports.",
 ];
 
-/** The estimate as lines of text: what was measured, the time, the cost, and what they don't say. */
-export function describeEstimate(it: PrintEstimate): string {
+/** The estimate in pieces, for the window and the command. */
+export interface EstimateParts {
+  lines: { name: string; text: string; more?: string }[];
+  /** What is missing, and what the estimate leaves out. */
+  notes: string[];
+  /** Where each of the person's own numbers is from. */
+  sources: { name: string; source: string }[];
+}
+
+/** What was measured, the time and the cost in words, and what they don't say. */
+export function estimateParts(it: PrintEstimate): EstimateParts {
   const { supports, time, cost, copies, overhang, printer, missing } = it;
   const limits = `flatter than ${overhang.degrees}°, wider than ${overhang.stripMm} mm and bridges longer than ${overhang.bridgeMm} mm`;
-  const line = (name: string, text: string) => `${name.padEnd(10)}${text}`;
   const each = (total: number, show: (value: number) => string) =>
     copies > 1 ? `, or ${show(total / copies)} for each of ${number(copies)}` : "";
-  const lines = [
-    "An estimate, not a result. Nothing passes or fails by it.",
-    "",
-    line("Part", `${number(it.volumeMm3)} mm³, ${number(it.heightMm, 1)} mm tall with ${describeDirection(it.up)} up`),
-    line(
-      "Supports",
-      supports.places
+  const money = (value: number) => `${number(value, 2)}${printer?.currency ? ` ${printer.currency}` : ""}`;
+  const lines: EstimateParts["lines"] = [
+    {
+      name: "Part",
+      text: `${number(it.volumeMm3)} mm³, ${number(it.heightMm, 1)} mm tall with ${describeDirection(it.up)} up`,
+    },
+    {
+      name: "Supports",
+      text: supports.places
         ? `up to ${number(supports.volumeMm3)} mm³ of space below ${supports.places} ${supports.places === 1 ? "underside" : "undersides"}, ${number(supports.areaMm2)} mm² seen from below`
         : "none needed",
-    ),
-    line("", `For undersides ${limits}, ${overhang.own ? "as the requirements say" : "Patina's defaults"}.`),
+      more: `For undersides ${limits}, ${overhang.own ? "as the requirements say" : "Patina's defaults"}.`,
+    },
   ];
-  const money = (value: number) => `${number(value, 2)}${printer?.currency ? ` ${printer.currency}` : ""}`;
   if (time) {
     const parts = [
       `${describeDuration(time.partsSeconds)} melting the ${copies > 1 ? "parts" : "part"}`,
@@ -277,33 +286,44 @@ export function describeEstimate(it: PrintEstimate): string {
       `${describeDuration(time.betweenLayersSeconds)} between ${number(time.layers)} layers`,
       `${describeDuration(time.fixedSeconds)} fixed`,
     ];
-    lines.push(
-      "",
-      line("Time", `about ${describeDuration(time.totalSeconds)}${each(time.totalSeconds, describeDuration)}`),
-      line("", `${parts.filter(Boolean).join(", ")}.`),
-    );
+    lines.push({
+      name: "Time",
+      text: `about ${describeDuration(time.totalSeconds)}${each(time.totalSeconds, describeDuration)}`,
+      more: `${parts.filter(Boolean).join(", ")}.`,
+    });
   }
   if (cost)
-    lines.push(
-      line("Cost", `${money(cost.total)}${each(cost.total, money)}`),
-      line("", `${money(cost.machine)} machine, ${money(cost.powder)} powder, ${money(cost.fixed)} fixed.`),
-    );
-  const without = (what: string, names: string[]) => `Without a ${what}, because this is missing: ${names.join(", ")}.`;
-  if (!time)
-    lines.push("", without("time or a cost", missing.time), `Write it in ${PRINTER_FILE}. docs/guide.md shows how.`);
-  else if (!cost) lines.push("", without("cost", missing.cost));
-  if (time) {
-    const used = NAMES.flatMap((name) => {
-      const value = printer?.values[name];
-      return value ? [`  ${name}: ${value.source}`] : [];
+    lines.push({
+      name: "Cost",
+      text: `${money(cost.total)}${each(cost.total, money)}`,
+      more: `${money(cost.machine)} machine, ${money(cost.powder)} powder, ${money(cost.fixed)} fixed.`,
     });
-    lines.push(
-      "",
-      `Your numbers${printer?.name ? ` for ${printer.name}` : ""} are from:`,
-      ...used,
-      "",
-      ...PRINT_CAVEATS,
-    );
-  }
-  return lines.join("\n");
+  const without = (what: string, names: string[]) => `Without a ${what}, because this is missing: ${names.join(", ")}.`;
+  const notes = time
+    ? [...(cost ? [] : [without("cost", missing.cost)]), ...PRINT_CAVEATS]
+    : [`${without("time or a cost", missing.time)} Write it in ${PRINTER_FILE}. docs/guide.md shows how.`];
+  const sources = NAMES.flatMap((name) => {
+    const value = printer?.values[name];
+    return value && time ? [{ name, source: value.source }] : [];
+  });
+  return { lines, notes, sources };
+}
+
+/** The estimate as lines of text. */
+export function describeEstimate(it: PrintEstimate): string {
+  const { lines, notes, sources } = estimateParts(it);
+  const name = it.printer?.name ? ` for ${it.printer.name}` : "";
+  return [
+    "An estimate, not a result. Nothing passes or fails by it.",
+    "",
+    ...lines.flatMap(({ name, text, more }) => [
+      `${name.padEnd(10)}${text}`,
+      ...(more ? [`${"".padEnd(10)}${more}`] : []),
+    ]),
+    ...(sources.length
+      ? ["", `Your numbers${name} are from:`, ...sources.map((it) => `  ${it.name}: ${it.source}`)]
+      : []),
+    "",
+    ...notes,
+  ].join("\n");
 }

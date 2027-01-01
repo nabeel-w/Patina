@@ -4,6 +4,7 @@
 import { lstat, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
+import { KeptScan, SCANS, scanFiles } from "./compare-scan.ts";
 import { KeptTemperature } from "./kept-fields.ts";
 import { KeptStress, LAST_BUILD, readLastBuild } from "./last-build.ts";
 import { boundsOf, type Mesh, readStl, StlError } from "./stl.ts";
@@ -309,6 +310,33 @@ export async function readTemperature(
   return chunks && { lowestCelsius: kept.lowestCelsius, highestCelsius: kept.highestCelsius, chunks };
 }
 
+/** How far a scan of the printed part lies outwards or inwards on each shown triangle, laid out like the stress, in mm. */
+export type ShownScan = { scaleMm: number; chunks: string[] };
+
+/** The latest scan that was compared with this version, or undefined if there is none that fits. Never a result. */
+export async function readScan(
+  project: string,
+  version: number | undefined,
+  shown: Simplified,
+  partTriangles: number,
+): Promise<ShownScan | undefined> {
+  if (version === undefined) return undefined;
+  const files = scanFiles(project, version);
+  try {
+    for (const path of [join(project, ".patina"), join(project, SCANS)])
+      if ((await lstat(path)).isSymbolicLink()) return undefined;
+    const kept = KeptScan.parse(JSON.parse((await readPlain(files.record, 64 * 1024)).toString("utf8")));
+    const { results } = await new ProjectVersions(project).read(version);
+    if (kept.surfaceSha256 !== results.surfaceSha256 || kept.triangles !== partTriangles) return undefined;
+    const bytes = await readPlain(files.field, partTriangles * 5);
+    if (bytes.length !== partTriangles * 5) return undefined;
+    return { scaleMm: kept.scaleMm, chunks: piecesOfField(bytes, partTriangles, shown, Math.abs) };
+  } catch {
+    // Only a picture, so one that can't be read is left out.
+    return undefined;
+  }
+}
+
 /** One kept field on the shown triangles, ready to send, or undefined if its file doesn't fit the part. */
 async function shownField(
   where: string,
@@ -322,7 +350,11 @@ async function shownField(
   const name = version === undefined ? `last-build-${file}` : file;
   const bytes = await readPlain(join(where, name), partTriangles * 5 + 1).catch(() => undefined);
   if (bytes?.length !== partTriangles * 5) return undefined;
-  const { values, unsure } = shownStress(bytes, partTriangles, shown);
+  return piecesOfField(bytes, partTriangles, shown);
+}
+
+function piecesOfField(bytes: Uint8Array, partTriangles: number, shown: Simplified, size?: (value: number) => number) {
+  const { values, unsure } = shownStress(bytes, partTriangles, shown, size);
   const count = shown.mesh.triangles;
   const joined = new Uint8Array(count * 5);
   joined.set(floatBytes(values), 0);
@@ -333,9 +365,15 @@ async function shownField(
 /**
  * The stress, or the temperature, on each shown triangle. A simplified one stands for many of the part's own, so it takes the highest stress
  * of any of them that touch its corners' cells, and is unsure if any of them is, or couldn't be read. That way a peak, or
- * a doubtful place, never disappears into a low colour because its own triangle was merged away.
+ * a doubtful place, never disappears into a low colour because its own triangle was merged away. `size` says which value is
+ * the highest: for a scan that is the one furthest from 0, to either side.
  */
-export function shownStress(bytes: Uint8Array, partTriangles: number, shown: Simplified) {
+export function shownStress(
+  bytes: Uint8Array,
+  partTriangles: number,
+  shown: Simplified,
+  size: (value: number) => number = (value) => value,
+) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
   const stressOf = (triangle: number) => view.getFloat32(triangle * 4, true);
   // Unread counts as unsure, so that it shows grey rather than as no stress at all.
@@ -360,7 +398,7 @@ export function shownStress(bytes: Uint8Array, partTriangles: number, shown: Sim
     for (let corner = 0; corner < 3; corner++) {
       const cell = cells.ofCorner[triangle * 3 + corner] ?? -1;
       if (cell < 0) continue;
-      if (Number.isFinite(value) && !(value <= (highest[cell] as number))) highest[cell] = value;
+      if (Number.isFinite(value) && !(size(value) <= size(highest[cell] as number))) highest[cell] = value;
       if (unsureHere) doubt[cell] = 1;
     }
   }
@@ -370,7 +408,7 @@ export function shownStress(bytes: Uint8Array, partTriangles: number, shown: Sim
     for (let corner = 0; corner < 3; corner++) {
       const cell = cells.shown[index * 3 + corner] ?? 0;
       const here = highest[cell] as number;
-      if (Number.isFinite(here) && !(here <= value)) value = here;
+      if (Number.isFinite(here) && !(size(here) <= size(value))) value = here;
       if (doubt[cell]) unsureHere = true;
     }
     values[index] = value;

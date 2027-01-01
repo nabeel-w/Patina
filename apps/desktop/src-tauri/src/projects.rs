@@ -83,6 +83,42 @@ pub fn choose_folder(app: &AppHandle) -> Result<Option<PathBuf>, String> {
     )
 }
 
+/// The system's dialog for a scan of a printed part (#270). None when the person chose nothing.
+pub fn choose_scan(app: &AppHandle) -> Result<Option<PathBuf>, String> {
+    path_of(
+        app.dialog()
+            .file()
+            .set_title("Choose a scan of the printed part, in mm")
+            .add_filter("STL", &["stl", "STL"])
+            .blocking_pick_file(),
+    )
+}
+
+/// The arguments for opening a version in a slicer. Which one is for Patina's own command to find.
+pub fn slice_args(project: &str, version: u32) -> Vec<String> {
+    ["slice", &version.to_string(), "--project", project]
+        .map(String::from)
+        .to_vec()
+}
+
+/// The arguments for comparing a scan. The dialog gives a whole path, which can't pass for an option.
+pub fn scan_args(project: &str, version: u32, scan: &Path) -> Result<Vec<String>, String> {
+    let name = scan
+        .to_str()
+        .filter(|_| scan.is_absolute())
+        .ok_or("That name has a character Patina can't use. Rename the file and try again.")?;
+    Ok([
+        "compare-scan",
+        &version.to_string(),
+        "--project",
+        project,
+        "--",
+        name,
+    ]
+    .map(String::from)
+    .to_vec())
+}
+
 /// What a version can be written as. Nothing else can be asked for.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Format {
@@ -240,6 +276,24 @@ mod tests {
         for name in ["", "sh", "../3mf", "3MF", "--out=/x"] {
             assert!(Format::parse(name).is_err(), "{name}");
         }
+    }
+
+    #[test]
+    fn a_scan_and_a_slicer_get_only_a_version_and_what_the_dialog_gave() {
+        assert_eq!(slice_args("/p", 3), ["slice", "3", "--project", "/p"]);
+        let scan = std::env::temp_dir().join("--with.stl");
+        assert_eq!(
+            scan_args("/p", 3, &scan).unwrap(),
+            [
+                "compare-scan",
+                "3",
+                "--project",
+                "/p",
+                "--",
+                scan.to_str().unwrap()
+            ]
+        );
+        assert!(scan_args("/p", 3, Path::new("--with.stl")).is_err());
     }
 
     #[test]
