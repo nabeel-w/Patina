@@ -349,11 +349,11 @@ The three barbs that passed were under 3 voxels long, and rounding had taken off
 
 **What it doesn't cover**
 
-- **Voxels over about 0.1 mm** often leave narrow strips inconclusive. With a 45° limit, teardrop holes with sides of 47° to 65° passed 11 of 11 times at 0.1 mm, 5 of 10 at 0.125 mm and 0 of 8 at 0.2 mm. With sides of exactly 45° it was 9 of 37 at 0.1 mm and none above, so use at least 50°. `patina check` tries 0.5, 0.2 and then 0.1 mm. Larger voxels in between are a wasted build, because nothing can pass with them.
+- **Voxels over about 0.1 mm** often leave narrow strips inconclusive. With a 45° limit, teardrop holes with sides of 47° to 65° passed 11 of 11 times at 0.1 mm, 5 of 10 at 0.125 mm and 0 of 8 at 0.2 mm. With sides of exactly 45° it was 9 of 37 at 0.1 mm and none above, so use at least 50°. `patina check` tries 0.5, 0.2 and then 0.1 mm. Larger voxels in between are a wasted build, because nothing can pass with them. From 0.25 mm it goes straight to 0.1 mm if the strip may be a bridge.
 - **Something smaller than about 3 voxels** may not be seen, even if it starts in mid-air.
 - **On a part turned to an odd angle,** a good teardrop hole can fail when rounding pinches its peak into a tube. This happened in 2 of about 1,700 holes. Try a slightly different voxel size. Also, edges can read up to about 7° too flat. A slope of up to about 52° can then be inconclusive at a 45° limit.
 - **A recess in the base** less than a third of a voxel deep counts as standing on the plate.
-- **Bridges need voxels of about 0.1 mm or less.** A ledge up to two voxels wide beside a bridge can't be seen, so larger voxels leave bridges inconclusive.
+- **Bridges need voxels of about 0.1 mm or less.** A ledge up to two voxels wide beside a bridge can't be seen, so larger voxels leave bridges inconclusive. Patina asks for 0.1 mm then, and not for half the size, which can need more memory than there is (#296). A test follows a hole with a flat top 1.4 mm wide from 0.5, 0.25 and 0.125 mm to its pass.
 - **Most gyroid lattices still fail.** Their level strips are about 0.3 of a cell wide, so only cells of about 5 mm or less can pass. Gyroids are often printed without supports, but we have no source yet for how large a cell can be. A lattice whose own shape avoids level strips is an [open question](decisions.md#open).
 - **Heat, warping and the printer's own limits** aren't considered.
 

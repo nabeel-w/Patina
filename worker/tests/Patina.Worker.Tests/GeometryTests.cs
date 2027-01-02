@@ -394,6 +394,33 @@ public sealed class GeometryTests : IDisposable
         Assert.InRange(overhang.WidthMm, 0, 0.75); // Both are sharp, so this is only rounding.
     }
 
+    /// <summary>The top of a hole for a pipe, cut off flat where its sides of 50° are 1.4 mm apart, as an agent made it (#296).</summary>
+    [Theory]
+    [InlineData(0.5f, new[] { 0.5, 0.2, 0.1 })]
+    [InlineData(0.25f, new[] { 0.25, 0.1 })]
+    [InlineData(0.125f, new[] { 0.125, 0.1 })]
+    public void A_short_bridge_gets_its_answer_at_a_tenth_of_a_millimetre(float startMm, double[] sizes)
+    {
+        List<double> tried = [];
+        for (double? size = startMm; size is { } voxelMm;)
+        {
+            using var part = Reopen((float)voxelMm, library => Shape(library, 9, p =>
+            {
+                var (sin, cos) = MathF.SinCos(50 * MathF.PI / 180);
+                var teardrop = Math.Min(new Vector2(p.X, p.Z).Length() - 5, Math.Max((Math.Abs(p.X) * sin) + (p.Z * cos) - 5, -p.Z));
+                var flatMm = (5 - (0.7f * sin)) / cos;
+                return Math.Max(InBox(p, 16, 6, 17), -Math.Max(teardrop, p.Z - flatMm));
+            }));
+            var result = PartChecks.OverhangAngle(
+                (limit, bridge) => [.. part.FindOverhangs(limit, Vector3.UnitZ, bridge).Select(it => new Checks.Overhang(it.AngleDegrees, it.WidthMm, it.ReachMm, it.UnbridgedMm, it.PositionMm))],
+                voxelMm, 45, 0.5, 2);
+            tried.Add(Math.Round(voxelMm, 6));
+            Assert.Equal(tried.Count == sizes.Length ? Outcome.Pass : Outcome.Inconclusive, result.Outcome);
+            size = result.FinerVoxelSizeMm;
+        }
+        Assert.Equal(sizes, tried);
+    }
+
     // Two posts with a roof 1.6 mm wide between them, a strip as wide between slopes of 50°, or shapes that only look like that: a roof on one post, two roofs that
     // almost meet, and a ledge that sticks out from under the end of a bridge.
     [Theory]

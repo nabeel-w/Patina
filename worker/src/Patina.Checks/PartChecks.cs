@@ -104,6 +104,13 @@ public static class PartChecks
     // In 393 trials, bridges read from 1.8 voxels shorter to 2.0 voxels longer than they are.
     private const double BridgeErrorVoxels = 2.25;
 
+    // A ledge as narrow as this beside a bridge can't be seen, so every bridge counts as having one. The same as InsideVoxels in Overhangs.cs.
+    private const double LedgeVoxels = 2;
+
+    // Voxels a little smaller than a bridge needs to pass, because what is read can change a bit with their size. With 0.5 mm allowed, that
+    // is 0.1 mm, the size in the trials of docs/verification.md.
+    private const double BridgeMargin = 0.85;
+
     // Voxels round off the peak of a teardrop hole, which leaves a strip up to this wide that the design doesn't have.
     private const double RoundedPeakVoxels = 4;
 
@@ -444,16 +451,28 @@ public static class PartChecks
                 $"{Count(too.Count, "underside")} flatter than {limit}: {List(too)}. Add a straight slope of at least " +
                 $"{Number(minDegrees)}° under {(too.Count == 1 ? "it" : "them")}, not a round fillet, or turn the part.{whole}{midAir}");
         }
-        double WidestMm(Overhang it) => it.UnbridgedMm + voxelSizeMm *
-            (it.AngleDegrees > minDegrees - NearLimitDegrees ? NarrowVoxelsNearLimit : NarrowVoxels);
-        var unsure = all.Where(it => WidestMm(it) > allowedMm).ToList();
+        double NarrowFor(Overhang it) => it.AngleDegrees > minDegrees - NearLimitDegrees ? NarrowVoxelsNearLimit : NarrowVoxels;
+        double WidestMm(Overhang it) => it.UnbridgedMm + voxelSizeMm * NarrowFor(it);
         var needed = (allowedMm > 0 ? allowedMm : StripToSeeMm) / NarrowestSeenVoxels;
+        // Had it hung, it would have failed above, so something may hold up both of its sides.
+        bool MayBeBridge(Overhang it) => bridgeMm > 0 && double.IsFinite(it.ReachMm) && (it.UnbridgedMm < Math.Max(it.WidthMm, it.ReachMm) ||
+            (it.UnbridgedMm > certainMm && it.AngleDegrees < minDegrees - AngleErrorDegrees));
+        double NextFor(Overhang it)
+        {
+            // Even the best bridge leaves a ledge this wide, as far as the voxels can tell. Half the size may need more memory than there is (#296).
+            var passesMm = allowedMm / (LedgeVoxels + NarrowFor(it));
+            var tryMm = BridgeMargin * passesMm;
+            return MayBeBridge(it) && voxelSizeMm > passesMm && tryMm >= voxelSizeMm * 0.4 * (1 - VoxelSizeRounding)
+                ? tryMm
+                : NextVoxelSize(voxelSizeMm, needed);
+        }
+        var unsure = all.Where(it => WidestMm(it) > allowedMm).ToList();
         if (unsure.Count > 0)
         {
             return Result(Outcome.Inconclusive, unsure,
                 $"{Count(unsure.Count, "underside")} too close to {limit}, or to the allowed width of {Number(allowedMm)} mm" +
                 $"{(bridgeMm > 0 ? $" or bridge of {Number(bridgeMm)} mm" : "")}, to be sure: {List(unsure)}. Use smaller voxels, or a steeper slope.") with
-            { FinerVoxelSizeMm = NextVoxelSize(voxelSizeMm, needed) };
+            { FinerVoxelSizeMm = unsure.Min(NextFor) };
         }
         if (voxelSizeMm > needed * (1 + VoxelSizeRounding))
         {
