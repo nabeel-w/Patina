@@ -32,9 +32,10 @@ public enum FlowDirection
 /// <param name="NarrowMm">How much of the way outside these channels has less than about 1.4 times their room, taken together.</param>
 /// <param name="NarrowestMm2">The least room found anywhere outside them, where there can be less, or null if it isn't known.</param>
 /// <param name="Doubt">Why these sizes don't describe the fluid's way well, or null.</param>
+/// <param name="Openings">Where the fluid enters and leaves the part, or null if that isn't known.</param>
 public sealed record FlowChannels(
     ChannelKind Kind, int Count, double FlowAreaMm2, double WettedAreaMm2, double HydraulicDiameterMm, double LengthMm, double? AspectRatio = null,
-    double Elsewhere = 0, string? Doubt = null, double NarrowMm = 0, double? NarrowestMm2 = null);
+    double Elsewhere = 0, string? Doubt = null, double NarrowMm = 0, double? NarrowestMm2 = null, IReadOnlyList<ChannelOpening>? Openings = null);
 
 /// <summary>One fluid on its way through the part.</summary>
 /// <param name="Name">Its name in requirements.yaml.</param>

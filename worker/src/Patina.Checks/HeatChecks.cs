@@ -75,21 +75,45 @@ public static class HeatChecks
             return NoAnswer(check, NoNumber);
         var flow = HeatExchanger.Flow(stream, meanCelsius);
         var channels = stream.Channels;
+        var inChannels = solved is not null && channels.Kind == ChannelKind.Lattice ? solved.PressureDropPa : flow.PressureDropPa;
+        var (ports, overLimit, widen) = Ports(stream, flow, inChannels, maxPa);
         if (solved is not null && channels.Kind == ChannelKind.Lattice)
         {
             return Decided(
-                check, "Pa", solved.PressureDropPa, [channels.Kind], Join(Doubt(solved), Narrow(channels), HeatExchanger.Range(stream, meanCelsius, "is at")),
+                check, "Pa", solved.PressureDropPa, [channels.Kind], Join(Doubt(solved), Narrow(channels), overLimit, HeatExchanger.Range(stream, meanCelsius, "is at")),
                 $"The simulated flow of \"{stream.Name}\" loses {Number(solved.PressureDropPa)} Pa in the lattice, over {Number(solved.LengthMm)} mm that repeat every {Number(solved.PeriodMm)} mm, of about {Number(channels.LengthMm)} mm in all. " +
-                $"At most {Number(maxPa)} Pa is asked for. This takes the fluid to go straight along the lattice, spread over all of it. Ports, headers and the rest of the way come on top of it, and can lose more than the lattice does.",
+                $"At most {Number(maxPa)} Pa is asked for. This takes the fluid to go straight along the lattice, spread over all of it. Ports, headers and the rest of the way come on top of it, and can lose more than the lattice does.{ports}",
                 $"{solved.Solver}, through one repeat of the finished part, on voxels of {Number(solved.VoxelMm)} mm{(solved.Difference is null ? "" : $", compared with {Number(solved.ComparedWithMm)} mm")}. " +
                 $"Reynolds number {Number(solved.Reynolds)}, at {Number(meanCelsius)} degC, for {stream.Fluid.Description}." + (solved.IsSteady ? "" : " The flow doesn't settle, so this is its average over time."),
-                OnlySimulated);
+                OnlySimulated) with
+            { Widen = widen };
         }
         return Decided(
-            check, "Pa", flow.PressureDropPa, [channels.Kind], Join(notSolved, channels.Doubt, Narrow(channels), flow.FlowDoubt),
+            check, "Pa", flow.PressureDropPa, [channels.Kind], Join(notSolved, channels.Doubt, Narrow(channels), overLimit, flow.FlowDoubt),
             $"The formulas give a pressure drop of {Number(flow.PressureDropPa)} Pa for \"{stream.Name}\", through {Channels(channels)}. " +
-            $"At most {Number(maxPa)} Pa is asked for. Bends, openings and headers come on top of it{Elsewhere(channels)}.",
-            $"Friction in straight, smooth channels{(flow.Reynolds < HeatFormulas.MostLaminar ? ", with what the flow loses on top until it has settled" : "")}. Reynolds number {Number(flow.Reynolds)}, at {Number(meanCelsius)} degC, for {stream.Fluid.Description}.");
+            $"At most {Number(maxPa)} Pa is asked for. Bends, openings and headers come on top of it{Elsewhere(channels)}.{ports}",
+            $"Friction in straight, smooth channels{(flow.Reynolds < HeatFormulas.MostLaminar ? ", with what the flow loses on top until it has settled" : "")}. Reynolds number {Number(flow.Reynolds)}, at {Number(meanCelsius)} degC, for {stream.Fluid.Description}.") with
+        { Widen = widen };
+    }
+
+    /// <summary>What ports and headers cost by a rough estimate, whether that takes the fluid over its limit, and what to widen then.</summary>
+    private static (string Said, string? OverLimit, IReadOnlyList<string> Widen) Ports(FluidStream stream, StreamResult flow, double inChannels, double maxPa)
+    {
+        var channels = stream.Channels;
+        var density = stream.MassFlowKgPerS / (flow.VelocityMPerS * channels.Count * channels.FlowAreaMm2 * 1e-6);
+        var places = PortLosses.Of(stream, density);
+        if (places.Count == 0)
+            return ("", null, []);
+        var all = places.Sum(it => it.Pascal);
+        var said = $" By a rough estimate that is another {Number(all)} Pa: {string.Join(", ", places.Select(it => $"{Number(it.Pascal)} Pa at {it.Name} ({Number(it.AreaMm2)} mm², {Number(it.VelocityMPerS)} m/s)"))}. " +
+            "It counts half of ρv²/2 where the fluid squeezes into a narrow place and all of it where it comes out, for sharp edges and much wider spaces around it, also outside the part. " +
+            "With a hose as wide as the port it's less. Bends, and friction on the way, aren't in it.";
+        // Written so that a number that isn't one is never under its limit.
+        if (!(inChannels + all > maxPa))
+            return (said, null, []);
+        var most = places.Max(it => it.Pascal);
+        var widen = places.Where(it => it.Pascal >= most / 2).Select(it => it.Name).ToList();
+        return (said, $"{(all > maxPa ? "That estimate alone" : "Together with that estimate it")} is more than the {Number(maxPa)} Pa asked for, so make {string.Join(" and ", widen)} wider.", widen);
     }
 
     /// <summary>The heat that goes from one fluid to the other, for the whole part.</summary>

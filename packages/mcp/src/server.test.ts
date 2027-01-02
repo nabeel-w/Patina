@@ -1664,6 +1664,27 @@ describe("check", () => {
     expect(await said(heat(150, "undecided"), ["fail"])).toContain("But the number for heat_transfer misses its limit");
   });
 
+  test("ports that take too much pressure are worth widening, although only an estimate says so", async () => {
+    const drop = (widen?: string[]) => ({
+      requirement: { check: "pressure_drop", max: [500] },
+      outcome: "inconclusive" as const,
+      values: [54],
+      voxelSizeMm: 0.25,
+      ...(widen && { widen }),
+    });
+    const said = async (result: ReturnType<typeof drop>, others: Checked["outcomes"] = []) => {
+      const outcomes: Checked["outcomes"] = [...others, "inconclusive"];
+      core.checkResult = async () => ({ ...CHECKED, outcomes, unconfirmed: ["pressure_drop"], results: [result] });
+      return (await call("check")).text;
+    };
+    const narrow = await said(drop(['"cold_in"', '"cold_out"']));
+    expect(narrow).toContain('Make these wider, then check again: "cold_in", "cold_out".');
+    expect(narrow).toContain("It stays inconclusive even then");
+    expect(narrow).not.toContain("Don't change the model");
+    expect(await said(drop())).toContain("Don't change the model or the voxel size only to settle this");
+    expect(await said(drop(['"cold_in"']), ["fail"])).toContain('so make these wider: "cold_in".');
+  });
+
   describe("after a failure, says how far off the part is and when to go on", () => {
     type Result = NonNullable<Checked["results"]>[number];
     const mass = (kg: number, outcome: Result["outcome"] = "fail"): Result => ({

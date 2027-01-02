@@ -169,6 +169,8 @@ export type CheckResult = {
    * yet. Missing if there is a doubt about the number.
    */
   because?: "close" | "bends" | "undecided" | undefined;
+  /** What to make wider, because an estimate of the pressure lost there takes a fluid over its limit. */
+  widen?: string[] | undefined;
 };
 
 /** Why Patina didn't build with a smaller voxel size that a check asked for. */
@@ -1419,12 +1421,16 @@ function describeCheck(
   const missed = [...new Set((result.results ?? []).filter(missesUndecided).map((it) => it.requirement.check))].join(
     ", ",
   );
+  const widen = [...new Set((result.results ?? []).flatMap((it) => it.widen ?? []))].join(", ");
   const also = [
     ...(has("not_checked") ? ["Also tell the user which requirements Patina can't check yet."] : []),
     ...(unconfirmed
       ? [`Patina can't confirm ${unconfirmed} yet, whatever the part is like, so tell the user that too.`]
       : []),
     ...(missed ? [`But the number for ${missed} misses its limit, so change the model to bring it closer.`] : []),
+    ...(widen
+      ? [`But a pressure drop goes over its limit by an estimate of what ports lose, so make these wider: ${widen}.`]
+      : []),
   ];
   const unchecked = also.map((it) => ` ${it}`).join("");
   const unsure = result.outcomes.filter((it) => it === "inconclusive").length > (result.unconfirmed?.length ?? 0);
@@ -1467,6 +1473,10 @@ function describeCheck(
       `Next: put those pieces again with these sizes, then check again.${othersOpen ? ` For the other inconclusive results, do what their explanations say.${simulatedAmong(result) === "none" ? "" : ` ${SIMULATED}`}` : ""}${unchecked}`,
     );
   else if (unsure) lines.push(`${nextWhenInconclusive(result.stopped, askedMm, simulatedAmong(result))}${unchecked}`);
+  else if (widen)
+    lines.push(
+      `Next: a pressure drop goes over its limit by an estimate of what ports and headers lose. Make these wider, then check again: ${widen}.${missed ? ` The number for ${missed} misses its limit too, so bring it closer.` : ""} It stays inconclusive even then, because Patina can't confirm ${unconfirmed || "it"} yet, so tell the user that and what the estimate says.${has("not_checked") ? " Also tell the user which requirements Patina can't check yet." : ""}`,
+    );
   else if (missed)
     lines.push(
       `Next: the number for ${missed} misses its limit, so ${guided ? "put pieces again with other sizes" : "change the model"} to bring it closer, then check again. It stays inconclusive even within its limit, because Patina can't confirm ${unconfirmed || missed} yet, so tell the user that. If changes no longer bring it closer, stop and tell the user what the results above say.${has("not_checked") ? " Also tell the user which requirements Patina can't check yet." : ""}`,

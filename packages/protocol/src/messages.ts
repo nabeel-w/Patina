@@ -331,6 +331,12 @@ export const RequirementResult = define(
       .describe(
         "True if the only doubt about a simulated number is that it depends too much on the voxels. It never changes the outcome.",
       ),
+    widen: z
+      .array(z.string())
+      .optional()
+      .describe(
+        "What to make wider, because an estimate of the pressure lost there takes a fluid over its limit. It never changes the outcome.",
+      ),
     places: z
       .array(ResultPlace)
       .optional()

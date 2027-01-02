@@ -81,7 +81,7 @@ The [`fluids` list](../packages/requirements/README.md#fluids) names each fluid,
 
 ### Pressure
 
-In a plain channel, the pressure drop comes from the friction formula for its shape. Bends, ports and headers come on top and aren't counted.
+In a plain channel, the pressure drop comes from the friction formula for its shape. Bends, ports and headers come on top. For ports and headers the result gives [an estimate](verification.md#ports-and-headers) beside that number, and says so if it takes the fluid over its limit.
 
 In a lattice such as a gyroid, a pipe formula says little. So Patina looks for the piece that repeats along the way, and [follows the water through one repeat](simulation.md#flow-through-lattices) in small steps of time. That is the pressure drop of the lattice alone.
 
@@ -125,7 +125,7 @@ So Patina shows the number, says what speaks against it, and leaves the result i
 | **Temperature** | Radiation, air inside the part, warming up over time, and a conductivity that changes with temperature or direction |
 | **Stress from heat** | Stress left from printing, bending for good, and values that change with temperature |
 | **Heat between fluids** | Heat through covers and ribs, dirt on the walls, heat lost to the outside, boiling, and flow that isn't shared evenly |
-| **Pressure drop** | Bends, ports, headers, rough walls, and turbulence in a lattice |
+| **Pressure drop** | Bends, rough walls, and turbulence in a lattice. Ports and headers have only [an estimate](verification.md#ports-and-headers) |
 
 ## Try it
 

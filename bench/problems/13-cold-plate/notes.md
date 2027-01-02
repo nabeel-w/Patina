@@ -33,7 +33,7 @@ Take twelve channels of 2.25 × 4 mm under the chip, 40 mm long, with 2 mm of me
 - **From the metal to the water:** the Reynolds number is 996. The channels are too short for Patina's formula, which needs 87 mm at this speed. At 87 mm it gives 1,969 W/(m² K), and a shorter channel is better on average, so that is on the safe side. The walls between the channels are fins of 1.25 mm. They and half of the far side are 5.1 mm long, with an efficiency of 0.86. All twelve channels then carry 10.5 W/K, so the metal is 14.3 K warmer than the water.
 - **Through the metal over the channels:** 150 W × 2 mm / (168 W/(m K) × 1,600 mm²) = 1.1 K.
 - **The face** is at most about 25 + 1.1 + 14.3 + 1.1 = **41.5 °C**, under 45. This takes the chip to heat its face evenly.
-- **Pressure:** the channels take 87 Pa. The water also turns and changes speed in two headers and two ports of 7 mm. For all of that we count three times ½ρv² in a port, which is an estimate and not a formula of Patina's. At 0.87 m/s that is 1,122 Pa, so **1.2 kPa** in all, under 2. With ports of 6 mm it would be over.
+- **Pressure:** the channels take 87 Pa. The water also turns and changes speed in two headers and two ports of 7 mm. For all of that we count three times ½ρv² in a port, which is an estimate. At 0.87 m/s that is 1,122 Pa, so **1.2 kPa** in all, under 2. [Patina's own](../../../docs/verification.md#ports-and-headers) adds the ends of the channels, and is 1,203 Pa. With ports of 6 mm it would be over.
 
 ## Known workable design
 

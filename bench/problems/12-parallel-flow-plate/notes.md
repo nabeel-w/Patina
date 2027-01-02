@@ -31,7 +31,7 @@ Take six channels of 5.5 × 2.5 mm for each water, 90 mm long, in two layers wit
 - With all of the surface as warm as the wall, U A = 5.4 W/K. That gives 288 W by hand.
 - **Heat, with cooler metal further from the wall.** Only the floor of a channel is as warm as the wall between the two waters. The rest is a fin: two side walls shared with the next channel, 1.25 mm thick, and half of the far side. Its efficiency is tanh(mL) / (mL), with m = √(2h / (k t)). **Steel carries heat badly, so this matters here:** the efficiency is only 0.47 and 0.44, and 65% and 63% of the surface counts. U A = 3.7 W/K, and the heat is **203 W**, above 180.
 - Patina finds 206 W. Until [#295](https://github.com/nabeel-w/Patina/issues/295) it took all of the surface to be as warm as the wall, and gave 294 W.
-- The channels take 15 Pa from the sample and 71 Pa from the cooling water. The channels aren't all of it. Each water also turns and changes speed in two headers and two ports of 7 mm. For all of that we count three times ½ρv² in a port, which is an estimate and not a formula of Patina's. That is 68 and 281 Pa, so **83 and 352 Pa** in all, under 300 and 500.
+- The channels take 15 Pa from the sample and 71 Pa from the cooling water. The channels aren't all of it. Each water also turns and changes speed in two headers and two ports of 7 mm. For all of that we count three times ½ρv² in a port. That is 68 and 281 Pa, so **83 and 352 Pa** in all, under 300 and 500. [Patina's own estimate](../../../docs/verification.md#ports-and-headers) adds the ends of the channels, and is 76 and 314 Pa.
 
 ## Known workable design
 

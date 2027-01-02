@@ -54,6 +54,12 @@ public sealed record CheckResult
     /// </summary>
     public bool DependsOnVoxels { get; internal init; }
 
+    /// <summary>
+    /// What to make wider, because an estimate of the pressure that a fluid loses there takes it over its limit (#294). It is for advice
+    /// only, and never changes the outcome.
+    /// </summary>
+    public IReadOnlyList<string> Widen { get; internal init; } = [];
+
     /// <summary>The most places a result names.</summary>
     public const int MostPlaces = 5;
 

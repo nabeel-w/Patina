@@ -673,6 +673,8 @@ The formulas are **built** ([#73](https://github.com/nabeel-w/Patina/issues/73))
 | Friction factor, laminar | f = 64 / Re for a round pipe, and from 56.9 / Re for a square channel to 96 / Re for parallel plates | Re below 2,300 |
 | Friction factor, turbulent | f = 1 / (1.82 log₁₀ Re − 1.64)² | Re above 10,000 and up to 5,000,000, smooth walls |
 | Pressure drop | Δp = f (L / D) ρ v² / 2. For laminar flow, which loses more until it has settled, f Re = √(C² + 13.76² Re D / L), with C from the friction factor above | As the friction factor, in a straight channel more than 10 D long |
+| Loss where a channel gets narrower at once | Δp = K ρ v² / 2, with K from 0.5 out of a wide space to 0 for no change, and v in the narrow part | Sharp edges, turbulent flow |
+| Loss where it gets wider at once | Δp = (1 − A₁ / A₂)² ρ v² / 2, with v in the narrow part | The same |
 | Laminar heat transfer, round pipe | Nu = 3.657 far along the pipe with a wall at one temperature, or 4.364 with an even heat flux, and more near its start | Re below 2,300, and more than 10 D long for the average along a pipe with a wall at one temperature. The speed no longer changes along the pipe |
 | Laminar heat transfer, rectangular channel, walls at one temperature | Nu from 2.976 for a square to 7.541 for parallel plates in a long channel, and more in a short one, from [the formula below](#flow-that-is-still-settling) | Re below 2,300, Pr at least 0.1, and at least 0.005 Re Pr × D and more than 10 D long |
 | The same, with an even heat flux | Nu from 3.608 to 8.235 | Re below 2,300, and at least 0.43 Re Pr × D long |
@@ -700,8 +702,11 @@ The formulas are compared with worked examples that others published, which have
 | Laminar flow at the start of a heated pipe, Lienhard 7.6 | Nu 4.27, 50.6 °C | 4.263, 50.57 °C |
 | Turbulent flow in a square duct, Lienhard 7.7 | Nu 49.82, 23.3 °C | 49.82, 23.32 °C |
 | Fin, Lienhard 4.8, worked out from its mL 0.8656 and tip 0.7150 | η 0.8077 | 0.8077 |
+| Sudden widening, 75 to 180 mm and 200 to 400 mm, Ismail 2.4 and 2.5 | 6.42 m, 1.816 m | 6.420 m, 1.816 m |
+| Sharp inlet and outlet, Ismail 2.8 and 2.9 | 0.1019 m, 0.1147 m | 0.1019 m, 0.1147 m |
+| Inlet and sudden widening in one pipeline, Ismail 2.12 | 0.0518 m, 0.032 m | 0.0518 m, 0.0320 m |
 
-Lienhard is Lienhard and Lienhard, [*A Heat Transfer Textbook*](https://ahtt.mit.edu/), 6th edition. The tests also compare the effectiveness and the fins with a numerical solution, the friction in rectangular channels with the exact one (at most 0.11% off), and their Nusselt numbers with a numerical one (at most 0.5% off). **None of this says how close they are to a real part.** For that, see [measured heat exchangers](#compared-with-measured-heat-exchangers).
+Lienhard is Lienhard and Lienhard, [*A Heat Transfer Textbook*](https://ahtt.mit.edu/), 6th edition. Ismail is Ismail, Ariffin and others, [*Fluid Mechanics Vol. 2*](https://repositori.mypolycc.edu.my/bitstream/123456789/3162/1/Fluid%20Mechanics%20Vol%202.pdf), Politeknik Tuanku Syed Sirajuddin, 2022, which gives losses in metres of water. The tests also compare the effectiveness and the fins with a numerical solution, the friction in rectangular channels with the exact one (at most 0.11% off), and their Nusselt numbers with a numerical one (at most 0.5% off). **None of this says how close they are to a real part.** For that, see [measured heat exchangers](#compared-with-measured-heat-exchangers).
 
 #### Flow that is still settling
 
@@ -777,11 +782,23 @@ Our first version missed this limit. It took the edge of the channels from the c
 
 What the numbers leave out:
 
-- **Bends, openings and headers,** which come on top of the pressure drop.
+- **Bends, openings and headers,** which come on top of the pressure drop. For openings and headers the result gives [an estimate](#ports-and-headers) of its own.
 - **Heat that runs along anything but the wall between the fluids,** such as covers and the ribs between channels. In a part from one block they can carry more than that wall, and so can its sides and thick metal between channels that are far apart. That makes the heat too high. We tried counting all metal that is as warm as neither fluid. For [the first exchanger below](#compared-with-measured-heat-exchangers), built in one block as in the example, the effectiveness then came out up to 11.5% too low instead of 3.6%. That misses the limit of 10%, but their part had plastic covers and other sides, so it doesn't settle which is right. The result always says that they aren't counted. It also says what the wall costs when k A / (L C) of the wall is 0.01 or more: its conductivity and section, the length, and the smaller mass flow × heat capacity. A [paper from NIST](https://trc.nist.gov/cryogenics/Papers/Heat_Transfer/2018-Heat_Transfer_Coefficient_Measurement_in_LN2_and_GN2_in_Microchannels.pdf) gives 0.01 as the usual limit.
 - **Dirt on the walls, heat lost to the outside, and flow that doesn't share evenly** between the channels.
 - **How warm the walls of a lattice are, or of channels that Patina can't cut across.** They are taken to be as warm as the wall between the fluids, which gives too much heat. With thick walls of a good conductor and slow flow it's little. With thin walls, a poor conductor or fast flow it can be twice too much. For straight channels that lie along each other it's [counted](#heat-through-the-metal-between-channels).
 - **Viscosity that differs at the wall.** In one example in the textbook, with a wall 40 °C warmer than the water, that changes the friction by 13%.
+
+### Ports and headers
+
+**Built** ([#294](https://github.com/nabeel-w/Patina/issues/294)), in [PortLosses.cs](../worker/src/Patina.Checks/PortLosses.cs). A narrow port can lose far more pressure than all the channels behind it. In one plate that an agent made, the channels took 55 Pa and the ports about 1,060 Pa, where 500 Pa was allowed. So `pressure_drop` gives a second number beside the one for the channels, for showing only.
+
+- **What it counts:** where a fluid squeezes into a narrow place it loses half of ρv²/2, and where it comes out again all of it. Patina does that for both openings, the ends of the channels, and the narrowest place in between if that is narrower still. The sizes are measured on the finished part, and v is the speed in the narrow place.
+- **These are the largest values of two published formulas,** for sharp edges with much wider spaces before and after. The loss at a [sudden widening](https://repositori.mypolycc.edu.my/bitstream/123456789/3162/1/Fluid%20Mechanics%20Vol%202.pdf) is (1 − A₁/A₂)² ρv²/2, by Borda and Carnot. That at a sudden narrowing comes from [a table](https://gcp-web.sjsu.edu/people/nicole.okamoto/courses/me_115/Pipe%20Loss%20Experiment%20Procedure.pdf) of San José State University. Agents can use both with `estimate`, for a known width on both sides.
+- **It can be too high:** with a hose as wide as the port nothing is lost outside the part, which halves the number for that port. Rounded edges lose less, too.
+- **It can be too low:** bends and friction in ports and headers aren't in it, and a slow, laminar flow can lose more than these numbers for a turbulent one.
+- **If it takes the fluid over its limit, the result says so** and names what to make wider, and an agent is told to do that. The number for the channels then no longer counts as one [without a doubt](decisions.md) (row 54). Nothing passes or fails by it.
+
+Both formulas were compared with [published examples](#heat-transfer-and-pressure-drop), within 1%. [Another table](https://archive.nptel.ac.in/content/storage2/courses/112104118/lecture-14/14-7_losses_sudden_contract.htm) for the narrowing gives up to a seventh less than ours. The estimate for a whole part hasn't been compared with any measurement.
 
 ### Compared with measured heat exchangers
 

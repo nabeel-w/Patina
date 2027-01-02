@@ -165,6 +165,58 @@ public class HeatChecksTests(ITestOutputHelper output)
         Assert.Equal(isLong, said.Contains("About 400 mm of the way outside them"));
     }
 
+    // Problem 12 of the benchmark, as an agent solved it: 54 Pa in the channels, and ports of 5 mm that take far more than the 500 Pa allowed (#294).
+    [Fact]
+    public void Ports_that_take_too_much_are_named_with_a_number()
+    {
+        static ChannelOpening Port(string name, double diameterMm) => new(name, Math.PI * diameterMm * diameterMm / 4);
+        FluidStream Cold(double diameterMm) => Water("cold", 1.0 / 60, 20, new(
+            ChannelKind.Rectangular, 6, 15, 2 * (6 + 2.5) * 90, 4 * 15 / (2 * (6 + 2.5)), 90, 2.5 / 6, Elsewhere: 0.3, NarrowestMm2: 1000, Openings: [Port("cold_in", diameterMm), Port("cold_out", diameterMm)]));
+
+        // By hand: 1 l/min of 998.2 kg/m³ through 5 mm is 0.85 m/s, and three halves of ρv²/2 at both ports are 1,084 Pa. Six channels of
+        // 15 mm² add 1.5 × ½ρv² at 0.186 m/s, 26 Pa.
+        var places = PortLosses.Of(Cold(5), 998.2);
+        Assert.Equal(["\"cold_in\"", "\"cold_out\"", "the channels"], places.Select(it => it.Name));
+        Assert.Equal(1084, places[0].Pascal + places[1].Pascal, 5.0);
+        Assert.Equal(26, places[2].Pascal, 0.5);
+
+        var narrow = HeatChecks.PressureDrop(Cold(5), 20, 500);
+        Assert.True(Assert.Single(narrow.Values) < 100);
+        Assert.Contains("By a rough estimate that is another 11", narrow.Explanation);
+        Assert.Contains("That estimate alone is more than the 500 Pa asked for, so make \"cold_in\" and \"cold_out\" wider.", narrow.Explanation);
+        Assert.Equal(["\"cold_in\"", "\"cold_out\""], narrow.Widen);
+        // It decides nothing, and isn't a number without a doubt (docs/decisions.md, row 54).
+        Assert.Equal((Outcome.Inconclusive, null), (narrow.Outcome, narrow.Because));
+
+        // With ports of 7 mm it fits, and then the estimate is only said.
+        var wide = HeatChecks.PressureDrop(Cold(7), 20, 500);
+        Assert.Equal(narrow.Values, wide.Values);
+        Assert.Contains("By a rough estimate that is another", wide.Explanation);
+        Assert.Equal((Outcome.Inconclusive, OpenBecause.Undecided), (wide.Outcome, wide.Because));
+        Assert.Empty(wide.Widen);
+        Assert.Contains("Together with that estimate it is more than the 360 Pa", HeatChecks.PressureDrop(Cold(7), 20, 360).Explanation);
+    }
+
+    [Fact]
+    public void Only_real_narrow_places_count_as_ports()
+    {
+        IEnumerable<string> Names(FlowChannels channels) => PortLosses.Of(Water("hot", 0.02, 80, channels), 1000).Select(it => it.Name);
+        IReadOnlyList<ChannelOpening> ends = [new("in", 62.8), new("out", 62.8)], wide = [new("in", 90), new("out", 90)], ports = [new("in", 30), new("out", 30)];
+        const string channelEnds = "the channels";
+        // Channels that end in the faces of the part have no ports, and nor do ones that only join just before.
+        Assert.Equal([channelEnds], Names(Pipes with { Openings = ends }));
+        Assert.Equal([channelEnds], Names(Pipes with { Openings = wide, NarrowestMm2 = 90, Elsewhere = 0.02 }));
+        Assert.Equal(["\"in\"", "\"out\"", channelEnds], Names(Pipes with { Openings = wide, NarrowestMm2 = 90, Elsewhere = 0.3 }));
+        Assert.Equal(["\"in\"", "\"out\"", channelEnds], Names(Pipes with { Openings = ports, NarrowestMm2 = 29, Elsewhere = 0.02 }));
+        // A hole in a plate behind the ports.
+        Assert.Equal(["\"in\"", "\"out\"", "the narrowest place outside the channels", channelEnds], Names(Pipes with { Openings = ports, NarrowestMm2 = 10 }));
+        // The pores of a lattice are in what was simulated.
+        Assert.Equal(["\"in\"", "\"out\""], Names(Pipes with { Kind = ChannelKind.Lattice, Openings = ports }));
+        Assert.Empty(Names(Pipes));
+        Assert.Empty(Names(Pipes with { Openings = [new("in", 0), new("out", 30)] }));
+        Assert.Empty(Names(Pipes with { Openings = [new("in", double.NaN), new("out", 30)] }));
+    }
+
     public static TheoryData<ChannelKind> Kinds => [.. Enum.GetValues<ChannelKind>()];
 
     [Theory]

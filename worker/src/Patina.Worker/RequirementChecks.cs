@@ -341,6 +341,7 @@ internal static class RequirementChecks
                 Checks.OpenBecause.Undecided => Protocol.OpenBecause.Undecided,
                 _ => null,
             },
+            Widen = found.Widen.Count == 0 ? null : found.Widen,
             Places = found.Places.Count == 0 ? null : [.. found.Places.Select(place => new ResultPlace
             {
                 AtMm = new Point { X = place.PositionMm.X, Y = place.PositionMm.Y, Z = place.PositionMm.Z },

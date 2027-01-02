@@ -45,7 +45,7 @@ Take 16 fins of 1.25 mm with gaps of 2 mm, 14 mm high and 96 mm long, over seven
 - With all of the surface as warm as the wall, U A = 2.27 W/K, which gives 59.3 W.
 - **The fins are cooler further from the water.** Their efficiency is tanh(mL) / (mL), with m = √(2h / (k t)), and L is the fin and half of the roof over a gap. That is 0.95, so 96% of the surface counts. On the water's side it is 87%. U A = 2.14 W/K, and the heat is **56.8 W**, above 50. Patina finds 56.9 W.
 - **Air:** the gaps take 67 Pa. Where it goes in and out it loses at most 1.5 times ½ρv² more. At 7.0 m/s that is 42 Pa, so **109 Pa** in all, under 120.
-- **Water:** the channels take 15 Pa. For the headers and two ports of 6 mm we count three times ½ρv² in a port, which is an estimate. That is 512 Pa, so **527 Pa** in all, under 1 kPa.
+- **Water:** the channels take 15 Pa. For the headers and two ports of 6 mm we count three times ½ρv² in a port, which is an estimate. That is 512 Pa, so **527 Pa** in all, under 1 kPa. [Patina's own](../../../docs/verification.md#ports-and-headers) is 42 Pa for the air and 550 Pa for the water.
 
 ## Known workable design
 

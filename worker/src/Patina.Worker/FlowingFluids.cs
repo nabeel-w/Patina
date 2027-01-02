@@ -60,7 +60,7 @@ internal static class FlowingFluids
         if (FluidChecks.SeparateFluids(RequirementChecks.Paths(found), voxelSizeMm) is { Outcome: not Checks.Outcome.Pass } leaks)
             return HeatChecks.NoAnswer(it.Check, $"Patina measures channels only in a part whose fluids stay apart and get through. {leaks.Explanation}");
         FluidStream? Stream(Fluid fluid) => found.Channels?.FirstOrDefault(channel => channel.Fluid == fluid.Name) is { } sizes
-            ? new(fluid.Name, Of(fluid)!, MassFlowKgPerS(fluid), fluid.InletCelsius!.Value, Channels(sizes, voxelSizeMm))
+            ? new(fluid.Name, Of(fluid)!, MassFlowKgPerS(fluid), fluid.InletCelsius!.Value, Channels(sizes, voxelSizeMm) with { Openings = Openings(found, fluid) })
             : null;
         var fluids = requirements.Fluids!;
         var asked = it.Fluid is null ? null : fluids.First(fluid => fluid.Name == it.Fluid);
@@ -101,6 +101,10 @@ internal static class FlowingFluids
         (first, second) = (Simulated(first, formulas.First.MeanCelsius), Simulated(second, formulas.Second.MeanCelsius));
         return HeatChecks.HeatTransfer(first, second, between, direction, it.Min![0], reasons.Count == 0 ? null : string.Join(' ', reasons));
     }
+
+    /// <summary>Where the fluid enters and leaves. An opening can cover the ends of several channels.</summary>
+    internal static IReadOnlyList<ChannelOpening> Openings(Geometry.FluidPaths found, Fluid fluid) =>
+        [.. new[] { fluid.Inlet, fluid.Outlet }.Select(name => new ChannelOpening(name, found.Mouths.Where(it => it.Opening == name).Sum(it => it.AreaMm2)))];
 
     /// <summary>A fluid on its way through a lattice, at its average temperature.</summary>
     public sealed record FlowInLattice(ChannelSizes Channels, double MassFlowKgPerS, Checks.Fluids.FluidProperties Fluid);

@@ -29,6 +29,7 @@ Use only the headings you need, in this order:
 
 ### Added
 
+- `pressure_drop` gives a rough estimate for ports and headers beside the number for the channels, from published loss coefficients. If it takes a fluid over its limit, the result says which opening to make wider, and an agent is told to do that. It decides nothing. `estimate` has both formulas, for a channel that gets narrower or wider at once (#294).
 - `patina check` and `patina save` take `--finer` with `--voxel`: they start with that size and use smaller voxels if a check needs them. After such a check, Patina gives the command that does the same again (#293).
 
 ### Changed
