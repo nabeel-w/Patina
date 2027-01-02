@@ -45,6 +45,10 @@ const deps = (model: Model, build = passing()): ShapeAgentsDeps => ({
 const live = () => new AbortController().signal;
 /** Far longer than an agent takes to start, even on a busy computer. */
 const MOST_WAIT_MS = 20_000;
+const until = async (happened: () => boolean) => {
+  const end = Date.now() + MOST_WAIT_MS;
+  while (!happened() && Date.now() < end) await Bun.sleep(5);
+};
 
 /** The bytes of everything in the project that isn't Patina's own. */
 async function contents() {
@@ -223,20 +227,22 @@ describe("several agents", () => {
     const states: AgentsState[] = [];
     const running = await startAgents(await openTeam(asked(), it), IDEAS, "", it, (state) => states.push(state));
     await isBuilding;
-    await Bun.sleep(20);
     const working = () => states.at(-1)?.agents.filter((agent) => agent.status === "working") ?? [];
+    const waits = () => working().some((agent) => agent.doing === "Waiting for another agent's build…");
+    // Until it happened, because a busy computer can take longer than any fixed wait.
+    await until(() => working().length === 2 && waits());
     expect(working()).toHaveLength(2);
-    expect(working().some((agent) => agent.doing === "Waiting for another agent's build…")).toBe(true);
+    expect(waits()).toBe(true);
     const waiting = working().find((agent) => agent.doing?.startsWith("Waiting"));
     running.stop(waiting?.id);
-    await Bun.sleep(30);
+    await until(() => working().length === 1);
     expect(working()).toHaveLength(1);
     expect(seen).toHaveLength(2);
     running.stop();
     const last = await running.done;
     expect(last.agents.map((agent) => agent.status).sort()).toEqual(["kept", "stopped", "stopped"]);
     expect(await listConcepts(project)).toHaveLength(1);
-  });
+  }, 60_000);
 
   test("local models take turns, and cloud models think side by side", async () => {
     const most = async (provider: Asked["provider"]) => {
