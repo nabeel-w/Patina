@@ -22,15 +22,20 @@ Use only the headings you need, in this order:
 
 ### Check results
 
+- `heat_transfer` now counts that the sides of a channel are cooler or warmer than the wall between the fluids. That gives less heat, most of all in steel: 206 W instead of 294 W for one design in 316L, where 203 W was worked out by hand. It stays inconclusive. For lattices, and channels that Patina can't cut across, nothing changes, and the result says so (#295)
+- `overhang_angle` now gives an answer for a short bridge, such as a flat strip 1.4 mm wide at the top of a hole, when the check starts at 0.25 or 0.125 mm voxels. It tries 0.1 mm next, which is enough for a bridge. Before, it went on to 0.0625 mm, which could need more memory than there is. What passes is the same (#296)
 - `safety_factor`, `max_stress`, `deflection`, `stiffness` and the other simulated checks now have an answer where another check, such as `overhang_angle`, needed smaller voxels. They are simulated on voxels of up to 0.25 mm made from the same part, or smaller if you ask for that. Before, they used the small ones and mostly ran out of time or memory. What a result needs to pass or fail is the same, but a part that could just be simulated on the smaller voxels can now get a slightly different number. If a build with smaller voxels fails, Patina builds the part before it once more to simulate it, if there is time left (#293).
 - `pressure_drop` and `heat_transfer` in a gyroid or another lattice now wait until the speeds of the [simulated flow](docs/simulation.md#how-the-flow-is-solved) have settled, not only its pressure. Before, the flow could stop while it was still changing to another pattern: in one gyroid cell at a Reynolds number of 100, the pressure drop came out 1.07% low and the speeds 23% off, and at 75 it was up to 0.5% low. Such flows now take longer, up to about three times as many steps, and a fast flow that never settles, which could be called steady before, now says so (#282).
 
 ### Added
 
+- Where a stress can't be trusted beside a sharp inside corner, the result says how large a fillet has to be. Beside a corner or a support, it also shows the highest stress away from there, if that has settled. Neither passes or fails anything (#297).
+- `pressure_drop` gives a rough estimate for ports and headers beside the number for the channels, from published loss coefficients. If it takes a fluid over its limit, the result says which opening to make wider, and an agent is told to do that. It decides nothing. `estimate` has both formulas, for a channel that gets narrower or wider at once (#294).
 - `patina check` and `patina save` take `--finer` with `--voxel`: they start with that size and use smaller voxels if a check needs them. After such a check, Patina gives the command that does the same again (#293).
 
 ### Changed
 
+- `patina bench` confirms most passes now. The finer build checks only what had passed, may use up to half of the computer's memory, and tries voxels of 0.7 times the size when half needs too much. Before, 1 of 11 passes of the last tries could be confirmed, because simulating a stress that decided nothing took most of the memory. The report names the size that confirmed a pass (#298)
 - When a check builds the part again with smaller voxels, Patina says which requirement needs them and where. It no longer says "use larger voxels" about ones that it chose itself (#293).
 - An agent can send one edit of the model after another, each with the revision from the reply before. Until now, only a whole file gave the next revision, so the second edit was often refused, and the agent had to read the project again. An agent that never read the whole model still can't replace it (#284).
 - The report of `patina bench` lists the numbers that Patina can't pass or fail yet, such as the heat that an exchanger carries, beside what was asked for, and says which miss it. It changes no result and no count, and doesn't compare a number that Patina has a doubt about (#287).

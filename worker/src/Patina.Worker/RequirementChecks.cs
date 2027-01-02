@@ -216,8 +216,8 @@ internal static class RequirementChecks
         }
 
         var marked = new Dictionary<string, MarkedSurface>(); // A wall and a gap often ask for the same one.
-        (Geometry.FluidPaths? Found, string? Problem)? paths = null; // All checks of fluids ask for the same.
-        double? spread = null;
+        (Geometry.FluidPaths? Found, string? Problem, bool RanOut)? paths = null; // All checks of fluids ask for the same.
+        FlowingFluids.WallCuts? cuts = null;
         var results = new RequirementResult[requirements.List.Count];
         foreach (var (index, it) in InOrder(requirements))
             results[index] = Result(it);
@@ -239,7 +239,7 @@ internal static class RequirementChecks
                 foreach (var (index, it) in requirements.List.Index().Where(it => FlowingFluids.IsLattice(it.Item, found) && results[it.Index].Values.Count > 0))
                 {
                     results[index] = Answer(it, FlowingFluids.Check(
-                        it, requirements, found, spread, part.VoxelSizeMm,
+                        it, requirements, found, cuts!, part.VoxelSizeMm,
                         lattice => other is null ? flows.Solve(lattice, alsoFine) : (null, $"The flow wasn't simulated, {waits}"),
                         lattice => other is not null ? (null, $"The heat wasn't simulated, {waits}") : alsoFine ? flows.Heat(lattice) : FlowFirst(lattice)));
                 }
@@ -275,11 +275,11 @@ internal static class RequirementChecks
                 if (paths is null)
                 {
                     paths = Follow(part, requirements.Fluids ?? [], fluidsPath, requirements.List.Any(other => Built.GetValueOrDefault(other.Check)?.Flow == true), simulation?.Deadline ?? default);
-                    spread = FlowingFluids.Conductance(paths.Value.Found?.Contact, simulation?.Deadline ?? default);
+                    cuts = new FlowingFluids.WallCuts(paths.Value.Found?.Contact, simulation?.Deadline ?? default);
                 }
                 return paths.Value.Found is { } found
-                    ? Answer(it, limits.Flow ? FlowingFluids.Check(it, requirements, found, spread, part.VoxelSizeMm) : it.Check == "separate_fluids" ? FluidChecks.SeparateFluids(Paths(found), part.VoxelSizeMm) : FluidChecks.MinFluidWall(Paths(found), part.VoxelSizeMm, it.Min![0]))
-                    : Unanswered(it, Outcome.Inconclusive, paths.Value.Problem!);
+                    ? Answer(it, limits.Flow ? FlowingFluids.Check(it, requirements, found, cuts!, part.VoxelSizeMm) : it.Check == "separate_fluids" ? FluidChecks.SeparateFluids(Paths(found), part.VoxelSizeMm) : FluidChecks.MinFluidWall(Paths(found), part.VoxelSizeMm, it.Min![0]))
+                    : Unanswered(it, Outcome.Inconclusive, paths.Value.Problem!) with { RanOut = paths.Value.RanOut ? true : null };
             }
             if (limits.Simulated && !alwaysSimulate && FinerFirst() is { } other)
                 return Unanswered(it, Outcome.Inconclusive, $"Not simulated, because {other} needs smaller voxels first.");
@@ -334,6 +334,7 @@ internal static class RequirementChecks
             // What the number comes from, which may be larger than what the part was built with.
             VoxelSizeMm = Rounded(!IsSimulated(it) ? part.VoxelSizeMm : Built[it.Check].Shakes ? simulation!.ShakingVoxelSizeMm : simulation!.VoxelSizeMm),
             DependsOnVoxels = found.DependsOnVoxels ? true : null,
+            RanOut = found.RanOut ? true : null,
             Because = found.Because switch
             {
                 Checks.OpenBecause.Close => Protocol.OpenBecause.Close,
@@ -341,6 +342,7 @@ internal static class RequirementChecks
                 Checks.OpenBecause.Undecided => Protocol.OpenBecause.Undecided,
                 _ => null,
             },
+            Widen = found.Widen.Count == 0 ? null : found.Widen,
             Places = found.Places.Count == 0 ? null : [.. found.Places.Select(place => new ResultPlace
             {
                 AtMm = new Point { X = place.PositionMm.X, Y = place.PositionMm.Y, Z = place.PositionMm.Z },
@@ -361,25 +363,25 @@ internal static class RequirementChecks
     }
 
     /// <summary>Where the fluids go, or why nobody knows.</summary>
-    private static (Geometry.FluidPaths? Found, string? Problem) Follow(IPart part, IReadOnlyList<Fluid> fluids, string? fluidsPath, bool sizes, CancellationToken deadline)
+    private static (Geometry.FluidPaths? Found, string? Problem, bool RanOut) Follow(IPart part, IReadOnlyList<Fluid> fluids, string? fluidsPath, bool sizes, CancellationToken deadline)
     {
         // The build stops before this if the model doesn't mark the fluids of the file.
         if (fluidsPath is null || part is not IFluidPart followed)
-            return (null, "The model marks no fluids, so there is nothing to follow. Mark them with Fluids.Fill and Fluids.Open.");
+            return (null, "The model marks no fluids, so there is nothing to follow. Mark them with Fluids.Fill and Fluids.Open.", false);
         using var time = CancellationTokenSource.CreateLinkedTokenSource(deadline);
         // Measuring stops by itself, so the leaks always have the same time. Each fluid's channels and the repeat of its lattice have a time each.
         time.CancelAfter(MostTimeForFluids + (sizes ? ((2 * fluids.Count) + 2) * MostTimeToMeasure : TimeSpan.Zero));
         try
         {
-            return (followed.FindFluidPaths(fluidsPath, [.. fluids.Select(it => new FluidPath(it.Name, it.Inlet, it.Outlet))], time.Token, sizes), null);
+            return (followed.FindFluidPaths(fluidsPath, [.. fluids.Select(it => new FluidPath(it.Name, it.Inlet, it.Outlet))], time.Token, sizes), null, false);
         }
         catch (PartException error)
         {
-            return (null, error.Message);
+            return (null, error.Message, false);
         }
         catch (OperationCanceledException) when (time.IsCancellationRequested)
         {
-            return (null, "Following the fluids took too long, so nothing is known about where they go. Use a larger voxel size, or give the build more time.");
+            return (null, "Following the fluids took too long, so nothing is known about where they go. Use a larger voxel size, or give the build more time.", true);
         }
     }
 
@@ -509,11 +511,11 @@ internal static class RequirementChecks
         }
         catch (SolverException error)
         {
-            return SimulationChecks.NoAnswer(it.Check, error.Message);
+            return SimulationChecks.NoAnswer(it.Check, error.Message, error.Trouble == SolverTrouble.Memory);
         }
         catch (OperationCanceledException) when (simulation.Deadline.IsCancellationRequested)
         {
-            return SimulationChecks.NoAnswer(it.Check, simulation.OutOfTime);
+            return SimulationChecks.NoAnswer(it.Check, simulation.OutOfTime, ranOut: true);
         }
     }
 
@@ -538,11 +540,11 @@ internal static class RequirementChecks
         }
         catch (SolverException error)
         {
-            return SimulationChecks.NoAnswer(it.Check, error.Message);
+            return SimulationChecks.NoAnswer(it.Check, error.Message, error.Trouble == SolverTrouble.Memory);
         }
         catch (OperationCanceledException) when (simulation.Deadline.IsCancellationRequested)
         {
-            return SimulationChecks.NoAnswer(it.Check, simulation.OutOfTime);
+            return SimulationChecks.NoAnswer(it.Check, simulation.OutOfTime, ranOut: true);
         }
     }
 
@@ -569,11 +571,11 @@ internal static class RequirementChecks
         }
         catch (SolverException error)
         {
-            return SimulationChecks.NoAnswer(it.Check, error.Message);
+            return SimulationChecks.NoAnswer(it.Check, error.Message, error.Trouble == SolverTrouble.Memory);
         }
         catch (OperationCanceledException) when (simulation.Deadline.IsCancellationRequested)
         {
-            return SimulationChecks.NoAnswer(it.Check, simulation.OutOfTime);
+            return SimulationChecks.NoAnswer(it.Check, simulation.OutOfTime, ranOut: true);
         }
     }
 
@@ -614,7 +616,19 @@ internal static class RequirementChecks
             return new PeakStress(new TwoSizes(0, 0, default, 0), 1);
         var sharp = places.Find(patches, fine);
         return new PeakStress(
-            Compare(), peak.UnreadShare, sharp?.Why == Sharp.Corner ? sharp.Value.AtMm : null, sharp?.Why == Sharp.Support ? sharp.Value.AtMm : null);
+            Compare(), peak.UnreadShare, sharp?.Why == Sharp.Corner ? sharp.Value.AtMm : null, sharp?.Why == Sharp.Support ? sharp.Value.AtMm : null)
+        { Away = sharp is null || coarse is null ? null : Away(coarse) };
+
+        // Only for showing: see PeakStress.Away.
+        TwoSizes? Away(double[] coarse)
+        {
+            var away = places.Away(patches, fine);
+            if (away.Count == 0)
+                return null;
+            var rough = away.Select(i => coarse[i]).ToArray();
+            var two = TwoSizes.Compare(fine[away[0]], rough[0], patches[away[0]].MiddleMm, [.. away.Select(i => fine[i])], rough);
+            return two.Coarse is null || !(two.Difference <= SimulationChecks.MostDifference) ? null : two;
+        }
 
         TwoSizes Compare()
         {

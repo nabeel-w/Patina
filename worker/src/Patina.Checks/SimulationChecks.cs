@@ -180,7 +180,14 @@ public sealed record HottestTemperature(TwoSizes RiseK, double ReferenceCelsius,
 /// <param name="UnreadShare">The share of that surface where there were too few voxels to read a stress.</param>
 /// <param name="CornerMm">Where a stress near the highest is beside an inside corner that is sharp, or too tight for the voxels.</param>
 /// <param name="SupportMm">Where one is at the edge of what a support holds.</param>
-public sealed record PeakStress(TwoSizes MPa, double UnreadShare, Vector3? CornerMm = null, Vector3? SupportMm = null);
+public sealed record PeakStress(TwoSizes MPa, double UnreadShare, Vector3? CornerMm = null, Vector3? SupportMm = null)
+{
+    /// <summary>
+    /// The highest stress away from every sharp place, if there is one near the highest and both voxel sizes agree here. The
+    /// part's real highest stress is at least this much. It is only for showing, and never decides a result (#297).
+    /// </summary>
+    public TwoSizes? Away { get; init; }
+}
 
 /// <summary>
 /// The whole part under a load, whatever the requirement asks about. The simulation assumes that the part springs back and hardly
@@ -243,6 +250,12 @@ public static class SimulationChecks
 
     /// <summary>An inside corner with a smaller radius than this many voxels counts as sharp. The solver uses the same number.</summary>
     public const double LeastRadiusVoxels = 3;
+
+    /// <summary>
+    /// From this radius, in voxels, the stress in a fillet changed by less than <see cref="MostDifference"/> between the two voxel
+    /// sizes in every case of docs/simulation.md. Only for advice: a smaller one can settle too.
+    /// </summary>
+    public const double SettledRadiusVoxels = 20;
 
     /// <summary>
     /// A number passes only if one this many times worse would still meet the limit, and fails only if one this many times better
@@ -315,9 +328,18 @@ public static class SimulationChecks
             return Inconclusive(check, "", $"Under the load \"{on.Load}\", the simulation gives almost no stress, so there is no safety factor. The part can grow freely, or it is as warm as when it has no stress. Check the supports and the heat in requirements.yaml if you expected some.", method);
         return Decided(on, check, "", factor, min, isMost: false, whole, Reason(on, peak),
             $"Under the load \"{on.Load}\", the simulation gives a safety factor of {Number(factor)}, with a stress of {Number(peak.MPa.Fine)} MPa at " +
-            $"{At(peak.MPa.PositionMm)}. At least {Number(min)} is asked for.", method) with
+            $"{At(peak.MPa.PositionMm)}. At least {Number(min)} is asked for.", method, Away(on, peak, mpa => yield / mpa < min, mpa => $", a safety factor of {Number(yield / mpa)}")) with
         { Places = PlacesOf(on, peak), DependsOnVoxels = OnlyVoxels(on, peak) };
     }
+
+    /// <summary>What the stress is away from the sharp place that keeps a result open, in words. It changes no result.</summary>
+    private static string Away(SimulatedLoad on, PeakStress peak, Func<double, bool> misses, Func<double, string>? also = null) =>
+        on.Warmth is not null || (peak.CornerMm ?? peak.SupportMm) is null || peak.Away is not { Fine: > 0 } away
+            ? ""
+            : $" Away from such places the highest stress is {Number(away.Fine)} MPa at {At(away.PositionMm)}{also?.Invoke(away.Fine)}, and both voxel sizes agree on that. " +
+                (misses(away.Fine)
+                    ? "That misses what is asked for too, so make the part stronger there as well."
+                    : "That meets what is asked for, but the stress beside a sharp place can still grow past it, so it is no pass.");
 
     public static CheckResult MaxStress(SimulatedLoad on, PeakStress peak, WholePart whole, double maxMPa)
     {
@@ -327,7 +349,7 @@ public static class SimulationChecks
             return Inconclusive(check, "MPa", doubt, method);
         return Decided(on, check, "MPa", peak.MPa.Fine, maxMPa, isMost: true, whole, Reason(on, peak),
             $"Under the load \"{on.Load}\", the simulation gives a stress of {Number(peak.MPa.Fine)} MPa at {At(peak.MPa.PositionMm)}. " +
-            $"At most {Number(maxMPa)} MPa is asked for.", method) with
+            $"At most {Number(maxMPa)} MPa is asked for.", method, Away(on, peak, mpa => mpa > maxMPa)) with
         { Places = PlacesOf(on, peak), DependsOnVoxels = OnlyVoxels(on, peak) };
     }
 
@@ -496,11 +518,12 @@ public static class SimulationChecks
     /// <param name="isMost">True if the limit is the most allowed, false if it is the least.</param>
     /// <param name="doubt">Why the number can't be trusted, or null.</param>
     /// <param name="found">What was found and what is asked for, in words.</param>
+    /// <param name="alsoShown">More to show after the reason. It decides nothing.</param>
     private static CheckResult Decided(
-        SimulatedLoad on, string check, string unit, double value, double limit, bool isMost, WholePart whole, string? doubt, string found, string method)
+        SimulatedLoad on, string check, string unit, double value, double limit, bool isMost, WholePart whole, string? doubt, string found, string method, string alsoShown = "")
     {
         var (outcome, why, because) = Decide();
-        return new(check, outcome, [value], unit, $"{found} {why}", method) { Because = because };
+        return new(check, outcome, [value], unit, $"{found} {why}{alsoShown}", method) { Because = because };
 
         (Outcome, string, OpenBecause?) Decide()
         {
@@ -619,7 +642,8 @@ public static class SimulationChecks
         $"Steady heat conduction on voxels of {Number(on.VoxelSizeMm)} mm, compared with {Number(on.VoxelSizeMm * 2)} mm ({on.Solver}).";
 
     /// <summary>For a load without an answer, such as a part that isn't held.</summary>
-    public static CheckResult NoAnswer(string check, string why) => Inconclusive(check, "", why, "Simulation on voxels");
+    /// <param name="ranOut">Whether only time or memory ran out.</param>
+    public static CheckResult NoAnswer(string check, string why, bool ranOut = false) => Inconclusive(check, "", why, "Simulation on voxels") with { RanOut = ranOut };
 
     private static string? Doubt(SimulatedLoad on, PeakStress peak)
     {
@@ -662,10 +686,10 @@ public static class SimulationChecks
             ? null
             : peak.CornerMm is { } corner
             ? $"The stress can't be trusted: at {At(corner)} it is beside an inside corner that is sharp, or has a radius under about " +
-                $"{Number(LeastRadiusVoxels * on.VoxelSizeMm)} mm. There it keeps growing as voxels get smaller. Add a fillet, as large as fits. If there is one already, use {Number(on.VoxelSizeMm / 2)} mm voxels."
+                $"{Number(LeastRadiusVoxels * on.VoxelSizeMm)} mm. There it keeps growing as voxels get smaller. Add a fillet there. With these voxels its stress settles from a radius of about {Number(SettledRadiusVoxels * on.VoxelSizeMm)} mm. If there is one already, use {Number(on.VoxelSizeMm / 2)} mm voxels, which halves that."
             : peak.SupportMm is { } support
                 ? $"The stress can't be trusted: at {At(support)} it is at the edge of what a support holds. There it keeps growing as voxels get smaller, " +
-                    $"which a real screw or clamp wouldn't cause. Make the part stronger there, so that its highest stress is somewhere else."
+                    $"which a real screw or clamp wouldn't cause. Make the part thicker there, so that the stress at this edge stays below {Number(StressField.CouldBeHighest * 100)}% of the highest somewhere else. Beside a screw that often can't be done, and then this stays open."
                 : Reason(on, peak.MPa, "MPa");
 
     /// <summary>Beside a corner or a support, smaller voxels wouldn't settle a stress.</summary>

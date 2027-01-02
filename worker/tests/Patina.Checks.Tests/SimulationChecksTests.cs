@@ -137,6 +137,34 @@ public sealed class SimulationChecksTests
             Assert.False(it.DependsOnVoxels));
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(60)]
+    [InlineData(5000)]
+    public void The_stress_away_from_a_sharp_place_is_shown_and_decides_nothing(double awayMPa)
+    {
+        // Row 40 in docs/decisions.md: a stress beside a sharp place never passes or fails, whatever it is elsewhere.
+        foreach (var highest in new[] { 1.0, 50, 9000 })
+            foreach (var peak in new PeakStress[] { new(Same(highest), 0, CornerMm: new(1, 2, 3)), new(Same(highest), 0, SupportMm: new(1, 2, 3)) })
+            {
+                var shown = peak with { Away = Same(awayMPa, new Vector3(7, 8, 9)) };
+                foreach (var (plain, more) in new[] {
+                    (SimulationChecks.MaxStress(On(), peak, Whole, 50), SimulationChecks.MaxStress(On(), shown, Whole, 50)),
+                    (SimulationChecks.SafetyFactor(On(), peak, Whole, Easy, 4), SimulationChecks.SafetyFactor(On(), shown, Whole, Easy, 4)) })
+                {
+                    Assert.Equal((Outcome.Inconclusive, null, false), (more.Outcome, more.Because, more.DependsOnVoxels));
+                    Assert.Equal(plain.Values, more.Values);
+                    Assert.Equal(plain.Places, more.Places);
+                    Assert.StartsWith(plain.Explanation + " Away from such places the highest stress is ", more.Explanation);
+                    Assert.Contains("at (7, 8, 9) mm", more.Explanation);
+                    Assert.EndsWith(awayMPa > 50 ? "misses what is asked for too, so make the part stronger there as well." : "but the stress beside a sharp place can still grow past it, so it is no pass.", more.Explanation);
+                }
+            }
+        // Without a sharp place the highest stress is the answer, and with its temperatures nothing is known well enough.
+        Assert.DoesNotContain("Away from", SimulationChecks.MaxStress(On(), Peak with { Away = Same(awayMPa) }, Whole, 50).Explanation);
+        Assert.DoesNotContain("Away from", SimulationChecks.MaxStress(Warm(), new PeakStress(Same(50), 0, CornerMm: Vector3.One) { Away = Same(awayMPa) }, Whole, 50).Explanation);
+    }
+
     [Fact]
     public void A_warm_part_that_moves_far_is_not_left_open_for_the_design_to_settle()
     {

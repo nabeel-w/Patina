@@ -42,6 +42,7 @@ These are in `worker/tests/Patina.Solver.Tests`, and run on plain voxels without
 | `VoxelStressSolverTests.cs` | An even pull gives even stress (the patch test), a bar has force over section, and a cantilever bends as beam theory says. Small irregular parts give the same answer as solving every equation directly |
 | `ValidationTests.cs` | Every row of the [validation table](simulation.md#validation-cases) is true and within its limit, with the cases in `ValidationCases.cs` |
 | `StressReaderTests.cs` | The stress read from a stepped surface is that of the real shape: tilted bars, a hole, a thick pipe. Where two voxel sizes agree, the finer one is within its limit |
+| `SettledStressTests.cs` | The fillet that Patina advises settles a stress, and half of it doesn't. Away from the end of a held bar, the stress is that of the formula |
 | `SharpPlacesTests.cs` | Sharp inside corners and the edges of supports are found, and outside corners aren't |
 | `LoadCaseTests.cs` | A force keeps its total at any voxel size, a pressure uses the real surface, and a load that can't be placed is refused with the reason |
 | `MultigridTests.cs` | The quicker method gives the same answer as the plain one, in few steps, and goes on without it where it doesn't help |

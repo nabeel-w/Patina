@@ -63,7 +63,7 @@ public sealed class ReferenceDesignTests
         (750, 1385, 5240), (784, 1423, 5270), (818, 1488, 5150), (845, 1533, 5330), (869, 1588, 5420), (879, 1618, 5420), (886, 1644, 5330),
     ];
 
-    private static (double Error, ExchangerResult Found) Heat(Plate plate, (double Cold, double Hot, double Coefficient) it, double wallAreaMm2 = PlateAreaMm2)
+    private static (double Error, ExchangerResult Found) Heat(Plate plate, (double Cold, double Hot, double Coefficient) it, SeparatingWall? wall = null)
     {
         // Their heat follows from their U, for these inlets. It moves the average temperatures, which move the flow.
         var (hotMean, coldMean, measured, hotFlow, coldFlow) = (plate.HotInlet, plate.ColdInlet, 0.0, 0.0, 0.0);
@@ -77,7 +77,7 @@ public sealed class ReferenceDesignTests
         }
         var found = HeatExchanger.Solve(
             new("hot", WorkingFluid.Water, hotFlow, plate.HotInlet, plate.Channels), new("cold", WorkingFluid.Water, coldFlow, plate.ColdInlet, plate.Channels),
-            new(plate.WallMm, wallAreaMm2, SteelWPerMK), FlowDirection.Counterflow);
+            wall ?? new(plate.WallMm, PlateAreaMm2, SteelWPerMK), FlowDirection.Counterflow);
         return ((found.Watts / measured) - 1, found);
     }
 
@@ -134,7 +134,7 @@ public sealed class ReferenceDesignTests
     [InlineData(true, -42.7, -2.9, 36)]
     public void With_only_the_metal_straight_between_the_channels_the_heat_is_too_low(bool fine, double lowest, double highest, int missed)
     {
-        var all = (fine ? FineCases : WideCases).Select(it => Heat(fine ? Fine : Wide, it, StraightAreaMm2).Error).ToList();
+        var all = (fine ? FineCases : WideCases).Select(it => Heat(fine ? Fine : Wide, it, new((fine ? Fine : Wide).WallMm, StraightAreaMm2, SteelWPerMK)).Error).ToList();
 
         Assert.Equal((lowest, highest), (Percent(all.Min()), Percent(all.Max())));
         var misses = all.Where(it => Math.Abs(it) > MostOffHeat).ToList();
@@ -158,44 +158,54 @@ public sealed class ReferenceDesignTests
 
     /// <summary>What a check of a finished plate like this counts: the conduction between square channels in both faces, from a cut across them.</summary>
     /// <param name="shifted">Whether the channels of one face lie over the metal between those of the other, instead of opposite them.</param>
-    private static double SpreadAreaMm2(Plate plate, bool shifted)
+    private static SeparatingWall Between(Plate plate, bool shifted)
     {
         // One channel of each face, with half of the metal on both sides, on lines of symmetry.
         var (side, pitch) = (plate.SideMm, 2 * plate.SideMm);
-        var spacing = side / 32;
         double Off(double x, double middle)
         {
             var away = Math.Abs(x - middle) % pitch;
             return Math.Min(away, pitch - away) - (side / 2);
         }
-        var low = 0.3 * spacing; // So that no surface lies on a sample.
-        var section = WallSectionTests.Section(pitch - spacing, PlateMm + low, spacing, (x, y) =>
+        WallSection Cut(double spacing)
         {
-            var there = x + (spacing / 2);
-            var bottom = Math.Max(Off(there, side), y - low - side);
-            var top = Math.Max(Off(there, shifted ? 0 : side), PlateMm + low - side - y);
-            // Plastic closes the open sides, and lets hardly any heat through.
-            return y < low ? (low - y, SectionPlace.Outside) : y > PlateMm + low ? (y - PlateMm - low, SectionPlace.Outside)
-                : bottom < 0 ? (-bottom, SectionPlace.First) : top < 0 ? (-top, SectionPlace.Second)
-                : (-Math.Min(Math.Min(bottom, top), Math.Min(y - low, PlateMm + low - y)) - 1e-9, SectionPlace.Solid);
-        });
-        var wall = SeparatingWall.Spread(plate.WallMm, section.Conductance(TestContext.Current.CancellationToken)!.Value * plate.Count, LengthMm, SteelWPerMK);
-        return wall.AreaMm2;
+            var low = 0.3 * spacing; // So that no surface lies on a sample.
+            return WallSectionTests.Section(pitch - spacing, PlateMm + low, spacing, (x, y) =>
+            {
+                var there = x + (spacing / 2);
+                var bottom = Math.Max(Off(there, side), y - low - side);
+                var top = Math.Max(Off(there, shifted ? 0 : side), PlateMm + low - side - y);
+                // Plastic closes the open sides, and lets hardly any heat through.
+                return y < low ? (low - y, SectionPlace.Outside) : y > PlateMm + low ? (y - PlateMm - low, SectionPlace.Outside)
+                    : bottom < 0 ? (-bottom, SectionPlace.First) : top < 0 ? (-top, SectionPlace.Second)
+                    : (-Math.Min(Math.Min(bottom, top), Math.Min(y - low, PlateMm + low - y)) - 1e-9, SectionPlace.Solid);
+            });
+        }
+        // The films need several answers for each measurement, and a cut with fewer samples gives the same to 0.1%.
+        var (section, quick) = (Cut(side / 32), Cut(side / 16));
+        var quickly = quick.Conductance(TestContext.Current.CancellationToken)!.Value;
+        return SeparatingWall.Spread(plate.WallMm, section.Conductance(TestContext.Current.CancellationToken)!.Value * plate.Count, LengthMm, SteelWPerMK) with
+        {
+            Left = (first, second) => quick.Left(quickly, first / SteelWPerMK / 1000, second / SteelWPerMK / 1000, TestContext.Current.CancellationToken),
+        };
     }
 
     [Theory]
-    [InlineData(false, false, 99.1, -6.3, 22.9, 1)]
-    [InlineData(false, true, 99.1, -6.3, 22.9, 1)]
-    [InlineData(true, false, 99.6, -1.6, 17.6, 5)]
-    [InlineData(true, true, 99.6, -1.6, 17.6, 5)]
-    public void With_the_metal_that_heat_spreads_into_it_is_nearly_the_whole_plate(bool fine, bool shifted, double share, double lowest, double highest, int missed)
+    [InlineData(false, false, 99.1, -7.8, 22.1, 1, 1.5, 2)]
+    [InlineData(false, true, 99.1, -7.8, 22.1, 1, 1.5, 2)]
+    [InlineData(true, false, 99.6, -2.6, 16.8, 3, 1, 1.1)]
+    [InlineData(true, true, 99.6, -2.6, 16.8, 3, 1, 1.1)]
+    public void With_the_metal_that_heat_spreads_into_it_is_nearly_the_whole_plate(bool fine, bool shifted, double share, double lowest, double highest, int missed, double least, double most)
     {
         var plate = fine ? Fine : Wide;
-        var area = SpreadAreaMm2(plate, shifted);
-        var all = (fine ? FineCases : WideCases).Select(it => Heat(plate, it, area).Error).ToList();
+        var wall = Between(plate, shifted);
+        var found = (fine ? FineCases : WideCases).Select(it => Heat(plate, it, wall)).ToList();
+        var all = found.Select(it => it.Error).ToList();
 
-        Assert.Equal((share, lowest, highest), (Percent(area / PlateAreaMm2), Percent(all.Min()), Percent(all.Max())));
+        Assert.Equal((share, lowest, highest), (Percent(wall.AreaMm2 / PlateAreaMm2), Percent(all.Min()), Percent(all.Max())));
         Assert.Equal(missed, all.Count(it => Math.Abs(it) > MostOffHeat));
+        // How much the sides of the channels cost, because they are further from the other plate (#295).
+        Assert.Equal((least, most), (Percent(found.Min(it => it.Found.CoolerWalls!.Value)), Percent(found.Max(it => it.Found.CoolerWalls!.Value))));
     }
 
     private static double Percent(double share) => Math.Round(100 * share, 1);

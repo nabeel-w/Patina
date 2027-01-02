@@ -482,6 +482,36 @@ public class PartChecksTests
         Assert.Equal(next, result.FinerVoxelSizeMm!.Value, 1e-6);
     }
 
+    // Half of 0.125 mm took more memory than there was, when 0.1 mm was enough (#296).
+    [Theory]
+    [InlineData(0.5, 1.4, 0.2)] // A step to 0.1 mm would be too large.
+    [InlineData(0.25, 1.4, 0.1)]
+    [InlineData(0.25, 1.5, 0.1)] // Too long for these voxels to be sure that it is a bridge at all.
+    [InlineData(0.2, 1.4, 0.1)]
+    [InlineData(0.125, 1.4, 0.1)]
+    [InlineData(0.125, 1.7, 0.1)]
+    [InlineData(0.125, 1.8, 0.0625)] // At 0.1 mm a bridge this long couldn't be told from a ledge.
+    [InlineData(0.1, 1.8, 0.05)] // A ledge is no longer what is in doubt.
+    public void An_unsure_bridge_asks_for_voxels_with_which_it_could_pass(double voxelSizeMm, double spanMm, double next)
+    {
+        var result = Bridges(voxelSizeMm, spanMm);
+
+        Assert.Equal(Outcome.Inconclusive, result.Outcome);
+        Assert.Equal(next, result.FinerVoxelSizeMm!.Value, 1e-6);
+    }
+
+    [Fact]
+    public void A_bridge_with_something_else_in_doubt_gets_the_smaller_size_of_the_two()
+    {
+        CheckResult Check(double angle, params Overhang[] others) => PartChecks.OverhangAngle(
+            (limit, _) => [.. others.Prepend(new(angle, 1.4, 0.7, 0.25, default)).Where(it => it.AngleDegrees < limit)], 0.125, 45, 0.5, 2);
+
+        Assert.Equal(0.1, Check(0).FinerVoxelSizeMm!.Value, 1e-6);
+        Assert.Equal(0.0625, Check(0, Strip(0.5)).FinerVoxelSizeMm!.Value, 1e-6);
+        // Near the limit a strip is read less well, so a bridge there needs smaller voxels.
+        Assert.Equal(0.0708, Check(35).FinerVoxelSizeMm!.Value, 1e-4);
+    }
+
     [Fact]
     public void A_smaller_voxel_size_is_suggested_only_where_it_could_settle_the_answer()
     {

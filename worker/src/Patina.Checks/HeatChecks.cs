@@ -49,7 +49,10 @@ public static class HeatChecks
     private const string NoNumber = "The formulas gave no usable number. Check the sizes, the flow and the fluid's properties.";
 
     private const string LeavesOut =
-        " It leaves out heat that is lost to the outside, heat that runs along covers, ribs and sides, dirt, and a flow that doesn't share evenly between the channels, and takes all of a channel's surface to be as warm as the wall between the fluids. That last one alone can give twice too much heat, with thin walls and fast flow.";
+        " It leaves out heat that is lost to the outside, heat that runs along covers, ribs and sides, dirt, and a flow that doesn't share evenly between the channels.";
+
+    private const string TakenAsWarm =
+        " It also takes all of a channel's surface to be as warm as the wall between the fluids, which alone can give twice too much heat, with thin walls and fast flow.";
 
     private const string OnlyStraight =
         "Of the wall, only the metal straight between the channels counts, which can give too little heat when a thick wall also spreads heat sideways.";
@@ -72,21 +75,49 @@ public static class HeatChecks
             return NoAnswer(check, NoNumber);
         var flow = HeatExchanger.Flow(stream, meanCelsius);
         var channels = stream.Channels;
+        var inChannels = solved is not null && channels.Kind == ChannelKind.Lattice ? solved.PressureDropPa : flow.PressureDropPa;
+        var (ports, overLimit, widen) = Ports(stream, flow, inChannels, maxPa);
         if (solved is not null && channels.Kind == ChannelKind.Lattice)
         {
             return Decided(
-                check, "Pa", solved.PressureDropPa, [channels.Kind], Join(Doubt(solved), Narrow(channels), HeatExchanger.Range(stream, meanCelsius, "is at")),
+                check, "Pa", solved.PressureDropPa, [channels.Kind], Join(Doubt(solved), Narrow(channels), overLimit, HeatExchanger.Range(stream, meanCelsius, "is at")),
                 $"The simulated flow of \"{stream.Name}\" loses {Number(solved.PressureDropPa)} Pa in the lattice, over {Number(solved.LengthMm)} mm that repeat every {Number(solved.PeriodMm)} mm, of about {Number(channels.LengthMm)} mm in all. " +
-                $"At most {Number(maxPa)} Pa is asked for. This takes the fluid to go straight along the lattice, spread over all of it. Ports, headers and the rest of the way come on top of it, and can lose more than the lattice does.",
+                $"At most {Number(maxPa)} Pa is asked for. This takes the fluid to go straight along the lattice, spread over all of it. Ports, headers and the rest of the way come on top of it, and can lose more than the lattice does.{ports}",
                 $"{solved.Solver}, through one repeat of the finished part, on voxels of {Number(solved.VoxelMm)} mm{(solved.Difference is null ? "" : $", compared with {Number(solved.ComparedWithMm)} mm")}. " +
                 $"Reynolds number {Number(solved.Reynolds)}, at {Number(meanCelsius)} degC, for {stream.Fluid.Description}." + (solved.IsSteady ? "" : " The flow doesn't settle, so this is its average over time."),
-                OnlySimulated);
+                OnlySimulated) with
+            { Widen = widen };
         }
         return Decided(
-            check, "Pa", flow.PressureDropPa, [channels.Kind], Join(notSolved, channels.Doubt, Narrow(channels), flow.FlowDoubt),
+            check, "Pa", flow.PressureDropPa, [channels.Kind], Join(notSolved, channels.Doubt, Narrow(channels), overLimit, flow.FlowDoubt),
             $"The formulas give a pressure drop of {Number(flow.PressureDropPa)} Pa for \"{stream.Name}\", through {Channels(channels)}. " +
-            $"At most {Number(maxPa)} Pa is asked for. Bends, openings and headers come on top of it{Elsewhere(channels)}.",
-            $"Friction in straight, smooth channels{(flow.Reynolds < HeatFormulas.MostLaminar ? ", with what the flow loses on top until it has settled" : "")}. Reynolds number {Number(flow.Reynolds)}, at {Number(meanCelsius)} degC, for {stream.Fluid.Description}.");
+            $"At most {Number(maxPa)} Pa is asked for. Bends, openings and headers come on top of it{Elsewhere(channels)}.{ports}",
+            $"Friction in straight, smooth channels{(flow.Reynolds < HeatFormulas.MostLaminar ? ", with what the flow loses on top until it has settled" : "")}. Reynolds number {Number(flow.Reynolds)}, at {Number(meanCelsius)} degC, for {stream.Fluid.Description}.") with
+        { Widen = widen };
+    }
+
+    /// <summary>What ports and headers cost by a rough estimate, whether that takes the fluid over its limit, and what to widen then.</summary>
+    private static (string Said, string? OverLimit, IReadOnlyList<string> Widen) Ports(FluidStream stream, StreamResult flow, double inChannels, double maxPa)
+    {
+        var channels = stream.Channels;
+        var density = stream.MassFlowKgPerS / (flow.VelocityMPerS * channels.Count * channels.FlowAreaMm2 * 1e-6);
+        var places = PortLosses.Of(stream, density);
+        if (places.Count == 0)
+            return ("", null, []);
+        var all = places.Sum(it => it.Pascal);
+        var said = $" By a rough estimate that is another {Number(all)} Pa: {string.Join(", ", places.Select(it => $"{Number(it.Pascal)} Pa at {it.Name} ({Number(it.AreaMm2)} mm², {Number(it.VelocityMPerS)} m/s)"))}. " +
+            "It counts half of ρv²/2 where the fluid squeezes into a narrow place and all of it where it comes out, for sharp edges and much wider spaces around it, also outside the part. " +
+            "With a hose as wide as the port it's less. Bends, and friction on the way, aren't in it.";
+        // Written so that a number that isn't one is never under its limit.
+        if (!(inChannels + all > maxPa))
+            return (said, null, []);
+        // The channels are over by themselves, which their number shows. Wider ports wouldn't settle that.
+        if (inChannels > maxPa && !(all > maxPa))
+            return (said, null, []);
+        var most = places.Max(it => it.Pascal);
+        var widen = places.Where(it => it.Pascal >= most / 2).Select(it => it.Name).ToList();
+        var why = $"{(all > maxPa ? "That estimate alone" : "Together with that estimate it")} is more than the {Number(maxPa)} Pa asked for, so make {string.Join(" and ", widen)} wider.";
+        return inChannels > maxPa ? ($"{said} {why}", null, widen) : (said, why, widen);
     }
 
     /// <summary>The heat that goes from one fluid to the other, for the whole part.</summary>
@@ -108,7 +139,7 @@ public static class HeatChecks
             check, "W", found.Watts, [first.Channels.Kind, second.Channels.Kind],
             Join(notSimulated, wall.CountsSpread ? null : OnlyStraight, Doubt(first), Doubt(second), FilmDoubt(first, found.First), FilmDoubt(second, found.Second), found.Doubt),
             $"The formulas{(simulated ? ", with a simulated Nusselt number for the lattice," : "")} give {Number(found.Watts)} W from \"{warm.Name}\" to \"{cold.Name}\", which leave at {Number(warm.OutletCelsius)} and {Number(cold.OutletCelsius)} degC. " +
-            $"At least {Number(minWatts)} W is asked for.{LeavesOut}{Uncounted(first)}{Uncounted(second)}{along}",
+            $"At least {Number(minWatts)} W is asked for.{LeavesOut}{Cooler(found.CoolerWalls)}{Uncounted(first)}{Uncounted(second)}{along}",
             $"\"{first.Name}\" flows through {Channels(first.Channels)}, and \"{second.Name}\" through {Channels(second.Channels)}, with a wall of {Number(wall.ThicknessMm)} mm between them. " +
             $"Effectiveness {Number(found.Effectiveness)} from {Number(found.TransferUnits)} transfer units, in {(direction == FlowDirection.Counterflow ? "counterflow" : "parallel flow")}, with the heat along that wall counted by Kroeger's energy balances. " +
             $"{Film(found.First)} {Film(found.Second)} Properties at the average temperatures, for {first.Fluid.Description} and {second.Fluid.Description}." +
@@ -121,6 +152,14 @@ public static class HeatChecks
             >= 0.0005 => $"The {Number(100 * lost)}% that it costs is already taken off.",
             <= -0.0005 => $"The {Number(-100 * lost)}% that it adds is already counted.",
             _ => "It is counted, and changes this number by less than 0.05%.",
+        };
+
+        // What the cut finds also has the heat in it that goes round through other metal, so it can come out a little better than without it.
+        static string Cooler(double? lost) => lost switch
+        {
+            null => TakenAsWarm,
+            >= 0.0005 => $" The sides of a channel that are further from the other fluid are cooler or warmer than the wall between them. The {Number(100 * lost.Value)}% that this costs of what the walls let through is already taken off.",
+            _ => " That the sides of a channel further from the other fluid can be cooler or warmer is counted, and costs nothing here.",
         };
 
         static string Film(StreamResult it) =>
@@ -137,7 +176,8 @@ public static class HeatChecks
     }
 
     /// <summary>For a requirement without a number, such as one whose channels aren't measured.</summary>
-    public static CheckResult NoAnswer(string check, string why) => new(check, Outcome.Inconclusive, [], "", why, "");
+    /// <param name="ranOut">Whether only time or memory ran out.</param>
+    public static CheckResult NoAnswer(string check, string why, bool ranOut = false) => new(check, Outcome.Inconclusive, [], "", why, "") { RanOut = ranOut };
 
     /// <summary>
     /// The only place where one of these numbers could become a pass or a fail, and for now none does. A kind of channel without

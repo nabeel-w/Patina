@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Numerics;
 using Patina.Checks;
 using Patina.Checks.Fluids;
@@ -49,23 +50,23 @@ internal static class FlowingFluids
     private const float Along = 0.9f;
 
     /// <summary>The pressure drop of one fluid or the heat between two, for channels as they were measured on the part (#72).</summary>
-    /// <param name="spread">From <see cref="Conductance"/>, for the fluids that were found.</param>
+    /// <param name="cuts">Of the fluids that were found.</param>
     /// <param name="solve">Solves the flow through a lattice. Without it, a lattice gets the rough guide.</param>
     /// <param name="heat">Solves the heat that the walls of a lattice take from its flow. Without it, the pipe's formula is used.</param>
     public static CheckResult Check(
-        Requirement it, Requirements requirements, Geometry.FluidPaths found, double? spread, double voxelSizeMm, Func<FlowInLattice, (LatticeFlow? Solved, string? Why)>? solve = null,
+        Requirement it, Requirements requirements, Geometry.FluidPaths found, WallCuts cuts, double voxelSizeMm, Func<FlowInLattice, (LatticeFlow? Solved, string? Why)>? solve = null,
         Func<FlowInLattice, (SimulatedFilm? Film, string? Why)>? heat = null)
     {
         if (FluidChecks.SeparateFluids(RequirementChecks.Paths(found), voxelSizeMm) is { Outcome: not Checks.Outcome.Pass } leaks)
             return HeatChecks.NoAnswer(it.Check, $"Patina measures channels only in a part whose fluids stay apart and get through. {leaks.Explanation}");
         FluidStream? Stream(Fluid fluid) => found.Channels?.FirstOrDefault(channel => channel.Fluid == fluid.Name) is { } sizes
-            ? new(fluid.Name, Of(fluid)!, MassFlowKgPerS(fluid), fluid.InletCelsius!.Value, Channels(sizes, voxelSizeMm))
+            ? new(fluid.Name, Of(fluid)!, MassFlowKgPerS(fluid), fluid.InletCelsius!.Value, Channels(sizes, voxelSizeMm) with { Openings = Openings(found, fluid) })
             : null;
         var fluids = requirements.Fluids!;
         var asked = it.Fluid is null ? null : fluids.First(fluid => fluid.Name == it.Fluid);
         if (asked is null && fluids.Select(Stream).Any(stream => stream is null) || asked is not null && Stream(asked) is null)
-            return HeatChecks.NoAnswer(it.Check, "Measuring the channels of this part took too long, so there is no number. Use larger voxels, or a smaller part.");
-        var exchanger = fluids.Count == 2 && fluids.All(IsComplete) ? Exchanger(requirements, found, spread, Stream(fluids[0]), Stream(fluids[1])) : (null, null, null);
+            return HeatChecks.NoAnswer(it.Check, "Measuring the channels of this part took too long, so there is no number. Use larger voxels, or a smaller part.", ranOut: true);
+        var exchanger = fluids.Count == 2 && fluids.All(IsComplete) ? Exchanger(requirements, found, cuts, Stream(fluids[0]), Stream(fluids[1])) : (null, null, null);
         if (asked is not null)
         {
             var stream = Stream(asked)!;
@@ -101,6 +102,10 @@ internal static class FlowingFluids
         return HeatChecks.HeatTransfer(first, second, between, direction, it.Min![0], reasons.Count == 0 ? null : string.Join(' ', reasons));
     }
 
+    /// <summary>Where the fluid enters and leaves. An opening can cover the ends of several channels.</summary>
+    internal static IReadOnlyList<ChannelOpening> Openings(Geometry.FluidPaths found, Fluid fluid) =>
+        [.. new[] { fluid.Inlet, fluid.Outlet }.Select(name => new ChannelOpening(name, found.Mouths.Where(it => it.Opening == name).Sum(it => it.AreaMm2)))];
+
     /// <summary>A fluid on its way through a lattice, at its average temperature.</summary>
     public sealed record FlowInLattice(ChannelSizes Channels, double MassFlowKgPerS, Checks.Fluids.FluidProperties Fluid);
 
@@ -113,9 +118,9 @@ internal static class FlowingFluids
     };
 
     /// <summary>What is between the two fluids and how they flow past each other, or why that can't be used.</summary>
-    private static (SeparatingWall? Wall, FlowDirection? Way, string? Problem) Exchanger(Requirements requirements, Geometry.FluidPaths found, double? spread, FluidStream? first, FluidStream? second)
+    private static (SeparatingWall? Wall, FlowDirection? Way, string? Problem) Exchanger(Requirements requirements, Geometry.FluidPaths found, WallCuts cuts, FluidStream? first, FluidStream? second)
     {
-        if (first is null || second is null || found.Contact is not { } contact || (spread is null && contact.AreaMm2 <= 0))
+        if (first is null || second is null || found.Contact is not { } contact || (cuts.Spread is null && contact.AreaMm2 <= 0))
             return (null, null, "No wall between the two fluids could be measured. Either no surface of one faces the other straight through solid, or it took too long.");
         if (requirements.Material is null || MaterialList.Starter.Find(requirements.Material) is not { } material)
             return (null, null, "requirements.yaml names no material that Patina knows, so its thermal conductivity isn't known. Add one, such as \"material: alsi10mg-lpbf-as-built\".");
@@ -125,32 +130,87 @@ internal static class FlowingFluids
         var along = Vector3.Dot(ways[first.Name], ways[second.Name]);
         return MathF.Abs(along) < Along
             ? (null, null, "The two fluids flow across each other. Patina has formulas for counterflow and parallel flow only.")
-            : (Wall(contact, spread, conductivity * 1000), along < 0 ? FlowDirection.Counterflow : FlowDirection.Parallel, null);
+            : (Wall(contact, cuts, conductivity * 1000), along < 0 ? FlowDirection.Counterflow : FlowDirection.Parallel, null);
     }
 
     /// <summary>
-    /// How well the solid lets heat through between the channels, ÷ its conductivity, for each mm along them: the average of the cuts.
-    /// Null if there are none, or it took too long. Only the metal straight between the channels can then be counted.
+    /// How well the solid lets heat through between the channels of two fluids, from cuts across them. It keeps its answers, because
+    /// several requirements ask for the same ones. The metal alone takes at most <see cref="PicoGKPart.MostTimeToMeasure"/>, and so do all the films together.
     /// </summary>
-    internal static double? Conductance(FluidContact? contact, CancellationToken cancel)
+    internal sealed class WallCuts
     {
-        if (contact?.Cuts is not { } cuts)
-            return null;
-        using var time = CancellationTokenSource.CreateLinkedTokenSource(cancel);
-        time.CancelAfter(PicoGKPart.MostTimeToMeasure);
-        try
+        private readonly IReadOnlyList<WallSection>? _sections;
+        private readonly IReadOnlyList<double>? _conductances;
+        private (IReadOnlyList<WallSection> Sections, IReadOnlyList<double>? Conductances)? _films;
+        private readonly CancellationToken _cancel;
+        private readonly Dictionary<(double, double), double?> _known = [];
+        private readonly Stopwatch _onFilms = new();
+
+        // With more samples, the films are solved on every second one. That changed the share by 0.4% at most (docs/verification.md), and an
+        // ordinary computer then stays far from the time limit. The time itself never chooses it, so every computer finds the same number.
+        private const int MostSamplesForFilms = 200_000;
+
+        public WallCuts(FluidContact? contact, CancellationToken cancel)
         {
-            var found = cuts.Cuts.AsParallel().AsOrdered().Select(it => Section(it).Conductance(time.Token)).ToList();
-            return found.Contains(null) ? null : found.Average();
+            (_sections, _cancel) = (contact?.Cuts?.Cuts.Select(Section).ToList(), cancel);
+            _conductances = Each(_sections, new(), (section, _, time) => section.Conductance(time));
         }
-        catch (Exception error) when (time.IsCancellationRequested && error is OperationCanceledException or AggregateException)
+
+        /// <summary>
+        /// For each mm along the channels, ÷ the conductivity, with all of a fluid's surface at one temperature: the average of the cuts.
+        /// Null if there are none, or it took too long. Only the metal straight between the channels can then be counted.
+        /// </summary>
+        public double? Spread => _conductances?.Average();
+
+        /// <summary>
+        /// The share of the heat that is left because the surface further from the other fluid is cooler or warmer, for the heat transfer
+        /// coefficients of both in W/(m² K): the average of the cuts. Null as for <see cref="Spread"/>.
+        /// </summary>
+        public double? Left(double first, double second, double conductivityWPerMK)
         {
-            return null; // The other checks keep their answers.
+            if (_conductances is null)
+                return null;
+            if (_films is null)
+            {
+                var isLarge = _sections!.Any(it => it.Places.Length > MostSamplesForFilms);
+                var sections = isLarge ? [.. _sections!.Select(it => it.Coarser())] : _sections!;
+                _films = (sections, isLarge ? Each(sections, _onFilms, (section, _, time) => section.Conductance(time)) : _conductances);
+            }
+            if (_films is not ({ } each, { } bare))
+                return null;
+            var films = (first / conductivityWPerMK / 1000, second / conductivityWPerMK / 1000);
+            if (!_known.TryGetValue(films, out var left))
+                _known[films] = left = Each(each, _onFilms, (section, number, time) => section.Left(bare[number], films.Item1, films.Item2, time))?.Average();
+            return left;
+        }
+
+        private List<double>? Each(IReadOnlyList<WallSection>? sections, Stopwatch spent, Func<WallSection, int, CancellationToken, double?> solve)
+        {
+            if (sections is null)
+                return null;
+            var left = PicoGKPart.MostTimeToMeasure - spent.Elapsed;
+            using var time = CancellationTokenSource.CreateLinkedTokenSource(_cancel);
+            time.CancelAfter(left > TimeSpan.Zero ? left : TimeSpan.Zero);
+            spent.Start();
+            try
+            {
+                var found = sections.Select((section, number) => (section, number)).AsParallel().AsOrdered().Select(it => solve(it.section, it.number, time.Token)).ToList();
+                return found.Contains(null) ? null : [.. found.Select(it => it!.Value)];
+            }
+            catch (Exception error) when (time.IsCancellationRequested && error is OperationCanceledException or AggregateException)
+            {
+                return null; // The other checks keep their answers.
+            }
+            finally
+            {
+                spent.Stop();
+            }
         }
     }
 
-    internal static SeparatingWall Wall(FluidContact contact, double? spread, double conductivityWPerMK) => spread is { } conductance
-        ? SeparatingWall.Spread(contact.ThicknessMm, conductance, contact.Cuts!.LengthMm, conductivityWPerMK)
+    internal static SeparatingWall Wall(FluidContact contact, WallCuts cuts, double conductivityWPerMK) => cuts.Spread is { } conductance
+        ? SeparatingWall.Spread(contact.ThicknessMm, conductance, contact.Cuts!.LengthMm, conductivityWPerMK) with
+        { Left = (first, second) => cuts.Left(first, second, conductivityWPerMK) }
         : new(contact.ThicknessMm, contact.AreaMm2, conductivityWPerMK);
 
     private static WallSection Section(ChannelCut it) => new(it.Width, it.Height, it.SpacingMm, it.DistanceMm, Array.ConvertAll(it.Places, place => place switch

@@ -95,7 +95,7 @@ export function report(run: Run, tries: Try[]): string {
         ? `Not solved: Patina couldn't always decide ${unchecked.join(", ")}`
         : "Nothing was left unchecked",
     ],
-    ["False passes", falsePasses(all), "Of the passes, those that a build with voxels half the size overturned"],
+    ["False passes", falsePasses(all), "Of the passes, those that a build with smaller voxels overturned"],
     ...(impossible.tries
       ? [
           [

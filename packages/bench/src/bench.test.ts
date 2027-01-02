@@ -101,7 +101,7 @@ describe("scoring", () => {
   test("a pass with something unchecked is never solved", () => {
     expect(scoreTry(attempt(), true)).toEqual({ ...nothing, passedChecked: true });
     expect(describeTry(attempt())).toBe(
-      "– Passed every check Patina has, which isn't solved: 1 passed, 1 not checked. A finer build confirms it",
+      "– Passed every check Patina has, which isn't solved: 1 passed, 1 not checked. A finer build confirms it (0.125 mm voxels after 0.25 mm)",
     );
   });
   test("solved needs every requirement to pass", () => {

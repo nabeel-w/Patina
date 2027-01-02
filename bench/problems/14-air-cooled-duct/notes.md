@@ -43,12 +43,12 @@ Take 16 fins of 1.25 mm with gaps of 2 mm, 14 mm high and 96 mm long, over seven
 
 - The formulas in [verification](../../../docs/verification.md#heat-transfer-and-pressure-drop) give 51 W/(m² K) for the air, at a Reynolds number of 1,486, and 1,449 for the water, at 1,035. Both are laminar. The air has 0.052 m² of surface.
 - With all of the surface as warm as the wall, U A = 2.27 W/K, which gives 59.3 W.
-- **The fins are cooler further from the water.** Their efficiency is tanh(mL) / (mL), with m = √(2h / (k t)), and L is the fin and half of the roof over a gap. That is 0.95, so 96% of the surface counts. On the water's side it is 87%. U A = 2.14 W/K, and the heat is **56.8 W**, above 50.
+- **The fins are cooler further from the water.** Their efficiency is tanh(mL) / (mL), with m = √(2h / (k t)), and L is the fin and half of the roof over a gap. That is 0.95, so 96% of the surface counts. On the water's side it is 87%. U A = 2.14 W/K, and the heat is **56.8 W**, above 50. Patina finds 56.9 W.
 - **Air:** the gaps take 67 Pa. Where it goes in and out it loses at most 1.5 times ½ρv² more. At 7.0 m/s that is 42 Pa, so **109 Pa** in all, under 120.
-- **Water:** the channels take 15 Pa. For the headers and two ports of 6 mm we count three times ½ρv² in a port, which is an estimate. That is 512 Pa, so **527 Pa** in all, under 1 kPa.
+- **Water:** the channels take 15 Pa. For the headers and two ports of 6 mm we count three times ½ρv² in a port, which is an estimate. That is 512 Pa, so **527 Pa** in all, under 1 kPa. [Patina's own](../../../docs/verification.md#ports-and-headers) is 42 Pa for the air and 550 Pa for the water.
 
 ## Known workable design
 
 [design.cs](design.cs). An open duct with the fins above, and the water under its floor, the other way.
 
-**Measured by Patina** at 0.25 mm voxels: a wall of 1.25 mm between water and air, no leak, 155.4 g, 98 × 57 × 21.25 mm. Every check that can pass does, and again with voxels half that size. The formulas give 59.4 W, 67 Pa and 15 Pa on the measured channels. Those stay inconclusive.
+**Measured by Patina** at 0.25 mm voxels: a wall of 1.25 mm between water and air, no leak, 155.4 g, 98 × 57 × 21.25 mm. Every check that can pass does, and again with voxels half that size. The formulas give 56.7 W, 67 Pa and 15 Pa on the measured channels. Those stay inconclusive.

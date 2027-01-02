@@ -321,6 +321,34 @@ public class HeatFormulasTests(ITestOutputHelper output)
         Assert.Equal(sum / cells, Value(FinEfficiencyAnySection(coefficient, conductivity, 200, 100 * thicknessMm, lengthMm)), 6);
     }
 
+    // Ismail, Ariffin and others, Fluid Mechanics Vol. 2, 2022: examples 2.4, 2.5, 2.8, 2.9 and 2.12, for water of 1,000 kg/m³ and with
+    // g = 9.81 m/s². The book gives metres of water. The limit of 1% is the one for every published example.
+    [Fact]
+    public void Losses_at_openings_and_steps_match_the_published_examples()
+    {
+        static double Metres(Estimate loss) => Value(loss) / (1000 * 9.81);
+        static double Speed(double flowM3PerS, double diameterMm) => flowM3PerS / (Math.PI * diameterMm * diameterMm / 4e6);
+        Published("Example 2.4, 75 to 180 mm", 6.42, Metres(PressureLossAtExpansion(1000, Speed(0.06, 75), 75.0 * 75 / (180 * 180))));
+        Published("Example 2.5, 200 to 400 mm", 1.816, Metres(PressureLossAtExpansion(1000, Speed(0.25, 200), 0.25)));
+        Published("Example 2.8, sharp inlet", 0.1019, Metres(PressureLossAtContraction(1000, 2, 0)));
+        Published("Example 2.9, outlet", 0.1147, Metres(PressureLossAtExpansion(1000, 1.5, 0)));
+        var (small, large) = (Speed(0.0028, 50), 50.0 * 50 / (75 * 75));
+        Published("Example 2.12, inlet", 0.0518, Metres(PressureLossAtContraction(1000, small, 0)));
+        Published("Example 2.12, 50 to 75 mm", 0.032, Metres(PressureLossAtExpansion(1000, small, large)));
+    }
+
+    // A second table, from lecture 14.7 on fluid mechanics of NPTEL (table 14.1), with the speed in the narrow pipe too. Sources differ by
+    // this much, so it isn't held to the 1%. Ours loses more or the same, which is the careful side.
+    [Theory]
+    [InlineData(0, 0.5)]
+    [InlineData(0.04, 0.45)]
+    [InlineData(0.16, 0.38)]
+    [InlineData(0.36, 0.28)]
+    [InlineData(0.64, 0.14)]
+    [InlineData(1, 0)]
+    public void Another_table_gives_up_to_a_sixth_less_for_a_sudden_contraction(double ratio, double coefficient) =>
+        Assert.InRange(Value(PressureLossAtContraction(1000, 1, ratio)) / 500 - coefficient, 0, coefficient / 6);
+
     // Poiseuille's law, Δp = 32 μ L v / D², is the same thing worked out from the speed across the pipe (equation 7.14 in Lienhard). It is
     // for a pipe so long that its start doesn't matter, here 1 km. SettlingFlowTests has the short ones.
     [Fact]
@@ -369,6 +397,9 @@ public class HeatFormulasTests(ITestOutputHelper output)
         Outside(NusseltRectangularHeatFlux(200, 5, 859, 2, 1), "must be at least 860 mm long");
         Outside(FinEfficiency(3000, 1, 0.1, 5), "too thick");
         None(NusseltTurbulent(1000, 5, 1000, 10), "laminar");
+        None(PressureLossAtContraction(1000, 1, 1.1), "over 1");
+        None(PressureLossAtExpansion(1000, 1, -0.1), "0 or more");
+        None(PressureLossAtExpansion(1000, double.NaN, 0.5), "velocity");
         None(HydraulicDiameter(100, 35), "too large to fit");
         None(FinEfficiencyAnySection(10, 100, 35, 100, 5), "too large to fit");
         None(EffectivenessCounterflow(1, 1.2), "at most 1");
@@ -400,7 +431,7 @@ public class HeatFormulasTests(ITestOutputHelper output)
         foreach (var method in methods)
         {
             var names = method.GetParameters().Select(it => it.Name!).ToArray();
-            var good = names.Select(name => name is "capacityRatio" or "aspectRatio" ? 0.5 : name == "wettedPerimeterMm" ? 100.0 : name == "perimeterMm" ? 100.0 : 5.0).ToArray();
+            var good = names.Select(name => name is "capacityRatio" or "aspectRatio" or "areaRatio" ? 0.5 : name == "wettedPerimeterMm" ? 100.0 : name == "perimeterMm" ? 100.0 : 5.0).ToArray();
             Assert.Null(((Estimate)method.Invoke(null, [.. good.Cast<object>()])!).InconclusiveReason is { } why && why.Contains("Enter") ? why : null);
             for (var i = 0; i < names.Length; i++)
             {

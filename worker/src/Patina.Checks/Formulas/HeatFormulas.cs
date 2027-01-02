@@ -57,6 +57,16 @@ public static class HeatFormulas
         "f Re by aspect ratio: exact values of Shah and London in Muzychka and Yovanovich, Laminar Flow Friction and Heat Transfer in " +
         "Non-Circular Ducts and Channels, Part I, 2002, table 1, times 4 for the Darcy factor";
 
+    private const string PipelineBook =
+        "Ismail, Ariffin and others, Fluid Mechanics Vol. 2, Politeknik Tuanku Syed Sirajuddin, 2022 (ISBN 978-629-7514-02-4)";
+
+    private const string LossAssumption =
+        "The edges are sharp, and the flow is turbulent. Rounded edges lose less, and a slow, laminar flow can lose more. The speed is the one in the narrow part";
+
+    // Narrow section ÷ wide section, and the share of ½ρv² in the narrow part that is lost on the way into it.
+    private static readonly (double Ratio, double Value)[] LossIntoNarrow =
+        [(0, 0.50), (0.1, 0.46), (0.2, 0.41), (0.3, 0.36), (0.4, 0.30), (0.6, 0.18), (0.8, 0.06), (1, 0)];
+
     // By the short side over the long side, from parallel plates to a square. Fanning friction factor × Reynolds number.
     private static readonly (double Aspect, double Value)[] FanningTimesReynolds =
     [
@@ -127,6 +137,22 @@ public static class HeatFormulas
         $"{Regimes}. Also a length of more than 10 diameters",
         $"One straight channel. Bends, exits, headers and the edge of the inlet come on top. {SettlingAssumption}. The viscosity is the same across the channel. {SmoothWalls}",
         $"{Textbook}, equation 7.33. {TableSource}. {SettlingSource}");
+
+    public static readonly Formula PressureLossAtContractionFormula = new(
+        "Pressure loss where a channel gets narrower at once",
+        "Δp = K ρ v² / 2, with K from 0.5 for a pipe that starts in a wide space to 0 for no change",
+        "Pa",
+        "Narrow section ÷ wide section from 0 to 1. 0 is a sharp inlet from a wide space",
+        $"{LossAssumption}. The pressure also falls because the fluid gets faster, which isn't lost and isn't in it.",
+        $"K: San José State University, ME 115, experiment F5, Losses in Piping Systems, table 1. The sharp inlet: also {PipelineBook}, equation 2-4");
+
+    public static readonly Formula PressureLossAtExpansionFormula = new(
+        "Pressure loss where a channel gets wider at once",
+        "Δp = ρ (v₁ − v₂)² / 2 = (1 − A₁ / A₂)² ρ v₁² / 2",
+        "Pa",
+        "Narrow section ÷ wide section from 0 to 1. 0 is an outlet into a wide space, which loses all of ρ v² / 2",
+        $"{LossAssumption}. The pressure also rises because the fluid gets slower, which isn't in it.",
+        $"Borda and Carnot, in {PipelineBook}, equations 2-2 and 2-5");
 
     public static readonly Formula NusseltRoundFormula = new(
         "Nusselt number, round pipe, average along it",
@@ -245,7 +271,7 @@ public static class HeatFormulas
     public static IReadOnlyList<Formula> All { get; } =
     [
         HydraulicDiameterFormula, ReynoldsNumberFormula, PrandtlNumberFormula, FrictionFactorRoundFormula, FrictionFactorRectangularFormula,
-        PressureDropRoundFormula, PressureDropRectangularFormula, NusseltRoundFormula, NusseltRoundLocalFormula, NusseltRoundHeatFluxFormula,
+        PressureDropRoundFormula, PressureDropRectangularFormula, PressureLossAtContractionFormula, PressureLossAtExpansionFormula, NusseltRoundFormula, NusseltRoundLocalFormula, NusseltRoundHeatFluxFormula,
         NusseltRectangularFormula, NusseltRectangularHeatFluxFormula, NusseltTurbulentFormula, HeatTransferCoefficientFormula,
         FinEfficiencyFormula, FinEfficiencyAnySectionFormula, EffectivenessCounterflowFormula, EffectivenessParallelFlowFormula,
         LogMeanTemperatureDifferenceFormula, AxialConductionFormula,
@@ -322,6 +348,18 @@ public static class HeatFormulas
         PressureDrop(
             PressureDropRectangularFormula, densityKgPerM3, viscosityPaS, velocityMPerS, lengthMm, hydraulicDiameterMm,
             reynolds => FrictionFactorRectangular(reynolds, aspectRatio));
+
+    /// <param name="densityKgPerM3">Density of the fluid.</param>
+    /// <param name="velocityMPerS">Average speed in the narrow part.</param>
+    /// <param name="areaRatio">Narrow section ÷ wide section: 0 for a pipe that starts in a wide space, 1 for no change.</param>
+    public static Estimate PressureLossAtContraction(double densityKgPerM3, double velocityMPerS, double areaRatio) =>
+        Loss(PressureLossAtContractionFormula, densityKgPerM3, velocityMPerS, areaRatio, ratio => At(LossIntoNarrow, ratio));
+
+    /// <param name="densityKgPerM3">Density of the fluid.</param>
+    /// <param name="velocityMPerS">Average speed in the narrow part.</param>
+    /// <param name="areaRatio">Narrow section ÷ wide section: 0 for a pipe that ends in a wide space, 1 for no change.</param>
+    public static Estimate PressureLossAtExpansion(double densityKgPerM3, double velocityMPerS, double areaRatio) =>
+        Loss(PressureLossAtExpansionFormula, densityKgPerM3, velocityMPerS, areaRatio, ratio => (1 - ratio) * (1 - ratio));
 
     /// <param name="reynoldsNumber">Re, with the pipe's diameter.</param>
     /// <param name="prandtlNumber">Pr of the fluid.</param>
@@ -510,6 +548,13 @@ public static class HeatFormulas
         var reason = factor.InconclusiveReason ?? ShortProblem(lengthMm, diameterMm);
         return reason is null ? Estimate.Of(formula, drop) : Estimate.Outside(formula, drop, reason);
     }
+
+    private static Estimate Loss(Formula formula, double density, double velocity, double areaRatio, Func<double, double> share) =>
+        Problem(Size("density", density), Size("velocity", velocity), Load("narrow section divided by the wide section", areaRatio)) is { } problem
+            ? Estimate.Inconclusive(formula, problem)
+            : areaRatio > 1
+            ? Estimate.Inconclusive(formula, "The narrow section divided by the wide section can't be over 1. Enter a number from 0 to 1.")
+            : Estimate.Of(formula, share(areaRatio) * density * velocity * velocity / 2);
 
     /// <summary>The average along a channel in which the speed and the temperature both settle, with walls at one temperature.</summary>
     /// <param name="settled">Nu of a long channel.</param>

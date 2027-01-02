@@ -97,6 +97,45 @@ public class HeatChecksTests(ITestOutputHelper output)
         Assert.InRange(found.Second.OutletCelsius, 20, 80);
     }
 
+    // The cuts say what is left of U A, for the films that go with the temperatures it leads to (#295).
+    [Fact]
+    public void Cooler_walls_take_their_share_of_the_heat()
+    {
+        var (hot, cold) = (Water("hot", 0.02, 80), Water("cold", 0.03, 20));
+        var measured = Wall with { CountsSpread = true };
+        var asked = new List<(double, double)>();
+        var counted = measured with
+        {
+            Left = (first, second) =>
+            {
+                asked.Add((first, second));
+                return 1 / (1 + (first / 2000));
+            },
+        };
+        var found = HeatExchanger.Solve(hot, cold, counted, FlowDirection.Counterflow);
+        Assert.Equal(1 / (1 + (found.First.CoefficientWPerM2K / 2000)), 1 - found.CoolerWalls!.Value, 1e-3);
+        var wetted = Pipes.Count * Pipes.WettedAreaMm2 * 1e-6;
+        var warm = 1 / ((1 / (found.First.CoefficientWPerM2K * wetted)) + (0.001 / (130 * 0.06)) + (1 / (found.Second.CoefficientWPerM2K * wetted)));
+        Assert.Equal(warm * (1 - found.CoolerWalls!.Value), found.ConductanceWPerK, 9);
+        Assert.InRange(asked.Count, 2, 5);
+
+        // It leaves no doubt of its own, and decides nothing.
+        var said = HeatChecks.HeatTransfer(hot, cold, counted, FlowDirection.Counterflow, 1);
+        Assert.Equal((Outcome.Inconclusive, OpenBecause.Undecided), (said.Outcome, said.Because));
+        Assert.Matches(@"The [\d.]+% that this costs of what the walls let through is already taken off", said.Explanation);
+        Assert.DoesNotContain("as warm as the wall", said.Explanation);
+        Assert.Contains("costs nothing here", HeatChecks.HeatTransfer(hot, cold, measured with { Left = (_, _) => 1 }, FlowDirection.Counterflow, 1).Explanation);
+
+        // Without cuts, or an answer from them, it says what it leaves out, and is the number from before.
+        foreach (var without in new[] { measured, measured with { Left = (_, _) => null } })
+        {
+            var before = HeatChecks.HeatTransfer(hot, cold, without, FlowDirection.Counterflow, 1);
+            Assert.Contains("takes all of a channel's surface to be as warm as the wall", before.Explanation);
+            Assert.True(before.Values[0] > said.Values[0]);
+            Assert.Null(HeatExchanger.Solve(hot, cold, without, FlowDirection.Counterflow).CoolerWalls);
+        }
+    }
+
     // What was measured on a part, and why it may not fit, has to be in the words (#72).
     [Fact]
     public void Results_say_what_was_measured_and_what_is_doubtful()
@@ -124,6 +163,73 @@ public class HeatChecksTests(ITestOutputHelper output)
         var said = HeatChecks.PressureDrop(Water("hot", 0.02, 80, channels), 50, 1000).Explanation;
         Assert.Equal(isNarrow, said.Contains("a place with 10 mm² of room or less, against 62.8 mm²"));
         Assert.Equal(isLong, said.Contains("About 400 mm of the way outside them"));
+    }
+
+    // Problem 12 of the benchmark, as an agent solved it: 54 Pa in the channels, and ports of 5 mm that take far more than the 500 Pa allowed (#294).
+    [Fact]
+    public void Ports_that_take_too_much_are_named_with_a_number()
+    {
+        static ChannelOpening Port(string name, double diameterMm) => new(name, Math.PI * diameterMm * diameterMm / 4);
+        FluidStream Cold(double diameterMm) => Water("cold", 1.0 / 60, 20, new(
+            ChannelKind.Rectangular, 6, 15, 2 * (6 + 2.5) * 90, 4 * 15 / (2 * (6 + 2.5)), 90, 2.5 / 6, Elsewhere: 0.3, NarrowestMm2: 1000, Openings: [Port("cold_in", diameterMm), Port("cold_out", diameterMm)]));
+
+        // By hand: 1 l/min of 998.2 kg/m³ through 5 mm is 0.85 m/s, and three halves of ρv²/2 at both ports are 1,084 Pa. Six channels of
+        // 15 mm² add 1.5 × ½ρv² at 0.186 m/s, 26 Pa.
+        var places = PortLosses.Of(Cold(5), 998.2);
+        Assert.Equal(["\"cold_in\"", "\"cold_out\"", "the channels"], places.Select(it => it.Name));
+        Assert.Equal(1084, places[0].Pascal + places[1].Pascal, 5.0);
+        Assert.Equal(26, places[2].Pascal, 0.5);
+
+        var narrow = HeatChecks.PressureDrop(Cold(5), 20, 500);
+        Assert.True(Assert.Single(narrow.Values) < 100);
+        Assert.Contains("By a rough estimate that is another 11", narrow.Explanation);
+        Assert.Contains("That estimate alone is more than the 500 Pa asked for, so make \"cold_in\" and \"cold_out\" wider.", narrow.Explanation);
+        Assert.Equal(["\"cold_in\"", "\"cold_out\""], narrow.Widen);
+        // It decides nothing, and isn't a number without a doubt (docs/decisions.md, row 54).
+        Assert.Equal((Outcome.Inconclusive, null), (narrow.Outcome, narrow.Because));
+
+        // With ports of 7 mm it fits, and then the estimate is only said.
+        var wide = HeatChecks.PressureDrop(Cold(7), 20, 500);
+        Assert.Equal(narrow.Values, wide.Values);
+        Assert.Contains("By a rough estimate that is another", wide.Explanation);
+        Assert.Equal((Outcome.Inconclusive, OpenBecause.Undecided), (wide.Outcome, wide.Because));
+        Assert.Empty(wide.Widen);
+        Assert.Contains("Together with that estimate it is more than the 360 Pa", HeatChecks.PressureDrop(Cold(7), 20, 360).Explanation);
+
+        // Channels that are over the limit by themselves aren't the fault of the ports, and their number has no doubt.
+        var limit = wide.Values[0] * 0.99;
+        var channels = HeatChecks.PressureDrop(Cold(30), 20, limit);
+        Assert.Equal((Outcome.Inconclusive, OpenBecause.Undecided), (channels.Outcome, channels.Because));
+        Assert.Empty(channels.Widen);
+        Assert.Contains("By a rough estimate that is another", channels.Explanation);
+        Assert.DoesNotContain("wider.", channels.Explanation);
+        // Unless the ports are over it by themselves too.
+        var both = HeatChecks.PressureDrop(Cold(5), 20, limit);
+        Assert.Equal((Outcome.Inconclusive, OpenBecause.Undecided), (both.Outcome, both.Because));
+        Assert.Equal(["\"cold_in\"", "\"cold_out\""], both.Widen);
+    }
+
+    [Fact]
+    public void Only_real_narrow_places_count_as_ports()
+    {
+        IEnumerable<string> Names(FlowChannels channels) => PortLosses.Of(Water("hot", 0.02, 80, channels), 1000).Select(it => it.Name);
+        IReadOnlyList<ChannelOpening> ends = [new("in", 62.8), new("out", 62.8)], wide = [new("in", 90), new("out", 90)], ports = [new("in", 30), new("out", 30)];
+        const string channelEnds = "the channels";
+        // Channels that end in the faces of the part have no ports, and nor do ones that only join just before.
+        Assert.Equal([channelEnds], Names(Pipes with { Openings = ends }));
+        Assert.Equal([channelEnds], Names(Pipes with { Openings = wide, NarrowestMm2 = 90, Elsewhere = 0.02 }));
+        Assert.Equal(["\"in\"", "\"out\"", channelEnds], Names(Pipes with { Openings = wide, NarrowestMm2 = 90, Elsewhere = 0.3 }));
+        Assert.Equal(["\"in\"", "\"out\"", channelEnds], Names(Pipes with { Openings = ports, NarrowestMm2 = 29, Elsewhere = 0.02 }));
+        // A hole in a plate behind the ports.
+        Assert.Equal(["\"in\"", "\"out\"", "the narrowest place outside the channels", channelEnds], Names(Pipes with { Openings = ports, NarrowestMm2 = 10 }));
+        // The pores of a lattice are in what was simulated.
+        Assert.Equal(["\"in\"", "\"out\""], Names(Pipes with { Kind = ChannelKind.Lattice, Openings = ports }));
+        // A bent tube is one way in and one way out, and not a port at each end.
+        Assert.Equal(["the way through"], Names(Pipes with { Kind = ChannelKind.Other, Openings = ends }));
+        Assert.Equal(["\"in\""], Names(Pipes with { Kind = ChannelKind.Other, Openings = [new("in", 30), new("out", 62.8)] }));
+        Assert.Empty(Names(Pipes));
+        Assert.Empty(Names(Pipes with { Openings = [new("in", 0), new("out", 30)] }));
+        Assert.Empty(Names(Pipes with { Openings = [new("in", double.NaN), new("out", 30)] }));
     }
 
     public static TheoryData<ChannelKind> Kinds => [.. Enum.GetValues<ChannelKind>()];

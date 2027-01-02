@@ -95,7 +95,7 @@ test.each(Object.keys(EXPECTED))(
         expect(Math.abs((value as number) / expected - 1)).toBeLessThan(0.005);
       near(drops[0], 608);
       near(drops[1], 694);
-      near(found("heat_transfer")?.values[0], 20.5);
+      near(found("heat_transfer")?.values[0], 20.4);
     }
     if (name === "print-test") {
       // Exactly the pieces that its page says go past each limit.

@@ -30,11 +30,11 @@ Take eight channels of 3 × 3 mm for each water, 78 mm long, in two layers with 
 
 - The formulas in [verification](../../../docs/verification.md#heat-transfer-and-pressure-drop) give 1,955 W/(m² K) for the warm water, at a Reynolds number of 1,420, and 1,752 for the cold one, at 642. Both are laminar.
 - With all of the surface as warm as the wall, U A = 6.7 W/K, which gives 277 W.
-- **Heat, with cooler metal further from the wall.** Patina's formula takes the whole surface of a channel to be as warm as the wall between the two waters. Only its floor is. The rest is a fin: two side walls shared with the next channel, 1.25 mm thick, and half of the far side. Its efficiency is tanh(mL) / (mL), with m = √(2h / (k t)). That is 0.89 and 0.90 here, so 92% and 93% of the surface counts. U A = 6.2 W/K, and the heat is **257 W**, above 240.
-- The channels take 97 Pa from the cold water, and 56 Pa from the warm one. The channels aren't all of it. Each water also turns and changes speed in two headers and two ports of 7 mm. For all of that we count three times ½ρv² in a port, which is an estimate and not a formula of Patina's. At 0.43 m/s that is 281 Pa, so **378 Pa** in all, under 500.
+- **Heat, with cooler metal further from the wall.** Only the floor of a channel is as warm as the wall between the two waters. The rest is a fin: two side walls shared with the next channel, 1.25 mm thick, and half of the far side. Its efficiency is tanh(mL) / (mL), with m = √(2h / (k t)). That is 0.89 and 0.90 here, so 92% and 93% of the surface counts. U A = 6.2 W/K, and the heat is **257 W**, above 240. Patina finds 258 W.
+- The channels take 97 Pa from the cold water, and 56 Pa from the warm one. The channels aren't all of it. Each water also turns and changes speed in two headers and two ports of 7 mm. For all of that we count three times ½ρv² in a port. At 0.43 m/s that is 281 Pa, so **378 Pa** in all, under 500. [Patina's own estimate](../../../docs/verification.md#ports-and-headers) adds the ends of the channels, and is 324 Pa.
 
 ## Known workable design
 
 [design.cs](design.cs). The two layers above, with the ports for the warm water at the top and those for the cold water at the bottom.
 
-**Measured by Patina** at 0.25 mm voxels: a wall of 1.25 mm between the waters, no leak, 56.1 g, 97 × 35.75 × 10.25 mm. Every check that can pass does, and again with voxels half that size. The formulas give 278 W, 56 Pa and 97 Pa on the measured channels. Those stay inconclusive.
+**Measured by Patina** at 0.25 mm voxels: a wall of 1.25 mm between the waters, no leak, 56.1 g, 97 × 35.75 × 10.25 mm. Every check that can pass does, and again with voxels half that size. The formulas give 258 W, 56 Pa and 97 Pa on the measured channels. Those stay inconclusive.

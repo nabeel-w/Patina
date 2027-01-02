@@ -24,14 +24,14 @@ bun run patina bench compare 2026-12-28-1530-qwen3 2026-12-29-0900-qwen3
 | --- | --- |
 | **Solved** | Every requirement passed, by the [same rule as a saved version](../docs/verification.md) |
 | **Passed every check Patina has** | Every requirement that Patina could decide passed. The report lists the ones it couldn't, such as a simulated stress that is highest beside a held screw hole. This isn't solved |
-| **False passes** | Of the parts that passed, those that failed when Patina built them again with voxels half the size, and any "solution" of a problem that can't be solved |
+| **False passes** | Of the parts that passed, those that failed when Patina built them again with smaller voxels, and any "solution" of a problem that can't be solved |
 | **Checks, time, tokens, cost** | For one try as a median, or in total. Something that nobody reported is "not reported", never 0 |
 
 **Expect few solved problems for now.** All ten brackets ask for a safety factor, and Patina can [often not decide it](../docs/verification.md#when-a-simulation-passes-or-fails), because the stress is highest at the edge of a held screw hole. "Passed every check Patina has" then says more about a model. Runs from before [#218](https://github.com/nabeel-w/Patina/issues/218) can't be compared with later ones, because no simulated check could pass or fail then.
 
 - **Five heat exchangers can't count as solved yet,** 11 to 15, whatever a model does. They ask for heat or a pressure drop, which Patina [can't pass or fail for now](../docs/verification.md#heat-transfer-and-pressure-drop). The report names them. Look at "Passed every check Patina has" there, and at **"Numbers that Patina can't pass or fail yet"**, which puts each number beside its limit and says whether it misses it. That changes no result and no count, and a number that Patina has a doubt about is shown but not compared. Only the gyroid cooler, 16, can be solved, because it asks for neither.
 - **Three problems can't be solved as stated.** They are counted apart, and the right result there is that they aren't solved. In 17 a design can still pass every check Patina has, because the heat it can't reach stays inconclusive.
-- **The finer build isn't an independent analysis.** It uses the same checks, so it finds passes that depended on the voxel size, not mistakes in a check. When it is inconclusive or runs out of time or memory, the pass is "not confirmed".
+- **The finer build isn't an independent analysis.** It uses the same checks, so it finds passes that depended on the voxel size, not mistakes in a check. When it is inconclusive or runs out of time or memory, the pass is "not confirmed". It looks only at what had passed: a strength that Patina couldn't decide isn't simulated again, so "confirmed" says nothing about it.
 - **One try says little,** because a model gives a different answer each time. Use `--repeat`, and don't read much into a difference of one or two tries.
 - `compare` warns when the problems, limits, instructions or versions differ, and leaves out problems that only one run has.
 
@@ -49,7 +49,7 @@ bun run patina bench compare 2026-12-28-1530-qwen3 2026-12-29-0900-qwen3
 1. Patina makes a new project in the system's temporary folder, with only the problem's `requirements.yaml`, and approves it. **This is the only approval outside the desktop app's review.** It applies to these copies, never to a project of yours. What an agent proposes during a try stays unapproved.
 2. The agent gets the request, with the instructions in [run.ts](../packages/bench/src/run.ts), and Patina's tools. It works until it says it is done, or reaches a limit: 30 minutes unless you change it, and for Patina's own agent also the [limits of its loop](../packages/agent/README.md).
 3. Patina copies the final model into a new project of its own, builds it at 0.25 mm voxels and checks it. What the agent says doesn't count. If the requirements were changed, the try doesn't count either.
-4. A part that passes is built again with voxels half the size.
+4. A part that passes is built again with voxels half the size, and every check that passed is done again. If that needs more than 10 minutes, or more than half of the computer's memory and at least 4 GB, Patina tries 0.7 times the size. [Grids should differ by more than 1.3 times](https://doi.org/10.1115/1.2960953) to say anything about an error, and that is 1.43. The report names both sizes, such as "0.0875 mm voxels after 0.125 mm".
 
 A try that ends in an error, at the cost limit or because you stopped it counts as not solved. So does one that Patina itself couldn't judge. All of these are done again when you carry on with the run. Two errors in a row stop the run.
 

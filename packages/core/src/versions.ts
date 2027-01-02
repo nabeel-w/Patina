@@ -28,12 +28,13 @@ import { type Again, buildUntilSure, type Refine, Untrusted } from "./refine.ts"
 import { compareRegions, type RegionChange } from "./regions.ts";
 import {
   answersAll,
+  type LeftOut,
   notCoveredBy,
   openRegionsIn,
   requirementsFrom,
   verdictOf,
-  withoutSimulated,
-  withSimulatedOpen,
+  withLeftOut,
+  without,
 } from "./requirements.ts";
 import { simulatedOn } from "./simulations.ts";
 import { PatinaError } from "./worker.ts";
@@ -351,8 +352,8 @@ export class ProjectVersions {
   /**
    * Builds the current model and checks it against requirements.yaml. Keeps nothing, so there are no files to point to.
    * With `refine`, the voxel size is only the first to try, and `refine` is told about every other. `keep` can copy
-   * the files of the part that was checked, and gets the model it was built from. `withoutSimulation` leaves every
-   * simulated check open without running it, so nothing can pass by it.
+   * the files of the part that was checked, and gets the model it was built from. `leaveOut` leaves
+   * requirements open without checking them, so nothing can pass by it.
    * `isTrial` also leaves the last check as it was, because an optimiser tries many designs that nobody asked to see.
    * Without `refine` it simulates each one, even if another check needs smaller voxels.
    * `largestSimulationVoxelMm` is for a caller that builds finer than it wants to simulate (decision 69).
@@ -366,7 +367,7 @@ export class ProjectVersions {
       refine?: Refine | undefined;
       signal?: AbortSignal;
       keep?: (result: BuildResult, model: Buffer) => Promise<void>;
-      withoutSimulation?: boolean;
+      leaveOut?: LeftOut | undefined;
       isTrial?: boolean;
       largestSimulationVoxelMm?: number;
       design?: { file: string; text: Buffer; parameters: Parameters };
@@ -403,8 +404,8 @@ export class ProjectVersions {
       build,
       async ({ result, versions }) => {
         await options.keep?.(result, model.text);
-        const checks = options.withoutSimulation
-          ? withSimulatedOpen(toCheck, result.checks, result.voxelSizeMm)
+        const checks = options.leaveOut
+          ? withLeftOut(toCheck, result.checks, options.leaveOut, result.voxelSizeMm)
           : result.checks;
         const tried = Object.fromEntries(
           Object.entries(options.parameters ?? {})
@@ -418,7 +419,7 @@ export class ProjectVersions {
           ...rest,
           checks,
           notCovered: notCoveredBy(requirements.text.toString("utf8")),
-          openRegions: options.withoutSimulation ? [] : openRegionsIn(requirements.text.toString("utf8")),
+          openRegions: options.leaveOut ? [] : openRegionsIn(requirements.text.toString("utf8")),
           modelSha256: sha256(model.text),
           requirementsSha256: sha256(requirements.text),
           requirements: toCheck,
@@ -426,7 +427,7 @@ export class ProjectVersions {
           workerVersion: versions.workerVersion,
         };
       },
-      options.withoutSimulation ? withoutSimulated(toCheck) : toCheck,
+      options.leaveOut ? without(toCheck, options.leaveOut) : toCheck,
       {
         say: options.refine,
         signal: options.signal,
