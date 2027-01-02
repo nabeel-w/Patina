@@ -462,7 +462,9 @@ public static class PartChecks
             // Even the best bridge leaves a ledge this wide, as far as the voxels can tell. Half the size may need more memory than there is (#296).
             var passesMm = allowedMm / (LedgeVoxels + NarrowFor(it));
             var tryMm = BridgeMargin * passesMm;
-            return MayBeBridge(it) && voxelSizeMm > passesMm && tryMm >= voxelSizeMm * 0.4 * (1 - VoxelSizeRounding)
+            // A bridge nearly as long as allowed can't be told from a ledge there yet, and needs the smaller step.
+            var isSeen = it.WidthMm <= bridgeMm - BridgeErrorVoxels * tryMm;
+            return MayBeBridge(it) && isSeen && voxelSizeMm > passesMm && tryMm >= voxelSizeMm * 0.4 * (1 - VoxelSizeRounding)
                 ? tryMm
                 : NextVoxelSize(voxelSizeMm, needed);
         }

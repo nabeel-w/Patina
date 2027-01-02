@@ -489,7 +489,8 @@ public class PartChecksTests
     [InlineData(0.25, 1.5, 0.1)] // Too long for these voxels to be sure that it is a bridge at all.
     [InlineData(0.2, 1.4, 0.1)]
     [InlineData(0.125, 1.4, 0.1)]
-    [InlineData(0.125, 1.8, 0.1)]
+    [InlineData(0.125, 1.7, 0.1)]
+    [InlineData(0.125, 1.8, 0.0625)] // At 0.1 mm a bridge this long couldn't be told from a ledge.
     [InlineData(0.1, 1.8, 0.05)] // A ledge is no longer what is in doubt.
     public void An_unsure_bridge_asks_for_voxels_with_which_it_could_pass(double voxelSizeMm, double spanMm, double next)
     {
