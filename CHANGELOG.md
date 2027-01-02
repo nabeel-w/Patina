@@ -20,6 +20,10 @@ Use only the headings you need, in this order:
 
 ## [Unreleased]
 
+### Check results
+
+- `pressure_drop` and `heat_transfer` in a gyroid or another lattice now wait until the speeds of the [simulated flow](docs/simulation.md#how-the-flow-is-solved) have settled, not only its pressure. Before, the flow could stop while it was still changing to another pattern: in one gyroid cell at a Reynolds number of 100, the pressure drop came out 1.07% low and the speeds 23% off, and at 75 it was up to 0.5% low. Such flows now take longer, up to about three times as many steps, and a fast flow that never settles, which could be called steady before, now says so (#282).
+
 ### Changed
 
 - An agent can send one edit of the model after another, each with the revision from the reply before. Until now, only a whole file gave the next revision, so the second edit was often refused, and the agent had to read the project again. An agent that never read the whole model still can't replace it (#284).

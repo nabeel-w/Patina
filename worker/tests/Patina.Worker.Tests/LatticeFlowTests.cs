@@ -231,7 +231,7 @@ public sealed class LatticeFlowTests(ITestOutputHelper output) : IDisposable
         var flow = flows.Solve(it).Solved!;
         Assert.Equal((flow.VoxelMm, flow.Reynolds, flow.IsSteady), (film!.VoxelMm, film.Reynolds, film.IsSteady));
         Assert.True(double.IsFinite(film.Nusselt) && film.Nusselt > 0);
-        Assert.Contains("Patina voxel flow solver 1 and Patina voxel heat solver 1", film.Solver);
+        Assert.Contains("Patina voxel flow solver 2 and Patina voxel heat solver 1", film.Solver);
         Assert.Same(film, flows.Heat(it).Film);
 
         // Faster, and with fewer voxels across: the fastest point carries heat too fast for those voxels, so the flow is solved again with
@@ -332,7 +332,7 @@ public sealed class LatticeFlowTests(ITestOutputHelper output) : IDisposable
             Assert.Equal((Protocol.Outcome.Inconclusive, null), (it.Outcome, it.Because));
             Assert.Contains("with a simulated Nusselt number for the lattice", it.Explanation);
             Assert.Contains("can never pass or fail", it.Explanation);
-            Assert.Contains("The Nusselt number of \"hot\" is from Patina voxel flow solver 1 and Patina voxel heat solver 1", it.Method);
+            Assert.Contains("The Nusselt number of \"hot\" is from Patina voxel flow solver 2 and Patina voxel heat solver 1", it.Method);
             Assert.Contains("The Nusselt number of \"cold\" is from", it.Method);
             Assert.True(it.Values[0] > 0);
         }
