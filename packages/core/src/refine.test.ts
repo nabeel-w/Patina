@@ -196,6 +196,52 @@ test("keeps the last finished part when the worker dies or the disk is full, and
   await expect(stops(new Untrusted({ message: "A mistake in Patina." }))).rejects.toThrow("A mistake");
 });
 
+test("a simulation that waited for a build which then failed is caught up on, with the last part", async () => {
+  const strength = { ...found("inconclusive", undefined, "safety_factor"), method: "" };
+  const overhang = (size: number) => found("inconclusive", size / 2, "overhang_angle");
+  const tried = async (
+    { kind = "out_of_memory", again = {}, seconds = 10 }: { kind?: FailureKind; again?: object; seconds?: number } = {},
+    waits = strength,
+  ) => {
+    let clock = 0;
+    const builds: [number, boolean][] = [];
+    const said: string[] = [];
+    const stops: unknown[] = [];
+    const build = async (size: number, _: number, it?: Again) => {
+      clock += seconds;
+      builds.push([size, it?.isLast ?? false]);
+      if (size < 0.125) throw new PatinaError({ message: "It stopped.", data: { kind } });
+      if (size === 0.125 && it?.isLast && "kind" in again)
+        throw new PatinaError({ message: "It stopped.", data: { kind: again.kind as FailureKind } });
+      const answer = it?.isLast ? { ...strength, method: "simulated", values: [3] } : waits;
+      return { result: { voxelSizeMm: size, checks: [overhang(size), answer] } as BuildResult };
+    };
+    const say = (message: string, why?: unknown) => {
+      said.push(message);
+      if (why) stops.push(why);
+    };
+    const { result } = await buildUntilSure(build, { voxelSizeMm: 0.25, timeSeconds: 120, say }, () => clock);
+    return { builds, said, stops, size: result.voxelSizeMm, values: result.checks[1]?.values };
+  };
+  const first: [number, boolean][] = [
+    [0.25, false],
+    [0.125, false],
+    [0.0625, true],
+  ];
+  const it = await tried();
+  expect(it).toMatchObject({ builds: [...first, [0.125, true]], size: 0.125, values: [3] });
+  expect(it.said.at(-1)).toBe("Building again with 0.125 mm voxels, because the simulation had waited for that build.");
+  // An agent still hears that the smaller voxels didn't work.
+  expect(it.stops).toEqual([{ why: "memory", voxelSizeMm: 0.0625 }]);
+
+  // Without an answer, the part from before stays.
+  expect(await tried({ again: { kind: "timed_out" } })).toMatchObject({ size: 0.125, values: [] });
+  await expect(tried({ again: { kind: "cancelled" } })).rejects.toThrow("It stopped.");
+  // No time is left, or the simulation had its turn already.
+  expect((await tried({ seconds: 40 })).builds).toEqual(first);
+  expect((await tried({}, { ...strength, method: "simulated" })).builds).toEqual(first);
+});
+
 test("says why it stopped in a form that code can use", async () => {
   const stops = async (kind: FailureKind | undefined, limit = 120) => {
     let clock = 0;

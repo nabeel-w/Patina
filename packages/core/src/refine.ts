@@ -2,7 +2,7 @@
 // voxels are too large" in docs/verification.md.
 import type { Stopped } from "@patina/mcp";
 import type { BuildResult, FailureKind, RequirementResult } from "@patina/protocol";
-import { FINE_VOXEL_MM } from "@patina/requirements";
+import { FINE_VOXEL_MM, isSimulated } from "@patina/requirements";
 import { PatinaError } from "./worker.ts";
 
 /** Each one can take 8 times the voxels of the last. */
@@ -30,6 +30,11 @@ function whyItStopped(error: unknown): string | undefined {
 
 /** Such as a damaged surface, which leaves every check without an answer. */
 const nothingMeasured = (checks: RequirementResult[]) => checks.every((it) => it.method === "");
+
+/** The worker puts a simulation off if another check needs smaller voxels first. See FinerFirst in RequirementChecks.cs. */
+const waitsForFiner = (checks: RequirementResult[]) =>
+  checks.some((it) => isSimulated(it.requirement.check) && it.outcome === "inconclusive" && it.method === "") &&
+  checks.some((it) => !isSimulated(it.requirement.check) && it.finerVoxelSizeMm !== undefined);
 
 /** What an agent can do about it. The message says the rest. */
 const REASONS: Partial<Record<FailureKind, Stopped["why"]>> = {
@@ -104,6 +109,22 @@ export async function buildUntilSure<T extends { result: BuildResult }>(
   let size = options.voxelSizeMm;
   let built = await build(size, timeSeconds);
   if (!say) return built;
+  const largestSimulationVoxelMm = Math.min(options.voxelSizeMm, FINE_VOXEL_MM);
+
+  /** The last part, whose simulation waited for a build that then failed. Everything comes from this one build too. */
+  const withSimulation = async (): Promise<T> => {
+    const left = timeSeconds - (now() - started);
+    if (left < LEAST_SECONDS || !waitsForFiner(built.result.checks)) return built;
+    say(`Building again with ${size} mm voxels, because the simulation had waited for that build.`);
+    try {
+      const last = await build(size, left, { largestSimulationVoxelMm, isLast: true });
+      return nothingMeasured(last.result.checks) ? built : last;
+    } catch (error) {
+      // The results without a simulation are still right.
+      if (signal?.aborted || !whyItStopped(error)) throw error;
+      return built;
+    }
+  };
 
   for (let rebuilds = 0; ; rebuilds++) {
     const { checks } = built.result;
@@ -133,12 +154,12 @@ export async function buildUntilSure<T extends { result: BuildResult }>(
     );
     try {
       const finer = await build(next, left, {
-        largestSimulationVoxelMm: Math.min(options.voxelSizeMm, FINE_VOXEL_MM),
+        largestSimulationVoxelMm,
         isLast: rebuilds === MOST_REBUILDS - 1,
       });
       if (nothingMeasured(finer.result.checks)) {
         stop(`Nothing could be measured on that part. ${finer.result.checks[0]?.explanation ?? ""}`, "failed");
-        return built;
+        return await withSimulation();
       }
       built = finer;
       size = next;
@@ -147,7 +168,7 @@ export async function buildUntilSure<T extends { result: BuildResult }>(
       if (!why) throw error;
       const { kind, log } = (error instanceof PatinaError && error.details) || {};
       stop(why, (kind && REASONS[kind]) ?? "failed", log);
-      return built;
+      return await withSimulation();
     }
   }
 }

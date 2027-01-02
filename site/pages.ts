@@ -180,6 +180,15 @@ export const groups: Group[] = [
         description:
           "Ten brackets and seven heat exchangers with requirements, known designs and hand checks. Three can't be solved as stated.",
       },
+      {
+        slug: "findings",
+        icon: "lightbulb",
+        file: "docs/findings.md",
+        name: "Findings",
+        title: "What two AI agents got right and wrong when designing parts",
+        description:
+          "Codex and Claude Code designed the same brackets. What passed, why strength stayed open, and what we changed in Patina afterwards.",
+      },
     ],
   },
   {

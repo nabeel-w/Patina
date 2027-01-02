@@ -156,6 +156,7 @@ macOS on Apple Silicon, Windows x64 and Linux x64. These are the platforms PicoG
 | [Simulation](docs/simulation.md) | The FEA loop: solvers, materials, loads, results, and how far off they are |
 | [Heat and flow](docs/heat.md) | Temperature, stress from heat, heat exchangers and pressure drop, from start to finish |
 | [Tests](docs/testing.md) | Every test file, and what it proves |
+| [Findings](docs/findings.md) | What happened when Codex and Claude Code designed parts, and what we changed |
 | [Design](docs/design.md) | Logo, colours, screens and terminal layout |
 | [Roadmap](docs/roadmap.md) | Milestones and what finishes each one |
 | [Landscape](docs/landscape.md) | Similar projects and what we learned from them |
