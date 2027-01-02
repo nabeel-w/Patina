@@ -339,7 +339,7 @@ public static class SimulationChecks
             : $" Away from such places the highest stress is {Number(away.Fine)} MPa at {At(away.PositionMm)}{also?.Invoke(away.Fine)}, and both voxel sizes agree on that. " +
                 (misses(away.Fine)
                     ? "That misses what is asked for too, so make the part stronger there as well."
-                    : "That meets what is asked for, but it isn't the highest stress, so it is no pass.");
+                    : "That meets what is asked for, but the stress beside a sharp place can still grow past it, so it is no pass.");
 
     public static CheckResult MaxStress(SimulatedLoad on, PeakStress peak, WholePart whole, double maxMPa)
     {

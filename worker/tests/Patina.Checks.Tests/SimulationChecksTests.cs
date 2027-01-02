@@ -157,7 +157,7 @@ public sealed class SimulationChecksTests
                     Assert.Equal(plain.Places, more.Places);
                     Assert.StartsWith(plain.Explanation + " Away from such places the highest stress is ", more.Explanation);
                     Assert.Contains("at (7, 8, 9) mm", more.Explanation);
-                    Assert.EndsWith(awayMPa > 50 ? "misses what is asked for too, so make the part stronger there as well." : "but it isn't the highest stress, so it is no pass.", more.Explanation);
+                    Assert.EndsWith(awayMPa > 50 ? "misses what is asked for too, so make the part stronger there as well." : "but the stress beside a sharp place can still grow past it, so it is no pass.", more.Explanation);
                 }
             }
         // Without a sharp place the highest stress is the answer, and with its temperatures nothing is known well enough.
