@@ -189,7 +189,7 @@ How the highest stress compares with the formulas:
 
 - **The two may differ by at most 10%.** That goes for the highest value of each, and for every place where the stress is within 10% of the highest, because two places can have the same number by chance. Otherwise the result says by how much they differ, and which voxel size to try.
 - **If only the larger voxels fail,** as when a region is too small for them, the number is shown with the reason.
-- **A stress beside a sharp inside corner is never trusted,** even if the two agree. In theory it has no limit there, so it grows for as long as the voxels get smaller. The result suggests a fillet. An inside corner or a hole counts as sharp if its radius is under about three voxels.
+- **A stress beside a sharp inside corner is never trusted,** even if the two agree. In theory it has no limit there, so it grows for as long as the voxels get smaller. The result suggests [a fillet, and how large](#what-settles-a-stress-and-what-doesnt). An inside corner or a hole counts as sharp if its radius is under about three voxels.
 - **The same holds at the edge of what a support holds,** where the surface goes on. There the simulation stops the part all at once, which no real screw does. A face that is only stopped from moving in or out has no such edge where the part ends there too.
 - **Both count within three voxels of such a place, where the stress is at least 70% of the highest.** Half the voxel size gives 1.37 times the stress at a square corner (Williams, 1952), so anything lower can't become the highest next time.
 
@@ -212,6 +212,42 @@ How the 10% compares with the real error, on a plate with a hole and a thick pip
 Wherever the two agreed, the finer was at most 6% off, also with the pipe loaded in another way. These shapes lie on the voxels, and only the highest stress of each was compared. In the [validation cases](#validation-cases) they lie off the voxels and are compared place by place, as real parts are, so the two sizes differ by more there. That is within the 10% allowed for these two cases, so the limit stays at 10%. A test checks this.
 
 **The stress of most real parts is inconclusive under these rules.** In all five benchmark designs that we tried at 0.5 mm voxels, in titanium, the highest stress is beside a tight inside corner or at the edge of a held screw hole, although their safety factors are 25 to 271.
+
+#### What settles a stress, and what doesn't
+
+**Built** ([#297](https://github.com/nabeel-w/Patina/issues/297)): advice and one more number. Neither changes a result.
+
+**A fillet has to be larger than you may think.** We bent two bars that meet at a right angle, 16, 24 and 32 voxels thick, on the voxels and half a voxel off them:
+
+| Radius of the fillet | The two voxel sizes differ by |
+| --- | --- |
+| 3 voxels | 35% to 44% |
+| 5 voxels | 35% to 42% |
+| 10 voxels | 16% to 24% |
+| 16 voxels | 8% to 12% |
+| 20 voxels | 7% to 9% |
+
+At most 10% is allowed, so the result now asks for a radius of 20 voxels: 5 mm for a part that is simulated with 0.25 mm voxels. Before, it said "as large as fits". `SettledStressTests.cs` checks that 20 is enough and 10 isn't.
+
+**Away from sharp places, the stress is known.** Where it has settled, the result shows the highest one that is at least 6 voxels from every sharp place. The part's real highest stress is at least that much. So if it misses the limit too, a fillet alone won't do. If it meets the limit, that is no pass. On a held bar it was within 10% of the formula, a limit that we set before the first result.
+
+**The edge of a support is harder.** We checked the 16 saved brackets from [our trials](findings.md) again, with 21 loads that ask for a safety factor. All 21 stay inconclusive: 16 beside an inside corner, and 5 at the edge of a support. Then we changed one of them as the advice says. With round holes and fillets of 5 mm, its stress was highest at the edge of a screw hole instead. With a plate of 6 mm in place of 4 mm it fell from 135 to 80 MPa, and it was still highest there. **So better advice alone won't get such a part an answer.**
+
+#### Options that wait for a decision
+
+Each would need a new rule, so the maintainer decides. Nothing here passes or fails anything today.
+
+| Option | What speaks for it | What it gets wrong |
+| --- | --- | --- |
+| **Fail a part whose settled stress misses the limit,** whatever it is beside the corner | It can't fail a part wrongly for the stress at a sharp place, because it leaves that out | It would have decided none of our 21 loads |
+| **Fail a clear miss at the sharp place itself,** such as a safety factor of 0.36 | The number only grows with smaller voxels | Part of it comes from a corner or a support that is sharper than any real one. Ductile metal yields a little there and holds. **Not safe** |
+| **Read the stress at a fixed distance** (theory of critical distances) | With distances measured for each material, predictions were typically [within 20%](https://eprints.whiterose.ac.uk/102866/1/L_Eng.pdf) | It says when a part breaks, and a safety factor here is about yielding. With values from handbooks instead, it was up to 49% on the unsafe side for metals, in the same paper's 800 tests. Patina has no such distance for any printed material |
+| **Work out the load at which the part gives way** (limit load), with a material that yields | The usual answer for ductile metal and a load that is applied once. It needs no stress at a point: any stresses that balance the load without passing the yield strength [prove that the part holds it](https://strathprints.strath.ac.uk/60871/2/Mackenzie_PVP2017_Stress_linearization_concepts_and_restrictions_in_elastic_design_by_analysis.pdf) | A new solver. It says nothing about brittle material, buckling or loads that repeat, and changes what "safety factor" means |
+| **Model the screw,** as a ring or springs between it and the part | Rigid elements at a fastener [cause such false stresses](https://www.osti.gov/servlets/purl/1835507), and a ring of its own moves them out of the part | It needs the screw, its preload and the wall behind, which nobody gives. That paper compares vibration with tests, and not stress. Patina has nothing to test it with |
+
+**Printed metal isn't always brittle at a notch.** Printed nickel alloy 625 took [1.4 to 1.5 times](https://pmc.ncbi.nlm.nih.gov/articles/PMC7663153) the stress with a sharp notch that it took without one. That is one alloy, pulled until it broke, so it says little about the printed aluminium and titanium here.
+
+**What we suggest:** allow the first option, which is safe but rarely helps. Then build the limit load for ductile materials, tested against known answers, before anything may pass by it. That is the only one that could pass a part whose stress is highest at a screw.
 
 ### When another check needs smaller voxels
 

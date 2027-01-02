@@ -136,8 +136,26 @@ public sealed class SharpPlaces
     /// <summary>Whether a place is beside a sharp inside corner or the edge of a support, whatever its stress.</summary>
     public bool IsSharp(Vector3 at) => IsNear(_corners, at) || IsNear(_supports, at);
 
-    private bool IsNear(Dictionary<(int, int, int), List<Vector3>> places, Vector3 at) =>
-        Around(places, at).Any(it => Vector3.Distance(it, at) <= Near * _voxelMm);
+    /// <summary>
+    /// The patches with the highest stress that are away from everything sharp, from the highest down, and every other one within
+    /// 10% of it. Away means twice as far as beside, so that voxels twice the size aren't beside it either. Empty if there are none.
+    /// </summary>
+    /// <param name="stresses">For each patch, from <see cref="StressReader.Read"/>.</param>
+    public IReadOnlyList<int> Away(IReadOnlyList<SurfacePatch> patches, double[] stresses)
+    {
+        var found = new List<int>();
+        foreach (var i in Enumerable.Range(0, stresses.Length).Where(i => !double.IsNaN(stresses[i])).OrderByDescending(i => stresses[i]))
+        {
+            if (found.Count > 0 && stresses[i] < stresses[found[0]] * 0.9)
+                break;
+            if (!IsNear(_corners, patches[i].MiddleMm, 2) && !IsNear(_supports, patches[i].MiddleMm, 2))
+                found.Add(i);
+        }
+        return found;
+    }
+
+    private bool IsNear(Dictionary<(int, int, int), List<Vector3>> places, Vector3 at, int times = 1) =>
+        Around(places, at, times).Any(it => Vector3.Distance(it, at) <= Near * times * _voxelMm);
 
     private Dictionary<(int, int, int), List<T>> Group<T>(IEnumerable<T> items, Func<T, Vector3> where)
     {
@@ -152,12 +170,12 @@ public sealed class SharpPlaces
         return cells;
     }
 
-    private IEnumerable<T> Around<T>(Dictionary<(int, int, int), List<T>> cells, Vector3 at)
+    private IEnumerable<T> Around<T>(Dictionary<(int, int, int), List<T>> cells, Vector3 at, int reach = 1)
     {
         var (x, y, z) = Cell(at);
-        for (var i = -1; i <= 1; i++)
-            for (var j = -1; j <= 1; j++)
-                for (var k = -1; k <= 1; k++)
+        for (var i = -reach; i <= reach; i++)
+            for (var j = -reach; j <= reach; j++)
+                for (var k = -reach; k <= reach; k++)
                     if (cells.TryGetValue((x + i, y + j, z + k), out var list))
                         foreach (var item in list)
                             yield return item;

@@ -615,7 +615,19 @@ internal static class RequirementChecks
             return new PeakStress(new TwoSizes(0, 0, default, 0), 1);
         var sharp = places.Find(patches, fine);
         return new PeakStress(
-            Compare(), peak.UnreadShare, sharp?.Why == Sharp.Corner ? sharp.Value.AtMm : null, sharp?.Why == Sharp.Support ? sharp.Value.AtMm : null);
+            Compare(), peak.UnreadShare, sharp?.Why == Sharp.Corner ? sharp.Value.AtMm : null, sharp?.Why == Sharp.Support ? sharp.Value.AtMm : null)
+        { Away = sharp is null || coarse is null ? null : Away(coarse) };
+
+        // Only for showing: see PeakStress.Away.
+        TwoSizes? Away(double[] coarse)
+        {
+            var away = places.Away(patches, fine);
+            if (away.Count == 0)
+                return null;
+            var rough = away.Select(i => coarse[i]).ToArray();
+            var two = TwoSizes.Compare(fine[away[0]], rough[0], patches[away[0]].MiddleMm, [.. away.Select(i => fine[i])], rough);
+            return two.Coarse is null || !(two.Difference <= SimulationChecks.MostDifference) ? null : two;
+        }
 
         TwoSizes Compare()
         {

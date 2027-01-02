@@ -99,6 +99,7 @@ These are not final. Each is confirmed or changed when its work begins.
 | Can we use ChatGPT plan sign-in? OpenAI's pages disagree on who has access. It worked for the one account that tried it, on 2027-01-01 | Built. Ask OpenAI. Fall back to Codex over ACP or MCP | First public release |
 | Does opening Claude Code inside Patina meet Anthropic's terms? The docs don't cover this exact case | Build it now and ask Anthropic. Fall back to the user adding our MCP server themselves | First public release |
 | May a Claude plan be used for the benchmark? Anthropic's page says limits assume "ordinary, individual usage" | Ask Anthropic. Until then, Claude is measured with an API key only | Before we publish solve rates |
+| How can a strength pass or fail when the stress is highest beside a screw hole or a sharp corner? In the saved brackets that was so for all 21 loads (#297) | Row 40 stays. [The options](simulation.md#options-that-wait-for-a-decision): fail by a settled stress elsewhere, and later work out the limit load for ductile material | Before the next round of brackets in the benchmark |
 | Which lattice prints without supports at any cell size? An ordinary gyroid has level strips about 0.3 of a cell wide | `BeamLattice` passes the overhang check with cells of 4 to 10 mm (#21), but hasn't been printed. A gyroid would still need a modified shape | Not decided |
 | Light theme? | Dark only at launch | After release |
 | How will the project be funded, if at all? | Not decided | Not urgent |
