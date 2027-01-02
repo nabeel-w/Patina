@@ -8,7 +8,8 @@ namespace Patina.Solver;
 /// 19 numbers say how much fluid goes to each neighbour, and they meet and move on in small steps of time. Krüger and others, The Lattice
 /// Boltzmann Method, 2017, describe it: two relaxation times (section 10.7), walls that send back what reaches them (5.3.3), with where they
 /// lie between two voxels (Bouzidi and others, 2001), and a force
-/// that drives the flow (6.3). A flow that never settles is averaged over time. It has no model for turbulence, so it says so if there
+/// that drives the flow (6.3). It stops once both that force and the speeds have settled, because a flow can change its pattern while the
+/// force stays the same (#282). A flow that never settles is averaged over time. It has no model for turbulence, so it says so if there
 /// are too few voxels for the speed.
 /// </summary>
 public sealed class VoxelFlowSolver
@@ -29,10 +30,19 @@ public sealed class VoxelFlowSolver
     private const double Settled = 0.001, SettledOnAverage = 0.02;
     private const int LeastWindows = 24;
 
+    // How much the speeds may still change, as a share of their size (proposed in docs/decisions.md, #282). Each part is compared with the one before,
+    // so this too is divided by how many parts friction needs. A change of pattern starts small and grows, so growing changes aren't settled
+    // either, unless they are much smaller than this.
+    private const double SpeedsSettled = 0.01;
+
+    // Changes of the speeds that shrink by this much over three parts mean that the flow is still settling, so it isn't averaged yet. After
+    // twice the parts that averaging needs, it is averaged anyway, so that a flow that never settles still gets an answer.
+    private const double Shrinking = 0.8;
+
     public string Name => "Patina voxel flow solver";
 
     /// <summary>Goes up when the same problem could give another answer.</summary>
-    public string Version => "1";
+    public string Version => "2";
 
     public SolverEstimate Estimate(FlowPiece piece)
     {
@@ -73,12 +83,14 @@ public sealed class VoxelFlowSolver
         var window = (int)Math.Clamp(Math.Max(Math.Min(piece.CountX / own, slow), slow / 8), 200, 50_000);
         // What still changes from one part to the next is only a share of what is missing.
         var settled = Settled / Math.Max(1, slow / window);
+        var speedsSettled = SpeedsSettled / Math.Max(1, slow / window);
+        var speeds = (new float[3 * run.Open], new float[3 * run.Open]);
         var (steps, care) = (0, 0);
         (double Force, bool IsSteady, double Swing)? found = null;
         for (; found is null && care < FlowRun.Care.Length; care++)
         {
             run.Start(own, thick, care);
-            found = Settle(run, window, settled, options.MostIterations, ref steps, progress, cancel);
+            found = Settle(run, window, settled, speedsSettled, speeds, options.MostIterations, ref steps, progress, cancel);
         }
         if (found is not { } it || (!piece.HasLid && !(it.Force > 0)))
             throw new SolverException("The flow is too fast for these voxels. Use smaller voxels.", SolverTrouble.TooFast);
@@ -95,15 +107,24 @@ public sealed class VoxelFlowSolver
     }
 
     /// <summary>The force that drives the flow once it has settled, or null if the numbers blew up.</summary>
+    /// <param name="speeds">Room for the speeds at the end of this part and of the one before.</param>
     private static (double Force, bool IsSteady, double Swing)? Settle(
-        FlowRun run, int window, double settled, int mostSteps, ref int steps, IProgress<SolverProgress>? progress, CancellationToken cancel)
+        FlowRun run, int window, double settled, double speedsSettled, (float[] Now, float[] Before) speeds, int mostSteps, ref int steps,
+        IProgress<SolverProgress>? progress, CancellationToken cancel)
     {
         var means = new List<double>();
+        var changes = new List<double>();
         while (true)
         {
             var sum = 0.0;
             for (var i = 0; i < window; i++)
             {
+                // Some of what the numbers hold swings back and forth at every step. The speeds of the last two steps together leave it out.
+                if (i == window - 1)
+                {
+                    Array.Clear(speeds.Now);
+                    run.AddVelocities(speeds.Now, 0.5);
+                }
                 if (i % 16 == 0)
                 {
                     cancel.ThrowIfCancellationRequested();
@@ -116,9 +137,15 @@ public sealed class VoxelFlowSolver
             means.Add(sum / window);
             if (!double.IsFinite(means[^1]))
                 return null;
-            if (means.Count >= 4 && Enumerable.Range(1, 3).All(it => Math.Abs(means[^it] - means[^(it + 1)]) <= settled * Math.Abs(means[^1])))
+            run.AddVelocities(speeds.Now, 0.5);
+            if (means.Count > 1)
+                changes.Add(Change(speeds.Now, speeds.Before));
+            speeds = (speeds.Before, speeds.Now);
+            if (means.Count >= 4 && Enumerable.Range(1, 3).All(it => Math.Abs(means[^it] - means[^(it + 1)]) <= settled * Math.Abs(means[^1]))
+                && Enumerable.Range(1, 3).All(it => changes[^it] <= speedsSettled) && (changes[^1] <= changes[^3] || changes[^1] <= speedsSettled / 10))
                 return (means[^1], true, 0);
-            if (means.Count >= LeastWindows)
+            var isSettling = changes.Count >= 4 && means.Count < 2 * LeastWindows && changes[^1] > speedsSettled / 10 && changes[^1] < Shrinking * changes[^4];
+            if (means.Count >= LeastWindows && !isSettling)
             {
                 // The first third is left out, because the flow starts from rest.
                 var part = means.Count / 3;
@@ -131,5 +158,17 @@ public sealed class VoxelFlowSolver
                 throw new SolverException(Invariant($"The flow didn't settle in {steps:N0} steps. Use smaller voxels, or a slower flow."), SolverTrouble.TooFast);
             progress?.Report(new SolverProgress(steps, 1, Math.Min(0.99, means.Count / (double)LeastWindows)));
         }
+    }
+
+    /// <summary>How far the speeds moved, as a share of their size: the root of the mean square.</summary>
+    private static double Change(float[] now, float[] before)
+    {
+        var (moved, size) = (0.0, 0.0);
+        for (var at = 0; at < now.Length; at++)
+        {
+            var it = (double)now[at] - before[at];
+            (moved, size) = (moved + (it * it), size + ((double)now[at] * now[at]));
+        }
+        return size > 0 ? Math.Sqrt(moved / size) : 0;
     }
 }

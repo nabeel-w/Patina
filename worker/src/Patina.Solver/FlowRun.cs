@@ -98,8 +98,12 @@ internal sealed class FlowRun
     /// <summary>The highest speed in the last step, in voxels per step.</summary>
     public float MostSpeed { get; private set; }
 
-    /// <summary>About, because how many walls there are isn't known yet.</summary>
-    public static long BytesFor(FlowPiece piece) => (piece.OpenVoxels * (((long)Ways * ((2 * sizeof(float)) + sizeof(int))) + 48)) + (sizeof(int) * (long)piece.Depths.Length);
+    /// <summary>
+    /// About, because how many walls there are isn't known yet. It counts the speeds that <see cref="VoxelFlowSolver"/> keeps to see whether
+    /// they have settled: three numbers for each open voxel, twice.
+    /// </summary>
+    public static long BytesFor(FlowPiece piece) =>
+        (piece.OpenVoxels * (((long)Ways * ((2 * sizeof(float)) + sizeof(int))) + 48 + (2 * 3 * sizeof(float)))) + (sizeof(int) * (long)piece.Depths.Length);
 
     /// <summary>What a wall sends back if it isn't halfway between two voxels: a mix of the number at one place and at another.</summary>
     private readonly record struct Slope(int At, int Other, float Share, float OtherShare);
@@ -242,6 +246,23 @@ internal sealed class FlowRun
             (all[3 * number], all[(3 * number) + 1], all[(3 * number) + 2]) = ((float)(x / scale), (float)(y / scale), (float)(z / scale));
         }
         return all;
+    }
+
+    /// <summary>Adds the speed in each open voxel along x, y and z, times <paramref name="share"/>, to <paramref name="into"/>, numbered as in <see cref="Velocities"/>.</summary>
+    public void AddVelocities(float[] into, double share)
+    {
+        for (var number = 0; number < Open; number++)
+        {
+            var (x, y, z) = (_force / 2, 0.0, 0.0);
+            for (var way = 1; way < Ways; way++)
+            {
+                var it = _now[_from[(way * Open) + number]];
+                (x, y, z) = (x + (Way[way].X * it), y + (Way[way].Y * it), z + (Way[way].Z * it));
+            }
+            into[3 * number] += (float)(x * share);
+            into[(3 * number) + 1] += (float)(y * share);
+            into[(3 * number) + 2] += (float)(z * share);
+        }
     }
 
     private (double Sum, double Energy, float Most) Meet(int from, int to, float force)
