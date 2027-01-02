@@ -36,6 +36,14 @@ const waitsForFiner = (checks: RequirementResult[]) =>
   checks.some((it) => isSimulated(it.requirement.check) && it.outcome === "inconclusive" && it.method === "") &&
   checks.some((it) => !isSimulated(it.requirement.check) && it.finerVoxelSizeMm !== undefined);
 
+/** A check other than a simulated one knew something before, and now doesn't, as when its time ran out. */
+const hasLost = (before: RequirementResult[], now: RequirementResult[]) =>
+  before.some((old, index) => {
+    const it = now[index];
+    if (isSimulated(old.requirement.check)) return false;
+    return !it || (it.outcome !== old.outcome && it.outcome === "inconclusive") || it.values.length < old.values.length;
+  });
+
 /** What an agent can do about it. The message says the rest. */
 const REASONS: Partial<Record<FailureKind, Stopped["why"]>> = {
   timed_out: "time",
@@ -112,17 +120,25 @@ export async function buildUntilSure<T extends { result: BuildResult }>(
   const largestSimulationVoxelMm = Math.min(options.voxelSizeMm, FINE_VOXEL_MM);
 
   /** The last part, whose simulation waited for a build that then failed. Everything comes from this one build too. */
-  const withSimulation = async (): Promise<T> => {
+  const withSimulation = async (why: Stopped): Promise<T> => {
     const left = timeSeconds - (now() - started);
     if (left < LEAST_SECONDS || !waitsForFiner(built.result.checks)) return built;
-    say(`Building again with ${size} mm voxels, because the simulation had waited for that build.`);
+    // With the reason each time, because the last message is the one that an agent goes by.
+    say(`Building again with ${size} mm voxels, because the simulation had waited for that build.`, why);
+    const keep = (message: string) => {
+      say(`That gave no more results, so these are from before it, without a simulation. ${message}`, why);
+      return built;
+    };
     try {
       const last = await build(size, left, { largestSimulationVoxelMm, isLast: true });
-      return nothingMeasured(last.result.checks) ? built : last;
+      const { checks } = last.result;
+      return nothingMeasured(checks) || hasLost(built.result.checks, checks)
+        ? keep("Something that was measured before couldn't be measured in the time that was left.")
+        : last;
     } catch (error) {
-      // The results without a simulation are still right.
-      if (signal?.aborted || !whyItStopped(error)) throw error;
-      return built;
+      const message = signal?.aborted ? undefined : whyItStopped(error);
+      if (!message) throw error;
+      return keep(message);
     }
   };
 
@@ -130,12 +146,14 @@ export async function buildUntilSure<T extends { result: BuildResult }>(
     const { checks } = built.result;
     const next = nextVoxelSize(checks, size);
     if (next === undefined) return built;
-    const stop = (message: string, why: Stopped["why"], log = "") => {
+    const stop = (message: string, why: Stopped["why"], log = ""): Stopped => {
       const printed = log.trim() ? `\nIn the build that failed, the model printed:\n${log.trimEnd()}` : "";
-      say(`Patina has no results for ${next} mm voxels, so these are for ${size} mm voxels. ${message}${printed}`, {
-        why,
-        voxelSizeMm: next,
-      });
+      const stopped = { why, voxelSizeMm: next };
+      say(
+        `Patina has no results for ${next} mm voxels, so these are for ${size} mm voxels. ${message}${printed}`,
+        stopped,
+      );
+      return stopped;
     };
     if (rebuilds === MOST_REBUILDS) {
       stop(
@@ -158,8 +176,8 @@ export async function buildUntilSure<T extends { result: BuildResult }>(
         isLast: rebuilds === MOST_REBUILDS - 1,
       });
       if (nothingMeasured(finer.result.checks)) {
-        stop(`Nothing could be measured on that part. ${finer.result.checks[0]?.explanation ?? ""}`, "failed");
-        return await withSimulation();
+        const { explanation = "" } = finer.result.checks[0] ?? {};
+        return await withSimulation(stop(`Nothing could be measured on that part. ${explanation}`, "failed"));
       }
       built = finer;
       size = next;
@@ -167,8 +185,7 @@ export async function buildUntilSure<T extends { result: BuildResult }>(
       const why = signal?.aborted ? undefined : whyItStopped(error);
       if (!why) throw error;
       const { kind, log } = (error instanceof PatinaError && error.details) || {};
-      stop(why, (kind && REASONS[kind]) ?? "failed", log);
-      return await withSimulation();
+      return await withSimulation(stop(why, (kind && REASONS[kind]) ?? "failed", log));
     }
   }
 }

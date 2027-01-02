@@ -83,7 +83,7 @@ Then Sonnet had one more try at each of three problems:
 
 - **None is solved,** and the pass of the coat hook isn't confirmed: the finer build needed too much memory.
 - **The coat hook got its number on voxels of 0.25 mm,** while its overhang needed 0.0625 mm. Sonnet's first coat hook passed the same checks and got none.
-- **The pipe hanger showed that our fix had a gap.** The top of its hole for the pipe is a flat strip about 1.4 mm wide, where a bridge may be 2 mm, and Patina can't be sure of that at 0.125 mm. The next build needed too much memory, and the simulation had waited for it, so there was no safety factor at all. Patina now goes back and simulates the last part that it could build. We checked the finished part again: its safety factor reads 25.9, which can't be trusted beside a sharp corner.
+- **The pipe hanger showed that our fix had a gap.** The top of its hole for the pipe is a flat strip about 1.4 mm wide, where a bridge may be 2 mm, and Patina can't be sure of that at 0.125 mm. The next build needed too much memory, and the simulation had waited for it, so there was no safety factor at all. Patina now goes back and simulates the last part that it could build, if there is time left. We checked the finished part again: its safety factor reads 25.9, which can't be trusted beside a sharp corner.
 - **Sonnet couldn't settle that strip.** It tried four widths between 0.25 and 1.8 mm, and each was too close to call. Then it stopped, and said so. We haven't looked yet at why Patina can't be sure of a strip that is well under the 2 mm of a bridge.
 
 ## What is still open
