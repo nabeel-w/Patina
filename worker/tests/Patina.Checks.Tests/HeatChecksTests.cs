@@ -97,6 +97,45 @@ public class HeatChecksTests(ITestOutputHelper output)
         Assert.InRange(found.Second.OutletCelsius, 20, 80);
     }
 
+    // The cuts say what is left of U A, for the films that go with the temperatures it leads to (#295).
+    [Fact]
+    public void Cooler_walls_take_their_share_of_the_heat()
+    {
+        var (hot, cold) = (Water("hot", 0.02, 80), Water("cold", 0.03, 20));
+        var measured = Wall with { CountsSpread = true };
+        var asked = new List<(double, double)>();
+        var counted = measured with
+        {
+            Left = (first, second) =>
+            {
+                asked.Add((first, second));
+                return 1 / (1 + (first / 2000));
+            },
+        };
+        var found = HeatExchanger.Solve(hot, cold, counted, FlowDirection.Counterflow);
+        Assert.Equal(1 / (1 + (found.First.CoefficientWPerM2K / 2000)), 1 - found.CoolerWalls!.Value, 1e-3);
+        var wetted = Pipes.Count * Pipes.WettedAreaMm2 * 1e-6;
+        var warm = 1 / ((1 / (found.First.CoefficientWPerM2K * wetted)) + (0.001 / (130 * 0.06)) + (1 / (found.Second.CoefficientWPerM2K * wetted)));
+        Assert.Equal(warm * (1 - found.CoolerWalls!.Value), found.ConductanceWPerK, 9);
+        Assert.InRange(asked.Count, 2, 5);
+
+        // It leaves no doubt of its own, and decides nothing.
+        var said = HeatChecks.HeatTransfer(hot, cold, counted, FlowDirection.Counterflow, 1);
+        Assert.Equal((Outcome.Inconclusive, OpenBecause.Undecided), (said.Outcome, said.Because));
+        Assert.Matches(@"The [\d.]+% that this costs of what the walls let through is already taken off", said.Explanation);
+        Assert.DoesNotContain("as warm as the wall", said.Explanation);
+        Assert.Contains("costs nothing here", HeatChecks.HeatTransfer(hot, cold, measured with { Left = (_, _) => 1 }, FlowDirection.Counterflow, 1).Explanation);
+
+        // Without cuts, or an answer from them, it says what it leaves out, and is the number from before.
+        foreach (var without in new[] { measured, measured with { Left = (_, _) => null } })
+        {
+            var before = HeatChecks.HeatTransfer(hot, cold, without, FlowDirection.Counterflow, 1);
+            Assert.Contains("takes all of a channel's surface to be as warm as the wall", before.Explanation);
+            Assert.True(before.Values[0] > said.Values[0]);
+            Assert.Null(HeatExchanger.Solve(hot, cold, without, FlowDirection.Counterflow).CoolerWalls);
+        }
+    }
+
     // What was measured on a part, and why it may not fit, has to be in the words (#72).
     [Fact]
     public void Results_say_what_was_measured_and_what_is_doubtful()

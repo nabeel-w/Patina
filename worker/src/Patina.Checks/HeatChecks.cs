@@ -49,7 +49,10 @@ public static class HeatChecks
     private const string NoNumber = "The formulas gave no usable number. Check the sizes, the flow and the fluid's properties.";
 
     private const string LeavesOut =
-        " It leaves out heat that is lost to the outside, heat that runs along covers, ribs and sides, dirt, and a flow that doesn't share evenly between the channels, and takes all of a channel's surface to be as warm as the wall between the fluids. That last one alone can give twice too much heat, with thin walls and fast flow.";
+        " It leaves out heat that is lost to the outside, heat that runs along covers, ribs and sides, dirt, and a flow that doesn't share evenly between the channels.";
+
+    private const string TakenAsWarm =
+        " It also takes all of a channel's surface to be as warm as the wall between the fluids, which alone can give twice too much heat, with thin walls and fast flow.";
 
     private const string OnlyStraight =
         "Of the wall, only the metal straight between the channels counts, which can give too little heat when a thick wall also spreads heat sideways.";
@@ -108,7 +111,7 @@ public static class HeatChecks
             check, "W", found.Watts, [first.Channels.Kind, second.Channels.Kind],
             Join(notSimulated, wall.CountsSpread ? null : OnlyStraight, Doubt(first), Doubt(second), FilmDoubt(first, found.First), FilmDoubt(second, found.Second), found.Doubt),
             $"The formulas{(simulated ? ", with a simulated Nusselt number for the lattice," : "")} give {Number(found.Watts)} W from \"{warm.Name}\" to \"{cold.Name}\", which leave at {Number(warm.OutletCelsius)} and {Number(cold.OutletCelsius)} degC. " +
-            $"At least {Number(minWatts)} W is asked for.{LeavesOut}{Uncounted(first)}{Uncounted(second)}{along}",
+            $"At least {Number(minWatts)} W is asked for.{LeavesOut}{Cooler(found.CoolerWalls)}{Uncounted(first)}{Uncounted(second)}{along}",
             $"\"{first.Name}\" flows through {Channels(first.Channels)}, and \"{second.Name}\" through {Channels(second.Channels)}, with a wall of {Number(wall.ThicknessMm)} mm between them. " +
             $"Effectiveness {Number(found.Effectiveness)} from {Number(found.TransferUnits)} transfer units, in {(direction == FlowDirection.Counterflow ? "counterflow" : "parallel flow")}, with the heat along that wall counted by Kroeger's energy balances. " +
             $"{Film(found.First)} {Film(found.Second)} Properties at the average temperatures, for {first.Fluid.Description} and {second.Fluid.Description}." +
@@ -121,6 +124,14 @@ public static class HeatChecks
             >= 0.0005 => $"The {Number(100 * lost)}% that it costs is already taken off.",
             <= -0.0005 => $"The {Number(-100 * lost)}% that it adds is already counted.",
             _ => "It is counted, and changes this number by less than 0.05%.",
+        };
+
+        // What the cut finds also has the heat in it that goes round through other metal, so it can come out a little better than without it.
+        static string Cooler(double? lost) => lost switch
+        {
+            null => TakenAsWarm,
+            >= 0.0005 => $" The sides of a channel that are further from the other fluid are cooler or warmer than the wall between them. The {Number(100 * lost.Value)}% that this costs of what the walls let through is already taken off.",
+            _ => " That the sides of a channel further from the other fluid can be cooler or warmer is counted, and costs nothing here.",
         };
 
         static string Film(StreamResult it) =>

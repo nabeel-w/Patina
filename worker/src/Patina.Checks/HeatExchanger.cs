@@ -49,6 +49,13 @@ public sealed record FluidStream(string Name, WorkingFluid Fluid, double MassFlo
 public sealed record SeparatingWall(double ThicknessMm, double AreaMm2, double ConductivityWPerMK, bool CountsSpread = false)
 {
     /// <summary>
+    /// What is left of U A, as a share, because a channel's surface is cooler or warmer the further it is from the other fluid, from cuts
+    /// of the part (#295). It takes the heat transfer coefficients of the first and the second in W/(m² K), and gives null if there is no
+    /// answer in time. Without it, all of the surface is taken to be as warm as the wall between the fluids.
+    /// </summary>
+    public Func<double, double, double?>? Left { get; init; }
+
+    /// <summary>
     /// The flat wall that lets as much heat through as the part does, from cuts across its channels (#247). Heat also runs back along this
     /// wall, and it is never smaller than what lies straight between the channels. Metal further away that carries some too, such as the
     /// sides of a block, is left out, as covers are. docs/verification.md says how much that can be.
@@ -77,9 +84,13 @@ public sealed record StreamResult(
 /// <param name="LostAlongWall">The share of the heat that is gone because of it, already taken off. It can be under zero in parallel flow.</param>
 /// <param name="First">The fluid that was given first.</param>
 /// <param name="Doubt">Why the heat can't be trusted, or null if nothing speaks against it.</param>
+/// <param name="CoolerWalls">
+/// The share of U A that is gone because the surface further from the other fluid is cooler or warmer, already taken off. Null if it
+/// isn't counted.
+/// </param>
 public sealed record ExchangerResult(
     double Watts, double ConductanceWPerK, double TransferUnits, double CapacityRatio, double Effectiveness, double AxialConduction, double LostAlongWall,
-    StreamResult First, StreamResult Second, string? Doubt);
+    StreamResult First, StreamResult Second, string? Doubt, double? CoolerWalls = null);
 
 /// <summary>
 /// Two fluids that exchange heat through a wall, from the formulas in <see cref="HeatFormulas"/> (#73). It finds the properties
@@ -88,14 +99,18 @@ public sealed record ExchangerResult(
 /// </summary>
 /// <remarks>
 /// Of the heat that runs back along the metal, it counts what the wall between the fluids carries, and not what covers and ribs do. It
-/// leaves out dirt on the walls, and a flow that doesn't share evenly between the channels. It
-/// takes the whole surface of a channel to be as warm as the wall between the two fluids. A real part transfers less heat for
-/// each of these. The last one can matter most: with thin walls, a poor conductor and fast flow, the answer can be twice too high. Heat that is lost to the outside is left out too, and can go either way.
+/// leaves out dirt on the walls, and a flow that doesn't share evenly between the channels. A real part transfers less heat for both. Without <see cref="SeparatingWall.Left"/>
+/// it also takes the whole surface of a channel to be as warm as the wall between the two fluids. With thin walls, a poor conductor and fast
+/// flow, the answer can then be twice too high. Heat that is lost to the outside is left out too, and can go either way.
 /// </remarks>
 public static class HeatExchanger
 {
     private const int MostRounds = 100;
     private const double SettledCelsius = 1e-6;
+
+    // The cuts are solved again until the share of U A that is left changes by less than this. It hardly depends on the temperatures.
+    private const int MostCuts = 5;
+    private const double SettledShare = 1e-3;
 
     /// <summary>What makes this impossible to calculate, or null.</summary>
     public static string? Problem(FluidStream stream)
@@ -168,10 +183,29 @@ public static class HeatExchanger
         if (Problem(first, second, wall) is { } problem)
             throw new ArgumentException(problem);
 
+        var found = Settle(first, second, wall, direction, 1);
+        if (wall.Left is null)
+            return found;
+        var left = 1.0;
+        for (var round = 0; round < MostCuts && double.IsFinite(found.Watts); round++)
+        {
+            if (wall.Left(found.First.CoefficientWPerM2K, found.Second.CoefficientWPerM2K) is not { } next)
+                return Settle(first, second, wall, direction, 1); // Nobody can tell how much of it to take off.
+            var isSettled = Math.Abs(next - left) <= SettledShare * left;
+            (left, found) = (next, Settle(first, second, wall, direction, next) with { CoolerWalls = 1 - next });
+            if (isSettled)
+                break;
+        }
+        return found;
+    }
+
+    /// <param name="left">U A ÷ what it would be if all of the surface were as warm as the wall between the fluids.</param>
+    private static ExchangerResult Settle(FluidStream first, FluidStream second, SeparatingWall wall, FlowDirection direction, double left)
+    {
         var (firstMean, secondMean) = (first.InletCelsius, second.InletCelsius);
         for (var round = 1; ; round++)
         {
-            var found = Once(first, second, wall, direction, firstMean, secondMean);
+            var found = Once(first, second, wall, direction, firstMean, secondMean, left);
             var (nextFirst, nextSecond) = ((first.InletCelsius + found.First.OutletCelsius) / 2, (second.InletCelsius + found.Second.OutletCelsius) / 2);
             // Only a flow far beyond anything real gets here. There is no temperature to go on with.
             if (!double.IsFinite(nextFirst) || !double.IsFinite(nextSecond))
@@ -185,23 +219,23 @@ public static class HeatExchanger
     }
 
     private static ExchangerResult Once(
-        FluidStream first, FluidStream second, SeparatingWall wall, FlowDirection direction, double firstMean, double secondMean)
+        FluidStream first, FluidStream second, SeparatingWall wall, FlowDirection direction, double firstMean, double secondMean, double left)
     {
         var (one, two) = (Flow(first, firstMean), Flow(second, secondMean));
         var (firstRate, secondRate) = (CapacityRate(first, firstMean), CapacityRate(second, secondMean));
         var (least, most) = (Math.Min(firstRate, secondRate), Math.Max(firstRate, secondRate));
         var across = wall.ThicknessMm / 1000 / (wall.ConductivityWPerMK * wall.AreaMm2 * 1e-6);
-        var resistance = 1 / (one.CoefficientWPerM2K * Wetted(first))
+        var resistance = (1 / (one.CoefficientWPerM2K * Wetted(first))
             + across
-            + 1 / (two.CoefficientWPerM2K * Wetted(second));
+            + 1 / (two.CoefficientWPerM2K * Wetted(second))) / left;
         var units = 1 / (resistance * least);
         var ratio = least / most;
         // The section of a flat wall is its area × its thickness ÷ its length. The shorter channel lets the most heat run back.
         var length = Math.Min(first.Channels.LengthMm, second.Channels.LengthMm);
         var along = Number(HeatFormulas.AxialConduction(
             wall.ConductivityWPerMK, wall.AreaMm2 * wall.ThicknessMm / length, length, least));
-        // Half of the wall is on each side of its middle.
-        double Units(StreamResult it, FluidStream stream, double rate) => 1 / (((1 / (it.CoefficientWPerM2K * Wetted(stream))) + (across / 2)) * rate);
+        // Half of the wall is on each side of its middle. What the cooler walls cost is shared out as the rest is.
+        double Units(StreamResult it, FluidStream stream, double rate) => left / (((1 / (it.CoefficientWPerM2K * Wetted(stream))) + (across / 2)) * rate);
         var share = WallConduction.Share(
             Units(one, first, firstRate), Units(two, second, secondRate), secondRate / firstRate, along * least / firstRate, direction);
         var effectiveness = share * Number(direction == FlowDirection.Counterflow

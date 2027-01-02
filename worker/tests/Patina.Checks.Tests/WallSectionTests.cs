@@ -1,3 +1,4 @@
+using Patina.Checks.Formulas;
 using Xunit;
 
 namespace Patina.Checks.Tests;
@@ -24,9 +25,9 @@ public sealed class WallSectionTests
         return new(width, height, spacing, distances, places);
     }
 
-    private static void Near(double exact, WallSection section)
+    private static void Near(double exact, WallSection section, double firstFilm = double.PositiveInfinity, double secondFilm = double.PositiveInfinity)
     {
-        var found = section.Conductance(TestContext.Current.CancellationToken);
+        var found = section.Conductance(firstFilm, secondFilm, TestContext.Current.CancellationToken);
         Assert.NotNull(found);
         Assert.InRange(found.Value / exact, 1 - MostOff, 1 + MostOff);
     }
@@ -61,6 +62,63 @@ public sealed class WallSectionTests
         });
 
         Near(2 * Math.PI / Math.Acosh((Math.Pow(2 * outer, 2) + Math.Pow(2 * inner, 2) - (4 * off * off)) / (8 * outer * inner)), section);
+    }
+
+    // From here to the strips, with films of fluid on the surfaces (#295). The limit is the one above, and was kept before the first result.
+    [Theory]
+    [InlineData(0.05, 0.05)]
+    [InlineData(2, 0.1)]
+    [InlineData(1, double.PositiveInfinity)]
+    public void Films_on_a_flat_wall_add_their_resistance_to_it(double first, double second)
+    {
+        const double wide = 20, thick = 1.25, spacing = 0.125;
+        var section = Section(wide, 4, spacing, (_, y) => (Math.Max(1.07 - y, y - 1.07 - thick), y < 1.07 ? SectionPlace.First : SectionPlace.Second));
+
+        Near((wide + spacing) / (thick + (1 / first) + (1 / second)), section, first, second);
+    }
+
+    /// <summary>A surface that faces every way: 2π / (1 / (r h) + ln(R / r) + 1 / (R H)), with h and H ÷ the conductivity.</summary>
+    /// <remarks>F. P. Incropera and others, Fundamentals of Heat and Mass Transfer, 7th edition, section 3.3.1.</remarks>
+    [Theory]
+    [InlineData(0.05, 0.05, 0.25)]
+    [InlineData(1, 0.2, 0.25)]
+    [InlineData(0.2, 3, 0.125)]
+    public void Films_on_a_pipe_cover_its_true_surface(double inside, double outside, double spacing)
+    {
+        const double outer = 5, inner = 2;
+        var section = Section(12, 12, spacing, (x, y) =>
+        {
+            var from = Math.Sqrt(Math.Pow(x - 6.03, 2) + Math.Pow(y - 5.96, 2));
+            return from > outer ? (from - outer, SectionPlace.Second) : from < inner ? (inner - from, SectionPlace.First) : (-Math.Min(outer - from, from - inner), SectionPlace.Solid);
+        });
+
+        Near(2 * Math.PI / ((1 / (inner * inside)) + Math.Log(outer / inner) + (1 / (outer * outside))), section, inside, outside);
+    }
+
+    /// <summary>
+    /// A fin whose root is at one temperature, and that loses no heat through its tip, gives h × its surface × tanh(m L) / (m L). That is the
+    /// textbook's fin efficiency, which HeatFormulasTests compares with the textbook's own numbers.
+    /// </summary>
+    [Theory]
+    [InlineData(2, 0.5, 0.02)] // 99.3% as good as its root.
+    [InlineData(4, 0.5, 0.06)]
+    [InlineData(8, 0.5, 0.1)] // 31%
+    [InlineData(6, 1, 0.1)]
+    public void A_fin_is_as_good_as_the_textbook_says(double length, double thick, double film)
+    {
+        // Half of it, up to its line of symmetry, half a spacing outside the samples.
+        const double low = 0.52;
+        var spacing = thick / 2 / 8;
+        var section = Section(2, low + length + 0.5, spacing, (x, y) =>
+        {
+            var aside = x + (spacing / 2) - (thick / 2);
+            return y < low ? (low - y, SectionPlace.Second) : y > low + length ? (y - low - length, SectionPlace.Outside)
+                : aside > 0 ? (aside, SectionPlace.First) : (-Math.Min(-aside, Math.Min(y - low, low + length - y)) - 1e-9, SectionPlace.Solid);
+        });
+
+        // In these formulas only the ratio of h and the conductivity counts. 1,000 turns 1/mm into 1/m.
+        var efficiency = HeatFormulas.FinEfficiency(film * 1000, 1, thick, length).Value!.Value;
+        Near(film * length * efficiency, section, film);
     }
 
     /// <summary>
@@ -112,6 +170,11 @@ public sealed class WallSectionTests
         // Two plates that don't touch.
         Assert.Null(Section(10, 20, 0.5, (_, y) => y < 2 ? (2 - y, SectionPlace.First) : y < 5 ? (-1, SectionPlace.Solid) : y < 8 ? (1, SectionPlace.Outside) : y < 12 ? (-1, SectionPlace.Solid) : (1, SectionPlace.Second))
             .Conductance(TestContext.Current.CancellationToken));
+        // Nor is there one if a fluid takes no heat, or nobody knows how much.
+        var wall = Section(10, 4, 0.5, (_, y) => (Math.Max(1.1 - y, y - 2.9), y < 1.1 ? SectionPlace.First : SectionPlace.Second));
+        Assert.NotNull(wall.Conductance(1, 1, TestContext.Current.CancellationToken));
+        Assert.Null(wall.Conductance(0, 1, TestContext.Current.CancellationToken));
+        Assert.Null(wall.Conductance(1, double.NaN, TestContext.Current.CancellationToken));
     }
 
     /// <summary>Of half a strip. Lengths are ÷ half the pitch.</summary>

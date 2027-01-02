@@ -57,9 +57,7 @@ public sealed class ReferenceDesignTests : IDisposable
     {
         var found = Build();
         // As a check does it, with the metal between the channels.
-        var spread = FlowingFluids.Conductance(found.Contact, TestContext.Current.CancellationToken);
-        Assert.NotNull(spread);
-        var wall = FlowingFluids.Wall(found.Contact!, spread, AluminiumWPerMK);
+        var contact = found.Contact! with { Cuts = found.Contact.Cuts! with { Cuts = [.. found.Contact.Cuts.Cuts.Select(WithoutCovers)] } };
         FluidStream Stream(string name, double flow, double inlet)
         {
             var channels = FlowingFluids.Channels(found.Channels!.Single(it => it.Fluid == name), Voxel);
@@ -68,11 +66,17 @@ public sealed class ReferenceDesignTests : IDisposable
             return new(name, WorkingFluid.Water, flow, inlet, channels with { WettedAreaMm2 = channels.WettedAreaMm2 * 1.1 / 1.6 });
         }
 
+        var costs = new List<double>();
         var errors = Measured.Select(it =>
         {
+            // Each measurement as a check of its own does it, so that none runs out of time.
+            var cuts = new FlowingFluids.WallCuts(contact, TestContext.Current.CancellationToken);
+            Assert.NotNull(cuts.Spread);
+            var wall = FlowingFluids.Wall(contact, cuts, AluminiumWPerMK);
             var solved = HeatExchanger.Solve(
                 Stream("hot", HotKgPerS, it.HotCelsius), Stream("cold", ColdKgPerS, ColdCelsius),
                 wall, FlowDirection.Counterflow);
+            costs.Add(solved.CoolerWalls!.Value);
             var (hot, cold) = (solved.First.PressureDropPa, solved.Second.PressureDropPa);
             return (Effectiveness: solved.Effectiveness / it.Effectiveness - 1, Hot: hot / it.HotPa - 1, Cold: cold / it.ColdPa - 1,
                 Total: (hot + cold) / (it.HotPa + it.ColdPa) - 1);
@@ -82,9 +86,28 @@ public sealed class ReferenceDesignTests : IDisposable
         Assert.All(errors, it => Assert.InRange(it.Total, -MostOffTotalPressureDrop, MostOffTotalPressureDrop));
         // A record of what came out, as docs/verification.md gives it, and not a limit. The cold side alone would miss 20%.
         Near((-0.036, -0.014), errors.Select(it => it.Effectiveness));
+        Near((0, 0), costs);
         Near((-0.019, 0.033), errors.Select(it => it.Hot));
         Near((0.193, 0.322), errors.Select(it => it.Cold));
         Near((0.106, 0.166), errors.Select(it => it.Total));
+    }
+
+    /// <summary>A cut without the metal over the channels of both fluids, because theirs is plastic.</summary>
+    private static ChannelCut WithoutCovers(ChannelCut cut)
+    {
+        // The two fluids lie over each other along one side of the cut.
+        (int Low, int High) Range(CutPlace fluid, bool alongRow)
+        {
+            var at = Enumerable.Range(0, cut.Places.Length).Where(it => cut.Places[it] == fluid).Select(it => alongRow ? it % cut.Width : it / cut.Width).ToList();
+            return (at.Min(), at.Max());
+        }
+        var overRow = Range(CutPlace.First, true) is var a && Range(CutPlace.Second, true) is var b && (a.High < b.Low || b.High < a.Low);
+        var (one, other) = (Range(CutPlace.First, overRow), Range(CutPlace.Second, overRow));
+        var (low, high) = (Math.Min(one.Low, other.Low), Math.Max(one.High, other.High));
+        return cut with
+        {
+            Places = [.. cut.Places.Select((place, at) => place == CutPlace.Solid && (overRow ? at % cut.Width : at / cut.Width) is var it && (it < low || it > high) ? CutPlace.Neither : place)],
+        };
     }
 
     /// <summary>Systems can differ a little in the voxels.</summary>

@@ -18,8 +18,9 @@ public enum SectionPlace : byte
 
 /// <summary>
 /// How well the solid of a part lets heat through from one fluid's channels to the other's, from a cut across both (#247). It solves
-/// steady heat conduction in the cut, with all of the surface that a fluid touches at one temperature, as <see cref="HeatExchanger"/>
-/// takes it to be. So the metal between neighbouring channels counts as far as heat really spreads into it.
+/// steady heat conduction in the cut, so the metal between neighbouring channels counts as far as heat really spreads into it. All of the
+/// surface that a fluid touches has one temperature, or exchanges heat with a fluid of one temperature (#295). Then a channel's sides and
+/// its far wall are cooler or warmer than the wall between the fluids by as much as they really are, and a fin is as good as it is.
 /// </summary>
 /// <param name="Width">Samples along the first side of the cut.</param>
 /// <param name="Height">Samples along the other side.</param>
@@ -30,6 +31,8 @@ public enum SectionPlace : byte
 /// Each solid sample exchanges heat with the four beside it. Towards a fluid, only the part of the way that is solid counts, so a
 /// surface can lie anywhere between two samples: F. Gibou, R. Fedkiw, L.-T. Cheng and M. Kang, "A second-order-accurate symmetric
 /// discretization of the Poisson equation on irregular domains", Journal of Computational Physics 176 (2002), pages 205 to 227.
+/// With a film of fluid on the surface, the part of its heat that flows along a link goes through both, one after the other. That part is
+/// how much the surface faces along the link, which also gives a slanted or round surface its true length.
 /// </remarks>
 public sealed record WallSection(int Width, int Height, double SpacingMm, float[] DistanceMm, SectionPlace[] Places)
 {
@@ -39,12 +42,25 @@ public sealed record WallSection(int Width, int Height, double SpacingMm, float[
     // A surface right on a sample would divide by zero.
     private const double LeastWay = 1e-3;
 
+    // A surface that lies along a link gets its heat through the links across it. This only keeps the answer finite.
+    private const double LeastFacing = 1e-3;
+
+    // In mm of distance for each mm aside. Beside a round surface it changes by the spacing ÷ the radius, which is less.
+    private const double CornerSlope = 0.25;
+
     /// <summary>
-    /// The heat that goes through for each mm along the channels, for 1 K between the fluids, ÷ the conductivity. It has no unit:
+    /// The heat that goes through for each mm along the channels, for 1 K between the surfaces, ÷ the conductivity. It has no unit:
     /// for a flat wall it is the width ÷ the thickness. Null if no solid joins the two, or the answer doesn't settle.
     /// </summary>
-    public double? Conductance(CancellationToken cancel = default)
+    public double? Conductance(CancellationToken cancel = default) => Conductance(double.PositiveInfinity, double.PositiveInfinity, cancel);
+
+    /// <summary>The same for 1 K between the fluids themselves, which also have to give their heat to the surface and take it from there.</summary>
+    /// <param name="firstFilmPerMm">The heat transfer coefficient of the first fluid ÷ the conductivity of the solid, in 1/mm.</param>
+    /// <param name="secondFilmPerMm">The same for the second fluid.</param>
+    public double? Conductance(double firstFilmPerMm, double secondFilmPerMm, CancellationToken cancel = default)
     {
+        if (!(firstFilmPerMm > 0) || !(secondFilmPerMm > 0))
+            return null;
         var size = Width * Height;
         // The links to the next sample along each side, all that a sample is linked to, and what comes from the first fluid, at 1. The second is at 0.
         var (right, up, sum, from) = (new double[size], new double[size], new double[size], new double[size]);
@@ -94,7 +110,7 @@ public sealed record WallSection(int Width, int Height, double SpacingMm, float[
         {
             if (Places[beyond] == SectionPlace.Outside)
                 return;
-            var link = Link(inside, beyond);
+            var link = ToFluid(inside, beyond);
             sum[inside] += link;
             if (Places[beyond] == SectionPlace.First)
                 from[inside] += link;
@@ -118,19 +134,87 @@ public sealed record WallSection(int Width, int Height, double SpacingMm, float[
             return 1 / Math.Max(LeastWay, into / (into + outOf));
         }
 
+        // Through the solid to the surface, and then through the film.
+        double ToFluid(int inside, int beyond) =>
+            1 / ((1 / Link(inside, beyond)) + (1 / ((Places[beyond] == SectionPlace.First ? firstFilmPerMm : secondFilmPerMm) * SpacingMm * Facing(inside, beyond))));
+
         double ToSecond(int at)
         {
             var (x, y, links) = (at % Width, at / Width, 0.0);
             if (x > 0 && Places[at - 1] == SectionPlace.Second)
-                links += Link(at, at - 1);
+                links += ToFluid(at, at - 1);
             if (x + 1 < Width && Places[at + 1] == SectionPlace.Second)
-                links += Link(at, at + 1);
+                links += ToFluid(at, at + 1);
             if (y > 0 && Places[at - Width] == SectionPlace.Second)
-                links += Link(at, at - Width);
+                links += ToFluid(at, at - Width);
             if (y + 1 < Height && Places[at + Width] == SectionPlace.Second)
-                links += Link(at, at + Width);
+                links += ToFluid(at, at + Width);
             return links;
         }
+    }
+
+    /// <summary>
+    /// What is left of the heat because a fluid's surface is cooler or warmer the further it is from the other fluid, as a share: 1 if all
+    /// of it were as warm as the wall between them. That is the heat with both films, ÷ what the films and the metal give one after the
+    /// other, each on its own. Both come from this cut, so that corners that its samples round off hardly count (#295).
+    /// </summary>
+    /// <param name="conductance">From <see cref="Conductance(CancellationToken)"/>.</param>
+    public double? Left(double conductance, double firstFilmPerMm, double secondFilmPerMm, CancellationToken cancel = default) =>
+        Conductance(firstFilmPerMm, secondFilmPerMm, cancel)
+            * ((1 / conductance) + (1 / (firstFilmPerMm * EdgeMm(SectionPlace.First))) + (1 / (secondFilmPerMm * EdgeMm(SectionPlace.Second))));
+
+    /// <summary>How much of the solid's outline a fluid touches, in mm.</summary>
+    internal double EdgeMm(SectionPlace fluid)
+    {
+        var edge = 0.0;
+        for (var at = 0; at < Places.Length; at++)
+        {
+            if (Places[at] != SectionPlace.Solid)
+                continue;
+            if (at % Width > 0)
+                Add(at - 1);
+            if (at % Width < Width - 1)
+                Add(at + 1);
+            if (at >= Width)
+                Add(at - Width);
+            if (at < Places.Length - Width)
+                Add(at + Width);
+
+            // A surface that doesn't lie along the samples has its links in both directions, and each has its part of the length.
+            void Add(int beyond)
+            {
+                if (Places[beyond] == fluid)
+                    edge += SpacingMm * Facing(at, beyond);
+            }
+        }
+        return edge;
+    }
+
+    // How much the surface between two samples faces along the line through them: 1 if it is square to it.
+    private double Facing(int inside, int beyond)
+    {
+        var alongRow = Math.Abs(beyond - inside) == 1;
+        var ((one, isCorner), (other, isOtherCorner)) = (Slope(inside, alongRow), Slope(beyond, alongRow));
+        if (isCorner || isOtherCorner || Math.Abs(one - other) > CornerSlope)
+        {
+            // The nearest surface changes from one sample to the next, so the slopes of two surfaces are mixed up. The least one is of this one.
+            var least = Math.Min(Math.Abs(one), Math.Abs(other));
+            return Math.Max(LeastFacing, Math.Sqrt(Math.Max(0, 1 - (least * least))));
+        }
+        var along = Math.Abs(DistanceMm[beyond] - DistanceMm[inside]) / SpacingMm;
+        var aside = (one + other) / 2;
+        var all = Math.Sqrt((along * along) + (aside * aside));
+        return all > 0 ? Math.Max(LeastFacing, along / all) : 1;
+    }
+
+    // How fast the distance changes from one sample to the next, square to a link, and whether that changes as at a sharp corner.
+    private (double Slope, bool IsCorner) Slope(int at, bool alongRow)
+    {
+        var (place, count, step) = alongRow ? (at / Width, Height, Width) : (at % Width, Width, 1);
+        double? before = place > 0 ? (DistanceMm[at] - DistanceMm[at - step]) / SpacingMm : null;
+        double? after = place + 1 < count ? (DistanceMm[at + step] - DistanceMm[at]) / SpacingMm : null;
+        var (one, other) = (before ?? after ?? 0, after ?? before ?? 0);
+        return Math.Abs(one - other) > CornerSlope ? (Math.Abs(one) < Math.Abs(other) ? one : other, true) : ((one + other) / 2, false);
     }
 
     /// <summary>

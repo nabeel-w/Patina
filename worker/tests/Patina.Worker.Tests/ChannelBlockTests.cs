@@ -221,7 +221,7 @@ public sealed class ChannelBlockTests : IDisposable
             var across = middle - (Math.Clamp(MathF.Round(middle / (wide + wall)), 0, count - 1) * (wide + wall));
             double To(int layer) => Hole(across, z - At.Z - (layer * (high + between)), wide, high, isRound);
             return (To(1), To(0));
-        }), FlowingFluids.Conductance(sizes.Contact, TestContext.Current.CancellationToken)!.Value, "conductance");
+        }), new FlowingFluids.WallCuts(sizes.Contact, TestContext.Current.CancellationToken).Spread!.Value, "conductance");
         if (!isRound)
         {
             // The headers lie over each other too.
@@ -287,7 +287,7 @@ public sealed class ChannelBlockTests : IDisposable
             var gap = there - (Math.Clamp(MathF.Round(there / 3), -2, 2) * 3);
             var tube = there - ((Math.Clamp(MathF.Floor(there / 4), -2, 1) + 0.5f) * 4);
             return (Hole(gap, above, 2, high, false), Math.Min(Hole(tube, above - up, 3, 3, true), Hole(tube, above + up, 3, 3, true)));
-        }), FlowingFluids.Conductance(sizes.Contact, TestContext.Current.CancellationToken)!.Value, "conductance");
+        }), new FlowingFluids.WallCuts(sizes.Contact, TestContext.Current.CancellationToken).Spread!.Value, "conductance");
     }
 
     [Theory]
@@ -312,7 +312,7 @@ public sealed class ChannelBlockTests : IDisposable
             return part;
         });
         Assert.Equal(isCut, sizes.Contact!.Cuts is not null);
-        Assert.Equal(isCut, FlowingFluids.Wall(sizes.Contact, FlowingFluids.Conductance(sizes.Contact, TestContext.Current.CancellationToken), 100).CountsSpread);
+        Assert.Equal(isCut, FlowingFluids.Wall(sizes.Contact, new(sizes.Contact, TestContext.Current.CancellationToken), 100).CountsSpread);
     }
 
     // Narrow channels far apart, in a thick plate, so that most of the heat goes sideways. The lower ones are opposite, or shifted by half.
@@ -377,8 +377,36 @@ public sealed class ChannelBlockTests : IDisposable
             grid, 100, [.. touched[true].Select(it => new NodeTemperature(it, 1))], [], [.. touched[false].Select(it => new NodeExchange(it, 100, 0))]), cancel: TestContext.Current.CancellationToken);
         var expected = solved.FixedW / (100 * fine / 1000);
 
-        var found = FlowingFluids.Conductance(sizes.Contact, TestContext.Current.CancellationToken)!.Value;
-        Near(expected, found, "conductance");
+        var cuts = new FlowingFluids.WallCuts(sizes.Contact, TestContext.Current.CancellationToken);
+        Near(expected, cuts.Spread!.Value, "conductance");
+        Assert.Equal("hot", sizes.Channels![0].Fluid);
+
+        // With water that flows fast past a poor conductor, most of the heat goes through the side that faces the other channels (#295). The
+        // limit was set before the first result.
+        foreach (var (hot, cold, conductivity) in new[] { (10_000.0, 10_000.0, 16.0), (20_000, 2_000, 16), (3_000, 3_000, 130) })
+        {
+            double CoefficientAt(bool isHot) => isHot ? hot : cold;
+            var exchanges = new List<NodeExchange>();
+            for (var y = 0; y < wide; y++)
+                for (var z = 0; z < high; z++)
+                    foreach (var (dy, dz) in new[] { (1, 0), (-1, 0), (0, 1), (0, -1) })
+                    {
+                        if (!grid[0, y, z] || Celsius((y + dy + 0.5) * fine, (z + dz + 0.5) * fine) is not { } beside)
+                            continue;
+                        // A face of this voxel that a fluid touches, shared out over its four corners.
+                        foreach (var x in new[] { 0, 1 })
+                            foreach (var end in new[] { 0, 1 })
+                                exchanges.Add(new(
+                                    dy != 0 ? new(x, y + ((dy + 1) / 2), z + end) : new(x, y + end, z + ((dz + 1) / 2)),
+                                    CoefficientAt(beside == 1) * fine * fine * 1e-6 / 4, beside));
+                    }
+            var with = new VoxelHeatSolver().Solve(new HeatProblem(grid, conductivity, [], [], exchanges), cancel: TestContext.Current.CancellationToken);
+            var watts = exchanges.Where(it => it.FluidCelsius == 1).Sum(it => it.WattsPerKelvin * (1 - with.Celsius(it.Node)!.Value));
+            // As HeatExchanger does it, with the edge and the metal between the channels as they were measured.
+            double Film(int fluid, double coefficient) => 1 / (coefficient * sizes.Channels![fluid].Count * sizes.Channels[fluid].WettedAreaMm2 / sizes.Channels[fluid].LengthMm / 1000);
+            var apart = 1 / (Film(0, hot) + (1 / (cuts.Spread.Value * conductivity)) + Film(1, cold));
+            Near(watts / (fine / 1000), apart * cuts.Left(hot, cold, conductivity)!.Value, $"U A for each metre at {hot} and {cold} W/(m² K)");
+        }
     }
 
     /// <summary>The distance to a hole in the solid, negative in it. Its middle is at 0.</summary>
@@ -392,7 +420,10 @@ public sealed class ChannelBlockTests : IDisposable
 
     /// <summary>The conductance between two fluids in a cut of what was drawn.</summary>
     /// <param name="holes">How far a place is from the hot and the cold fluid, negative in it.</param>
-    internal static double Drawn(Vector3 min, Vector3 max, Func<float, float, (double Hot, double Cold)> holes)
+    internal static double Drawn(Vector3 min, Vector3 max, Func<float, float, (double Hot, double Cold)> holes) =>
+        DrawnSection(min, max, holes).Conductance(TestContext.Current.CancellationToken)!.Value;
+
+    internal static WallSection DrawnSection(Vector3 min, Vector3 max, Func<float, float, (double Hot, double Cold)> holes)
     {
         const float fine = 0.05f, around = 0.1f;
         var (width, height) = ((int)((max.Y - min.Y + (2 * around)) / fine), (int)((max.Z - min.Z + (2 * around)) / fine));
@@ -406,7 +437,7 @@ public sealed class ChannelBlockTests : IDisposable
             distances[at] = (float)-least;
             places[at] = distances[at] < 0 ? SectionPlace.Solid : hot == least ? SectionPlace.First : cold == least ? SectionPlace.Second : SectionPlace.Outside;
         }
-        return new WallSection(width, height, fine, distances, places).Conductance(TestContext.Current.CancellationToken)!.Value;
+        return new(width, height, fine, distances, places);
     }
 
     private static void Near(double expected, double found, string what) =>

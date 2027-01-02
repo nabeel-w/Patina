@@ -566,7 +566,7 @@ No answer is published for a lattice, so a second method, used only in the tests
 - **At 1 L/min the numbers are likely to be too high,** because the flow is fast for such voxels. The result says so. More time in `patina.yaml` (`limits`, `time_seconds`) allows the smaller voxels.
 - **It takes the fluid to go straight along the lattice,** spread over all of it. Where long headers feed a lattice from the side, that is wrong, and Patina can't tell yet.
 - **It leaves out** rough printed walls, a lattice whose cells change along the way or don't lie along x, y or z, and turbulence.
-- **For the heat,** the walls of a real exchanger don't all have one temperature, and the formulas still take all of a channel's surface to be as warm as the wall between the fluids. At a Reynolds number of 100, the number for [Iyer's gyroid](#iyers-gyroid) was 22 to 26% too low, and the result says so from there on. Below a Péclet number of 10 over the channels, heat that spreads along the flow counts too, which wasn't compared with known answers, and the result says that as well.
+- **For the heat,** the walls of a real exchanger don't all have one temperature, and for a lattice the formulas still take all of a channel's surface to be as warm as the wall between the fluids. At a Reynolds number of 100, the number for [Iyer's gyroid](#iyers-gyroid) was 22 to 26% too low, and the result says so from there on. Below a Péclet number of 10 over the channels, heat that spreads along the flow counts too, which wasn't compared with known answers, and the result says that as well.
 
 ## Choosing a solver
 

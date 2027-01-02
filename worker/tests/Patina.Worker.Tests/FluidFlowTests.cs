@@ -92,9 +92,14 @@ public sealed class FluidFlowTests
         var conductivity = MaterialList.Starter.Find("alsi10mg-lpbf-as-built")!.ThermalConductivityWPerMmK!.Value * 1000;
         // Heat goes through all of the metal round the channels, by the same cut through what was drawn. A flat wall of 6 mm that lets as
         // much through stands for it.
-        var conductance = ChannelBlockTests.Drawn(new(0, 0, 0), new(20, 30, 12),
+        var section = ChannelBlockTests.DrawnSection(new(0, 0, 0), new(20, 30, 12),
             (y, z) => (ChannelBlockTests.Hole(y - 8, z - 6, 6, 6, true), ChannelBlockTests.Hole(y - 20.5, z - 6, 7, 6, false)));
-        var expected = HeatExchanger.Solve(Stream(Hot, Round), Stream(Cold, Square), SeparatingWall.Spread(6, conductance, 20, conductivity), FlowDirection.Counterflow);
+        var conductance = section.Conductance(TestContext.Current.CancellationToken)!.Value;
+        var wall = SeparatingWall.Spread(6, conductance, 20, conductivity) with
+        {
+            Left = (hot, cold) => section.Left(conductance, hot / conductivity / 1000, cold / conductivity / 1000, TestContext.Current.CancellationToken),
+        };
+        var expected = HeatExchanger.Solve(Stream(Hot, Round), Stream(Cold, Square), wall, FlowDirection.Counterflow);
         Assert.InRange(Assert.Single(drop.Values), expected.First.PressureDropPa * 0.97, expected.First.PressureDropPa * 1.03);
         Assert.InRange(Assert.Single(heat.Values), expected.Watts * 0.97, expected.Watts * 1.03);
     }

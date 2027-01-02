@@ -217,7 +217,7 @@ internal static class RequirementChecks
 
         var marked = new Dictionary<string, MarkedSurface>(); // A wall and a gap often ask for the same one.
         (Geometry.FluidPaths? Found, string? Problem)? paths = null; // All checks of fluids ask for the same.
-        double? spread = null;
+        FlowingFluids.WallCuts? cuts = null;
         var results = new RequirementResult[requirements.List.Count];
         foreach (var (index, it) in InOrder(requirements))
             results[index] = Result(it);
@@ -239,7 +239,7 @@ internal static class RequirementChecks
                 foreach (var (index, it) in requirements.List.Index().Where(it => FlowingFluids.IsLattice(it.Item, found) && results[it.Index].Values.Count > 0))
                 {
                     results[index] = Answer(it, FlowingFluids.Check(
-                        it, requirements, found, spread, part.VoxelSizeMm,
+                        it, requirements, found, cuts!, part.VoxelSizeMm,
                         lattice => other is null ? flows.Solve(lattice, alsoFine) : (null, $"The flow wasn't simulated, {waits}"),
                         lattice => other is not null ? (null, $"The heat wasn't simulated, {waits}") : alsoFine ? flows.Heat(lattice) : FlowFirst(lattice)));
                 }
@@ -275,10 +275,10 @@ internal static class RequirementChecks
                 if (paths is null)
                 {
                     paths = Follow(part, requirements.Fluids ?? [], fluidsPath, requirements.List.Any(other => Built.GetValueOrDefault(other.Check)?.Flow == true), simulation?.Deadline ?? default);
-                    spread = FlowingFluids.Conductance(paths.Value.Found?.Contact, simulation?.Deadline ?? default);
+                    cuts = new FlowingFluids.WallCuts(paths.Value.Found?.Contact, simulation?.Deadline ?? default);
                 }
                 return paths.Value.Found is { } found
-                    ? Answer(it, limits.Flow ? FlowingFluids.Check(it, requirements, found, spread, part.VoxelSizeMm) : it.Check == "separate_fluids" ? FluidChecks.SeparateFluids(Paths(found), part.VoxelSizeMm) : FluidChecks.MinFluidWall(Paths(found), part.VoxelSizeMm, it.Min![0]))
+                    ? Answer(it, limits.Flow ? FlowingFluids.Check(it, requirements, found, cuts!, part.VoxelSizeMm) : it.Check == "separate_fluids" ? FluidChecks.SeparateFluids(Paths(found), part.VoxelSizeMm) : FluidChecks.MinFluidWall(Paths(found), part.VoxelSizeMm, it.Min![0]))
                     : Unanswered(it, Outcome.Inconclusive, paths.Value.Problem!);
             }
             if (limits.Simulated && !alwaysSimulate && FinerFirst() is { } other)
