@@ -195,6 +195,18 @@ public class HeatChecksTests(ITestOutputHelper output)
         Assert.Equal((Outcome.Inconclusive, OpenBecause.Undecided), (wide.Outcome, wide.Because));
         Assert.Empty(wide.Widen);
         Assert.Contains("Together with that estimate it is more than the 360 Pa", HeatChecks.PressureDrop(Cold(7), 20, 360).Explanation);
+
+        // Channels that are over the limit by themselves aren't the fault of the ports, and their number has no doubt.
+        var limit = wide.Values[0] * 0.99;
+        var channels = HeatChecks.PressureDrop(Cold(30), 20, limit);
+        Assert.Equal((Outcome.Inconclusive, OpenBecause.Undecided), (channels.Outcome, channels.Because));
+        Assert.Empty(channels.Widen);
+        Assert.Contains("By a rough estimate that is another", channels.Explanation);
+        Assert.DoesNotContain("wider.", channels.Explanation);
+        // Unless the ports are over it by themselves too.
+        var both = HeatChecks.PressureDrop(Cold(5), 20, limit);
+        Assert.Equal((Outcome.Inconclusive, OpenBecause.Undecided), (both.Outcome, both.Because));
+        Assert.Equal(["\"cold_in\"", "\"cold_out\""], both.Widen);
     }
 
     [Fact]
@@ -212,6 +224,9 @@ public class HeatChecksTests(ITestOutputHelper output)
         Assert.Equal(["\"in\"", "\"out\"", "the narrowest place outside the channels", channelEnds], Names(Pipes with { Openings = ports, NarrowestMm2 = 10 }));
         // The pores of a lattice are in what was simulated.
         Assert.Equal(["\"in\"", "\"out\""], Names(Pipes with { Kind = ChannelKind.Lattice, Openings = ports }));
+        // A bent tube is one way in and one way out, and not a port at each end.
+        Assert.Equal(["the way through"], Names(Pipes with { Kind = ChannelKind.Other, Openings = ends }));
+        Assert.Equal(["\"in\""], Names(Pipes with { Kind = ChannelKind.Other, Openings = [new("in", 30), new("out", 62.8)] }));
         Assert.Empty(Names(Pipes));
         Assert.Empty(Names(Pipes with { Openings = [new("in", 0), new("out", 30)] }));
         Assert.Empty(Names(Pipes with { Openings = [new("in", double.NaN), new("out", 30)] }));

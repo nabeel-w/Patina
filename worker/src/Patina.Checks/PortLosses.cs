@@ -39,9 +39,13 @@ public static class PortLosses
         var room = channels.Count * channels.FlowAreaMm2;
         var isStraight = HeatChecks.HasFormulas(channels.Kind);
         // Channels that end in the faces of the part are their own openings. Ones that only join just before have no headers either.
+        // Nor does a bent tube or an open lattice whose openings are as wide as the rest of it.
         places.AddRange(openings
-            .Where(it => !isStraight || (channels.NarrowestMm2 is not null && (it.AreaMm2 < room || channels.Elsewhere >= LeastHeaders)))
+            .Where(it => isStraight ? channels.NarrowestMm2 is not null && (it.AreaMm2 < room || channels.Elsewhere >= LeastHeaders) : it.AreaMm2 < Narrower * room)
             .Select(it => ($"\"{it.Name}\"", it.AreaMm2)));
+        // The fluid then goes in and comes out only once.
+        if (!isStraight && places.Count == 0)
+            places.Add(("the way through", openings.Min(it => it.AreaMm2)));
         if (channels.NarrowestMm2 is { } narrowest && narrowest > 0 && narrowest < Narrower * openings.Min(it => it.AreaMm2) && narrowest < Narrower * room)
             places.Add(("the narrowest place outside the channels", narrowest));
         if (isStraight)

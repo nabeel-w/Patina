@@ -111,9 +111,13 @@ public static class HeatChecks
         // Written so that a number that isn't one is never under its limit.
         if (!(inChannels + all > maxPa))
             return (said, null, []);
+        // The channels are over by themselves, which their number shows. Wider ports wouldn't settle that.
+        if (inChannels > maxPa && !(all > maxPa))
+            return (said, null, []);
         var most = places.Max(it => it.Pascal);
         var widen = places.Where(it => it.Pascal >= most / 2).Select(it => it.Name).ToList();
-        return (said, $"{(all > maxPa ? "That estimate alone" : "Together with that estimate it")} is more than the {Number(maxPa)} Pa asked for, so make {string.Join(" and ", widen)} wider.", widen);
+        var why = $"{(all > maxPa ? "That estimate alone" : "Together with that estimate it")} is more than the {Number(maxPa)} Pa asked for, so make {string.Join(" and ", widen)} wider.";
+        return inChannels > maxPa ? ($"{said} {why}", null, widen) : (said, why, widen);
     }
 
     /// <summary>The heat that goes from one fluid to the other, for the whole part.</summary>

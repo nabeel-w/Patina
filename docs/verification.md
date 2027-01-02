@@ -796,7 +796,8 @@ What the numbers leave out:
 - **These are the largest values of two published formulas,** for sharp edges with much wider spaces before and after. The loss at a [sudden widening](https://repositori.mypolycc.edu.my/bitstream/123456789/3162/1/Fluid%20Mechanics%20Vol%202.pdf) is (1 − A₁/A₂)² ρv²/2, by Borda and Carnot. That at a sudden narrowing comes from [a table](https://gcp-web.sjsu.edu/people/nicole.okamoto/courses/me_115/Pipe%20Loss%20Experiment%20Procedure.pdf) of San José State University. Agents can use both with `estimate`, for a known width on both sides.
 - **It can be too high:** with a hose as wide as the port nothing is lost outside the part, which halves the number for that port. Rounded edges lose less, too.
 - **It can be too low:** bends and friction in ports and headers aren't in it, and a slow, laminar flow can lose more than these numbers for a turbulent one.
-- **If it takes the fluid over its limit, the result says so** and names what to make wider, and an agent is told to do that. The number for the channels then no longer counts as one [without a doubt](decisions.md) (row 54). Nothing passes or fails by it.
+- **A bent tube or an open lattice whose openings are as wide as the rest counts once,** because the fluid goes in and out only once.
+- **If it takes the fluid over its limit, the result says so** and names what to make wider, and an agent is told to do that. The number for the channels then no longer counts as one [without a doubt](decisions.md) (row 54). Channels that are over the limit by themselves keep their number. Nothing passes or fails by it.
 
 Both formulas were compared with [published examples](#heat-transfer-and-pressure-drop), within 1%. [Another table](https://archive.nptel.ac.in/content/storage2/courses/112104118/lecture-14/14-7_losses_sudden_contract.htm) for the narrowing gives up to a seventh less than ours. The estimate for a whole part hasn't been compared with any measurement.
 
