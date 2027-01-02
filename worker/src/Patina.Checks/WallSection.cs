@@ -163,6 +163,22 @@ public sealed record WallSection(int Width, int Height, double SpacingMm, float[
         Conductance(firstFilmPerMm, secondFilmPerMm, cancel)
             * ((1 / conductance) + (1 / (firstFilmPerMm * EdgeMm(SectionPlace.First))) + (1 / (secondFilmPerMm * EdgeMm(SectionPlace.Second))));
 
+    /// <summary>
+    /// The same cut with every second sample, which solves about 8 times as fast. Only for <see cref="Left"/>, with its own conductance: a
+    /// share hardly depends on how fine the samples are, and a conductance does.
+    /// </summary>
+    public WallSection Coarser()
+    {
+        var (width, height) = ((Width + 1) / 2, (Height + 1) / 2);
+        var (distances, places) = (new float[width * height], new SectionPlace[width * height]);
+        for (var at = 0; at < distances.Length; at++)
+        {
+            var from = (at / width * 2 * Width) + (at % width * 2);
+            (distances[at], places[at]) = (DistanceMm[from], Places[from]);
+        }
+        return new(width, height, 2 * SpacingMm, distances, places);
+    }
+
     /// <summary>How much of the solid's outline a fluid touches, in mm.</summary>
     internal double EdgeMm(SectionPlace fluid)
     {

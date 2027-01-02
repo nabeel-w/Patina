@@ -135,20 +135,25 @@ internal static class FlowingFluids
 
     /// <summary>
     /// How well the solid lets heat through between the channels of two fluids, from cuts across them. It keeps its answers, because
-    /// several requirements ask for the same ones. All of it together takes at most <see cref="PicoGKPart.MostTimeToMeasure"/>.
+    /// several requirements ask for the same ones. The metal alone takes at most <see cref="PicoGKPart.MostTimeToMeasure"/>, and so do all the films together.
     /// </summary>
     internal sealed class WallCuts
     {
         private readonly IReadOnlyList<WallSection>? _sections;
         private readonly IReadOnlyList<double>? _conductances;
+        private (IReadOnlyList<WallSection> Sections, IReadOnlyList<double>? Conductances)? _films;
         private readonly CancellationToken _cancel;
         private readonly Dictionary<(double, double), double?> _known = [];
-        private readonly Stopwatch _spent = new();
+        private readonly Stopwatch _onFilms = new();
+
+        // With more samples, the films are solved on every second one. That changed the share by 0.4% at most (docs/verification.md), and an
+        // ordinary computer then stays far from the time limit. The time itself never chooses it, so every computer finds the same number.
+        private const int MostSamplesForFilms = 200_000;
 
         public WallCuts(FluidContact? contact, CancellationToken cancel)
         {
             (_sections, _cancel) = (contact?.Cuts?.Cuts.Select(Section).ToList(), cancel);
-            _conductances = Each((section, _, time) => section.Conductance(time));
+            _conductances = Each(_sections, new(), (section, _, time) => section.Conductance(time));
         }
 
         /// <summary>
@@ -165,23 +170,31 @@ internal static class FlowingFluids
         {
             if (_conductances is null)
                 return null;
+            if (_films is null)
+            {
+                var isLarge = _sections!.Any(it => it.Places.Length > MostSamplesForFilms);
+                var sections = isLarge ? [.. _sections!.Select(it => it.Coarser())] : _sections!;
+                _films = (sections, isLarge ? Each(sections, _onFilms, (section, _, time) => section.Conductance(time)) : _conductances);
+            }
+            if (_films is not ({ } each, { } bare))
+                return null;
             var films = (first / conductivityWPerMK / 1000, second / conductivityWPerMK / 1000);
             if (!_known.TryGetValue(films, out var left))
-                _known[films] = left = Each((section, number, time) => section.Left(_conductances[number], films.Item1, films.Item2, time))?.Average();
+                _known[films] = left = Each(each, _onFilms, (section, number, time) => section.Left(bare[number], films.Item1, films.Item2, time))?.Average();
             return left;
         }
 
-        private List<double>? Each(Func<WallSection, int, CancellationToken, double?> solve)
+        private List<double>? Each(IReadOnlyList<WallSection>? sections, Stopwatch spent, Func<WallSection, int, CancellationToken, double?> solve)
         {
-            if (_sections is null)
+            if (sections is null)
                 return null;
-            var left = PicoGKPart.MostTimeToMeasure - _spent.Elapsed;
+            var left = PicoGKPart.MostTimeToMeasure - spent.Elapsed;
             using var time = CancellationTokenSource.CreateLinkedTokenSource(_cancel);
             time.CancelAfter(left > TimeSpan.Zero ? left : TimeSpan.Zero);
-            _spent.Start();
+            spent.Start();
             try
             {
-                var found = _sections.Select((section, number) => (section, number)).AsParallel().AsOrdered().Select(it => solve(it.section, it.number, time.Token)).ToList();
+                var found = sections.Select((section, number) => (section, number)).AsParallel().AsOrdered().Select(it => solve(it.section, it.number, time.Token)).ToList();
                 return found.Contains(null) ? null : [.. found.Select(it => it!.Value)];
             }
             catch (Exception error) when (time.IsCancellationRequested && error is OperationCanceledException or AggregateException)
@@ -190,7 +203,7 @@ internal static class FlowingFluids
             }
             finally
             {
-                _spent.Stop();
+                spent.Stop();
             }
         }
     }

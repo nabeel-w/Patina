@@ -122,6 +122,33 @@ public sealed class WallSectionTests
     }
 
     /// <summary>
+    /// Patina finds the share that is left with every second sample of a large cut. The limit, 1%, was set before this test first ran. The
+    /// fin has as few samples across it as Patina allows, and the cut without them gives the answer to compare with.
+    /// </summary>
+    [Theory]
+    [InlineData(2, 0.5, 0.02)]
+    [InlineData(4, 0.5, 0.06)]
+    [InlineData(8, 0.5, 0.1)]
+    [InlineData(6, 1, 0.1)]
+    public void Every_second_sample_gives_the_same_share(double length, double thick, double film)
+    {
+        const double low = 0.52, middle = 1.51;
+        var section = Section(3, low + length + 1, thick / 12, (x, y) =>
+        {
+            var aside = Math.Abs(x - middle) - (thick / 2);
+            return y < low ? (low - y, SectionPlace.Second)
+                : y < low + thick ? (-Math.Min(y - low, aside < 0 ? low + length - y : low + thick - y) - 1e-9, SectionPlace.Solid)
+                : aside < 0 && y < low + length ? (-Math.Min(-aside, low + length - y), SectionPlace.Solid)
+                : (Math.Min(y - low - thick, aside < 0 ? y - low - length : y < low + length ? aside : Math.Sqrt((aside * aside) + Math.Pow(y - low - length, 2))), SectionPlace.First);
+        });
+
+        double Share(WallSection it) => it.Left(it.Conductance(TestContext.Current.CancellationToken)!.Value, film, 10 * film, TestContext.Current.CancellationToken)!.Value;
+        var (all, half) = (Share(section), Share(section.Coarser()));
+        Assert.True(all < 0.99, $"With {all} there is nothing to compare.");
+        Assert.InRange(half / all, 0.99, 1.01);
+    }
+
+    /// <summary>
     /// Strips of a fluid along one face of a plate with nothing between them, and the other fluid over all of the other face. A map
     /// with elliptic functions turns half of one strip's share into a rectangle, so the answer is exact.
     /// </summary>
