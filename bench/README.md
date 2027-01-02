@@ -136,7 +136,7 @@ What went wrong in that run led to changes in what Patina tells an agent ([#284]
 
 **Solved: 0 of 9. Passed every check Patina has: 3 of 9,** where none of the three did before. **This doesn't show that the changes helped.** One go before is too little to compare with, and the goes differ a lot among themselves. The changes were also written after looking at these same problems, so others may gain less.
 
-- **The three passes aren't confirmed.** The finer build needed too much memory each time. They say nothing about strength either, because those simulations ran out of time or memory.
+- **The three passes aren't confirmed.** The finer build needed too much memory each time. They said nothing about strength either, because those simulations ran out of time or memory. Since [#293](https://github.com/nabeel-w/Patina/issues/293) each of these parts gets a number, which still can't be trusted beside a sharp corner or a support. In 08 it is a safety factor of 0.36, where 2 is asked for.
 - **It worked longer:** 7 checks and 4.4 minutes for one go, as a median, and up to 12 checks and 8.5 minutes. The three goes before had 4 or 5 checks and about 2 minutes. All three passes came after 6 checks or more.
 - **It still stops early at times.** In 06, one go ended although each of its last three changes had made the part lighter, and another with the same kind of failure in all six checks.
 - **The advice on overhangs is often not followed.** In 06, one go kept its whole shelf on narrower supports through six checks, although each result said to make them as wide as the shelf, or the shelf as narrow as them.

@@ -585,6 +585,18 @@ test("compares two versions", async () => {
     notComparable: ["Voxel size in mm: 0.5 and 0.25"],
   });
   expect(compareVersions(first, first).notComparable).toEqual([]);
+
+  // Stresses from other voxels, in parts that were built with the same ones.
+  const stress = (voxelSizeMm: number) => {
+    const requirement = { check: "max_stress", max: [100], load: "push" };
+    const [it] = answer({ list: [requirement] } as unknown as Requirements);
+    const checks = it ? [{ ...it, voxelSizeMm }] : [];
+    return { ...second, results: { ...second.results, checks } };
+  };
+  expect(compareVersions(stress(0.25), stress(0.5)).notComparable).toEqual([
+    "Voxel size of the simulation in mm: 0.25 and 0.5",
+  ]);
+  expect(compareVersions(stress(0.5), stress(0.5)).notComparable).toEqual([]);
 });
 
 test("a rebuild says what came out differently, and puts missing voxels back when nothing did", async () => {

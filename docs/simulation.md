@@ -226,13 +226,13 @@ Wherever the two agreed, the finer was at most 6% off, also with the pipe loaded
 
 - **Never larger than what was asked for, or than 0.25 mm,** unless the part itself was built with larger ones. 0.25 mm is the most with which a version can pass. To simulate on smaller voxels, ask for them.
 - **They come from the same part.** A joined voxel is as full as the 8, 64 or more that it is made of. Nothing from another build is used.
-- **A wall still needs four voxels and a gap three.** If the part has a thinner one, the simulation uses voxels of half the size, down to the part's own.
+- **A wall still needs four voxels and a gap three.** If the part has a thinner one, the simulation uses voxels of half the size, down to the part's own. `min_frequency` needs six through a wall, so it can run on smaller ones than the loads.
 - **The time and the memory of the computer don't count,** so the same part gets the same voxels everywhere.
 - **Nothing else is allowed more.** The limits for two sizes, sharp corners and supports are the same, and count in the voxels of the simulation. A result says which size it used.
 
 We checked the 12 parts again that Codex and Claude Sonnet had designed in our tries and that passed the overhang check. Before, none got a stress, because the time or the memory ran out. Now all 12 do, in 14 to 44 s for the whole check. None of these safety factors can be trusted, because each is highest beside a sharp corner or a support, so they stay inconclusive. Two of the three that ask for a largest movement now pass it.
 
-It doesn't help where the smaller build itself needs too much time or memory. The results are then for the build before it, which may not have been simulated.
+It doesn't help where the smaller build itself needs too much time or memory. The results are then for the build before it, which may not have been simulated. Only walls and gaps are looked at when the voxels are chosen: if a marked region is too small for them, or a load and a support are too close together, that load has no answer. Asking for smaller voxels then helps.
 
 ## How it connects to PicoGK
 

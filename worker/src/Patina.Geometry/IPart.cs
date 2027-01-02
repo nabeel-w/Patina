@@ -157,7 +157,10 @@ public sealed record PartSize(double VolumeMm3, Vector3 MinMm, Vector3 MaxMm);
 public sealed record PartPiece(double VolumeMm3, Vector3 MinMm, Vector3 MaxMm);
 
 /// <summary>The saved voxels can't be used. The message is written for the user.</summary>
-public sealed class PartException(string message, Exception? inner = null) : Exception(message, inner);
+public class PartException(string message, Exception? inner = null) : Exception(message, inner);
+
+/// <summary>The part has more voxels than fit in the memory that is allowed.</summary>
+public sealed class TooManyVoxelsException(string message) : PartException(message);
 
 /// <summary>A wall or gap under a limit.</summary>
 /// <param name="TypicalMm">The middle width, where the faces are nearly parallel.</param>

@@ -321,6 +321,19 @@ public sealed class SimulatedCheckTests
         Assert.Single(checks[0].Values);
     }
 
+    [Fact]
+    public async Task How_a_part_shakes_keeps_the_voxels_that_its_walls_need_for_that()
+    {
+        // 2.5 mm is 5 voxels of 0.5 mm, which are enough for a load but not for a frequency.
+        await using var worker = await WorkerProcess.Start();
+        worker.Requirements = Asked(Need("deflection", max: 1000), new() { Check = "min_frequency", Min = [10] }) with { Carries = [] };
+        worker.LargestSimulationVoxelMm = 0.5;
+        var checks = (await worker.Build(Bar, 0.25, ("Depth", 2.5))).Checks;
+        Assert.Equal([0.5, 0.25], checks.Select(it => it.VoxelSizeMm));
+        Assert.Equal([Outcome.Inconclusive, Outcome.Pass], checks.Select(it => it.Outcome));
+        Assert.Contains("on voxels of 0.25 mm, compared with 0.5 mm", checks[1].Method);
+    }
+
     private static async Task<(IReadOnlyList<RequirementResult> Checks, SimulationRun Run)> Simulate(double? largestMm, Requirement[] list, params (string, double)[] parameters)
     {
         await using var worker = await WorkerProcess.Start();
@@ -340,6 +353,8 @@ public sealed class SimulatedCheckTests
             Assert.Contains("Use larger voxels", Said(limits, null));
             Assert.DoesNotContain("arger voxels", Said(limits, 1));
             Assert.Contains("make the part smaller", Said(limits, 1));
+            // Somebody asked for these, and would get larger ones by asking for 0.25 mm.
+            Assert.Contains("or start with 0.25 mm voxels", Said(limits, 0.125));
         }
     }
 

@@ -193,7 +193,7 @@ public sealed class PicoGKPart : IPrintablePart, ISolidPart, IFluidPart
         var (countX, countY, countZ) = (Math.Max(1, Up(high.X) - x), Math.Max(1, Up(high.Y) - y), Math.Max(1, Up(high.Z) - z));
         var count = (long)countX * countY * countZ;
         if (count > Math.Min(mostBytes, Array.MaxLength))
-            throw new PartException("The part is too large to simulate. Use a larger voxel size.");
+            throw new TooManyVoxelsException("The part is too large to simulate. Use a larger voxel size.");
         var (field, fill) = (Field, new byte[count]);
         Parallel.For(0, countZ, new ParallelOptions { CancellationToken = cancel }, k =>
         {

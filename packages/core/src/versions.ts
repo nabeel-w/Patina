@@ -35,6 +35,7 @@ import {
   withoutSimulated,
   withSimulatedOpen,
 } from "./requirements.ts";
+import { simulatedOn } from "./simulations.ts";
 import { PatinaError } from "./worker.ts";
 
 /** Runs one build. Passed in, so that this file doesn't depend on how a build is started or shown. */
@@ -1064,6 +1065,7 @@ export function compareVersions(from: SavedVersion, to: SavedVersion): Compariso
     ["Voxel size in mm", a.voxelSizeMm, b.voxelSizeMm],
     ["PicoGK", a.picogkVersion, b.picogkVersion],
     ["Worker", a.workerVersion, b.workerVersion],
+    ["Voxel size of the simulation in mm", simulatedOn(a, b) ?? "", simulatedOn(b, a) ?? ""],
   ];
   return {
     modelChanged: !same(from.model, to.model),

@@ -332,7 +332,7 @@ internal static class RequirementChecks
             Method = found.Method,
             FinerVoxelSizeMm = found.FinerVoxelSizeMm is { } finer ? Rounded((float)finer) : null,
             // What the number comes from, which may be larger than what the part was built with.
-            VoxelSizeMm = Rounded(IsSimulated(it) ? simulation!.VoxelSizeMm : part.VoxelSizeMm),
+            VoxelSizeMm = Rounded(!IsSimulated(it) ? part.VoxelSizeMm : Built[it.Check].Shakes ? simulation!.ShakingVoxelSizeMm : simulation!.VoxelSizeMm),
             DependsOnVoxels = found.DependsOnVoxels ? true : null,
             Because = found.Because switch
             {
@@ -460,7 +460,7 @@ internal static class RequirementChecks
             if (it.Check == "buckling_factor")
             {
                 var buckled = simulation.SolveBuckling(requirements, it.Load!, elastic);
-                return SimulationChecks.Buckling(on with { Solver = $"{solved.Solver}, {buckled.Solver}" }, buckled.Found, ThinWalls(part, simulation, SimulationChecks.LeastVoxelsToBuckle),
+                return SimulationChecks.Buckling(on with { Solver = $"{solved.Solver}, {buckled.Solver}" }, buckled.Found, ThinWalls(part, simulation, simulation.VoxelSizeMm, SimulationChecks.LeastVoxelsToBuckle),
                     solved.Fine.Movement().Mm, Math.Max(sides.X, Math.Max(sides.Y, sides.Z)), it.Min![0]);
             }
             if (it.Check == "fatigue_factor")
@@ -517,8 +517,8 @@ internal static class RequirementChecks
         }
     }
 
-    private static List<Checks.ThinPlace> ThinWalls(IPrintablePart part, Simulation simulation, double across) =>
-        Places(part.FindThinWalls(SimulationChecks.WallsToFind(simulation.VoxelSizeMm, across, part.VoxelSizeMm), simulation.Deadline));
+    private static List<Checks.ThinPlace> ThinWalls(IPrintablePart part, Simulation simulation, double voxelMm, double across) =>
+        Places(part.FindThinWalls(SimulationChecks.WallsToFind(voxelMm, across, part.VoxelSizeMm), simulation.Deadline));
 
     private static CheckResult Shaken(Requirement it, IPrintablePart part, Simulation simulation, Requirements requirements)
     {
@@ -534,7 +534,7 @@ internal static class RequirementChecks
                 return SimulationChecks.NoAnswer(it.Check, tooFine);
             var solved = simulation.SolveVibration(requirements, elastic, density);
             return SimulationChecks.MinFrequency(
-                Rounded(simulation.VoxelSizeMm), solved.Solver, material, solved.Found, Carried(requirements.Carries), ThinWalls(part, simulation, SimulationChecks.LeastVoxelsToShake), it.Min![0]);
+                Rounded(simulation.ShakingVoxelSizeMm), solved.Solver, material, solved.Found, Carried(requirements.Carries), ThinWalls(part, simulation, simulation.ShakingVoxelSizeMm, SimulationChecks.LeastVoxelsToShake), it.Min![0]);
         }
         catch (SolverException error)
         {
