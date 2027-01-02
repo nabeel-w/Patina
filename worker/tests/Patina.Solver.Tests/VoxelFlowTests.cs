@@ -133,6 +133,49 @@ public sealed class VoxelFlowTests
         Assert.True(fast.PressurePaPerM > 4 * 50 * slow.PressurePaPerM, $"{fast} against {slow}");
     }
 
+    /// <summary>
+    /// In one cell of a gyroid at a Reynolds number of 100, the force settles while the speeds go on changing to another pattern, which costs
+    /// 1% more pressure (#282). The answer is compared with the same run continued, not with another solve, because the flow can settle in
+    /// two ways there.
+    /// </summary>
+    [Fact]
+    public void A_flow_that_changes_its_pattern_is_solved_until_its_speeds_have_settled()
+    {
+        const int across = 24;
+        var cell = FlowCases.Cell(across, (x, y, z) => -FlowCases.Gyroid(x, y, z));
+        var speed = 100 * 1e-6 / (0.65 * across * 0.001);
+        var solved = Solve(new FlowProblem(cell, speed * cell.OpenVoxels / (double)cell.CountX * 1e-6, 1000, 0.001));
+        Assert.True(solved.IsSteady);
+
+        // It settles by about 15,000 steps, and then stays the same.
+        var run = new FlowRun(cell, false, null, TestContext.Current.CancellationToken);
+        var thick = VoxelFlowSolver.Speed * solved.AcrossVoxels / solved.Reynolds;
+        run.Start(VoxelFlowSolver.Speed, thick, 0);
+        for (var i = 0; i < 20_000; i++)
+            run.Step();
+        var force = Enumerable.Range(0, 2_000).Average(_ => run.Step());
+        var settled = force * 1000 * 1e-6 * 1e-6 / (thick * thick * Math.Pow(cell.SizeMm / 1000, 3));
+        Assert.Equal(1, solved.PressurePaPerM / settled, 0.001);
+
+        var (found, continued) = (solved.Velocities!(), run.Velocities(VoxelFlowSolver.Speed));
+        var moved = Math.Sqrt(found.Zip(continued, (a, b) => (double)(a - b) * (a - b)).Sum() / continued.Sum(it => (double)it * it));
+        Assert.True(moved <= 0.01, $"The speeds are {moved:P2} from where they settle.");
+    }
+
+    /// <summary>
+    /// Some of what the numbers hold swings back and forth at every step. With an odd number of steps in each part that the solver compares,
+    /// the speeds of single steps would never look settled.
+    /// </summary>
+    [Fact]
+    public void A_steady_flow_compared_over_an_odd_number_of_steps_is_steady()
+    {
+        const int across = 16;
+        var speed = 50 * 0.001 / 1000 / (across / 1000.0);
+        var found = Solve(new FlowProblem(FlowCases.Square(across), speed * across * across * 1e-6, 1000, 0.001));
+        Assert.True(found.IsSteady);
+        Assert.InRange(found.Steps, 1, 5_000);
+    }
+
     [Fact]
     public void A_piece_that_is_closed_has_no_answer()
     {

@@ -20,6 +20,10 @@ Use only the headings you need, in this order:
 
 ## [Unreleased]
 
+### Check results
+
+- `pressure_drop` and `heat_transfer` in a gyroid or another lattice now wait until the speeds of the [simulated flow](docs/simulation.md#how-the-flow-is-solved) have settled, not only its pressure. Before, the flow could stop while it was still changing to another pattern: in one gyroid cell at a Reynolds number of 100, the pressure drop came out 1.07% low and the speeds 23% off, and at 75 it was up to 0.5% low. Such flows now take longer, up to about three times as many steps, and a fast flow that never settles, which could be called steady before, now says so (#282).
+
 ## [0.1.0-beta.1] - 2027-01-02
 
 ### Check results

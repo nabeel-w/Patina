@@ -79,6 +79,7 @@ These are not final. Each is confirmed or changed when its work begins.
 
 | Proposal | Reason | Confirm by |
 | --- | --- | --- |
+| The flow solver stops only once the speeds change by less than 1% of their size from one part of the run to the next, divided as the 0.1% for the force is, and aren't growing. A flow whose speeds still shrink isn't averaged before twice the usual number of parts | The force stays the same when a flow changes its pattern, so it can't show that the flow hasn't settled (#282). With 0.1%, flows that were still settling were averaged as if they never would, and printed gyroids took about 35% longer. With 1% and no more, a flow at a Reynolds number of 75 still stopped early | In the pull request for #282 |
 | MFEM is the first fallback | Its BSD licence allows us to include it | If our own solver turns out too slow or wrong. The [speed tests](simulation.md#speed-and-memory) gave no reason to (row 34) |
 
 ## Alternatives we set aside
