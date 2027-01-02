@@ -52,6 +52,9 @@ public sealed record SolverOptions(
     /// </summary>
     internal int MostGuesses { get; init; } = 2_000;
 
+    /// <summary>What to do if it needs more memory than <see cref="MostBytes"/>. Whoever chose the voxels knows what helps.</summary>
+    public string MemoryAdvice { get; init; } = "Use larger voxels, or allow more memory.";
+
     /// <summary>Whether a run of this size may start.</summary>
     internal void Check(SolverEstimate size)
     {
@@ -62,7 +65,7 @@ public sealed record SolverOptions(
         if (size.Bytes > MostBytes)
             throw new SolverException(
                 Invariant($"This needs about {size.Bytes / 1e9:0.0##} GB of memory for {size.Elements:N0} voxels, and {MostBytes / 1e9:0.0##} GB is allowed. ") +
-                "Use larger voxels, or allow more memory.", SolverTrouble.Memory);
+                MemoryAdvice, SolverTrouble.Memory);
     }
 }
 

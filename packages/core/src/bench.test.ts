@@ -172,6 +172,29 @@ describe("Patina's judgement", () => {
     expect(await readFile(join(folder, "final", "model", "Part.cs"), "utf8")).toBe("// part\n");
   });
 
+  test("a pass that was simulated on larger voxels than its build is confirmed with half of both", async () => {
+    const seen: BuildParams[] = [];
+    const good = standInBuild(outcomeOf, seen);
+    // The overhang is only sure at 0.125 mm, and the load is then still simulated at up to 0.25 mm.
+    const refined: typeof runBuild = async (params, ...rest) => {
+      const built = await good(params, ...rest);
+      const checks = built.result.checks.map((it) => ({
+        ...it,
+        voxelSizeMm: it.requirement.load ? (params.largestSimulationVoxelMm ?? params.voxelSizeMm) : params.voxelSizeMm,
+        ...(params.voxelSizeMm > 0.125 && it.requirement.check === "overhang_angle"
+          ? { outcome: "inconclusive" as const, finerVoxelSizeMm: 0.125 }
+          : {}),
+      }));
+      return { ...built, result: { ...built.result, checks } };
+    };
+    await judgeWith(refined)(shelf, await project(), join(folder, "final"), signal());
+    expect(seen.map((it) => [it.voxelSizeMm, it.largestSimulationVoxelMm])).toEqual([
+      [0.25, undefined],
+      [0.125, 0.25],
+      [0.0625, 0.125],
+    ]);
+  });
+
   test("solved needs every requirement, and a finer build can still overturn it", async () => {
     const all = await judgeWith(standInBuild(() => "pass"))(shelf, await project(), join(folder, "a"), signal());
     expect(all).toMatchObject({ passed: true, passedChecked: true, confirmation: { outcome: "confirmed" } });

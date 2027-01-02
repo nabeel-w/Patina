@@ -21,5 +21,5 @@ export type {
   Stage,
   Stopped,
 } from "./server.ts";
-export { createServer, describePart, materialIds, materialValues, VIEWS } from "./server.ts";
+export { createServer, DEFAULT_VOXEL_MM, describePart, materialIds, materialValues, VIEWS } from "./server.ts";
 export { serveStdio } from "./stdio.ts";

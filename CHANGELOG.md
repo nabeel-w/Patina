@@ -22,10 +22,16 @@ Use only the headings you need, in this order:
 
 ### Check results
 
+- `safety_factor`, `max_stress`, `deflection`, `stiffness` and the other simulated checks now have an answer where another check, such as `overhang_angle`, needed smaller voxels. They are simulated on voxels of up to 0.25 mm made from the same part, or smaller if you ask for that. Before, they used the small ones and mostly ran out of time or memory. What a result needs to pass or fail is the same, but a part that could just be simulated on the smaller voxels can now get a slightly different number (#293).
 - `pressure_drop` and `heat_transfer` in a gyroid or another lattice now wait until the speeds of the [simulated flow](docs/simulation.md#how-the-flow-is-solved) have settled, not only its pressure. Before, the flow could stop while it was still changing to another pattern: in one gyroid cell at a Reynolds number of 100, the pressure drop came out 1.07% low and the speeds 23% off, and at 75 it was up to 0.5% low. Such flows now take longer, up to about three times as many steps, and a fast flow that never settles, which could be called steady before, now says so (#282).
+
+### Added
+
+- `patina check` and `patina save` take `--finer` with `--voxel`: they start with that size and use smaller voxels if a check needs them. After such a check, Patina gives the command that does the same again (#293).
 
 ### Changed
 
+- When a check builds the part again with smaller voxels, Patina says which requirement needs them and where. It no longer says "use larger voxels" about ones that it chose itself (#293).
 - An agent can send one edit of the model after another, each with the revision from the reply before. Until now, only a whole file gave the next revision, so the second edit was often refused, and the agent had to read the project again. An agent that never read the whole model still can't replace it (#284).
 - The report of `patina bench` lists the numbers that Patina can't pass or fail yet, such as the heat that an exchanger carries, beside what was asked for, and says which miss it. It changes no result and no count, and doesn't compare a number that Patina has a doubt about (#287).
 - When a build is refused, the message says what would fit: the largest port for a manifold and where its middle has to be, the voxel size that a thin wall needs, and how far a region without any surface is from the nearest one (#286).

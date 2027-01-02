@@ -4,7 +4,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { link, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Parameter, RequirementResult, Requirements } from "@patina/protocol";
+import type { BuildParams, Parameter, RequirementResult, Requirements } from "@patina/protocol";
 import { hashText, RequirementsStore } from "@patina/requirements";
 import { compareVersions, ProjectVersions, type RunBuild } from "./versions.ts";
 import { PatinaError } from "./worker.ts";
@@ -258,6 +258,37 @@ test("a save with smaller voxels keeps the part that was checked, and rebuilds a
   const again: number[] = [];
   await project.rebuild(number, unsureAbove(again));
   expect(again).toEqual([0.25]);
+});
+
+test("a version says if its simulation could use larger voxels than its part, and belongs to other inputs then", async () => {
+  await write("requirements.yaml", massLimit(1));
+  const asked: Pick<BuildParams, "voxelSizeMm" | "largestSimulationVoxelMm" | "alwaysSimulate">[] = [];
+  const unsure: RunBuild = async (params) => {
+    const { voxelSizeMm, largestSimulationVoxelMm, alwaysSimulate } = params;
+    asked.push({ voxelSizeMm, largestSimulationVoxelMm, alwaysSimulate });
+    const built = await build(params);
+    const checks = built.result.checks.map((it) => ({
+      ...it,
+      outcome: "inconclusive" as const,
+      finerVoxelSizeMm: voxelSizeMm / 2,
+    }));
+    return { ...built, result: { ...built.result, checks } };
+  };
+  const { number, results } = await project.save({ voxelSizeMm: 0.25, refine: () => {} }, unsure);
+  expect(asked).toEqual([
+    { voxelSizeMm: 0.25, largestSimulationVoxelMm: undefined, alwaysSimulate: undefined },
+    { voxelSizeMm: 0.125, largestSimulationVoxelMm: 0.25, alwaysSimulate: undefined },
+    { voxelSizeMm: 0.0625, largestSimulationVoxelMm: 0.25, alwaysSimulate: true },
+  ]);
+  expect(results).toMatchObject({ voxelSizeMm: 0.0625, largestSimulationVoxelMm: 0.25 });
+  // It can be read and rebuilt as any other.
+  expect((await project.read(number)).results).toEqual(results);
+  expect((await project.rebuild(number, build)).differences).toEqual([]);
+
+  const straight = await project.save({ voxelSizeMm: 0.0625 }, build);
+  expect(straight.results).not.toHaveProperty("largestSimulationVoxelMm");
+  expect(results.surfaceSha256).toBe(straight.results.surfaceSha256);
+  expect(results.inputHash).not.toBe(straight.results.inputHash);
 });
 
 test("a version passes by the voxel size it ended with, not the one it started with", async () => {

@@ -34,8 +34,8 @@ Simulated checks run at [two voxel sizes](simulation.md#when-a-number-cant-be-tr
 
 - **Only when the voxel size is the reason.** Smaller voxels don't settle a missing material, a damaged surface, or a sharp edge once 3 voxels fit in the limit, so those don't start a rebuild. Nor does anything once a requirement has failed, because the design has to change first.
 - **At most two rebuilds,** in steps of about half where possible, or a little further if the check can't pass sooner, so that one very small limit can't keep the other results from an answer. All the builds share the project's time limit, and each must stay within its memory limit. Patina says when it stops, and why.
-- **The part that was checked is the part that is kept.** All results come from the last build that finished and could be measured, and so do the saved version, its voxel size and the image an agent sees. Results of different builds are never mixed, and a failure found with smaller voxels stands.
-- **`--voxel` is exact.** If you choose a size, Patina uses only that one. An agent's `voxelSizeMm` is only where it starts, and the result says which size it ended with.
+- **The part that was checked is the part that is kept.** All results come from the last build that finished and could be measured, and so do the saved version, its voxel size and the image an agent sees. Results of different builds are never mixed, and a failure found with smaller voxels stands. A simulation can [join those voxels into larger ones](simulation.md#when-another-check-needs-smaller-voxels), and its result says so.
+- **`--voxel` is exact.** If you choose a size, Patina uses only that one. With `--finer` as well, it starts there and goes on to smaller voxels as above. An agent's `voxelSizeMm` is only where it starts, and the result says which size it ended with.
 
 This settles what the voxels hide, not what is truly at the limit. A 1.5 mm wall with a limit of 1.5 mm can stay inconclusive at any size, and costs two rebuilds each time. Make it slightly thicker.
 
@@ -874,7 +874,7 @@ For the pressure drop in a lattice, it [follows the flow](simulation.md#flow-thr
 
 **A pass says nothing about** how printed material varies, [buckling](#buckling), [repeated loads](#loads-that-repeat) or impact. The 10% covers only the simulation. For the rest, ask for a larger safety factor. A notch or a hole only a few voxels wide can also hide a higher stress than the one read, which can bend a small spot for good but hardly changes how far the part moves.
 
-Patina doesn't build a part again with smaller voxels only for a simulation, because that takes at least 8 times as many. The result says which size to try.
+Patina doesn't build a part again with smaller voxels only for a simulation, because that takes at least 8 times as many. The result says which size to try. If another check needs smaller voxels, the simulation [keeps to the size that you asked for](simulation.md#when-another-check-needs-smaller-voxels), or to 0.25 mm if that is smaller.
 
 ### Lowest frequency
 

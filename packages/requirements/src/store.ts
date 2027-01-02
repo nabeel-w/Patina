@@ -54,6 +54,13 @@ export type ApprovalState =
 /** The coarsest voxel size, in mm, at which a check can pass a version. Coarser sizes are for quick looks only (#31). */
 export const FINE_VOXEL_MM = 0.25;
 
+/**
+ * The options with which "patina save" does again what a check did. A check that went on to smaller voxels has to do the same
+ * from where it started: if it began with the smaller ones, its simulation would use them too, and could run out of time (row 69).
+ */
+export const voxelOptions = (askedMm: number, endedMm: number) =>
+  askedMm > endedMm ? `--voxel ${askedMm} --finer` : `--voxel ${endedMm}`;
+
 const SHA256 = /^[0-9a-f]{64}$/;
 
 /** Enough of a record to be used: a decision and the hashes it names. */

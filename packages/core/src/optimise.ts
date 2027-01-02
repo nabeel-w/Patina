@@ -9,7 +9,7 @@ import { parseArgs } from "node:util";
 import { passesFinely, shortfallOf } from "@patina/agent";
 import { type Dimension, keyOf, type Point, search, snap, type Trial, type Tried } from "@patina/optimiser";
 import type { FailureKind, Parameter, RequirementResult } from "@patina/protocol";
-import { FINE_VOXEL_MM, isNeverDecided, isSimulated, SIMULATION_SPARE } from "@patina/requirements";
+import { FINE_VOXEL_MM, isNeverDecided, isSimulated, SIMULATION_SPARE, voxelOptions } from "@patina/requirements";
 import { z } from "zod";
 import { sayingWork } from "./agent-work.ts";
 import { explain, interruptible, parseNumber, printable, runBuild, UsageError } from "./build.ts";
@@ -241,6 +241,8 @@ export type Optimised = {
   /** The results of the build that confirmed it. */
   checks?: RequirementResult[];
   voxelSizeMm?: number;
+  /** Where that build started. It goes finer if a check needs it. */
+  startVoxelMm?: number;
   /** Of the present design and the proposed one, both built with fine voxels in this run. */
   volumeMm3?: { from: number; to: number };
   /** Whether the present design was good enough itself. If not, a heavier one is worth proposing too. */
@@ -531,6 +533,7 @@ export async function optimise(
               values,
               checks: result.checks,
               voxelSizeMm: result.voxelSizeMm,
+              startVoxelMm: fineVoxelSizeMm,
               volumeMm3: { from, to: result.volumeMm3 },
               ...(presentHolds === undefined ? {} : { presentHolds }),
               tried,
@@ -672,7 +675,7 @@ export function describeOptimised(it: Optimised, project: string, again = false)
     it.kind === "confirmed"
       ? `Confirmed with ${it.voxelSizeMm} mm voxels. It isn't a result until you save it:`
       : `A candidate, not confirmed. Nothing fails, but Patina can't pass or fail these for any part yet: ${namesOpen(it.checks).join("; ")}. To save it:`,
-    `  patina save --voxel ${it.voxelSizeMm}${names}${where}`,
+    `  patina save ${voxelOptions(it.startVoxelMm ?? 0, it.voxelSizeMm ?? 0)}${names}${where}`,
     ...(isHere || folder !== undefined
       ? []
       : [

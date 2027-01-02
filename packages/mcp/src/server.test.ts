@@ -1796,10 +1796,12 @@ describe("check", () => {
     expect(text).toContain("Also tell the user which requirements Patina can't check yet.");
   });
 
-  // "--voxel" is exact, so a coarser size could leave the saved version inconclusive again.
-  test("suggests saving at the voxel size that passed", async () => {
+  // "--voxel" alone is exact. Coarser voxels could leave the version inconclusive, and finer ones simulate something else.
+  test("suggests a save that does what the check did", async () => {
     core.checkResult = async () => ({ ...CHECKED, voxelSizeMm: 0.125, outcomes: ["pass"] });
-    expect((await call("check")).text).toContain("patina save --voxel 0.125");
+    expect((await call("check")).text).toContain('patina save --voxel 0.5 --finer"');
+    expect((await call("check", { voxelSizeMm: 0.25 })).text).toContain('patina save --voxel 0.25 --finer"');
+    expect((await call("check", { voxelSizeMm: 0.125 })).text).toContain('patina save --voxel 0.125"');
   });
 
   test("repeats what no check covers, also when everything passed", async () => {

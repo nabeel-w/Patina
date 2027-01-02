@@ -16,6 +16,7 @@ import {
   RequirementsStore,
   SIMULATION_SPARE,
   shortNumber,
+  voxelOptions,
 } from "@patina/requirements";
 import { z } from "zod";
 import exampleBracket from "../../../examples/bracket/model/Bracket.cs" with { type: "text" };
@@ -296,7 +297,7 @@ export type ServerOptions = {
 };
 
 const STAGES: Record<Stage, string> = { compile: "Compiling", build: "Building", measure: "Measuring" };
-const DEFAULT_VOXEL_MM = 0.5;
+export const DEFAULT_VOXEL_MM = 0.5;
 /** What a model needs, which PicoGK's reference doesn't cover. Matches Patina.Sdk and "What a model can use" in docs/agent.md. */
 export const MODEL_GUIDE = [
   "How to write a Patina model:",
@@ -1449,8 +1450,8 @@ function describeCheck(
         result.voxelSizeMm < FINE_VOXEL_MM
           ? `which starts with ${FINE_VOXEL_MM} mm voxels and goes finer only as far as a result asks`
           : 'with "Check it finely" ticked'
-      }, or to save this version with "${command} save --voxel ${result.voxelSizeMm}" in a terminal${
-        result.voxelSizeMm < FINE_VOXEL_MM ? ", which uses the size that passed here" : ""
+      }, or to save this version with "${command} save ${voxelOptions(askedMm, result.voxelSizeMm)}" in a terminal${
+        askedMm > result.voxelSizeMm || result.voxelSizeMm < FINE_VOXEL_MM ? ", which does the same as this check" : ""
       }. Patina decides then whether the version passed.`,
     );
   else if (has("fail"))

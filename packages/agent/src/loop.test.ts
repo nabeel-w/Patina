@@ -354,6 +354,21 @@ describe("the loop", () => {
     });
   });
 
+  test("a pass that needed smaller voxels than were asked for says to save with the same steps", async () => {
+    const core = fakeCore([90]);
+    const asItIs = core.check;
+    core.check = async (request, ...rest) => asItIs({ ...request, voxelSizeMm: request.voxelSizeMm / 2 }, ...rest);
+    const { agent } = await start(scripted([reply("Confirm.", [check(0.25)])]), core);
+    const stop = await agent.send("Make it under 100 g", live());
+    expect(stop).toMatchObject({
+      kind: "passed",
+      message: expect.stringContaining(
+        'at 0.125 mm voxels. To keep this design, save it with "patina save --voxel 0.25 --finer"',
+      ),
+    });
+    await agent.close();
+  });
+
   test("a pass says to save with the voxels it passed with, because larger ones may not settle it", async () => {
     const { agent } = await start(scripted([reply("Confirm.", [check(0.1)])]), fakeCore([90]));
     const stop = await agent.send("Make it under 100 g", live());

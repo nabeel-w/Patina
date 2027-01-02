@@ -67,7 +67,10 @@ public interface ISolidPart : IPart
     /// The part as cubes the size of a voxel, in the smallest box around it, with how much of each is solid. A flat face that
     /// lies on the voxel grid stays exactly where it is. Throws <see cref="PartException"/> if it takes more memory than allowed.
     /// </summary>
-    SolidCubes FindSolid(long mostBytes = long.MaxValue, CancellationToken cancel = default);
+    /// <param name="voxelsAlong">
+    /// How many voxels each side of a cube is long. Larger cubes start where the voxels of a part built at that size would.
+    /// </param>
+    SolidCubes FindSolid(long mostBytes = long.MaxValue, CancellationToken cancel = default, int voxelsAlong = 1);
 
     /// <summary>The whole surface of the part, as many small patches: the middle of each, and its area times the direction it faces.</summary>
     IReadOnlyList<(Vector3 MiddleMm, Vector3 AreaMm2)> FindSurface();

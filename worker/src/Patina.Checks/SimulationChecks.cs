@@ -293,8 +293,11 @@ public static class SimulationChecks
     /// <summary>For a highest temperature that is shown without a requirement.</summary>
     public const string HeatDoubt = "How Patina simulates temperatures is still being tested, so don't rely on this number.";
 
+    /// <param name="voxelSizeMm">Of the simulation.</param>
     /// <param name="across">How many voxels a wall needs.</param>
-    public static double WallsToFind(double voxelSizeMm, double across = LeastVoxelsAcross) => (across - WallErrorVoxels) * voxelSizeMm;
+    /// <param name="builtMm">The voxels that the part was built with, if they are smaller. How thin a wall measures comes from these.</param>
+    public static double WallsToFind(double voxelSizeMm, double across = LeastVoxelsAcross, double? builtMm = null) =>
+        (across * voxelSizeMm) - (WallErrorVoxels * (builtMm ?? voxelSizeMm));
 
     public static double GapsToFind(double voxelSizeMm) => LeastVoxelsApart * voxelSizeMm;
 

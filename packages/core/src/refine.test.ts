@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
 import type { BuildResult, FailureKind, Outcome, RequirementResult } from "@patina/protocol";
-import { buildUntilSure, MOST_REBUILDS, nextVoxelSize, Untrusted } from "./refine.ts";
+import { type Again, buildUntilSure, MOST_REBUILDS, nextVoxelSize, Untrusted } from "./refine.ts";
 import { PatinaError } from "./worker.ts";
 
-const found = (outcome: Outcome, finerVoxelSizeMm?: number): RequirementResult => ({
-  requirement: { check: "min_wall" },
+const found = (outcome: Outcome, finerVoxelSizeMm?: number, check = "min_wall"): RequirementResult => ({
+  requirement: { check },
   outcome,
   values: [],
   unit: "mm",
@@ -15,17 +15,20 @@ const found = (outcome: Outcome, finerVoxelSizeMm?: number): RequirementResult =
 });
 
 /** Runs the builds with these checks for each voxel size. Each build takes `seconds` on a clock that only they move. */
-async function run(checksAt: (size: number) => RequirementResult[], { seconds = 10, limit = 120, refine = true } = {}) {
+async function run(
+  checksAt: (size: number) => RequirementResult[],
+  { seconds = 10, limit = 120, refine = true, from = 0.5 } = {},
+) {
   let clock = 0;
-  const builds: { size: number; time: number }[] = [];
+  const builds: { size: number; time: number; again?: Again | undefined }[] = [];
   const said: string[] = [];
   const result = await buildUntilSure(
-    async (size, time) => {
-      builds.push({ size, time });
+    async (size, time, again) => {
+      builds.push({ size, time, again });
       clock += seconds;
       return { result: { voxelSizeMm: size, checks: checksAt(size) } as BuildResult };
     },
-    { voxelSizeMm: 0.5, timeSeconds: limit, say: refine ? (message) => void said.push(message) : undefined },
+    { voxelSizeMm: from, timeSeconds: limit, say: refine ? (message) => void said.push(message) : undefined },
     () => clock,
   );
   return { builds, said, size: result.result.voxelSizeMm, sizes: builds.map((it) => it.size) };
@@ -78,11 +81,41 @@ test("tries nearer sizes first, and stops when the checks are sure", async () =>
   expect(sizes).toEqual([0.5, 0.25, 0.15]);
   expect(size).toBe(0.15);
   expect(said).toEqual([
-    "Building again with 0.25 mm voxels, because 0.5 mm is too large to be sure of 2 results.",
-    "Building again with 0.15 mm voxels, because 0.25 mm is too large to be sure of 1 result.",
+    "Building again with 0.25 mm voxels, because 0.5 mm is too large to be sure of min_wall.",
+    "Building again with 0.15 mm voxels, because 0.25 mm is too large to be sure of min_wall.",
   ]);
   // 0.2 mm is near enough to settle both at once.
   expect((await run(needs(0.2))).sizes).toEqual([0.5, 0.2]);
+});
+
+test("says which checks need smaller voxels, and where", async () => {
+  const at = (x: number, y: number, z: number) => ({ places: [{ atMm: { x, y, z }, radiusMm: 1 }] });
+  const told = async (...checks: RequirementResult[]) =>
+    (await run((voxels) => (voxels > 0.25 ? checks : [found("pass")]))).said[0];
+  const unsure = (check: string) => found("inconclusive", 0.25, check);
+
+  expect(
+    await told({ ...unsure("overhang_angle"), ...at(2.4001, 10, -0.001) }, found("inconclusive", undefined, "mass")),
+  ).toBe(
+    "Building again with 0.25 mm voxels, because 0.5 mm is too large to be sure of overhang_angle, near (2.4, 10, 0) mm.",
+  );
+  expect(await told(unsure("min_wall"), { ...unsure("min_gap"), ...at(1, 2, 3) }, unsure("min_wall"))).toBe(
+    "Building again with 0.25 mm voxels, because 0.5 mm is too large to be sure of min_wall and min_gap. For min_gap that is near (1, 2, 3) mm.",
+  );
+});
+
+test("the simulation never gets finer than what was asked for, or than what a version needs to pass", async () => {
+  const unsure = (voxels: number) => [found("inconclusive", voxels / 2)];
+  const again = async (from: number) => (await run(unsure, { from })).builds.map((it) => it.again);
+  // Only the last build can be told to simulate whatever the other checks need.
+  const told = (largestSimulationVoxelMm: number) => [
+    undefined,
+    { largestSimulationVoxelMm, isLast: false },
+    { largestSimulationVoxelMm, isLast: true },
+  ];
+  expect(await again(0.5)).toEqual(told(0.25));
+  expect(await again(0.25)).toEqual(told(0.25));
+  expect(await again(0.125)).toEqual(told(0.125));
 });
 
 test("a failure found with smaller voxels stands", async () => {

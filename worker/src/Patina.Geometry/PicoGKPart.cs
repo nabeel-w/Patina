@@ -179,14 +179,16 @@ public sealed class PicoGKPart : IPrintablePart, ISolidPart, IFluidPart
         RegionSurface region, IReadOnlyList<(Vector3 MiddleMm, Vector3 AreaMm2)> surface, CancellationToken cancel = default) =>
         FaceBeyond.Add(region.Patches, surface, VoxelSizeMm, cancel);
 
-    public SolidCubes FindSolid(long mostBytes = long.MaxValue, CancellationToken cancel = default)
+    public SolidCubes FindSolid(long mostBytes = long.MaxValue, CancellationToken cancel = default, int voxelsAlong = 1)
     {
+        ArgumentOutOfRangeException.ThrowIfLessThan(voxelsAlong, 1);
         var size = Measure();
         var voxel = VoxelSizeMm;
+        var cube = voxel * voxelsAlong;
         // A face on the grid may be a hair off it in single precision.
         static int Down(float at) => (int)MathF.Floor(at + 0.01f);
         static int Up(float at) => (int)MathF.Ceiling(at - 0.01f);
-        var (low, high) = (size.MinMm / voxel, size.MaxMm / voxel);
+        var (low, high) = (size.MinMm / cube, size.MaxMm / cube);
         var (x, y, z) = (Down(low.X), Down(low.Y), Down(low.Z));
         var (countX, countY, countZ) = (Math.Max(1, Up(high.X) - x), Math.Max(1, Up(high.Y) - y), Math.Max(1, Up(high.Z) - z));
         var count = (long)countX * countY * countZ;
@@ -197,9 +199,20 @@ public sealed class PicoGKPart : IPrintablePart, ISolidPart, IFluidPart
         {
             for (var j = 0; j < countY; j++)
                 for (var i = 0; i < countX; i++)
-                    fill[i + countX * (j + countY * k)] = (byte)MathF.Round(SolidShare(new Vector3(x + i + 0.5f, y + j + 0.5f, z + k + 0.5f)) * byte.MaxValue);
+                    fill[i + countX * (j + countY * k)] = (byte)MathF.Round(CubeShare(x + i, y + j, z + k) * byte.MaxValue);
         });
-        return new SolidCubes(countX, countY, countZ, new Vector3(x, y, z) * voxel, fill);
+        return new SolidCubes(countX, countY, countZ, new Vector3(x, y, z) * cube, fill);
+
+        // The average of its voxels, so that it holds as much of the part as they do.
+        float CubeShare(int i, int j, int k)
+        {
+            var sum = 0f;
+            for (var c = 0; c < voxelsAlong; c++)
+                for (var b = 0; b < voxelsAlong; b++)
+                    for (var a = 0; a < voxelsAlong; a++)
+                        sum += SolidShare(new Vector3((i * voxelsAlong) + a + 0.5f, (j * voxelsAlong) + b + 0.5f, (k * voxelsAlong) + c + 0.5f));
+            return sum / (voxelsAlong * voxelsAlong * voxelsAlong);
+        }
 
         // In eight smaller cubes, so that an edge or a thin gap inside a cube isn't lost. A flat face cuts each into two parts by
         // its distance.

@@ -40,6 +40,7 @@ export {
   historyFile,
   proposalsFolder,
   RequirementsStore,
+  voxelOptions,
 } from "./store.ts";
 export { closestNames, didYouMean } from "./suggest.ts";
 export type { Dimension } from "./units.ts";

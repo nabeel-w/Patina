@@ -2,6 +2,7 @@
 // voxels are too large" in docs/verification.md.
 import type { Stopped } from "@patina/mcp";
 import type { BuildResult, FailureKind, RequirementResult } from "@patina/protocol";
+import { FINE_VOXEL_MM } from "@patina/requirements";
 import { PatinaError } from "./worker.ts";
 
 /** Each one can take 8 times the voxels of the last. */
@@ -39,7 +40,28 @@ const REASONS: Partial<Record<FailureKind, Stopped["why"]>> = {
 /** Told about each rebuild. `stopped` is set when there won't be another, although a check asked for one. */
 export type Refine = (message: string, stopped?: Stopped) => void;
 
-const count = (number: number) => (number === 1 ? "1 result" : `${number} results`);
+/** What a build needs to know if it is done again with smaller voxels. */
+export type Again = {
+  /**
+   * The simulation doesn't get finer only because another check needed it: it stays at what was asked for, or at what a
+   * version needs to pass if that is finer (decision 69).
+   */
+  largestSimulationVoxelMm: number;
+  /** No build comes after this one, so nothing may wait for it. */
+  isLast: boolean;
+};
+
+/** The checks that need smaller voxels, and the worst place of the first that knows one. */
+function whatIsUnsure(checks: RequirementResult[]): string {
+  const unsure = checks.filter((it) => it.outcome === "inconclusive" && it.finerVoxelSizeMm !== undefined);
+  const names = [...new Set(unsure.map((it) => it.requirement.check))];
+  const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names.join();
+  const first = unsure.find((it) => it.places?.length);
+  const at = first?.places?.[0]?.atMm;
+  if (!at) return list;
+  const place = [at.x, at.y, at.z].map((it) => Number(it.toFixed(2)) + 0).join(", ");
+  return `${list}${names.length > 1 ? `. For ${first.requirement.check} that is` : ","} near (${place}) mm`;
+}
 
 /**
  * Only what the checks asked for, and only if nothing failed, because then the design has to change first. It goes no
@@ -63,12 +85,12 @@ export function nextVoxelSize(checks: RequirementResult[], voxelSizeMm: number):
  * Builds, and builds again with smaller voxels while a check needs them. Returns the last build that finished, so its
  * results, its files and its voxel size always belong together. Results of different builds are never mixed.
  *
- * @param build Builds with a voxel size and at most this many seconds.
+ * @param build Builds with a voxel size and at most this many seconds. `again` is missing for the first build.
  * @param say Told about each rebuild, and why it stopped. Leave it out to build only once.
  * @param signal Set when the user cancels. The worker may then end by itself, which must not look like a finished check.
  */
 export async function buildUntilSure<T extends { result: BuildResult }>(
-  build: (voxelSizeMm: number, timeSeconds: number) => Promise<T>,
+  build: (voxelSizeMm: number, timeSeconds: number, again?: Again) => Promise<T>,
   options: {
     voxelSizeMm: number;
     timeSeconds: number;
@@ -106,10 +128,14 @@ export async function buildUntilSure<T extends { result: BuildResult }>(
       stop(STOPS.timed_out ?? "", "time");
       return built;
     }
-    const unsure = checks.filter((it) => it.outcome === "inconclusive" && it.finerVoxelSizeMm !== undefined).length;
-    say(`Building again with ${next} mm voxels, because ${size} mm is too large to be sure of ${count(unsure)}.`);
+    say(
+      `Building again with ${next} mm voxels, because ${size} mm is too large to be sure of ${whatIsUnsure(checks)}.`,
+    );
     try {
-      const finer = await build(next, left);
+      const finer = await build(next, left, {
+        largestSimulationVoxelMm: Math.min(options.voxelSizeMm, FINE_VOXEL_MM),
+        isLast: rebuilds === MOST_REBUILDS - 1,
+      });
       if (nothingMeasured(finer.result.checks)) {
         stop(`Nothing could be measured on that part. ${finer.result.checks[0]?.explanation ?? ""}`, "failed");
         return built;

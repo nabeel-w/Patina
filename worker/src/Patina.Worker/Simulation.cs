@@ -44,7 +44,11 @@ internal sealed record SolvedHeat(TemperatureReader Fine, TemperatureReader? Coa
 /// </summary>
 /// <param name="regionsPath">The regions that the model saved, or null if it marks none.</param>
 /// <param name="folder">Where <see cref="SaveFields"/> puts the stress and the movement of each load, or null to save none.</param>
-internal sealed class Simulation(ISolidPart part, string? regionsPath, SimulationLimits? limits = null, string? folder = null) : IDisposable
+/// <param name="largestVoxelMm">
+/// For a part that was built again with smaller voxels because another check needed them. The simulation then joins them into voxels
+/// of up to this size, if every wall and gap has enough of those (decision 69). Null uses the part's own.
+/// </param>
+internal sealed class Simulation(ISolidPart part, string? regionsPath, SimulationLimits? limits = null, string? folder = null, double? largestVoxelMm = null) : IDisposable
 {
     // Specks that rounding leaves, as a share of the part's voxels. More than this may be a real loose piece.
     private const double MostSpecks = 0.001;
@@ -67,6 +71,7 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
     private readonly Dictionary<string, SurfacePatch[]> _whole = [];
     private IReadOnlyList<SurfacePatch>? _surface;
     private (string? Why, bool IsKnown) _tooFine;
+    private float? _voxelMm;
     private readonly Dictionary<string, StressField> _fields = new(StringComparer.Ordinal);
     private readonly SortedDictionary<string, SimulationRun> _runs = new(StringComparer.Ordinal);
     private (SolvedHeat? Solved, SolverException? Failed)? _heat;
@@ -96,18 +101,45 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
     /// <summary>Everything here stops with an <see cref="OperationCanceledException"/> when this does.</summary>
     public CancellationToken Deadline => _deadline.Token;
 
+    /// <summary>The voxels of the simulation, which it also compares with voxels twice the size. The part's own until it has chosen.</summary>
+    public float VoxelSizeMm => _voxelMm ?? part.VoxelSizeMm;
+
     /// <summary>Why the voxels are too large for this part, or null if they aren't.</summary>
     public string? TooFine
     {
         get
         {
+            _voxelMm ??= ChooseVoxels();
             if (!_tooFine.IsKnown)
-                _tooFine = (SimulationChecks.TooFine(
-                    RequirementChecks.Places(part.FindThinWalls(SimulationChecks.WallsToFind(part.VoxelSizeMm), Deadline)),
-                    RequirementChecks.Places(part.FindNarrowGaps(SimulationChecks.GapsToFind(part.VoxelSizeMm), Deadline))), true);
+                _tooFine = (TooFineFor(VoxelSizeMm), true);
             return _tooFine.Why;
         }
     }
+
+    /// <summary>
+    /// The part's own voxels, or the largest that they can be joined into. It looks only at the part and never at the time or the memory that
+    /// is left, so that the same part is simulated in the same way on every computer.
+    /// </summary>
+    private float ChooseVoxels()
+    {
+        var size = part.VoxelSizeMm;
+        // Single precision can leave 0.2 mm a hair above 0.2.
+        while (size * 2 <= largestVoxelMm * (1 + 1e-5))
+            size *= 2;
+        for (; size > part.VoxelSizeMm; size /= 2)
+        {
+            if (TooFineFor(size) is null)
+            {
+                _tooFine = (null, true);
+                break;
+            }
+        }
+        return size;
+    }
+
+    private string? TooFineFor(float voxelMm) => SimulationChecks.TooFine(
+        RequirementChecks.Places(part.FindThinWalls(SimulationChecks.WallsToFind(voxelMm, builtMm: part.VoxelSizeMm), Deadline)),
+        RequirementChecks.Places(part.FindNarrowGaps(SimulationChecks.GapsToFind(voxelMm), Deadline)));
 
     /// <summary>The whole surface of the part.</summary>
     public IReadOnlyList<SurfacePatch> Surface => _surface ??= Patches(part.FindSurface());
@@ -203,7 +235,7 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
         // Buckling can need a load again after others were solved. What was recorded and saved for it then stays.
         var isNew = _runs.TryAdd(loadName, Run(loadName) with
         {
-            ComparedWithMm = rough is null ? null : coarse.SizeMm,
+            ComparedWithMm = rough is null ? null : RequirementChecks.Rounded((float)coarse.SizeMm),
             Elements = solution.Elements,
             Steps = solution.Iterations,
             Unbalanced = solution.Unbalanced,
@@ -243,7 +275,7 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
         (StressReader, StressProblem, StressSolution) Solve(VoxelGrid grid)
         {
             var it = Create(requirements, loadName, material, grid, origin, warmed is null ? null : WarmingOn(grid));
-            var solved = Solver.Solve(it, new SolverOptions(MostBytes: BytesLeft()), cancel: Deadline);
+            var solved = Solver.Solve(it, Options(), cancel: Deadline);
             return (new StressReader(grid, origin, solved), it, solved);
         }
     }
@@ -256,13 +288,21 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
         return _highest.Value.Peak;
     }
 
-    public const string OutOfTime = "The simulation was stopped to stay within the time limit. Use larger voxels, or raise time_seconds in patina.yaml.";
+    public string OutOfTime =>
+        $"The simulation was stopped to stay within the time limit. {(ChosenByPatina ? "Raise time_seconds in patina.yaml, or make the part smaller" : "Use larger voxels, or raise time_seconds in patina.yaml")}.";
+
+    // Then other voxels wouldn't help, because Patina would choose the same again.
+    private bool ChosenByPatina => largestVoxelMm is not null;
+
+    private SolverOptions Options() => ChosenByPatina
+        ? new(MostBytes: BytesLeft()) { MemoryAdvice = "Allow more memory in patina.yaml, or make the part smaller." }
+        : new(MostBytes: BytesLeft());
 
     private SimulationRun Run(string loadName) => new()
     {
         Load = loadName,
         Solver = $"{Solver.Name} {Solver.Version}",
-        VoxelSizeMm = RequirementChecks.Rounded(part.VoxelSizeMm),
+        VoxelSizeMm = RequirementChecks.Rounded(VoxelSizeMm),
     };
 
     /// <summary>
@@ -344,12 +384,18 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
 
         IEnumerable<FieldValue> Values(Process process)
         {
-            foreach (var (index, it) in solved.Fine.AtCorners().Index())
-            {
-                if (index % CornersPerLook == 0 && (IsLate || Deadline.IsCancellationRequested || !HasRoom(process, 0)))
-                    throw new SolverException("There isn't enough time or memory left to save the stress.");
-                yield return new FieldValue(it.AtMm, it.VonMisesMPa, it.MovedMm);
-            }
+            // The file has the part's own voxels, so with larger ones in the simulation each value goes to all that are nearest to it.
+            var along = VoxelsAlong;
+            var index = 0L;
+            foreach (var it in solved.Fine.AtCorners())
+                for (var z = 0; z < along; z++)
+                    for (var y = 0; y < along; y++)
+                        for (var x = 0; x < along; x++)
+                        {
+                            if (index++ % CornersPerLook == 0 && (IsLate || Deadline.IsCancellationRequested || !HasRoom(process, 0)))
+                                throw new SolverException("There isn't enough time or memory left to save the stress.");
+                            yield return new FieldValue(it.AtMm + (new Vector3(x - (along / 2), y - (along / 2), z - (along / 2)) * part.VoxelSizeMm), it.VonMisesMPa, it.MovedMm);
+                        }
         }
     }
 
@@ -439,7 +485,7 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
         }
         Heat = HeatRun() with
         {
-            ComparedWithMm = rough is null ? null : coarse.SizeMm,
+            ComparedWithMm = rough is null ? null : RequirementChecks.Rounded((float)coarse.SizeMm),
             Elements = solution.Elements,
             Steps = solution.Iterations,
             Unbalanced = solution.Unbalanced,
@@ -451,7 +497,7 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
         (TemperatureReader, HeatSolution) Solve(VoxelGrid grid)
         {
             var problem = HeatCase.Create(grid, origin, conductivity, regions, entries);
-            var it = HeatSolver.Solve(problem, new SolverOptions(MostBytes: BytesLeft()), cancel: Deadline);
+            var it = HeatSolver.Solve(problem, Options(), cancel: Deadline);
             return (new TemperatureReader(grid, origin, it), it);
         }
     }
@@ -459,7 +505,7 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
     private HeatSimulation HeatRun() => new()
     {
         Solver = $"{HeatSolver.Name} {HeatSolver.Version}",
-        VoxelSizeMm = RequirementChecks.Rounded(part.VoxelSizeMm),
+        VoxelSizeMm = RequirementChecks.Rounded(VoxelSizeMm),
     };
 
     /// <summary>Reads the temperature on the whole surface for showing, and where it is highest. A failure leaves only that out.</summary>
@@ -507,7 +553,7 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
         return Both($"{VibrationSolver.Name} {VibrationSolver.Version}", origin, isFine =>
         {
             var problem = Patina.Solver.CarriedMass.Create(isFine ? fine : coarse, origin, material, densityKgPerMm3, Regions, supports, carried);
-            var it = VibrationSolver.Solve(problem, new SolverOptions(MostBytes: BytesLeft()), cancel: Deadline);
+            var it = VibrationSolver.Solve(problem, Options(), cancel: Deadline);
             return (it.FrequencyHz, it.MostMovingMm);
         });
     }
@@ -521,7 +567,7 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
         {
             var loaded = (isFine ? solved.Fine : solved.Coarse)?.Solution ?? throw new SolverException(solved.NotCompared ?? "They gave no stress.");
             var problem = Create(requirements, loadName, material, isFine ? fine : coarse, origin);
-            var it = BucklingSolver.Solve(problem, loaded, new SolverOptions(MostBytes: BytesLeft()), cancel: Deadline);
+            var it = BucklingSolver.Solve(problem, loaded, Options(), cancel: Deadline);
             return (Math.Min(it.Times, SimulationChecks.MostTimes), it.MostMovingMm);
         });
     }
@@ -569,10 +615,14 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
         { Warming = warming };
     }
 
+    /// <summary>How many of the part's voxels are along one of the simulation.</summary>
+    private int VoxelsAlong => (int)MathF.Round(VoxelSizeMm / part.VoxelSizeMm);
+
     private (VoxelGrid, VoxelGrid, Vector3) FindSolid(CancellationToken cancel)
     {
-        var cubes = part.FindSolid(BytesLeft() ?? long.MaxValue, cancel);
-        var grid = new VoxelGrid(cubes.CountX, cubes.CountY, cubes.CountZ, part.VoxelSizeMm, cubes.Fill);
+        _voxelMm ??= ChooseVoxels();
+        var cubes = part.FindSolid(BytesLeft() ?? long.MaxValue, cancel, VoxelsAlong);
+        var grid = new VoxelGrid(cubes.CountX, cubes.CountY, cubes.CountZ, VoxelSizeMm, cubes.Fill);
         grid.ClearSpecks(MostSpecks, cancel);
         var coarser = grid.Coarser();
         coarser.ClearSpecks(MostSpecks, cancel);
