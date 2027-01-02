@@ -158,24 +158,32 @@ export const describeOpenRegions = (names: string[]): string =>
     ? `The requirements don't hold ${names.join(", ")} in place. A model could get a better result by shrinking or moving a place that carries a load or a support. Ask your agent to propose limits for them under "regions", and look at their areas and positions yourself until then.`
     : "";
 
-/** `asked` without what needs a simulation, for a benchmark run that keeps the simulation from the agent (#89). */
-export const withoutSimulated = (asked: Requirements): Requirements => ({
+/** Which requirements a check leaves out, and why, in words for whoever reads the results. */
+export type LeftOut = { is: (requirement: Requirement, index: number) => boolean; why: string };
+
+/** For a benchmark run that keeps the simulation from the agent (#89). */
+export const SIMULATED: LeftOut = {
+  is: (it) => isSimulated(it.check),
+  why: "This run keeps the simulation from you, so there is no result for it.",
+};
+
+export const without = (asked: Requirements, leftOut: LeftOut): Requirements => ({
   ...asked,
-  list: asked.list.filter((it) => !isSimulated(it.check)),
+  list: asked.list.filter((it, index) => !leftOut.is(it, index)),
 });
 
-/** Puts back what `withoutSimulated` left out, as not checked, so that nothing can pass by being left out. */
-export function withSimulatedOpen(asked: Requirements, results: RequirementResult[], voxelSizeMm: number) {
+/** Puts back what `without` left out, as not checked, so that nothing can pass by being left out. */
+export function withLeftOut(asked: Requirements, results: RequirementResult[], leftOut: LeftOut, voxelSizeMm: number) {
   const rest = [...results];
-  return asked.list.map((requirement): RequirementResult => {
-    const found = isSimulated(requirement.check) ? undefined : rest.shift();
+  return asked.list.map((requirement, index): RequirementResult => {
+    const found = leftOut.is(requirement, index) ? undefined : rest.shift();
     if (found) return found;
     return {
       requirement,
       outcome: "not_checked",
       values: [],
       unit: "",
-      explanation: "This run keeps the simulation from you, so there is no result for it.",
+      explanation: leftOut.why,
       method: "",
       voxelSizeMm,
     };

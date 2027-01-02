@@ -1,7 +1,7 @@
 // Counts what happened in a run. Everything comes from what Patina measured, never from what an agent said.
 import type { RequirementResult } from "@patina/protocol";
 import { comparedUndecided, isNeverDecided, isSimulated, shortNumber } from "@patina/requirements";
-import { countedTries, isCutShort, type Run, type Try } from "./record.ts";
+import { type Confirmation, countedTries, isCutShort, type Run, type Try } from "./record.ts";
 
 export type Scored = {
   /** Every requirement passed, by the rule that passes a saved version. */
@@ -146,6 +146,10 @@ const CONFIRMATIONS = {
   not_confirmed: "? A finer build couldn't confirm it",
 } as const;
 
+/** With both sizes, because the finer one isn't always half the other. */
+const describeConfirmation = ({ outcome, voxelSizeMm }: Confirmation, from: number) =>
+  `${CONFIRMATIONS[outcome]} (${voxelSizeMm} mm voxels after ${from} mm)`;
+
 /** What came of a try, in words, so that it is never told by colour or an icon alone. */
 export function describeTry({ ended, judged }: Try): string {
   if (!judged) return `! Cut short: ${ended.message ?? (ended.kind === "stopped" ? "it was stopped" : ended.kind)}`;
@@ -161,7 +165,7 @@ export function describeTry({ ended, judged }: Try): string {
     ...(count("inconclusive") ? [`${count("inconclusive")} inconclusive`] : []),
     ...(unchecked ? [`${unchecked} not checked`] : []),
   ].join(", ");
-  const confirmed = judged.confirmation ? `. ${CONFIRMATIONS[judged.confirmation.outcome]}` : "";
+  const confirmed = judged.confirmation ? `. ${describeConfirmation(judged.confirmation, judged.voxelSizeMm)}` : "";
   if (judged.passed) return `✓ Solved: ${parts}${confirmed}`;
   if (judged.passedChecked) return `– Passed every check Patina has, which isn't solved: ${parts}${confirmed}`;
   return `✕ Not solved: ${parts}`;

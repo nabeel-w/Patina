@@ -35,7 +35,7 @@ export type Ended = z.infer<typeof Ended>;
 /** Cut short by something other than the agent's own work, so the run does it again when it is carried on. */
 export const isCutShort = ({ kind }: Ended) => kind === "cost" || kind === "stopped" || kind === "error";
 
-/** What a second build, with voxels half the size, says about a pass. */
+/** What a second build, with smaller voxels, says about a pass: half the size, or 0.7 times if that needs too much. */
 export const Confirmation = z.object({
   outcome: z.enum(["confirmed", "false_pass", "not_confirmed"]),
   voxelSizeMm: z.number(),

@@ -15,7 +15,7 @@ import { keepLastBuild, LAST_BUILD, type LastBuild, readLastBuild, refuseLink, s
 import { readLimits } from "./project.ts";
 import { recordChecks } from "./record-checks.ts";
 import { describeRegions, limitsFor } from "./regions.ts";
-import { describeResults, requirementsFrom, summarise } from "./requirements.ts";
+import { describeResults, requirementsFrom, SIMULATED, summarise } from "./requirements.ts";
 import { describeProgress, describeSimulations, measuredIn } from "./simulations.ts";
 import { describeComparison } from "./version-commands.ts";
 import { approvalOf, compareVersions, ProjectVersions, valuesDiffer } from "./versions.ts";
@@ -169,8 +169,8 @@ export function projectCore(
               notes.push(message);
               stopped = why;
             },
+            leaveOut: withoutSimulation ? SIMULATED : undefined,
             // So that render shows the part that was checked, which isn't always the last one built.
-            withoutSimulation,
             keep: async (part, code) => {
               checkedModel = code;
               if (!signal.aborted) await keepLastBuild(project, part, code, "check");

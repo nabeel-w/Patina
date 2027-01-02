@@ -32,6 +32,7 @@ Use only the headings you need, in this order:
 
 ### Changed
 
+- `patina bench` confirms most passes now. The finer build checks only what had passed, may use up to half of the computer's memory, and tries voxels of 0.7 times the size when half needs too much. Before, 1 of 11 passes of the last tries could be confirmed, because simulating a stress that decided nothing took most of the memory. The report names the size that confirmed a pass (#298)
 - When a check builds the part again with smaller voxels, Patina says which requirement needs them and where. It no longer says "use larger voxels" about ones that it chose itself (#293).
 - An agent can send one edit of the model after another, each with the revision from the reply before. Until now, only a whole file gave the next revision, so the second edit was often refused, and the agent had to read the project again. An agent that never read the whole model still can't replace it (#284).
 - The report of `patina bench` lists the numbers that Patina can't pass or fail yet, such as the heat that an exchanger carries, beside what was asked for, and says which miss it. It changes no result and no count, and doesn't compare a number that Patina has a doubt about (#287).

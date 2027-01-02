@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { existsSync, readdirSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { tmpdir, totalmem } from "node:os";
 import { join } from "node:path";
 import type { FoundAgent } from "@patina/acp";
 import { type Model, memorySecrets, openTools, type Reply } from "@patina/agent";
@@ -42,7 +42,8 @@ beforeEach(async () => {
 });
 afterEach(() => rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
-const outcomeOf = (check: string) => (check === "safety_factor" || check === "overhang_angle" ? "not_checked" : "pass");
+const outcomeOf = (check: string): RequirementResult["outcome"] =>
+  check === "safety_factor" || check === "overhang_angle" ? "not_checked" : "pass";
 
 /** A build whose results depend on the voxel size, through `decide`. */
 const standInBuild = (
@@ -167,6 +168,9 @@ describe("Patina's judgement", () => {
       [0.25, 120, { Plate: 6 }],
       [0.125, 600, { Plate: 6 }],
     ]);
+    // Up to half of the computer's memory, and never less than usual.
+    expect(seen[0]?.limits.memoryMb).toBe(4096);
+    expect(seen[1]?.limits.memoryMb).toBe(Math.max(4096, Math.floor(totalmem() / 2 ** 21)));
     // In Patina's own folders, not in the one that the agent could still change.
     expect(seen.every((it) => !it.modelPath.startsWith(path))).toBe(true);
     expect(await readFile(join(folder, "final", "model", "Part.cs"), "utf8")).toBe("// part\n");
@@ -174,25 +178,104 @@ describe("Patina's judgement", () => {
 
   test("a pass that was simulated on larger voxels than its build is confirmed with half of both", async () => {
     const seen: BuildParams[] = [];
-    const good = standInBuild(outcomeOf, seen);
+    const good = (decide = outcomeOf) => standInBuild(decide, seen);
     // The overhang is only sure at 0.125 mm, and the load is then still simulated at up to 0.25 mm.
-    const refined: typeof runBuild = async (params, ...rest) => {
-      const built = await good(params, ...rest);
-      const checks = built.result.checks.map((it) => ({
-        ...it,
-        voxelSizeMm: it.requirement.load ? (params.largestSimulationVoxelMm ?? params.voxelSizeMm) : params.voxelSizeMm,
-        ...(params.voxelSizeMm > 0.125 && it.requirement.check === "overhang_angle"
-          ? { outcome: "inconclusive" as const, finerVoxelSizeMm: 0.125 }
-          : {}),
-      }));
-      return { ...built, result: { ...built.result, checks } };
-    };
-    await judgeWith(refined)(shelf, await project(), join(folder, "final"), signal());
-    expect(seen.map((it) => [it.voxelSizeMm, it.largestSimulationVoxelMm])).toEqual([
+    const refined =
+      (build: typeof runBuild): typeof runBuild =>
+      async (params, ...rest) => {
+        const built = await build(params, ...rest);
+        const checks = built.result.checks.map((it) => ({
+          ...it,
+          voxelSizeMm: it.requirement.load
+            ? (params.largestSimulationVoxelMm ?? params.voxelSizeMm)
+            : params.voxelSizeMm,
+          ...(params.voxelSizeMm > 0.125 && it.requirement.check === "overhang_angle"
+            ? { outcome: "inconclusive" as const, finerVoxelSizeMm: 0.125 }
+            : {}),
+        }));
+        return { ...built, result: { ...built.result, checks } };
+      };
+    const sizes = () => seen.splice(0).map((it) => [it.voxelSizeMm, it.largestSimulationVoxelMm]);
+    await judgeWith(refined(good()))(shelf, await project(), join(folder, "a"), signal());
+    expect(sizes()).toEqual([
+      [0.25, undefined],
+      [0.125, 0.25],
+      [0.0625, 0.0625], // No load passed, so none is simulated.
+    ]);
+    await judgeWith(refined(good(() => "pass")))(shelf, await project(), join(folder, "b"), signal());
+    expect(sizes()).toEqual([
       [0.25, undefined],
       [0.125, 0.25],
       [0.0625, 0.125],
     ]);
+  });
+
+  test("only what passed is checked again, and nothing else is called confirmed", async () => {
+    const seen: BuildParams[] = [];
+    const simulated = standInBuild((check) => (check === "safety_factor" ? "inconclusive" : "pass"), seen);
+    const judged = await judgeWith(simulated)(shelf, await project(), join(folder, "a"), signal());
+    const asked = seen.map((it) => it.requirements?.list.map((one) => one.check) ?? []);
+    expect(asked[0]).toContain("safety_factor");
+    expect(asked[1]).toEqual(asked[0]?.filter((check) => check !== "safety_factor") ?? []);
+    const { confirmation } = judged as { confirmation?: { outcome: string; explanation: string } };
+    expect(confirmation).toMatchObject({ outcome: "confirmed", explanation: `Passed again: ${asked[1]?.join(", ")}.` });
+  });
+
+  test("when half the size needs too much, a size in between is tried, and said", async () => {
+    const good = standInBuild(() => "pass");
+    const sizes: number[] = [];
+    const limited =
+      (least: number, kind = "out_of_memory"): typeof runBuild =>
+      async (params, ...rest) => {
+        sizes.push(params.voxelSizeMm);
+        if (params.voxelSizeMm < least) throw new PatinaError({ message: "Too much.", data: { kind } as never });
+        return good(params, ...rest);
+      };
+    const judge = async (build: typeof runBuild, name: string) => {
+      sizes.length = 0;
+      return judgeWith(build)(shelf, await project(), join(folder, name), signal());
+    };
+    expect(await judge(limited(0.15), "a")).toMatchObject({
+      confirmation: {
+        outcome: "confirmed",
+        voxelSizeMm: 0.175,
+        explanation: expect.stringMatching(/^Passed again: .*With 0.125 mm voxels there was no answer: Too much\.$/),
+      },
+    });
+    expect(sizes).toEqual([0.25, 0.125, 0.175]);
+    expect(await judge(limited(0.2, "timed_out"), "b")).toMatchObject({
+      confirmation: { outcome: "not_confirmed", voxelSizeMm: 0.175 },
+    });
+    // A model that can't be built finer for another reason gets no second chance.
+    expect(await judge(limited(0.15, "model_error"), "c")).toMatchObject({
+      confirmation: { outcome: "not_confirmed", voxelSizeMm: 0.125 },
+    });
+    expect(sizes).toEqual([0.25, 0.125]);
+  });
+
+  test("a simulation that needs too much is tried in between, and a doubt isn't", async () => {
+    const passes = standInBuild(() => "pass");
+    const doubts =
+      (values: number[], check = "safety_factor"): typeof runBuild =>
+      async (params, ...rest) => {
+        const built = await passes(params, ...rest);
+        const checks = built.result.checks.map((it) =>
+          params.voxelSizeMm < 0.15 && it.requirement.check === check
+            ? { ...it, outcome: "inconclusive" as const, values }
+            : it,
+        );
+        return { ...built, result: { ...built.result, checks } };
+      };
+    const judge = async (build: typeof runBuild, name: string) =>
+      judgeWith(build)(shelf, await project(), join(folder, name), signal());
+    expect(await judge(doubts([]), "a")).toMatchObject({ confirmation: { outcome: "confirmed", voxelSizeMm: 0.175 } });
+    // It has a number with half the size, so larger voxels must not hide what that said.
+    expect(await judge(doubts([2.05]), "b")).toMatchObject({
+      confirmation: { outcome: "not_confirmed", voxelSizeMm: 0.125 },
+    });
+    expect(await judge(doubts([], "mass"), "c")).toMatchObject({
+      confirmation: { outcome: "not_confirmed", voxelSizeMm: 0.125 },
+    });
   });
 
   test("solved needs every requirement, and a finer build can still overturn it", async () => {
@@ -217,7 +300,7 @@ describe("Patina's judgement", () => {
     };
     expect(await judgeWith(breaks)(shelf, await project(), join(folder, "b"), signal())).toMatchObject({
       passedChecked: true,
-      confirmation: { outcome: "not_confirmed", explanation: "Out of memory." },
+      confirmation: { outcome: "not_confirmed", explanation: expect.stringContaining("Out of memory.") },
     });
     expect(confirm([{ outcome: "pass" } as RequirementResult], [], 0.1).outcome).toBe("not_confirmed");
   });
