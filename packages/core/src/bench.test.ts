@@ -256,25 +256,32 @@ describe("Patina's judgement", () => {
   test("a simulation that needs too much is tried in between, and a doubt isn't", async () => {
     const passes = standInBuild(() => "pass");
     const doubts =
-      (values: number[], check = "safety_factor"): typeof runBuild =>
+      (values: number[], ranOut?: true, check = "safety_factor"): typeof runBuild =>
       async (params, ...rest) => {
         const built = await passes(params, ...rest);
         const checks = built.result.checks.map((it) =>
           params.voxelSizeMm < 0.15 && it.requirement.check === check
-            ? { ...it, outcome: "inconclusive" as const, values }
+            ? { ...it, outcome: "inconclusive" as const, values, ...(ranOut ? { ranOut } : {}) }
             : it,
         );
         return { ...built, result: { ...built.result, checks } };
       };
     const judge = async (build: typeof runBuild, name: string) =>
       judgeWith(build)(shelf, await project(), join(folder, name), signal());
-    expect(await judge(doubts([]), "a")).toMatchObject({ confirmation: { outcome: "confirmed", voxelSizeMm: 0.175 } });
+    expect(await judge(doubts([], true), "a")).toMatchObject({
+      confirmation: { outcome: "confirmed", voxelSizeMm: 0.175 },
+    });
     // It has a number with half the size, so larger voxels must not hide what that said.
     expect(await judge(doubts([2.05]), "b")).toMatchObject({
       confirmation: { outcome: "not_confirmed", voxelSizeMm: 0.125 },
     });
-    expect(await judge(doubts([], "mass"), "c")).toMatchObject({
+    // No number for another reason, such as a region outside its limits.
+    expect(await judge(doubts([]), "c")).toMatchObject({
       confirmation: { outcome: "not_confirmed", voxelSizeMm: 0.125 },
+    });
+    // Other checks can run out of time too, such as following fluids.
+    expect(await judge(doubts([], true, "mass"), "d")).toMatchObject({
+      confirmation: { outcome: "confirmed", voxelSizeMm: 0.175 },
     });
   });
 

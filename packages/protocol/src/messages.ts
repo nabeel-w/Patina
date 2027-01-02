@@ -331,6 +331,10 @@ export const RequirementResult = define(
       .describe(
         "True if the only doubt about a simulated number is that it depends too much on the voxels. It never changes the outcome.",
       ),
+    ranOut: z
+      .boolean()
+      .optional()
+      .describe("True if there is no number only because time or memory ran out. It never changes the outcome."),
     widen: z
       .array(z.string())
       .optional()

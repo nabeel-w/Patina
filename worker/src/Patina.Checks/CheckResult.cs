@@ -55,6 +55,12 @@ public sealed record CheckResult
     public bool DependsOnVoxels { get; internal init; }
 
     /// <summary>
+    /// Whether there is no number only because time or memory ran out. The benchmark then tries a size in between to confirm a pass (#298).
+    /// It never changes the outcome.
+    /// </summary>
+    public bool RanOut { get; internal init; }
+
+    /// <summary>
     /// What to make wider, because an estimate of the pressure that a fluid loses there takes it over its limit (#294). It is for advice
     /// only, and never changes the outcome.
     /// </summary>

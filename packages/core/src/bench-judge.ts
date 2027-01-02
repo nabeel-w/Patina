@@ -5,7 +5,7 @@ import { tmpdir, totalmem } from "node:os";
 import { join } from "node:path";
 import { type Confirmation, isUnchecked, type Judge, type Judged } from "@patina/bench";
 import { DEFAULT_LIMITS, type FailureKind, type Limits, type RequirementResult } from "@patina/protocol";
-import { approvedFile, FINE_VOXEL_MM, isSimulated } from "@patina/requirements";
+import { approvedFile, FINE_VOXEL_MM } from "@patina/requirements";
 import { runBuild } from "./build.ts";
 import type { Refine } from "./refine.ts";
 import { type LeftOut, verdictOf } from "./requirements.ts";
@@ -31,9 +31,11 @@ const FINER = [0.5, 0.7];
 
 const RAN_OUT: readonly (FailureKind | undefined)[] = ["out_of_memory", "timed_out"];
 
-/** The simulation says so in its result, and then has no number. The other checks stop the whole build. */
-const hasRunOut = (it: RequirementResult) =>
-  it.outcome === "inconclusive" && isSimulated(it.requirement.check) && it.values.length === 0;
+/**
+ * The worker says so for a simulation, and for following fluids. The other checks stop the whole build. A result without a number for any
+ * other reason, such as a region outside its limits, is something that the finer build found, so larger voxels must not hide it.
+ */
+const hasRunOut = (it: RequirementResult) => it.outcome === "inconclusive" && it.ranOut === true;
 
 const isLink = (path: string) =>
   lstat(path).then(

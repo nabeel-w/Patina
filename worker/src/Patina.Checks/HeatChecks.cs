@@ -176,7 +176,8 @@ public static class HeatChecks
     }
 
     /// <summary>For a requirement without a number, such as one whose channels aren't measured.</summary>
-    public static CheckResult NoAnswer(string check, string why) => new(check, Outcome.Inconclusive, [], "", why, "");
+    /// <param name="ranOut">Whether only time or memory ran out.</param>
+    public static CheckResult NoAnswer(string check, string why, bool ranOut = false) => new(check, Outcome.Inconclusive, [], "", why, "") { RanOut = ranOut };
 
     /// <summary>
     /// The only place where one of these numbers could become a pass or a fail, and for now none does. A kind of channel without

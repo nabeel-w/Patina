@@ -642,7 +642,8 @@ public static class SimulationChecks
         $"Steady heat conduction on voxels of {Number(on.VoxelSizeMm)} mm, compared with {Number(on.VoxelSizeMm * 2)} mm ({on.Solver}).";
 
     /// <summary>For a load without an answer, such as a part that isn't held.</summary>
-    public static CheckResult NoAnswer(string check, string why) => Inconclusive(check, "", why, "Simulation on voxels");
+    /// <param name="ranOut">Whether only time or memory ran out.</param>
+    public static CheckResult NoAnswer(string check, string why, bool ranOut = false) => Inconclusive(check, "", why, "Simulation on voxels") with { RanOut = ranOut };
 
     private static string? Doubt(SimulatedLoad on, PeakStress peak)
     {

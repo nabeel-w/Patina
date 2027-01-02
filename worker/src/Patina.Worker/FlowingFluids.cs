@@ -65,7 +65,7 @@ internal static class FlowingFluids
         var fluids = requirements.Fluids!;
         var asked = it.Fluid is null ? null : fluids.First(fluid => fluid.Name == it.Fluid);
         if (asked is null && fluids.Select(Stream).Any(stream => stream is null) || asked is not null && Stream(asked) is null)
-            return HeatChecks.NoAnswer(it.Check, "Measuring the channels of this part took too long, so there is no number. Use larger voxels, or a smaller part.");
+            return HeatChecks.NoAnswer(it.Check, "Measuring the channels of this part took too long, so there is no number. Use larger voxels, or a smaller part.", ranOut: true);
         var exchanger = fluids.Count == 2 && fluids.All(IsComplete) ? Exchanger(requirements, found, cuts, Stream(fluids[0]), Stream(fluids[1])) : (null, null, null);
         if (asked is not null)
         {

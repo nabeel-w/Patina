@@ -264,7 +264,7 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
             }
             catch (SolverException error)
             {
-                throw new SolverException($"The part's temperatures have no answer, and this load needs them. {error.Message}");
+                throw new SolverException($"The part's temperatures have no answer, and this load needs them. {error.Message}", error.Trouble);
             }
         }
 
@@ -652,7 +652,7 @@ internal sealed class Simulation(ISolidPart part, string? regionsPath, Simulatio
         }
         catch (TooManyVoxelsException) when (ChosenByPatina)
         {
-            throw new SolverException($"The part is too large to simulate in the memory that is left. {Advice("Allow more memory")}");
+            throw new SolverException($"The part is too large to simulate in the memory that is left. {Advice("Allow more memory")}", SolverTrouble.Memory);
         }
         var grid = new VoxelGrid(cubes.CountX, cubes.CountY, cubes.CountZ, voxelMm, cubes.Fill);
         grid.ClearSpecks(MostSpecks, cancel);

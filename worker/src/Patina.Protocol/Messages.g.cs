@@ -477,6 +477,10 @@ public sealed record RequirementResult
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? DependsOnVoxels { get; init; }
 
+    [JsonPropertyName("ranOut")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? RanOut { get; init; }
+
     [JsonPropertyName("widen")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<string>? Widen { get; init; }

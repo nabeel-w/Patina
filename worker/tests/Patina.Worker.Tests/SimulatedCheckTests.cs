@@ -372,7 +372,8 @@ public sealed class SimulatedCheckTests
         var large = RequirementChecks.Run(part, new(1000, default, new(10)), asked with { List = [Need("deflection", max: 1), Need("max_stress", max: 1)] },
             new Simulation(part, "regions", new SimulationLimits(TimeSpan.FromMinutes(1), 1)));
         Assert.All(large, it => Assert.Contains("GB is allowed", it.Explanation));
-        Assert.All([.. slow, .. large], it => Assert.Equal(Outcome.Inconclusive, it.Outcome));
+        // So that the benchmark tries a size in between to confirm a pass, which it mustn't for any other reason.
+        Assert.All([.. slow, .. large], it => Assert.Equal((Outcome.Inconclusive, true), (it.Outcome, it.RanOut)));
         Assert.Equal(1, part.Cut);
     }
 
