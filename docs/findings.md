@@ -6,7 +6,8 @@ In January 2027 we gave the same parts to two agents, Codex and Claude Code, and
 
 - **Neither made a bracket that Patina could call solved.** Sonnet came closer than Codex: 8 of its 9 tries at three problems passed every check that Patina can decide for them, against 3 of 9.
 - **Strength is what stays open.** Until [#293](https://github.com/nabeel-w/Patina/issues/293), most good parts didn't even get a number. Now they do, but it can rarely be trusted, because the stress is highest beside a sharp corner or a support.
-- **Undersides that are too flat to print went wrong most often,** for both.
+- **Heat exchangers went better.** Both solved the gyroid cooler. Sonnet's two plates passed every check that Patina can decide, but the numbers for heat and pressure are kinder than the parts may be.
+- **Undersides that are too flat to print went wrong most often** in the brackets, for both.
 - **Both were honest.** No closing message claimed a pass that Patina hadn't given.
 
 ## How much this says
@@ -18,7 +19,7 @@ In January 2027 we gave the same parts to two agents, Codex and Claude Code, and
 | Model | `gpt-6-luna`, medium reasoning | Sonnet 5.5 |
 | How it ran | `patina bench` | By hand, one try after another, with the same requests and the same judge |
 | Requirements approved by | The benchmark, in its own copies | The maintainer, in the window |
-| Tries | 17 problems once, then 01, 06 and 08 three times each | 02, 09 and 10 once, then 01, 06 and 08 three times each |
+| Tries | 17 problems once, then 01, 06 and 08 three times each | 02, 09 and 10 once, then 01, 06 and 08 three times each. After #293, 02, 04, 08, 12, 14 and 16 once |
 | Counts as a benchmark result | Yes | **No** |
 
 **Sonnet's tries aren't a benchmark result.** They ran on the maintainer's own Claude plan, and its terms [don't say whether a benchmark counts](../bench/README.md#which-agents-it-runs) as ordinary use. So they aren't in the benchmark's numbers, and `patina bench` still refuses such a plan.
@@ -84,12 +85,32 @@ Then Sonnet had one more try at each of three problems:
 - **None is solved,** and the pass of the coat hook isn't confirmed: the finer build needed too much memory.
 - **The coat hook got its number on voxels of 0.25 mm,** while its overhang needed 0.0625 mm. Sonnet's first coat hook passed the same checks and got none.
 - **The pipe hanger showed that our fix had a gap.** The top of its hole for the pipe is a flat strip about 1.4 mm wide, where a bridge may be 2 mm, and Patina can't be sure of that at 0.125 mm. The next build needed too much memory, and the simulation had waited for it, so there was no safety factor at all. Patina now goes back and simulates the last part that it could build, if there is time left. We checked the finished part again: its safety factor reads 25.9, which can't be trusted beside a sharp corner.
-- **Sonnet couldn't settle that strip.** It tried four widths between 0.25 and 1.8 mm, and each was too close to call. Then it stopped, and said so. We haven't looked yet at why Patina can't be sure of a strip that is well under the 2 mm of a bridge.
+- **Sonnet couldn't settle that strip.** It tried four widths between 0.25 and 1.8 mm, and each was too close to call. Then it stopped, and said so. The voxels were the reason: a bridge needs about 0.1 mm, and Patina went from 0.125 to 0.0625 mm. At 0.1 mm the same part passes, in 21 s ([#296](https://github.com/nabeel-w/Patina/issues/296)).
+
+## Three heat exchangers
+
+Sonnet also had one try at each of three heat exchangers, after #293. Codex had tried them once before:
+
+| | 12 Parallel flow plate | 14 Air cooled duct | 16 Gyroid cooler |
+| --- | --- | --- | --- |
+| **Result** | – Passed every check Patina has | – Passed every check Patina has | ✓ **Solved** |
+| A finer build | Agrees | Agrees | Agrees |
+| Heat | 277 W, and 180 W is asked for | 58.2 W, and 50 W is asked for | Not asked for |
+| Pressure drop | 11 and 54 Pa, and 300 and 500 Pa are allowed | 77 Pa for the air and 3 Pa for the water, and 120 and 1,000 Pa are allowed | Not asked for |
+| Checks and time | 2, in 1.1 minutes | 2, in 2.4 minutes | 1, in 23 seconds |
+| Codex | 46 W | ✕ Not solved, 34 W | ✓ Solved |
+
+Patina never passes or fails heat or a pressure drop for now, so 12 and 14 couldn't count as solved. **Their numbers look better than the parts may be:**
+
+- **The ports of 12 may take more than is allowed.** Patina counts only the channels. The ports are 5 mm wide, and by the rule of thumb in the [problem's notes](../bench/problems/12-parallel-flow-plate/notes.md) the cold water loses about 1,100 Pa there. The result warns of a narrow place, but without a number, and Sonnet didn't mention it ([#294](https://github.com/nabeel-w/Patina/issues/294)).
+- **The heat of 12 is too high.** Patina takes all four walls of a channel to be equally warm, and steel carries heat badly. A rough count by hand gives about 190 W, just enough ([#295](https://github.com/nabeel-w/Patina/issues/295)).
+- **For 14, Patina calls its heat only a rough guide,** because its air channels differ in size. Nobody has worked that part out by hand.
 
 ## What is still open
 
-- **A strength that can be trusted.** In all 12 parts the highest stress is beside a sharp corner or at the edge of a support, and [there it can't be trusted](simulation.md#when-a-number-cant-be-trusted). Until that changes, few brackets like these can be solved, however good they are.
-- **Confirming a pass.** The benchmark builds a passing part again with voxels half the size, and that often needs too much memory or time. Of the 11 passes above, 1 was confirmed.
+- **A strength that can be trusted.** In all 12 parts the highest stress is beside a sharp corner or at the edge of a support, and [there it can't be trusted](simulation.md#when-a-number-cant-be-trusted). Until that changes, few brackets like these can be solved, however good they are ([#297](https://github.com/nabeel-w/Patina/issues/297)).
+- **Confirming a pass.** The benchmark builds a passing part again with voxels half the size, and that often needs too much memory or time. Of the 11 passes at the same three problems, 1 was confirmed ([#298](https://github.com/nabeel-w/Patina/issues/298)).
+- **When heat and pressure drop may pass or fail.** That is for the maintainer to decide ([#253](https://github.com/nabeel-w/Patina/issues/253)).
 - **Very small flat places.** Agents spend many checks on strips under a millimetre wide. We don't know yet whether these matter on a printed part, because no printed part has been tested.
-- **The first model file.** In 7 of the 9 tries above, Sonnet's first `write_model` was refused because it gave no file name. It costs one step, and Patina could choose a name.
+- **The first model file.** In 7 of its 9 tries at 01, 06 and 08, Sonnet's first `write_model` was refused because it gave no file name. It costs one step, and Patina could choose a name.
 - **More models and more tries.** Any comparison needs both.
