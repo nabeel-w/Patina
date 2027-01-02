@@ -49,7 +49,11 @@ public sealed record MarkedPlace(string Name, double AreaMm2, Vector3 MiddleMm);
 /// The larger of the width and the reach, but only of what isn't on a bridge, which is held up on two opposite sides.
 /// </param>
 /// <param name="PositionMm">A point near the middle.</param>
-public sealed record Overhang(double AngleDegrees, double WidthMm, double ReachMm, double UnbridgedMm, Vector3 PositionMm);
+public sealed record Overhang(double AngleDegrees, double WidthMm, double ReachMm, double UnbridgedMm, Vector3 PositionMm)
+{
+    /// <summary>How far it reaches along x, y and z, or zero if that isn't known. Only for the words, and never decides anything.</summary>
+    public Vector3 SizeMm { get; init; }
+}
 
 /// <summary>
 /// Checks on the exported part. They apply only to that file: another voxel size gives another file, which needs its own
@@ -430,9 +434,15 @@ public static class PartChecks
             var midAir = too.Any(it => double.IsInfinity(it.ReachMm))
                 ? " Whatever starts in mid-air needs something under it."
                 : "";
+            // A thin rib under a wide shelf is steep enough, but the shelf beside it still hangs (#285).
+            var widest = too.MaxBy(it => it.WidthMm)!;
+            var size = Extent(widest.SizeMm, voxelSizeMm);
+            var which = too.Count == 1 ? ", which" : ". The widest";
+            var whole = $" The slope has to be under all of {(too.Count == 1 ? "it" : "each")}{(size == "" ? "" : $"{which} reaches {size}")}. Beside a thinner " +
+                "rib the rest stays flat, so make the rib as wide as what it holds up, or that as narrow as the rib.";
             return Result(Outcome.Fail, too,
                 $"{Count(too.Count, "underside")} flatter than {limit}: {List(too)}. Add a straight slope of at least " +
-                $"{Number(minDegrees)}° under {(too.Count == 1 ? "it" : "them")}, not a round fillet, or turn the part.{midAir}");
+                $"{Number(minDegrees)}° under {(too.Count == 1 ? "it" : "them")}, not a round fillet, or turn the part.{whole}{midAir}");
         }
         double WidestMm(Overhang it) => it.UnbridgedMm + voxelSizeMm *
             (it.AngleDegrees > minDegrees - NearLimitDegrees ? NarrowVoxelsNearLimit : NarrowVoxels);
@@ -520,6 +530,15 @@ public static class PartChecks
             (double.IsInfinity(it.ReachMm) ? ", starting in mid-air" : ""));
         var more = overhangs.Count - MostPiecesListed;
         return $"{string.Join("; ", listed)}{(more > 0 ? $"; and {more} more" : "")}";
+    }
+
+    /// <summary>Such as "53 mm along x and 11.3 mm along y", without directions in which there is less than a voxel.</summary>
+    private static string Extent(Vector3 sizeMm, double voxelSizeMm)
+    {
+        var along = new[] { (Mm: sizeMm.X, Axis: "x"), (Mm: sizeMm.Y, Axis: "y"), (Mm: sizeMm.Z, Axis: "z") }
+            .Where(it => float.IsFinite(it.Mm) && it.Mm > voxelSizeMm)
+            .Select(it => $"{it.Mm.ToString("#,0.#", CultureInfo.InvariantCulture)} mm along {it.Axis}").ToArray();
+        return along.Length < 2 ? string.Concat(along) : $"{string.Join(", ", along[..^1])} and {along[^1]}";
     }
 
     private static CheckPlace PlaceOf(Piece piece) => new((piece.MinMm + piece.MaxMm) / 2, (piece.MaxMm - piece.MinMm).Length() / 2);

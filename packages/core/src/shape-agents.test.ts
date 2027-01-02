@@ -43,6 +43,12 @@ const deps = (model: Model, build = passing()): ShapeAgentsDeps => ({
   sandbox: async () => undefined,
 });
 const live = () => new AbortController().signal;
+/** Far longer than an agent takes to start, even on a busy computer. */
+const MOST_WAIT_MS = 20_000;
+const until = async (happened: () => boolean) => {
+  const end = Date.now() + MOST_WAIT_MS;
+  while (!happened() && Date.now() < end) await Bun.sleep(5);
+};
 
 /** The bytes of everything in the project that isn't Patina's own. */
 async function contents() {
@@ -221,28 +227,42 @@ describe("several agents", () => {
     const states: AgentsState[] = [];
     const running = await startAgents(await openTeam(asked(), it), IDEAS, "", it, (state) => states.push(state));
     await isBuilding;
-    await Bun.sleep(20);
     const working = () => states.at(-1)?.agents.filter((agent) => agent.status === "working") ?? [];
+    const waits = () => working().some((agent) => agent.doing === "Waiting for another agent's build…");
+    // Until it happened, because a busy computer can take longer than any fixed wait.
+    await until(() => working().length === 2 && waits());
     expect(working()).toHaveLength(2);
-    expect(working().some((agent) => agent.doing === "Waiting for another agent's build…")).toBe(true);
+    expect(waits()).toBe(true);
     const waiting = working().find((agent) => agent.doing?.startsWith("Waiting"));
     running.stop(waiting?.id);
-    await Bun.sleep(30);
+    await until(() => working().length === 1);
     expect(working()).toHaveLength(1);
     expect(seen).toHaveLength(2);
     running.stop();
     const last = await running.done;
     expect(last.agents.map((agent) => agent.status).sort()).toEqual(["kept", "stopped", "stopped"]);
     expect(await listConcepts(project)).toHaveLength(1);
-  });
+  }, 60_000);
 
   test("local models take turns, and cloud models think side by side", async () => {
     const most = async (provider: Asked["provider"]) => {
       let now = 0;
       let highest = 0;
+      let allAsked = () => {};
+      const together = new Promise<void>((done) => {
+        allAsked = done;
+      });
+      // One limit for all three, so that agents which wrongly take turns fail the test instead of hanging it.
+      let atMost: Promise<void> | undefined;
       const made = maker(async () => {
         highest = Math.max(highest, ++now);
-        await Bun.sleep(5);
+        if (now === IDEAS.length) allAsked();
+        if (provider === "local") await Bun.sleep(5);
+        // Each waits for the others, because one can take long to start: it copies the project first (#290).
+        else {
+          atMost ??= Bun.sleep(MOST_WAIT_MS);
+          await Promise.race([together, atMost]);
+        }
         now--;
         return reply("Nothing to make.");
       });
@@ -252,7 +272,7 @@ describe("several agents", () => {
     };
     expect(await most("local")).toBe(1);
     expect(await most("anthropic")).toBe(3);
-  });
+  }, 60_000);
 
   test("the limit in dollars holds for all of them together, with the request for ideas", async () => {
     const endless = (_: string, step: number, request: Request): Reply | undefined =>

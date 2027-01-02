@@ -281,6 +281,83 @@ public sealed class SimulatedCheckTests
         Assert.NotNull(checks[1].FinerVoxelSizeMm);
     }
 
+    [Theory]
+    [InlineData(0.5, 0.5)]
+    [InlineData(0.3, 0.25)]  // Two of its voxels would be 0.5 mm.
+    [InlineData(0.1, 0.25)]  // Never smaller than the part was built with.
+    [InlineData(null, 0.25)] // As it was asked for.
+    public async Task A_part_that_was_built_again_is_simulated_on_larger_voxels_made_from_it(double? largestMm, double simulatedMm)
+    {
+        Requirement[] list = [Need("deflection", max: 1), Need("deflection", max: 1, load: "pull"), new() { Check = "min_wall", Min = [3] }];
+        var (checks, run) = await Simulate(largestMm, list);
+        Assert.Equal([simulatedMm, simulatedMm, 0.25], checks.Select(it => it.VoxelSizeMm));
+        Assert.Equal((simulatedMm, simulatedMm * 2), (run.VoxelSizeMm, run.ComparedWithMm));
+        Assert.Equal((int)Math.Round(60 * 10 * 10 / Math.Pow(simulatedMm, 3)), run.Elements);
+        Assert.Contains($"on voxels of {simulatedMm} mm, compared with {simulatedMm * 2} mm", checks[0].Method);
+        // Beam theory and Hooke's law, with the 5% of decision 32. Smaller voxels follow the bar's sides more closely, so it moves up to 2.5%
+        // less than one that was built with the larger ones, and is closer to the theory.
+        const double moves = (200 * 216_000 / (3 * 110_000 * (10_000 / 12.0))) + (1.2 * 200 * 60 / (110_000 / 2.622 * 100));
+        Assert.Equal(moves, checks[0].Values[0], moves * 0.05);
+        const double stretches = 5000.0 * 60 / (110_000 * 100);
+        Assert.Equal(stretches, checks[1].Values[0], stretches * 0.05);
+        // What is decided is the same as for a part that was built with those voxels.
+        var straight = await Check(Asked(list[..2]), simulatedMm);
+        foreach (var i in new[] { 0, 1 })
+        {
+            Assert.Equal(straight[i].Outcome, checks[i].Outcome);
+        }
+    }
+
+    [Theory]
+    [InlineData("Depth", 2, 0.5)]    // 4 voxels of 0.5 mm.
+    [InlineData("Depth", 1.8, 0.25)] // 3.6, which the surface could measure as well if it had voxels of 0.5 mm.
+    [InlineData("Slot", 1.6, 0.5)]
+    [InlineData("Slot", 1.3, 0.25)]  // Less than 3 voxels of 0.5 mm.
+    public async Task Larger_voxels_need_as_many_through_a_wall_and_a_gap_as_any_others(string name, double mm, double simulatedMm)
+    {
+        var (checks, run) = await Simulate(0.5, [Need("deflection", max: 1000)], (name, mm));
+        Assert.Equal(simulatedMm, checks[0].VoxelSizeMm);
+        Assert.Equal(simulatedMm, run.VoxelSizeMm);
+        Assert.Single(checks[0].Values);
+    }
+
+    [Fact]
+    public async Task How_a_part_shakes_keeps_the_voxels_that_its_walls_need_for_that()
+    {
+        // 2.5 mm is 5 voxels of 0.5 mm, which are enough for a load but not for a frequency.
+        await using var worker = await WorkerProcess.Start();
+        worker.Requirements = Asked(Need("deflection", max: 1000), new() { Check = "min_frequency", Min = [10] }) with { Carries = [] };
+        worker.LargestSimulationVoxelMm = 0.5;
+        var checks = (await worker.Build(Bar, 0.25, ("Depth", 2.5))).Checks;
+        Assert.Equal([0.5, 0.25], checks.Select(it => it.VoxelSizeMm));
+        Assert.Equal([Outcome.Inconclusive, Outcome.Pass], checks.Select(it => it.Outcome));
+        Assert.Contains("on voxels of 0.25 mm, compared with 0.5 mm", checks[1].Method);
+    }
+
+    private static async Task<(IReadOnlyList<RequirementResult> Checks, SimulationRun Run)> Simulate(double? largestMm, Requirement[] list, params (string, double)[] parameters)
+    {
+        await using var worker = await WorkerProcess.Start();
+        worker.Requirements = Asked(list);
+        worker.LargestSimulationVoxelMm = largestMm;
+        var result = await worker.Build(Bar, 0.25, parameters);
+        return (result.Checks, result.Simulations!.Single(it => it.Load == "push"));
+    }
+
+    [Fact]
+    public void Nobody_is_told_to_use_larger_voxels_where_Patina_chose_them()
+    {
+        string Said(SimulationLimits limits, double? largestMm) => Assert.Single(RequirementChecks.Run(
+            new Cube(), new(1000, default, new(10)), Asked(Need("deflection", max: 1)), new Simulation(new Cube(), "regions", limits, null, largestMm))).Explanation;
+        foreach (var limits in new SimulationLimits[] { new(TimeSpan.Zero, 4096), new(TimeSpan.FromMinutes(1), 1) })
+        {
+            Assert.Contains("Use larger voxels", Said(limits, null));
+            Assert.DoesNotContain("arger voxels", Said(limits, 1));
+            Assert.Contains("make the part smaller", Said(limits, 1));
+            // Somebody asked for these, and would get larger ones by asking for 0.25 mm.
+            Assert.Contains("or start with 0.25 mm voxels", Said(limits, 0.125));
+        }
+    }
+
     [Fact]
     public void A_simulation_stays_within_its_time_and_memory_and_a_failed_one_is_not_repeated()
     {
@@ -333,7 +410,7 @@ public sealed class SimulatedCheckTests
 
         public float VoxelSizeMm => 1;
 
-        public Geometry.SolidCubes FindSolid(long mostBytes = long.MaxValue, CancellationToken cancel = default)
+        public Geometry.SolidCubes FindSolid(long mostBytes = long.MaxValue, CancellationToken cancel = default, int voxelsAlong = 1)
         {
             Cut++;
             byte[] cube = [.. Enumerable.Repeat(byte.MaxValue, 1000)];

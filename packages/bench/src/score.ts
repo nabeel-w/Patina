@@ -1,5 +1,6 @@
 // Counts what happened in a run. Everything comes from what Patina measured, never from what an agent said.
-import { isNeverDecided, isSimulated } from "@patina/requirements";
+import type { RequirementResult } from "@patina/protocol";
+import { comparedUndecided, isNeverDecided, isSimulated, shortNumber } from "@patina/requirements";
 import { countedTries, isCutShort, type Run, type Try } from "./record.ts";
 
 export type Scored = {
@@ -101,6 +102,42 @@ export const isUnchecked = (it: {
 export function uncheckedIn(tries: Try[]): string[] {
   const names = tries.flatMap(({ judged }) => (judged?.kind === "built" ? judged.checks.filter(isUnchecked) : []));
   return [...new Set(names.map((it) => it.requirement.check))].sort();
+}
+
+export type OpenNumber = { check: string; value: string; limit: string; compared: string };
+
+const COMPARED = {
+  within: "Within its limit, but not a pass",
+  misses: "✕ Misses its limit, but not a fail",
+  doubted: "? Not compared, because Patina has a doubt about this number",
+} as const;
+const written = (numbers: number[], unit: string) => `${numbers.join(" × ")}${unit && ` ${unit}`}`;
+
+/**
+ * The numbers of checks that Patina can't pass or fail yet, such as heat_transfer, beside their limits (#287). Without them, a part that
+ * carries a quarter of the heat looks the same as one that carries enough. Only for a person to read: it changes no result or count.
+ */
+export function openNumbers({ judged }: Try): OpenNumber[] {
+  if (judged?.kind !== "built") return [];
+  return judged.checks.flatMap((it: RequirementResult) => {
+    const compared = comparedUndecided(it);
+    if (!compared) return [];
+    const { check, min, max, fluid, load } = it.requirement;
+    const about = fluid ?? load;
+    return [
+      {
+        check: about ? `${check} of "${about}"` : check,
+        value: written(
+          it.values.map((value) => shortNumber(value, [...(min ?? []), ...(max ?? [])])),
+          it.unit,
+        ),
+        limit: [min && `at least ${written(min, it.unit)}`, max && `at most ${written(max, it.unit)}`]
+          .filter(Boolean)
+          .join(", "),
+        compared: COMPARED[compared],
+      },
+    ];
+  });
 }
 
 const CONFIRMATIONS = {

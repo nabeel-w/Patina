@@ -67,7 +67,10 @@ public interface ISolidPart : IPart
     /// The part as cubes the size of a voxel, in the smallest box around it, with how much of each is solid. A flat face that
     /// lies on the voxel grid stays exactly where it is. Throws <see cref="PartException"/> if it takes more memory than allowed.
     /// </summary>
-    SolidCubes FindSolid(long mostBytes = long.MaxValue, CancellationToken cancel = default);
+    /// <param name="voxelsAlong">
+    /// How many voxels each side of a cube is long. Larger cubes start where the voxels of a part built at that size would.
+    /// </param>
+    SolidCubes FindSolid(long mostBytes = long.MaxValue, CancellationToken cancel = default, int voxelsAlong = 1);
 
     /// <summary>The whole surface of the part, as many small patches: the middle of each, and its area times the direction it faces.</summary>
     IReadOnlyList<(Vector3 MiddleMm, Vector3 AreaMm2)> FindSurface();
@@ -125,6 +128,12 @@ public sealed record PartRegion(string Name, double AreaMm2, Vector3 MinMm, Vect
     /// </summary>
     public Vector3? MiddleMm { get; init; }
 
+    /// <summary>
+    /// Where the shape is, and the place on the part's surface nearest to it. Only for the first few regions without any surface, so
+    /// that an error can say where to look.
+    /// </summary>
+    public (Vector3 ShapeMm, Vector3 SurfaceMm)? Missed { get; init; }
+
     /// <summary>The area up to the edges of its faces, as <see cref="ISolidPart.FindWholeAreas"/> finds it. Null if nobody asked.</summary>
     public double? WholeAreaMm2 { get; init; }
 }
@@ -148,7 +157,10 @@ public sealed record PartSize(double VolumeMm3, Vector3 MinMm, Vector3 MaxMm);
 public sealed record PartPiece(double VolumeMm3, Vector3 MinMm, Vector3 MaxMm);
 
 /// <summary>The saved voxels can't be used. The message is written for the user.</summary>
-public sealed class PartException(string message, Exception? inner = null) : Exception(message, inner);
+public class PartException(string message, Exception? inner = null) : Exception(message, inner);
+
+/// <summary>The part has more voxels than fit in the memory that is allowed.</summary>
+public sealed class TooManyVoxelsException(string message) : PartException(message);
 
 /// <summary>A wall or gap under a limit.</summary>
 /// <param name="TypicalMm">The middle width, where the faces are nearly parallel.</param>
@@ -190,7 +202,11 @@ public sealed record ThinPlace(
 /// <param name="PositionMm">A point near the middle.</param>
 /// <param name="AreaMm2">Along the surface.</param>
 public sealed record Overhang(
-    double AngleDegrees, double WidthMm, double ReachMm, double UnbridgedMm, Vector3 PositionMm, double AreaMm2);
+    double AngleDegrees, double WidthMm, double ReachMm, double UnbridgedMm, Vector3 PositionMm, double AreaMm2)
+{
+    /// <summary>How far it reaches along x, y and z. Only for the words of a result, and never decides one.</summary>
+    public Vector3 SizeMm { get; init; }
+}
 
 /// <summary>What supports would fill, if everything straight below the undersides that need them were solid.</summary>
 /// <param name="AreaMm2">Of those undersides, seen from straight below. Supports touch the part there.</param>

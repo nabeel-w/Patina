@@ -34,6 +34,8 @@ public sealed class WorkerProcess : IAsyncDisposable
 
     public bool AlwaysSimulate { get; set; }
 
+    public double? LargestSimulationVoxelMm { get; set; }
+
     public string OutputFolder { get; set; }
 
     public int Id => _process.Id;
@@ -130,6 +132,7 @@ public sealed class WorkerProcess : IAsyncDisposable
             Requirements = Requirements,
             KeepFields = KeepFields ? true : null,
             AlwaysSimulate = AlwaysSimulate ? true : null,
+            LargestSimulationVoxelMm = LargestSimulationVoxelMm,
         };
     }
 

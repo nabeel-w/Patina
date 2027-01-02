@@ -24,7 +24,7 @@ import { z } from "zod";
 import { BEST, BestDesign, isBetter, isSameDesign, pickBest, REPLACED } from "./best.ts";
 import { keptTemperature } from "./kept-fields.ts";
 import { readLimits } from "./project.ts";
-import { buildUntilSure, type Refine, Untrusted } from "./refine.ts";
+import { type Again, buildUntilSure, type Refine, Untrusted } from "./refine.ts";
 import { compareRegions, type RegionChange } from "./regions.ts";
 import {
   answersAll,
@@ -35,10 +35,14 @@ import {
   withoutSimulated,
   withSimulatedOpen,
 } from "./requirements.ts";
+import { simulatedOn } from "./simulations.ts";
 import { PatinaError } from "./worker.ts";
 
 /** Runs one build. Passed in, so that this file doesn't depend on how a build is started or shown. */
 export type RunBuild = (params: BuildParams) => Promise<{ result: BuildResult; versions: InitializeResult }>;
+
+/** With the largest voxels that the simulation was allowed, if they are larger than those of the build. */
+type Built = Awaited<ReturnType<RunBuild>> & { largestSimulationVoxelMm?: number };
 
 export type Parameters = Record<string, number>;
 
@@ -66,6 +70,11 @@ const Results = z.object({
   note: z.string(),
   modelFile: ModelFile,
   voxelSizeMm: z.number().positive(),
+  /**
+   * The largest voxels that loads and heat could be simulated on, made from the same part. Only there if Patina built it
+   * again because a check needed smaller voxels. Each result says which size it used.
+   */
+  largestSimulationVoxelMm: z.number().positive().optional(),
   picogkVersion: z.string(),
   workerVersion: z.string(),
   dotnetVersion: z.string(),
@@ -253,7 +262,7 @@ async function readIfPresent(path: string): Promise<Buffer | undefined> {
 
 /** Everything that decides a result. Two versions with the same hash were made from the same things. */
 function hashInputs(
-  inputs: Pick<Results, "modelFile" | "voxelSizeMm" | "picogkVersion" | "workerVersion"> &
+  inputs: Pick<Results, "modelFile" | "voxelSizeMm" | "largestSimulationVoxelMm" | "picogkVersion" | "workerVersion"> &
     Pick<SavedVersion, "model" | "parameters" | "requirements">,
 ): string {
   const parameters = Object.entries(inputs.parameters).sort(([a], [b]) => (a < b ? -1 : 1));
@@ -267,6 +276,8 @@ function hashInputs(
       inputs.voxelSizeMm,
       inputs.picogkVersion,
       inputs.workerVersion,
+      // Left out where there is none, so that older versions keep their hash.
+      ...(inputs.largestSimulationVoxelMm === undefined ? [] : [inputs.largestSimulationVoxelMm]),
     ]),
   );
 }
@@ -344,6 +355,7 @@ export class ProjectVersions {
    * simulated check open without running it, so nothing can pass by it.
    * `isTrial` also leaves the last check as it was, because an optimiser tries many designs that nobody asked to see.
    * Without `refine` it simulates each one, even if another check needs smaller voxels.
+   * `largestSimulationVoxelMm` is for a caller that builds finer than it wants to simulate (decision 69).
    * `design` is checked in place of the project's own model and params.json, against the project's requirements (#79).
    * `requirementsSha256` is of the text that was checked, so a caller can tell whether that text was approved.
    */
@@ -356,6 +368,7 @@ export class ProjectVersions {
       keep?: (result: BuildResult, model: Buffer) => Promise<void>;
       withoutSimulation?: boolean;
       isTrial?: boolean;
+      largestSimulationVoxelMm?: number;
       design?: { file: string; text: Buffer; parameters: Parameters };
     },
     build: RunBuild,
@@ -418,6 +431,7 @@ export class ProjectVersions {
         say: options.refine,
         signal: options.signal,
         alwaysSimulate: options.isTrial === true && !options.refine,
+        largestSimulationVoxelMm: options.largestSimulationVoxelMm,
       },
     );
   }
@@ -445,11 +459,12 @@ export class ProjectVersions {
     if (!existsSync(this.#versions)) await this.#prepareForGit();
     const saving = join(this.#versions, `.saving-${randomUUID()}`);
     try {
-      const keep = async ({ result, versions }: Awaited<ReturnType<RunBuild>>) => {
+      const keep = async ({ result, versions, largestSimulationVoxelMm }: Built) => {
         const parameters = Object.fromEntries(result.parameters.map((it) => [it.name, it.value]));
         const inputs = {
           modelFile: model.file,
           voxelSizeMm: result.voxelSizeMm,
+          ...(largestSimulationVoxelMm === undefined ? {} : { largestSimulationVoxelMm }),
           picogkVersion: versions.picogkVersion,
           workerVersion: versions.workerVersion,
         };
@@ -905,28 +920,31 @@ export class ProjectVersions {
     parameters: Parameters,
     voxelSizeMm: number,
     build: RunBuild,
-    use: (built: Awaited<ReturnType<RunBuild>>) => Promise<T>,
+    use: (built: Built) => Promise<T>,
     requirements?: Requirements,
     {
       keepFields,
       alwaysSimulate,
+      largestSimulationVoxelMm,
       ...refine
     }: {
       say?: Refine | undefined;
       signal?: AbortSignal | undefined;
       keepFields?: boolean;
       alwaysSimulate?: boolean;
+      largestSimulationVoxelMm?: number | undefined;
     } = {},
   ): Promise<T> {
     // Read from the project, because its patina.yaml can't be found from the temporary folder.
     const limits = readLimits(join(this.folder, "model", model.file));
     const folder = await mkdtemp(join(tmpdir(), "patina-"));
     try {
-      const once = async (size: number, timeSeconds: number) => {
+      const once = async (size: number, timeSeconds: number, again?: Again): Promise<Built> => {
         // Its own folder and its own copy of the model, so that one build can't touch the files of another.
         const outputFolder = await mkdtemp(join(folder, "build-"));
         const modelPath = join(outputFolder, model.file);
         await writeFile(modelPath, model.text);
+        const largest = again?.largestSimulationVoxelMm ?? largestSimulationVoxelMm;
         const built = await build({
           modelPath,
           outputFolder,
@@ -935,14 +953,16 @@ export class ProjectVersions {
           limits: { ...limits, timeSeconds },
           requirements,
           ...(keepFields ? { keepFields } : {}),
-          ...(alwaysSimulate ? { alwaysSimulate } : {}),
+          ...(alwaysSimulate || again?.isLast ? { alwaysSimulate: true } : {}),
+          ...(largest === undefined ? {} : { largestSimulationVoxelMm: largest }),
         });
         if (!answersAll(requirements, built.result.checks))
           throw new Untrusted({
             message:
               "Some requirements got no result, so none can be trusted. This is a mistake in Patina. Please report it.",
           });
-        return built;
+        // Otherwise it changes nothing, and a version is the same as one that was built at this size from the start.
+        return { ...built, ...(largest !== undefined && largest > size ? { largestSimulationVoxelMm: largest } : {}) };
       };
       return await use(await buildUntilSure(once, { voxelSizeMm, timeSeconds: limits.timeSeconds, ...refine }));
     } finally {
@@ -1045,6 +1065,7 @@ export function compareVersions(from: SavedVersion, to: SavedVersion): Compariso
     ["Voxel size in mm", a.voxelSizeMm, b.voxelSizeMm],
     ["PicoGK", a.picogkVersion, b.picogkVersion],
     ["Worker", a.workerVersion, b.workerVersion],
+    ["Voxel size of the simulation in mm", simulatedOn(a, b) ?? "", simulatedOn(b, a) ?? ""],
   ];
   return {
     modelChanged: !same(from.model, to.model),

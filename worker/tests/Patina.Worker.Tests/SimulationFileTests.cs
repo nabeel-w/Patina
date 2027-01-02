@@ -101,6 +101,28 @@ public sealed class SimulationFileTests
     }
 
     [Fact]
+    public async Task A_simulation_on_larger_voxels_leaves_no_gaps_in_the_file()
+    {
+        await using var worker = await WorkerProcess.Start();
+        worker.KeepFields = true;
+        worker.LargestSimulationVoxelMm = 2;
+        worker.Requirements = Pushed;
+        var run = Assert.Single((await worker.Build(Bar, 0.5)).Simulations!);
+        Assert.Equal(2, run.VoxelSizeMm);
+
+        using var library = KernelLibrary.Open(0.5f);
+        using var file = new OpenVdbFile(library, run.VdbPath!);
+        using var movement = file.oGetVectorField("movement_mm");
+        var last = 0f;
+        for (var x = 10f; x <= 50; x += 0.5f)
+        {
+            Assert.True(movement.bGetValue(new Vector3(x, 5, 5), out var moved), $"There is nothing at {x} mm.");
+            Assert.InRange(-moved.Z, last, 1);
+            last = -moved.Z;
+        }
+    }
+
+    [Fact]
     public async Task Only_a_build_that_asks_for_the_files_writes_them()
     {
         await using var worker = await WorkerProcess.Start();

@@ -5,6 +5,7 @@ import { type CallToolResult, McpServer, type ServerContext } from "@modelcontex
 import { VERSION } from "@patina/protocol";
 import { examplesFor, format, reference, search } from "@patina/reference";
 import {
+  comparedUndecided,
   describeDirection,
   FINE_VOXEL_MM,
   formatErrors,
@@ -13,6 +14,9 @@ import {
   isSimulated,
   parseRequirements,
   RequirementsStore,
+  SIMULATION_SPARE,
+  shortNumber,
+  voxelOptions,
 } from "@patina/requirements";
 import { z } from "zod";
 import exampleBracket from "../../../examples/bracket/model/Bracket.cs" with { type: "text" };
@@ -146,6 +150,8 @@ export interface Core {
 export type CheckResult = {
   requirement: {
     check: string;
+    /** Its load counts the stress from the temperatures. */
+    heated?: boolean;
     count?: number;
     min?: number[];
     max?: number[];
@@ -291,7 +297,7 @@ export type ServerOptions = {
 };
 
 const STAGES: Record<Stage, string> = { compile: "Compiling", build: "Building", measure: "Measuring" };
-const DEFAULT_VOXEL_MM = 0.5;
+export const DEFAULT_VOXEL_MM = 0.5;
 /** What a model needs, which PicoGK's reference doesn't cover. Matches Patina.Sdk and "What a model can use" in docs/agent.md. */
 export const MODEL_GUIDE = [
   "How to write a Patina model:",
@@ -433,7 +439,7 @@ export function createServer({ project, core, guided = false, fixedRequirements 
         ? GUIDED_INSTRUCTIONS
         : "Patina designs parts as C# models that use PicoGK. Start with read_project, which shows the model and the " +
           "requirements the project already has. Before writing a new model, call read_docs with " +
-          `"template"${fixedRequirements ? "" : ', and with "requirements" before proposing any'}. Then: write_model, build, read the numbers, change the model or set_params, and build again. ` +
+          `"template"${fixedRequirements ? "" : ', and with "requirements" before proposing any'}. Then: write_model, build, read the numbers, change the model or set_params, and build again. Then check, and go on while a check fails and the last change brought it closer. ` +
           (fixedRequirements
             ? "The user approved the requirements, and they can't be changed here. Only Patina's checks can pass a design."
             : "Requirements change only when the user approves a proposal, and only Patina's checks can pass a design."),
@@ -661,7 +667,7 @@ export function createServer({ project, core, guided = false, fixedRequirements 
       description:
         'Creates or changes the project\'s one C# model file in model/. Give the whole file as "code", or ' +
         '"edits" that each replace text appearing exactly once. To replace a whole model, give the revision from ' +
-        'read_project as "replaces", so that nothing is lost unread. Give "file", such as "Bracket.cs", only for a new project. For a new model, read_docs "template" first. Then call build.',
+        'read_project as "replaces", so that nothing is lost unread. Edits don\'t need "replaces". Give "file", such as "Bracket.cs", only for a new project. For a new model, read_docs "template" first. Then call build.',
       inputSchema: z.object({
         file: z.string().max(200).optional(),
         code: z.string().optional(),
@@ -677,14 +683,11 @@ export function createServer({ project, core, guided = false, fixedRequirements 
       answer(async () => {
         const work = writing.then(() => writeModel(project, change));
         writing = work.catch(() => {});
-        const { file, text, created } = await work;
+        const { file, text, created, isKnown } = await work;
         const lines = text.split("\n").length;
-        // Not after edits: an agent that never read the rest must not be able to replace it.
-        const revision = change.code === undefined ? "" : ` Its revision is ${revisionOf(text)}.`;
-        return reply([
-          `${created ? "Created" : "Wrote"} model/${file} (${lines} lines).${revision}`,
-          "Next: build it.",
-        ]);
+        // Not after edits alone: an agent that never read the rest must not be able to replace it.
+        const next = isKnown ? `Its revision is ${revisionOf(text)}.` : 'More edits need no "replaces".';
+        return reply([`${created ? "Created" : "Wrote"} model/${file} (${lines} lines). ${next}`, "Next: build it."]);
       }),
   );
 
@@ -695,7 +698,8 @@ export function createServer({ project, core, guided = false, fixedRequirements 
       description:
         "Compiles the model and turns it into voxels, then returns compile errors or the measured volume and size. " +
         'Reports progress, and stops if the request is cancelled. Uses params.json, with "parameters" overriding ' +
-        "it for this build only. Start coarse, at 0.5 mm or more, and go finer only to confirm.",
+        "it for this build only. Start coarse, and go finer only to confirm: at 0.5 mm, or at a third of the thinnest wall " +
+        "or gap if that is less, such as 0.33 mm for a wall of 1 mm.",
       inputSchema: z.object({
         voxelSizeMm: z.number().positive().max(100).optional(),
         parameters: z.record(z.string(), z.number()).optional(),
@@ -1181,23 +1185,8 @@ function isTooCloseToLimit({ requirement, outcome, values, voxelSizeMm, finerVox
   );
 }
 
-/**
- * Whether the number of a check that Patina can't pass or fail yet is on the wrong side of its limit, with no doubt about the number.
- * Then changing the model does help, although the result stays inconclusive. Advice only (decision 54).
- */
-const missesUndecided = ({ requirement, outcome, values, because }: CheckResult): boolean => {
-  const { min, max } = requirement;
-  // A buckling factor just below its limit is too close to call a fail, but it is on the wrong side.
-  const isSure = because === "undecided" || (because === "close" && isNeverDecided(requirement));
-  return (
-    outcome === "inconclusive" &&
-    isSure &&
-    values.some(
-      (value, index) =>
-        value > (max?.[index] ?? max?.[0] ?? Infinity) || value < (min?.[index] ?? min?.[0] ?? -Infinity),
-    )
-  );
-};
+/** Whether changing the model does help, although the result stays inconclusive. Advice only (decision 54). */
+const missesUndecided = (result: CheckResult): boolean => comparedUndecided(result) === "misses";
 
 /** Sizes for a bracket whose slope is what an overhang check is about. Undefined if the slope isn't too flat. */
 function slopeFor({ requirement, outcome }: CheckResult, results: CheckResult[], pieces: Piece[]): string | undefined {
@@ -1280,6 +1269,100 @@ function whatToChange(results: CheckResult[], pieces: Piece[], up = "z"): string
   });
   return advice.length ? ["What would help:", ...new Set(advice.map((it) => `- ${it}`))] : [];
 }
+
+/** Checks that more material usually helps, and whose number says how far off it is. */
+const STRENGTH = [
+  "safety_factor",
+  "max_stress",
+  "deflection",
+  "stiffness",
+  "min_frequency",
+  "buckling_factor",
+  "fatigue_factor",
+];
+/** How many times its limit a safety factor has to read before it is worth a word. The number is often one that can't be trusted. */
+const STRENGTH_TO_SPARE = 2;
+/** How much of the allowed mass a part may use and still have room for more. */
+const MASS_WITH_ROOM = 0.8;
+
+/**
+ * How far off each number is, and where there is room to change, so that an agent doesn't stop with a failure that it could
+ * still fix (#288). Advice only: the results above say what is true, and the next check decides.
+ */
+function howFarOff(results: CheckResult[]): string[] {
+  const numbers = results
+    .filter(({ requirement: { check } }) => check === "mass" || STRENGTH.includes(check))
+    .map((result) => {
+      const { check, min, max } = result.requirement;
+      // A simulated number at exactly its limit doesn't pass, so what to aim for is further.
+      const spare = isSimulated(check) ? SIMULATION_SPARE : 1;
+      const [least, most] = [min?.[0], max?.[0]];
+      return {
+        ...result,
+        check,
+        value: result.values?.[0],
+        least,
+        most,
+        atLeast: least === undefined ? undefined : least * spare,
+        atMost: most === undefined ? undefined : most / spare,
+        why: spare > 1 ? ", because a pass needs 10% to spare" : "",
+      };
+    });
+  type Numbered = (typeof numbers)[number];
+  const isMass = ({ check }: Numbered) => check === "mass";
+  const shown = (it: Numbered, value: number, limits: (number | undefined)[] = []) => {
+    const scale = isMass(it) ? 1000 : 1;
+    const beside = limits.flatMap((limit) => (limit === undefined ? [] : [limit * scale]));
+    return `${shortNumber(value * scale, beside)}${isMass(it) ? " g" : ""}`;
+  };
+  /** A limit or what to aim for, which rounding must not make easier. */
+  const exact = (it: Numbered, value: number) =>
+    `${Number((value * (isMass(it) ? 1000 : 1)).toPrecision(6))}${isMass(it) ? " g" : ""}`;
+  const percent = (share: number) => `${shortNumber(share * 100)}%`;
+
+  const failed = numbers.filter((it) => it.outcome === "fail");
+  const lines = failed.flatMap((it) => {
+    const { check, value, least, most, atLeast, atMost, why } = it;
+    if (!value || value < 0) return [];
+    const now = `${check}: ${shown(it, value, [least, most])}`;
+    if (atMost !== undefined && value > atMost)
+      return [`${now} has to come down by ${percent(1 - atMost / value)}, to ${exact(it, atMost)}${why}.`];
+    if (atLeast !== undefined && value < atLeast)
+      return [`${now} has to go up by ${percent(atLeast / value - 1)}, to ${exact(it, atLeast)}${why}.`];
+    return [];
+  });
+
+  const strengths = numbers.filter((it) => !isMass(it));
+  const factors = strengths.filter((it) => it.check === "safety_factor");
+  // One without a number, or with one that misses its limit, could only get worse with less material. One that Patina can't decide
+  // yet, as with the stress from heat, counts only without a doubt about its number (decision 54).
+  const holds = (it: Numbered) =>
+    it.value !== undefined &&
+    it.value >= (it.atLeast ?? -Infinity) &&
+    it.value <= (it.atMost ?? Infinity) &&
+    comparedUndecided(it) !== "doubted";
+  const isStrong = ({ value = 0, least }: Numbered) => least !== undefined && value >= STRENGTH_TO_SPARE * least;
+  const isTooHeavy = failed.some((it) => isMass(it) && (it.value ?? 0) > (it.most ?? Infinity));
+  if (isTooHeavy && factors.length && factors.every(isStrong) && strengths.every(holds)) {
+    const read = factors.map((it) => `${shown(it, it.value ?? 0)} where ${shown(it, it.least ?? 0)} is asked for`);
+    lines.push(
+      `There may be room to use less material: safety_factor reads ${read.join(", and ")}. That is a hint and not a result, so take material away where the stress is low, and check again.`,
+    );
+  }
+  const mass = numbers.find((it) => isMass(it) && it.most !== undefined);
+  const { value: heavy = 0, most: allowed = 0 } = mass ?? {};
+  if (mass?.outcome === "pass" && heavy <= MASS_WITH_ROOM * allowed && failed.some((it) => !isMass(it)))
+    lines.push(
+      `There is room for more material: the part is ${shown(mass, heavy)}, and ${exact(mass, allowed)} is allowed.`,
+    );
+  return lines.length ? ["How far off it is:", ...lines.map((it) => `- ${it}`)] : [];
+}
+
+/** What another agent needs to hear, because it decides by itself when it is done. */
+const GO_ON =
+  "Go on like this while a check fails and the last change brought it closer. If three changes in a row don't help, stop and tell the user what is in the way.";
+const NOT_FOR_STRESS =
+  "But don't go on only for a simulated result that stays inconclusive at the edge of a support or beside a corner.";
 
 function describeCheck(
   result: Checked,
@@ -1367,14 +1450,16 @@ function describeCheck(
         result.voxelSizeMm < FINE_VOXEL_MM
           ? `which starts with ${FINE_VOXEL_MM} mm voxels and goes finer only as far as a result asks`
           : 'with "Check it finely" ticked'
-      }, or to save this version with "${command} save --voxel ${result.voxelSizeMm}" in a terminal${
-        result.voxelSizeMm < FINE_VOXEL_MM ? ", which uses the size that passed here" : ""
+      }, or to save this version with "${command} save ${voxelOptions(askedMm, result.voxelSizeMm)}" in a terminal${
+        askedMm > result.voxelSizeMm || result.voxelSizeMm < FINE_VOXEL_MM ? ", which does the same as this check" : ""
       }. Patina decides then whether the version passed.`,
     );
   else if (has("fail"))
     lines.push(
-      ...advice,
-      `Next: ${guided ? "put the pieces that must change again, with new sizes," : "change the model or parameters"} to fix what failed, using the numbers above, then check again.${unchecked}`,
+      ...(guided ? advice : howFarOff(results)),
+      guided
+        ? `Next: put the pieces that must change again, with new sizes, to fix what failed, using the numbers above, then check again.${unchecked}`
+        : `Next: change the model or parameters to fix what failed, using the numbers above, then check again. ${GO_ON}${simulatedAmong(result) === "none" ? "" : ` ${NOT_FOR_STRESS}`}${unchecked}`,
     );
   else if (advice.length)
     lines.push(
@@ -1455,7 +1540,8 @@ function nextAfterFailure(
         "Next: change it with set_params, or set it to null to use the model's default, then build again.",
       ];
   }
-  return ["Next: change the model or its parameters as the message says, then build again."];
+  const voxels = result.message.includes("use voxels of") ? " voxelSizeMm sets the size of the voxels." : "";
+  return [`Next: change the model or its parameters as the message says, then build again.${voxels}`];
 }
 
 function describeBuild(

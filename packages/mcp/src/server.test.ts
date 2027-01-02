@@ -661,13 +661,44 @@ describe("write_model", () => {
     expect(await readModel()).toContain("The user's own change");
   });
 
+  const thicker = (from: number, to: number) => [{ find: `Thickness = ${from}`, replace: `Thickness = ${to}` }];
+  const given = (text: string) => /Its revision is (\w+)/.exec(text)?.[1];
+
   test("edits work without a revision, and don't give one", async () => {
     await addModel();
-    const edits = [{ find: "Thickness = 4", replace: "Thickness = 6" }];
-    expect((await call("write_model", { edits, replaces: "0123456789ab" })).isError).toBe(true);
-    const { text, isError } = await call("write_model", { edits });
+    const { text, isError } = await call("write_model", { edits: thicker(4, 6) });
     expect(isError).toBe(false);
     expect(text).not.toContain("revision");
+    expect(text).toContain('More edits need no "replaces".');
+  });
+
+  test("edits in a row work, each with the revision from the reply before", async () => {
+    await addModel();
+    const first = await call("write_model", { edits: thicker(4, 6), replaces: await revision() });
+    const second = await call("write_model", { edits: thicker(6, 8), replaces: given(first.text) });
+    expect([first.isError, second.isError]).toEqual([false, false]);
+    expect(await readModel()).toBe(MODEL.replace("= 4", "= 8"));
+    // It knew the whole file, and what it changed in it.
+    expect(given(second.text)).toBe(revisionOf(MODEL.replace("= 4", "= 8")));
+    expect((await call("write_model", { code: other, replaces: given(second.text) })).isError).toBe(false);
+  });
+
+  test("an agent that never read the file can't replace it, whatever it edits", async () => {
+    await addModel();
+    const old = revisionOf(MODEL);
+    const blind = await call("write_model", { edits: thicker(4, 6) });
+    const now = revisionOf(MODEL.replace("= 4", "= 6"));
+    expect(blind.text).not.toContain(now);
+    // Edits with an old revision change nothing, and say how to go on without giving the new one away.
+    for (const replaces of [old, "0123456789ab", ""]) {
+      const refused = await call("write_model", { edits: thicker(6, 8), replaces });
+      expect(refused.isError).toBe(true);
+      expect(refused.text).toContain('send the same edits without "replaces"');
+      expect(refused.text).not.toContain(now);
+      expect((await call("write_model", { code: other, replaces })).isError).toBe(true);
+    }
+    expect(await readModel()).toBe(MODEL.replace("= 4", "= 6"));
+    expect((await call("write_model", { edits: thicker(6, 8) })).isError).toBe(false);
   });
 
   test("two edits at the same time are both kept", async () => {
@@ -1214,6 +1245,18 @@ describe("blocks and regions", () => {
     expect(source("BoltHole")).toContain("TeardropAngle { get; init; } = 50;");
   });
 
+  test("the guide's shelf is the one that a test builds and checks", () => {
+    const tests = readFileSync(
+      join(import.meta.dir, "../../../worker/tests/Patina.Worker.Tests/BlockTests.cs"),
+      "utf8",
+    );
+    const about = BLOCKS_GUIDE.split("\n- new ").find((it) => it.startsWith("Rib(")) ?? "";
+    const code = about.split("\n").filter((line) => line.startsWith("    var "));
+    expect(code).toHaveLength(3);
+    for (const line of code) expect(tests).toContain(line.trim());
+    expect(about).toContain("the rib as wide\n  as the shelf");
+  });
+
   test("read_docs finds the blocks, and keeps what PicoGK has too", async () => {
     for (const query of ["blocks", "building blocks", "bolt hole", "fillet", "regions", "fluids", "teardrop"])
       expect((await call("read_docs", { query })).text).toStartWith("Building blocks for models.");
@@ -1254,6 +1297,19 @@ describe("blocks and regions", () => {
     expect(BLOCKS_GUIDE).toContain("At most 8 fluids and 32 openings.");
     expect(code).toContain("public void Fill(string fluid, Voxels space)");
     expect(code).toContain("public void Open(string opening, string fluid, Voxels where)");
+  });
+
+  test("says how to set the voxels when a refusal names their size", async () => {
+    // The words of OrVoxelsFor in Solid.cs.
+    expect(source("Solid")).toContain("or use voxels of {voxels:0.##} mm or smaller");
+    const refused = async (message: string) => {
+      core.next = async () => ({ ok: false, message, kind: "model_error", codes: [] });
+      return (await call("build")).text;
+    };
+    expect(await refused("Make it larger, or use voxels of 0.33 mm or smaller.")).toContain(
+      "voxelSizeMm sets the size",
+    );
+    expect(await refused("Make it larger.")).not.toContain("voxelSizeMm");
   });
 
   test("says what to do when a region isn't marked", async () => {
@@ -1608,6 +1664,96 @@ describe("check", () => {
     expect(await said(heat(150, "undecided"), ["fail"])).toContain("But the number for heat_transfer misses its limit");
   });
 
+  describe("after a failure, says how far off the part is and when to go on", () => {
+    type Result = NonNullable<Checked["results"]>[number];
+    const mass = (kg: number, outcome: Result["outcome"] = "fail"): Result => ({
+      requirement: { check: "mass", max: [0.08] },
+      outcome,
+      values: [kg],
+      voxelSizeMm: 0.25,
+    });
+    const factor = (value: number | undefined, outcome: Result["outcome"] = "inconclusive"): Result => ({
+      requirement: { check: "safety_factor", min: [3] },
+      outcome,
+      values: value === undefined ? [] : [value],
+      voxelSizeMm: 0.25,
+    });
+    const said = async (...results: Result[]) => {
+      core.checkResult = async () => ({ ...CHECKED, outcomes: results.map((it) => it.outcome), results });
+      return (await call("check")).text;
+    };
+
+    test("a part that is too heavy and far stronger than it has to be", async () => {
+      // The motor mount that an agent gave up on after two checks.
+      const text = await said(mass(0.11099), factor(12.68));
+      expect(text).toContain("- mass: 111 g has to come down by 27.9%, to 80 g.");
+      expect(text).toContain("room to use less material: safety_factor reads 12.7 where 3 is asked for");
+      expect(text).toContain("a hint and not a result");
+      expect(text).toContain("Go on like this while a check fails and the last change brought it closer.");
+      expect(text).toContain("don't go on only for a simulated result that stays inconclusive");
+    });
+
+    test("no room is named where a number doesn't show any", async () => {
+      const warm = { ...factor(12), requirement: { check: "safety_factor", min: [3], heated: true } };
+      expect(await said(mass(0.11), warm)).not.toContain("room to use less");
+      expect(await said(mass(0.11), { ...warm, because: "undecided" })).toContain("room to use less");
+      for (const factors of [[factor(5.9)], [factor(undefined)], [factor(12), factor(3.1)], [factor(1, "fail")], []])
+        expect(await said(mass(0.11), ...factors)).not.toContain("room to use less");
+      expect(
+        await said(mass(0.11), factor(12), {
+          ...factor(0.5, "fail"),
+          requirement: { check: "deflection", max: [0.2] },
+        }),
+      ).not.toContain("room to use less");
+    });
+
+    test("no room is named while another number misses its limit, or is too close to it", async () => {
+      const other = (check: string, value: number[], limits: object, more: Partial<Result> = {}): Result => ({
+        requirement: { check, ...limits },
+        outcome: "inconclusive",
+        values: value,
+        voxelSizeMm: 0.25,
+        ...more,
+      });
+      const room = async (...others: Result[]) =>
+        (await said(mass(0.11), factor(12), ...others)).includes("room to use less");
+      expect(await room(other("deflection", [0.1], { max: [0.2] }))).toBe(true);
+      expect(await room(other("buckling_factor", [2.9], { min: [3] }, { because: "close" }))).toBe(false);
+      expect(await room(other("fatigue_factor", [1.2], { min: [1.5] }, { because: "undecided" }))).toBe(false);
+      expect(await room(other("deflection", [0.19], { max: [0.2] }, { because: "close" }))).toBe(false);
+      expect(await room(other("deflection", [], { max: [0.2] }))).toBe(false);
+    });
+
+    test("a part that is too light is never told to use less", async () => {
+      const light = { ...mass(0.03), requirement: { check: "mass", min: [0.05], max: [0.08] } };
+      const text = await said(light, factor(12));
+      expect(text).toContain("- mass: 30 g has to go up by 66.7%, to 50 g.");
+      expect(text).not.toContain("room to use less");
+    });
+
+    test("rounding never makes a limit look met, or easier", async () => {
+      const heavy = (kg: number, max: number) => said({ ...mass(kg), requirement: { check: "mass", max: [max] } });
+      expect(await heavy(1.004, 1)).toContain("- mass: 1004 g has to come down by 0.398%, to 1000 g.");
+      expect(await heavy(1.0004, 1)).toContain("- mass: 1000.4 g has to come down by 0.04%, to 1000 g.");
+      expect(await heavy(0.2, 0.1236)).toContain("to 123.6 g.");
+    });
+
+    test("a part that is too weak, and may be heavier", async () => {
+      const text = await said(mass(0.05, "pass"), factor(1.5, "fail"));
+      expect(text).toContain("- safety_factor: 1.5 has to go up by 120%, to 3.3, because a pass needs 10% to spare.");
+      expect(text).toContain("room for more material: the part is 50 g, and 80 g is allowed");
+      expect(await said(mass(0.07, "pass"), factor(1.5, "fail"))).not.toContain("room for more");
+      expect(text).not.toContain("don't go on only for a simulated result");
+    });
+
+    test("nobody is told to go on for a stress that can't be trusted", async () => {
+      const text = await said(mass(0.05, "pass"), factor(1.5));
+      expect(text).not.toContain("How far off it is");
+      expect(text).not.toContain("Go on like this");
+      expect(text).toContain("stop there and tell the user that Patina can't confirm it");
+    });
+  });
+
   test("a buckling factor just below its limit is worth changing too, although it is too close to fail", async () => {
     const said = async (check: string, value: number) => {
       const result = {
@@ -1650,10 +1796,12 @@ describe("check", () => {
     expect(text).toContain("Also tell the user which requirements Patina can't check yet.");
   });
 
-  // "--voxel" is exact, so a coarser size could leave the saved version inconclusive again.
-  test("suggests saving at the voxel size that passed", async () => {
+  // "--voxel" alone is exact. Coarser voxels could leave the version inconclusive, and finer ones simulate something else.
+  test("suggests a save that does what the check did", async () => {
     core.checkResult = async () => ({ ...CHECKED, voxelSizeMm: 0.125, outcomes: ["pass"] });
-    expect((await call("check")).text).toContain("patina save --voxel 0.125");
+    expect((await call("check")).text).toContain('patina save --voxel 0.5 --finer"');
+    expect((await call("check", { voxelSizeMm: 0.25 })).text).toContain('patina save --voxel 0.25 --finer"');
+    expect((await call("check", { voxelSizeMm: 0.125 })).text).toContain('patina save --voxel 0.125"');
   });
 
   test("repeats what no check covers, also when everything passed", async () => {

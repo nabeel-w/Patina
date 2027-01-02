@@ -71,7 +71,10 @@ async function currentModel(project: string): Promise<{ file: string; path: stri
   return { file, path };
 }
 
-/** Stands for one exact text of the model. Only `read_project` gives it out, so having it shows that it was read. */
+/**
+ * Stands for one exact text of the model. Only an agent that knows all of that text gets it: from `read_project`, or after a change
+ * to a text that it knew. So having it shows that nothing would be lost unread.
+ */
 export const revisionOf = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 12);
 
 /** The model as it is on disk, or undefined when the project has none yet. */
@@ -83,12 +86,13 @@ export async function readModel(project: string): Promise<{ file: string; text: 
 /**
  * Creates or changes the project's one model file. Give either the whole `code` or exact `edits`. Replacing a model
  * needs `replaces`, the revision that was read, because an agent can't know what it would lose from any other. Edits
- * don't need it, because they quote what they replace. Returns the file name and the new text.
+ * don't need it, because they quote what they replace. Returns the file name and the new text, and whether the agent has shown
+ * that it knows all of it.
  */
 export async function writeModel(
   project: string,
   change: { file?: string; code?: string; edits?: Edit[]; replaces?: string },
-): Promise<{ file: string; text: string; created: boolean }> {
+): Promise<{ file: string; text: string; created: boolean; isKnown: boolean }> {
   if ((change.code === undefined) === (change.edits === undefined))
     throw new ToolError('Give either "code", the whole file, or "edits", not both.');
   if (change.file !== undefined && !MODEL_FILE.test(change.file))
@@ -120,7 +124,12 @@ export async function writeModel(
     );
 
   const mustMatch = change.code !== undefined || change.replaces !== undefined;
-  if (mustMatch && before !== undefined && change.replaces !== revisionOf(before))
+  const isCurrent = before === undefined || change.replaces === revisionOf(before);
+  if (mustMatch && !isCurrent && change.edits)
+    throw new ToolError(
+      `Nothing was written. ${change.replaces} isn't the current revision of model/${file}, which has changed since.\nNext: send the same edits without "replaces". They don't need it, because each one has to find its text in the model as it is now. If one doesn't, call read_project.`,
+    );
+  if (mustMatch && !isCurrent)
     throw new ToolError(
       `Nothing was written. The project already has a model, model/${file}, and ${change.replaces === undefined ? "you didn't say which revision you read" : `${change.replaces} isn't its current revision`}. Replacing it could lose something the user needs, such as a hole.\nNext: call read_project. Then change the model with "edits", or give the whole "code" with everything that should stay, and the revision as "replaces".`,
     );
@@ -132,7 +141,8 @@ export async function writeModel(
       `Nothing was written. model/${file} changed at the same moment.\nNext: call read_project and try again.`,
     );
   await replaceFile(path, text);
-  return { file, text, created: !current };
+  // With edits alone, the rest of the file could hold anything. A `replaces` that isn't right never gets this far.
+  return { file, text, created: !current, isKnown: mustMatch };
 }
 
 const plainLines = (text: string) => text.replaceAll("\r\n", "\n");

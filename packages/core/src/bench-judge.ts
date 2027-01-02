@@ -105,7 +105,10 @@ export const judgeWith =
     await write(keep, final);
 
     /** Its own project each time, with nothing in it but the part and what it has to meet. */
-    const check = async (voxelSizeMm: number, settings: { refine?: Refine; timeSeconds?: number }) => {
+    const check = async (
+      voxelSizeMm: number,
+      settings: { refine?: Refine; timeSeconds?: number; largestSimulationVoxelMm?: number },
+    ) => {
       const folder = await mkdtemp(join(tmpdir(), "patina-judge-"));
       try {
         await write(folder, final);
@@ -113,7 +116,14 @@ export const judgeWith =
         if (settings.timeSeconds)
           await writeFile(join(folder, "patina.yaml"), `limits:\n  time_seconds: ${settings.timeSeconds}\n`);
         const result = await new ProjectVersions(folder).check(
-          { voxelSizeMm, signal, refine: settings.refine },
+          {
+            voxelSizeMm,
+            signal,
+            refine: settings.refine,
+            ...(settings.largestSimulationVoxelMm === undefined
+              ? {}
+              : { largestSimulationVoxelMm: settings.largestSimulationVoxelMm }),
+          },
           (params) => build(params, signal, () => {}),
         );
         signal.throwIfAborted();
@@ -146,7 +156,11 @@ export const judgeWith =
     if (!judged.passedChecked) return judged;
     const finer = voxelSizeMm / 2;
     try {
-      const again = await check(finer, { timeSeconds: CONFIRM_SECONDS });
+      const again = await check(finer, {
+        timeSeconds: CONFIRM_SECONDS,
+        // Half of what each simulated result used too, which can be larger than the voxels of the build.
+        largestSimulationVoxelMm: Math.max(...checks.map((it) => it.voxelSizeMm)) / 2,
+      });
       return { ...judged, confirmation: confirm(checks, again.checks, finer) };
     } catch (error) {
       signal.throwIfAborted();

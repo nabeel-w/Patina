@@ -138,6 +138,11 @@ test("says when something else than the part can have changed the numbers", () =
   expect(last({ voxelSizeMm: 0.25 })).toBe(
     "Version 4 was measured with 0.5 mm voxels, and this part with 0.25 mm voxels, so part of the change can come from that.",
   );
+  // Both were built with 0.5 mm, but only one was built again for another check, and so simulated on larger voxels.
+  const larger = measured(1.6).checks.map((it) => ({ ...it, voxelSizeMm: 1 }));
+  expect(last({ checks: larger })).toBe(
+    "Version 4 was measured with 0.5 mm voxels in the simulation, and this part with 1 mm voxels in the simulation, so part of the change can come from that.",
+  );
   expect(last({ picogkVersion: "2.5.0" })).toContain("with PicoGK 2.4.1, and this part with PicoGK 2.5.0,");
   expect(last({ workerVersion: "0.2.0" })).toContain(
     "Patina's worker 0.1.0, and this part with Patina's worker 0.2.0,",

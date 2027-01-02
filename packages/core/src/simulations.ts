@@ -8,7 +8,7 @@ import type {
   SimulatedPlace,
   SimulationRun,
 } from "@patina/protocol";
-import { checks } from "@patina/requirements";
+import { checks, isSimulated } from "@patina/requirements";
 import { describeValues, requirementsFrom } from "./requirements.ts";
 import type { SavedVersion } from "./versions.ts";
 
@@ -108,14 +108,35 @@ function conditionsIn({ check, load, heated }: Requirement): string {
   return checks[check]?.heat ? "the heat or the material" : "the material";
 }
 
+/**
+ * The voxels that the simulated numbers of both come from. Undefined if neither differs from its build, which then says it
+ * already. A part that was built again for another check is simulated on larger ones (row 69 in docs/decisions.md).
+ */
+export function simulatedOn(it: ByVoxels, other: ByVoxels): string | undefined {
+  const sizes = (one: ByVoxels, that: ByVoxels) =>
+    one.checks
+      .filter(
+        ({ requirement: { check, load }, values }) => isSimulated(check) && values.length && has(that, check, load),
+      )
+      .map((result) => result.voxelSizeMm);
+  const has = (one: ByVoxels, check: string, load: string | undefined) =>
+    one.checks.some((a) => a.requirement.check === check && a.requirement.load === load && a.values.length);
+  const [mine, theirs] = [sizes(it, other), sizes(other, it)];
+  const isApart = mine.some((size) => size !== it.voxelSizeMm) || theirs.some((size) => size !== other.voxelSizeMm);
+  return isApart ? [...new Set(mine)].sort((a, b) => a - b).join(" and ") : undefined;
+}
+type ByVoxels = { voxelSizeMm: number; checks: RequirementResult[] };
+
 /** How something was measured, in words. The solver is the one of the loads that both simulated. */
 function settingsOf(it: Measured, other: Measured): string[] {
   const solvers = (it.simulations ?? [])
     .filter((run) => other.simulations?.some((that) => that.load === run.load))
     .map((run) => run.solver);
   if (it.heat && other.heat) solvers.push(it.heat.solver);
+  const simulated = simulatedOn(it, other);
   return [
     `${it.voxelSizeMm} mm voxels`,
+    ...(simulated ? [`${simulated} mm voxels in the simulation`] : []),
     `PicoGK ${it.picogkVersion}`,
     `Patina's worker ${it.workerVersion}`,
     ...new Set(solvers),

@@ -76,9 +76,39 @@ public sealed class PicoGKPart : IPrintablePart, ISolidPart, IFluidPart
                 Vector3.Max(found[r].Max, Vector3.Max(a, Vector3.Max(b, c))),
                 found[r].X + (area * middle.X), found[r].Y + (area * middle.Y), found[r].Z + (area * middle.Z));
         });
+        var empty = regions.Where((_, r) => !(found[r].Area > 0)).Take(MostMissedRegions).ToDictionary(it => it.Name, it => Missed(it.Where));
         return [.. regions.Zip(found, (region, it) => it.Area > 0
             ? new PartRegion(region.Name, it.Area, it.Min, it.Max) { MiddleMm = new((float)(it.X / it.Area), (float)(it.Y / it.Area), (float)(it.Z / it.Area)) }
-            : new PartRegion(region.Name, 0, Vector3.Zero, Vector3.Zero))];
+            : new PartRegion(region.Name, 0, Vector3.Zero, Vector3.Zero) { Missed = empty.GetValueOrDefault(region.Name) })];
+    }
+
+    // Each goes through the whole surface once more.
+    private const int MostMissedRegions = 3;
+
+    /// <summary>The middle of a shape, and the corner of the part's surface nearest to it. Null if the shape is empty.</summary>
+    private (Vector3, Vector3)? Missed(Voxels shape)
+    {
+        if (shape.bIsEmpty())
+            return null;
+        var box = shape.oCalculateBoundingBox();
+        var middle = (box.vecMin + box.vecMax) / 2;
+        var (nearest, least) = (Vector3.Zero, float.PositiveInfinity);
+        var count = Surface.nTriangleCount();
+        for (var i = 0; i < count; i++)
+        {
+            Surface.GetTriangle(i, out var a, out var b, out var c);
+            Try(a);
+            Try(b);
+            Try(c);
+        }
+        return (middle, nearest);
+
+        void Try(Vector3 corner)
+        {
+            var far = Vector3.DistanceSquared(corner, middle);
+            if (far < least)
+                (nearest, least) = (corner, far);
+        }
     }
 
     /// <summary>
@@ -149,27 +179,40 @@ public sealed class PicoGKPart : IPrintablePart, ISolidPart, IFluidPart
         RegionSurface region, IReadOnlyList<(Vector3 MiddleMm, Vector3 AreaMm2)> surface, CancellationToken cancel = default) =>
         FaceBeyond.Add(region.Patches, surface, VoxelSizeMm, cancel);
 
-    public SolidCubes FindSolid(long mostBytes = long.MaxValue, CancellationToken cancel = default)
+    public SolidCubes FindSolid(long mostBytes = long.MaxValue, CancellationToken cancel = default, int voxelsAlong = 1)
     {
+        ArgumentOutOfRangeException.ThrowIfLessThan(voxelsAlong, 1);
         var size = Measure();
         var voxel = VoxelSizeMm;
+        var cube = voxel * voxelsAlong;
         // A face on the grid may be a hair off it in single precision.
         static int Down(float at) => (int)MathF.Floor(at + 0.01f);
         static int Up(float at) => (int)MathF.Ceiling(at - 0.01f);
-        var (low, high) = (size.MinMm / voxel, size.MaxMm / voxel);
+        var (low, high) = (size.MinMm / cube, size.MaxMm / cube);
         var (x, y, z) = (Down(low.X), Down(low.Y), Down(low.Z));
         var (countX, countY, countZ) = (Math.Max(1, Up(high.X) - x), Math.Max(1, Up(high.Y) - y), Math.Max(1, Up(high.Z) - z));
         var count = (long)countX * countY * countZ;
         if (count > Math.Min(mostBytes, Array.MaxLength))
-            throw new PartException("The part is too large to simulate. Use a larger voxel size.");
+            throw new TooManyVoxelsException("The part is too large to simulate. Use a larger voxel size.");
         var (field, fill) = (Field, new byte[count]);
         Parallel.For(0, countZ, new ParallelOptions { CancellationToken = cancel }, k =>
         {
             for (var j = 0; j < countY; j++)
                 for (var i = 0; i < countX; i++)
-                    fill[i + countX * (j + countY * k)] = (byte)MathF.Round(SolidShare(new Vector3(x + i + 0.5f, y + j + 0.5f, z + k + 0.5f)) * byte.MaxValue);
+                    fill[i + countX * (j + countY * k)] = (byte)MathF.Round(CubeShare(x + i, y + j, z + k) * byte.MaxValue);
         });
-        return new SolidCubes(countX, countY, countZ, new Vector3(x, y, z) * voxel, fill);
+        return new SolidCubes(countX, countY, countZ, new Vector3(x, y, z) * cube, fill);
+
+        // The average of its voxels, so that it holds as much of the part as they do.
+        float CubeShare(int i, int j, int k)
+        {
+            var sum = 0f;
+            for (var c = 0; c < voxelsAlong; c++)
+                for (var b = 0; b < voxelsAlong; b++)
+                    for (var a = 0; a < voxelsAlong; a++)
+                        sum += SolidShare(new Vector3((i * voxelsAlong) + a + 0.5f, (j * voxelsAlong) + b + 0.5f, (k * voxelsAlong) + c + 0.5f));
+            return sum / (voxelsAlong * voxelsAlong * voxelsAlong);
+        }
 
         // In eight smaller cubes, so that an edge or a thin gap inside a cube isn't lost. A flat face cuts each into two parts by
         // its distance.

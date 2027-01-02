@@ -82,7 +82,7 @@ const IN_THE_WINDOW: [RegExp, string][] = [
     "To carry on, choose the model again with a higher limit, then open this conversation from the earlier ones.",
   ],
   [/Compare them with "patina explore"\./g, "Compare them under Shapes."],
-  [/save it with "patina save --voxel [\d.]+"/g, "save a version"],
+  [/save it with "patina save [^"]*"/g, "save a version"],
   [/Start Ollama, or give the address with --url\./g, "Start Ollama, then open this list again."],
   [/Continue with ChatGPT with "patina chatgpt sign-in"/g, "Sign in from the settings"],
   [/Sign in again with "patina chatgpt sign-in"/g, "Sign in again in the settings"],

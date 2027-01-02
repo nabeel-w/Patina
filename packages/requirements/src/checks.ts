@@ -84,6 +84,42 @@ export const isNeverDecided = ({ check, heated }: { check: string; heated?: bool
   checks[check]?.flow !== undefined ||
   checks[check]?.neverPasses === true;
 
+type Numbered = {
+  requirement: { check: string; heated?: boolean | undefined; min?: number[] | undefined; max?: number[] | undefined };
+  outcome: string;
+  values: number[];
+  because?: string | undefined;
+};
+
+/**
+ * How the number of a check that Patina can't pass or fail yet compares with its limit. "doubted" means that Patina has a doubt about
+ * the number, so that it is never held against the limit. Undefined for any other result. For advice and for reading only: it never
+ * changes a result (decision 54).
+ */
+export function comparedUndecided({
+  requirement,
+  outcome,
+  values,
+  because,
+}: Numbered): "within" | "misses" | "doubted" | undefined {
+  const isSure = because === "undecided";
+  if (outcome !== "inconclusive" || !(isSure || isNeverDecided(requirement)) || !values.length) return undefined;
+  // A buckling factor just below its limit is too close to call a fail, but it is on the wrong side.
+  if (!isSure && because !== "close") return "doubted";
+  const { min, max } = requirement;
+  const isOutside = (value: number, index: number) =>
+    value > (max?.[index] ?? max?.[0] ?? Infinity) || value < (min?.[index] ?? min?.[0] ?? -Infinity);
+  return values.some(isOutside) ? "misses" : "within";
+}
+
+/** Short to read, but always on the same side of its limits as the real number. */
+export function shortNumber(value: number, limits: number[] = []): number {
+  const isSame = (short: number) => limits.every((it) => Math.sign(short - it) === Math.sign(value - it));
+  const whole = Math.trunc(Math.abs(value)).toString().length;
+  const shorts = [Math.max(3, whole), 5, 7, 9].map((digits) => Number(value.toPrecision(digits)));
+  return shorts.find(isSame) ?? value;
+}
+
 const positive: Bound = { lowest: 0, lowestAllowed: false, reason: "it must be greater than zero" };
 
 export const checks: Record<string, CheckDefinition> = {

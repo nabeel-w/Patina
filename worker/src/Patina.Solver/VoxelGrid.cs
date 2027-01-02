@@ -33,7 +33,7 @@ public sealed class VoxelGrid
         // Every node has a number, which has to fit in an int.
         if ((countX + 1L) * (countY + 1L) > int.MaxValue / (countZ + 1L))
             throw new SolverException(
-                Invariant($"A box of {countX} × {countY} × {countZ} voxels is too large to simulate. Use larger voxels."));
+                Invariant($"A box of {countX} × {countY} × {countZ} voxels is too large to simulate. Use larger voxels, or make the part smaller."));
         (CountX, CountY, CountZ, SizeMm) = (countX, countY, countZ, sizeMm);
         _fill = fill ?? new byte[countX * countY * countZ];
         if (_fill.Length != countX * countY * countZ)

@@ -111,6 +111,45 @@ public sealed class BlockTests : IDisposable
             new Known("wall", 12 * around, 2 * around, hole.Wall));
     }
 
+    /// <summary>The example in blocks-guide.ts, which a test there compares with this one, and the mistake that it warns about (#285).</summary>
+    [Fact]
+    public void A_shelf_prints_without_supports_on_a_rib_as_wide_as_it_and_not_on_thin_ones()
+    {
+        var wall = new Plate(new(0, 0, 0), new(4, 24, 40));
+        var shelf = new Plate(new(3, 6, 36), new(30, 18, 40));
+        var rib = new Rib(new(4, 12, 36), new(26, 0, 0), new(0, 0, -30), 12);
+        Rib Thin(float y) => new(new(4, y, 36), new(26, 0, 0), new(0, 0, -30), 2);
+        using var whole = Open(0.1f, lib => Sum(lib, wall.Build, shelf.Build, rib.Build));
+        using var ribs = Open(0.1f, lib => Sum(lib, wall.Build, shelf.Build, Thin(7).Build, Thin(17).Build));
+
+        Assert.True(Overhangs(whole).Outcome == Outcome.Pass, Overhangs(whole).Explanation);
+        // 8 mm of the shelf are left between the two.
+        var result = Overhangs(ribs);
+        Assert.Equal(Outcome.Fail, result.Outcome);
+        Assert.Matches(@"under all of it, which reaches 2[56]\.?\d* mm along x and (7\.\d+|8(\.\d+)?) mm along y\.", result.Explanation);
+    }
+
+    /// <summary>Its narrowest direction alone would say 10 mm, and a rib of that width leaves 30 mm of this shelf in the air.</summary>
+    [Fact]
+    public void A_shelf_wider_than_it_is_deep_says_both()
+    {
+        using var part = Open(0.2f, lib => Sum(lib, new Plate(new(0, 0, 0), new(4, 40, 20)).Build, new Plate(new(3, 0, 16), new(14, 40, 20)).Build));
+
+        var size = Assert.Single(part.FindOverhangs(45, Z, 2), it => it.WidthMm > 1).SizeMm;
+
+        Assert.InRange(size.X, 9.4, 10.2);
+        Assert.InRange(size.Y, 39.4, 40.2);
+        Assert.Matches(@"reaches (9\.\d+|10(\.\d+)?) mm along x and (39\.\d+|40(\.\d+)?) mm along y", Overhangs(part).Explanation);
+    }
+
+    private static Voxels Sum(Library lib, params Func<Library, Voxels>[] builds)
+    {
+        var part = builds[0](lib);
+        foreach (var build in builds[1..])
+            part.BoolAdd(build(lib));
+        return part;
+    }
+
     [Fact]
     public void Teardrop_prints_without_supports_and_still_counts_as_a_round_hole()
     {
@@ -343,6 +382,42 @@ public sealed class BlockTests : IDisposable
         Assert.True(error.Message.Contains(advice), $"{what}: {error.Message}");
     }
 
+    /// <summary>A message that names a voxel size has to name one that works (#286).</summary>
+    [Theory]
+    [InlineData(1, 0.33f)]
+    [InlineData(1.4f, 0.46f)]
+    [InlineData(0.6f, 0.2f)]
+    [InlineData(0.75f, 0.25f)]
+    [InlineData(0.9f, 0.3f)] // Three times 0.3 is more than 0.9 in single precision.
+    [InlineData(0.45f, 0.15f)]
+    public void Something_too_thin_for_the_voxels_gets_a_voxel_size_that_fits(float thick, float voxel)
+    {
+        Func<Library, Voxels>[] blocks =
+        [
+            lib => new Plate(Vector3.Zero, new(10, 10, thick)).Build(lib),
+            lib => new BoltHole(Vector3.Zero, Z, thick, 5).Build(lib),
+            lib => new GyroidBlock(Vector3.Zero, new(14), 8, thick) { Rim = 2 }.Build(lib),
+        ];
+        foreach (var build in blocks)
+        {
+            using (var coarse = KernelLibrary.Open(0.5f))
+                Assert.Contains($"or use voxels of {voxel} mm or smaller", Assert.Throws<ArgumentException>(() => build(coarse)).Message);
+            using var library = KernelLibrary.Open(voxel);
+            using var built = build(library);
+        }
+    }
+
+    [Theory]
+    [InlineData(0.1f)]
+    [InlineData(0)]
+    [InlineData(float.NaN)]
+    public void Something_far_too_thin_gets_no_voxel_size(float thick)
+    {
+        using var library = KernelLibrary.Open(0.5f);
+        var message = Assert.Throws<ArgumentException>(() => new Rib(Vector3.Zero, new(10, 0, 0), new(0, 0, 10), thick).Build(library)).Message;
+        Assert.EndsWith("Make it larger.", message);
+    }
+
     private string Regions => Path.Combine(_folder, "regions.vdb");
 
     private void Matches(float voxel, Func<Library, Voxels> build, double volume, Vector3? size, params Known[] regions)
@@ -398,5 +473,5 @@ public sealed class BlockTests : IDisposable
     }
 
     private static CheckResult Overhangs(PicoGKPart part) => PartChecks.OverhangAngle((limit, bridge) => [.. part.FindOverhangs(limit, Z, bridge).Select(it =>
-        new Checks.Overhang(it.AngleDegrees, it.WidthMm, it.ReachMm, it.UnbridgedMm, it.PositionMm))], part.VoxelSizeMm, 45, 0.5, 2);
+        new Checks.Overhang(it.AngleDegrees, it.WidthMm, it.ReachMm, it.UnbridgedMm, it.PositionMm) { SizeMm = it.SizeMm })], part.VoxelSizeMm, 45, 0.5, 2);
 }

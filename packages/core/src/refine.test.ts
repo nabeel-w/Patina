@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
 import type { BuildResult, FailureKind, Outcome, RequirementResult } from "@patina/protocol";
-import { buildUntilSure, MOST_REBUILDS, nextVoxelSize, Untrusted } from "./refine.ts";
+import { type Again, buildUntilSure, MOST_REBUILDS, nextVoxelSize, Untrusted } from "./refine.ts";
 import { PatinaError } from "./worker.ts";
 
-const found = (outcome: Outcome, finerVoxelSizeMm?: number): RequirementResult => ({
-  requirement: { check: "min_wall" },
+const found = (outcome: Outcome, finerVoxelSizeMm?: number, check = "min_wall"): RequirementResult => ({
+  requirement: { check },
   outcome,
   values: [],
   unit: "mm",
@@ -15,17 +15,20 @@ const found = (outcome: Outcome, finerVoxelSizeMm?: number): RequirementResult =
 });
 
 /** Runs the builds with these checks for each voxel size. Each build takes `seconds` on a clock that only they move. */
-async function run(checksAt: (size: number) => RequirementResult[], { seconds = 10, limit = 120, refine = true } = {}) {
+async function run(
+  checksAt: (size: number) => RequirementResult[],
+  { seconds = 10, limit = 120, refine = true, from = 0.5 } = {},
+) {
   let clock = 0;
-  const builds: { size: number; time: number }[] = [];
+  const builds: { size: number; time: number; again?: Again | undefined }[] = [];
   const said: string[] = [];
   const result = await buildUntilSure(
-    async (size, time) => {
-      builds.push({ size, time });
+    async (size, time, again) => {
+      builds.push({ size, time, again });
       clock += seconds;
       return { result: { voxelSizeMm: size, checks: checksAt(size) } as BuildResult };
     },
-    { voxelSizeMm: 0.5, timeSeconds: limit, say: refine ? (message) => void said.push(message) : undefined },
+    { voxelSizeMm: from, timeSeconds: limit, say: refine ? (message) => void said.push(message) : undefined },
     () => clock,
   );
   return { builds, said, size: result.result.voxelSizeMm, sizes: builds.map((it) => it.size) };
@@ -78,11 +81,41 @@ test("tries nearer sizes first, and stops when the checks are sure", async () =>
   expect(sizes).toEqual([0.5, 0.25, 0.15]);
   expect(size).toBe(0.15);
   expect(said).toEqual([
-    "Building again with 0.25 mm voxels, because 0.5 mm is too large to be sure of 2 results.",
-    "Building again with 0.15 mm voxels, because 0.25 mm is too large to be sure of 1 result.",
+    "Building again with 0.25 mm voxels, because 0.5 mm is too large to be sure of min_wall.",
+    "Building again with 0.15 mm voxels, because 0.25 mm is too large to be sure of min_wall.",
   ]);
   // 0.2 mm is near enough to settle both at once.
   expect((await run(needs(0.2))).sizes).toEqual([0.5, 0.2]);
+});
+
+test("says which checks need smaller voxels, and where", async () => {
+  const at = (x: number, y: number, z: number) => ({ places: [{ atMm: { x, y, z }, radiusMm: 1 }] });
+  const told = async (...checks: RequirementResult[]) =>
+    (await run((voxels) => (voxels > 0.25 ? checks : [found("pass")]))).said[0];
+  const unsure = (check: string) => found("inconclusive", 0.25, check);
+
+  expect(
+    await told({ ...unsure("overhang_angle"), ...at(2.4001, 10, -0.001) }, found("inconclusive", undefined, "mass")),
+  ).toBe(
+    "Building again with 0.25 mm voxels, because 0.5 mm is too large to be sure of overhang_angle, near (2.4, 10, 0) mm.",
+  );
+  expect(await told(unsure("min_wall"), { ...unsure("min_gap"), ...at(1, 2, 3) }, unsure("min_wall"))).toBe(
+    "Building again with 0.25 mm voxels, because 0.5 mm is too large to be sure of min_wall and min_gap. For min_gap that is near (1, 2, 3) mm.",
+  );
+});
+
+test("the simulation never gets finer than what was asked for, or than what a version needs to pass", async () => {
+  const unsure = (voxels: number) => [found("inconclusive", voxels / 2)];
+  const again = async (from: number) => (await run(unsure, { from })).builds.map((it) => it.again);
+  // Only the last build can be told to simulate whatever the other checks need.
+  const told = (largestSimulationVoxelMm: number) => [
+    undefined,
+    { largestSimulationVoxelMm, isLast: false },
+    { largestSimulationVoxelMm, isLast: true },
+  ];
+  expect(await again(0.5)).toEqual(told(0.25));
+  expect(await again(0.25)).toEqual(told(0.25));
+  expect(await again(0.125)).toEqual(told(0.125));
 });
 
 test("a failure found with smaller voxels stands", async () => {
@@ -161,6 +194,62 @@ test("keeps the last finished part when the worker dies or the disk is full, and
   await expect(stops(died, AbortSignal.abort())).rejects.toThrow("exit code 137");
   // Such as a requirement without a result, which means that none can be trusted.
   await expect(stops(new Untrusted({ message: "A mistake in Patina." }))).rejects.toThrow("A mistake");
+});
+
+test("a simulation that waited for a build which then failed is caught up on, with the last part", async () => {
+  const strength = { ...found("inconclusive", undefined, "safety_factor"), method: "" };
+  const overhang = (size: number) => found("inconclusive", size / 2, "overhang_angle");
+  const tried = async (
+    { again, seconds = 10, wall = "pass" }: { again?: FailureKind | undefined; seconds?: number; wall?: Outcome } = {},
+    waits = strength,
+  ) => {
+    let clock = 0;
+    const builds: [number, boolean][] = [];
+    const said: string[] = [];
+    // As an agent's check keeps it: only the last one counts.
+    let stopped: unknown;
+    const build = async (size: number, _: number, it?: Again) => {
+      clock += seconds;
+      builds.push([size, it?.isLast ?? false]);
+      if (size < 0.125) throw new PatinaError({ message: "It stopped.", data: { kind: "out_of_memory" } });
+      if (it?.isLast && again) throw new PatinaError({ message: "It stopped.", data: { kind: again } });
+      const answer = it?.isLast ? { ...strength, method: "simulated", values: [3] } : waits;
+      return {
+        result: {
+          voxelSizeMm: size,
+          checks: [overhang(size), answer, found(it?.isLast ? wall : "pass")],
+        } as BuildResult,
+      };
+    };
+    const say = (message: string, why?: unknown) => {
+      said.push(message);
+      stopped = why;
+    };
+    const { result } = await buildUntilSure(build, { voxelSizeMm: 0.25, timeSeconds: 120, say }, () => clock);
+    return { builds, said, stopped, size: result.voxelSizeMm, values: result.checks[1]?.values };
+  };
+  const first: [number, boolean][] = [
+    [0.25, false],
+    [0.125, false],
+    [0.0625, true],
+  ];
+  const it = await tried();
+  expect(it).toMatchObject({ builds: [...first, [0.125, true]], size: 0.125, values: [3] });
+  expect(it.said.at(-1)).toBe("Building again with 0.125 mm voxels, because the simulation had waited for that build.");
+  // An agent still hears that the smaller voxels didn't work.
+  expect(it.stopped).toEqual({ why: "memory", voxelSizeMm: 0.0625 });
+
+  // Without an answer, the part from before stays.
+  const late = await tried({ again: "timed_out" });
+  expect(late).toMatchObject({ size: 0.125, values: [], stopped: { why: "memory", voxelSizeMm: 0.0625 } });
+  expect(late.said.at(-1)).toContain("these are from before it, without a simulation. All the builds of a check share");
+  // So does it if another check had an answer, and has none in the time that was left. A failure stands.
+  expect(await tried({ wall: "inconclusive" })).toMatchObject({ size: 0.125, values: [] });
+  expect(await tried({ wall: "fail" })).toMatchObject({ size: 0.125, values: [3] });
+  await expect(tried({ again: "cancelled" })).rejects.toThrow("It stopped.");
+  // No time is left, or the simulation had its turn already.
+  expect((await tried({ seconds: 40 })).builds).toEqual(first);
+  expect((await tried({}, { ...strength, method: "simulated" })).builds).toEqual(first);
 });
 
 test("says why it stopped in a form that code can use", async () => {

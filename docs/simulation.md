@@ -185,7 +185,7 @@ How the highest stress compares with the formulas:
 
 ### When a number can't be trusted
 
-**Built** ([#46](https://github.com/nabeel-w/Patina/issues/46)). Every load is solved twice: on the voxels that the part was built with, and on voxels twice that size, made from the same part. The finer one is the answer.
+**Built** ([#46](https://github.com/nabeel-w/Patina/issues/46)). Every load is solved twice: on the voxels that the part was built with, and on voxels twice that size, made from the same part. The finer one is the answer. A part that was [built again for another check](#when-another-check-needs-smaller-voxels) is solved on larger voxels than its own.
 
 - **The two may differ by at most 10%.** That goes for the highest value of each, and for every place where the stress is within 10% of the highest, because two places can have the same number by chance. Otherwise the result says by how much they differ, and which voxel size to try.
 - **If only the larger voxels fail,** as when a region is too small for them, the number is shown with the reason.
@@ -212,6 +212,27 @@ How the 10% compares with the real error, on a plate with a hole and a thick pip
 Wherever the two agreed, the finer was at most 6% off, also with the pipe loaded in another way. These shapes lie on the voxels, and only the highest stress of each was compared. In the [validation cases](#validation-cases) they lie off the voxels and are compared place by place, as real parts are, so the two sizes differ by more there. That is within the 10% allowed for these two cases, so the limit stays at 10%. A test checks this.
 
 **The stress of most real parts is inconclusive under these rules.** In all five benchmark designs that we tried at 0.5 mm voxels, in titanium, the highest stress is beside a tight inside corner or at the edge of a held screw hole, although their safety factors are 25 to 271.
+
+### When another check needs smaller voxels
+
+**Built** ([#293](https://github.com/nabeel-w/Patina/issues/293), [decision 69](decisions.md)). A check such as `overhang_angle` can need voxels of 0.125 or 0.0625 mm to be sure about a tiny strip, and Patina then [builds the whole part again](verification.md#when-the-voxels-are-too-large). A stress on those voxels would need 8 or 64 times the memory. So the simulation joins them into larger ones:
+
+| Asked for | Built with | Simulated on, and compared with |
+| --- | --- | --- |
+| 0.25 mm | 0.125 mm | 0.25 and 0.5 mm |
+| 0.25 mm | 0.0625 mm | 0.25 and 0.5 mm |
+| 0.5 mm | 0.1 mm | 0.2 and 0.4 mm |
+| 0.125 mm | 0.125 mm | 0.125 and 0.25 mm |
+
+- **Never larger than what was asked for, or than 0.25 mm,** unless the part itself was built with larger ones. 0.25 mm is the most with which a version can pass. To simulate on smaller voxels, ask for them.
+- **They come from the same part.** A joined voxel is as full as the 8, 64 or more that it is made of. Nothing from another build is used.
+- **A wall still needs four voxels and a gap three.** If the part has a thinner one, the simulation uses voxels of half the size, down to the part's own. `min_frequency` needs six through a wall, so it can run on smaller ones than the loads.
+- **The time and the memory of the computer don't count,** so the same part gets the same voxels everywhere.
+- **Nothing else is allowed more.** The limits for two sizes, sharp corners and supports are the same, and count in the voxels of the simulation. A result says which size it used.
+
+We checked the 12 parts again that Codex and Claude Sonnet had designed in our tries and that passed the overhang check. Before, none got a stress, because the time or the memory ran out. Now all 12 do, in 14 to 44 s for the whole check. None of these safety factors can be trusted, because each is highest beside a sharp corner or a support, so they stay inconclusive. Two of the three that ask for a largest movement now pass it.
+
+It doesn't help where the smaller build itself needs too much time or memory. The results are then for the build before it. Patina builds that one once more to simulate it, but only if the failed build left enough time. It doesn't do that for the flow and the heat in a [lattice](#flow-through-lattices), which then keep the rough number from the formula for a pipe. Only walls and gaps are looked at when the voxels are chosen: if a marked region is too small for them, or a load and a support are too close together, that load has no answer. Asking for smaller voxels then helps.
 
 ## How it connects to PicoGK
 
@@ -297,8 +318,14 @@ Two more go from a PicoGK model through the whole worker, at 0.5 mm voxels:
 | --- | --- | --- | --- | --- |
 | Plate, 144 × 72 × 2 mm with a 24 mm hole | 48 across the hole | −1.4% | Yes | *Peterson's Stress Concentration Factors*, chart 4.1 |
 | Pipe, 40 mm long with radii of 8 and 16 mm | 16 through the wall | +4.1% | No, so it is inconclusive | Lamé's formulas |
+| Joined plate, built at 0.25 mm | The same | −1.4% | No, so it is inconclusive | The same |
+| Joined plate, built at 0.125 mm | The same | −1.3% | No, so it is inconclusive | The same |
+| Joined pipe, built at 0.25 mm | The same | +2.5% | No, so it is inconclusive | The same |
+| Joined pipe, built at 0.125 mm | The same | +2.0% | No, so it is inconclusive | The same |
 
-The tests allow 0.2 percentage points around these two. The handbook's formula is for a long plate: one of 216 mm was 2.0% too low, and one of 90 mm 3.0% too high.
+"Joined" are the same parts, built with smaller voxels that are [joined into 0.5 mm](#when-another-check-needs-smaller-voxels) for the simulation. They are at most as far off. A finer surface has more places to compare, so the two sizes of the plate differ by 10.7% and 10.8%, just over the 10% allowed, and it is no longer decided.
+
+The tests allow 0.2 percentage points around all of these. The handbook's formula is for a long plate: one of 216 mm was 2.0% too low, and one of 90 mm 3.0% too high.
 
 ### Compared with CalculiX
 

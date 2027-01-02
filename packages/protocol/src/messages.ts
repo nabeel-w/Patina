@@ -361,6 +361,13 @@ export const BuildParams = define(
       .describe(
         "Simulates even if another check needs smaller voxels first, for a caller that won't build again. It takes time.",
       ),
+    largestSimulationVoxelMm: z
+      .number()
+      .positive()
+      .optional()
+      .describe(
+        "For a part that is built again with smaller voxels because a check needed them. Loads and heat are then simulated on voxels of up to this size, made from the same part. Without it they use the size of the build.",
+      ),
   }),
 );
 export type BuildParams = z.infer<typeof BuildParams>;

@@ -83,7 +83,7 @@ internal sealed class ElementMesh
                     elements += part.CountX - part.Row(y, z).Count((byte)0);
             }
         if (nodes * 3 > Array.MaxLength || elements * Edges > Array.MaxLength)
-            throw new SolverException(Invariant($"A part with {elements:N0} voxels is too large to simulate. Use larger voxels."));
+            throw new SolverException(Invariant($"A part with {elements:N0} voxels is too large to simulate. Use larger voxels, or make the part smaller."));
         var bytes =
             // The last number of each is for the check that the part is held.
             nodes * (numbers * sizeof(double) + sizeof(ushort) + sizeof(byte) + sizeof(int) + sizeof(int)) +

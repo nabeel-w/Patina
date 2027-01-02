@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Numerics;
+using System.Text.RegularExpressions;
 using Patina.Checks;
 using Patina.Geometry;
 using Patina.Sdk;
@@ -80,6 +82,63 @@ public sealed class ChannelBlockTests : IDisposable
     {
         using var library = KernelLibrary.Open(0.5f);
         Assert.Contains(advice, Assert.Throws<ArgumentException>(() => build(library)).Message);
+    }
+
+    public static TheoryData<string, Channels, Vector3, float, float, float, bool> Ports
+    {
+        get
+        {
+            // Twelve channels of 4 by 3 mm, as in the cooler that an agent gave up on (#286).
+            var cooler = new Channels(new(34, 4, 2.5f), new(34, 88, 2.5f), Vector3.UnitX, 4, 3) { Count = 12, Wall = 1.5f };
+            var turned = new Channels(new(3, 2, 1), new(15, 14, 1), new(-1, 1, 0), 3, 3) { Count = 3, Wall = 1.5f };
+            return new()
+            {
+                { "too wide for the depth", cooler, new(24, 4, 0), 6, 5, 0, false },
+                { "at the other end", cooler, new(44, 88, 0), 6, 5, 0, true },
+                { "only in the wrong place", cooler, new(24, 4, 0), 4, 5, 0, false },
+                { "past the end of the row", cooler, new(90, 1.5f, 0), 4, 5, 0, false },
+                { "sideways, too wide for the height", cooler, new(0, 1, 2.5f), 5, 6, 0, false },
+                { "sideways, too wide for both", cooler, new(0, 1, 2.5f), 7, 5, 0.5f, false },
+                { "straight on, too wide for the height", cooler, new(34, -5, 2.5f), 5, 5, 0, false },
+                { "as wide as the side, which has no round size", cooler, new(24, 4, 0), 10f / 3, 10f / 3, 0, false },
+                { "channels at an angle", turned, new(2, 1, -4), 7, 5, 0, false },
+            };
+        }
+    }
+
+    /// <summary>What the message names has to work, or it would send an agent round in circles.</summary>
+    [Theory]
+    [MemberData(nameof(Ports))]
+    public void A_port_that_doesnt_fit_gets_a_size_and_a_place_that_do(string what, Channels row, Vector3 port, float diameter, float depth, float extra, bool atEnd)
+    {
+        using var library = KernelLibrary.Open(0.5f);
+        Manifold Made(Vector3 at, float wide, float deep, float more) => new(row, at, wide) { Depth = deep, Extra = more, AtEnd = atEnd };
+
+        var message = Assert.Throws<ArgumentException>(() => Made(port, diameter, depth, extra).Build(library)).Message;
+
+        static float Number(string text) => float.Parse(text, CultureInfo.InvariantCulture);
+        float? Named(string pattern) => Regex.Match(message, pattern) is { Success: true } it ? Number(it.Groups[1].Value) : null;
+        var places = Regex.Matches(message, @"middle at \((\S+), (\S+), (\S+)\) mm")
+            .Select(it => new Vector3(Number(it.Groups[1].Value), Number(it.Groups[2].Value), Number(it.Groups[3].Value))).ToList();
+        Assert.Contains($"{diameter:0.###} mm", message);
+        Assert.True(places.Count > 0, $"{what}: {message}");
+        using var fits = Made(places[0], Named(@"at most (\S+) mm fits") ?? diameter, depth, extra).Build(library);
+        if (places.Count == 1)
+            return;
+        // The diameter that was asked for, with the changes that it needs.
+        using var wide = Made(places[1], diameter, Named(@"Depth = ([\d.]+)") ?? depth, Named(@"Extra = ([\d.]+)") ?? extra).Build(library);
+    }
+
+    [Fact]
+    public void A_port_wider_than_its_row_says_so()
+    {
+        using var library = KernelLibrary.Open(0.5f);
+        var row = new Channels(default, new(20, 0, 0), Vector3.UnitY, 4, 4);
+
+        var message = Assert.Throws<ArgumentException>(() => new Manifold(row, new(-4, 0, -6), 6) { Depth = 8 }.Build(library)).Message;
+
+        Assert.Contains("at most 4 mm fits there", message);
+        Assert.Contains("needs a wider row", message);
     }
 
     [Theory]

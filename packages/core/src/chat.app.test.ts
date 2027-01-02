@@ -1,7 +1,7 @@
 // "patina chat" and "patina watch" as a person runs them: the real command and app in a real terminal of the system's
 // own kind. The chat talks to a stand-in server that streams as Ollama does.
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";

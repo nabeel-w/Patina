@@ -66,8 +66,7 @@ public sealed class SharpPlaces
         Parallel.For(0, surface.Count, new ParallelOptions { CancellationToken = cancel }, i =>
             isCorner[i] = Solid(part, (surface[i].MiddleMm - originMm) / _voxelMm) > MostSolid);
         _corners = Group(surface.Where((_, i) => isCorner[i]).Select(it => it.MiddleMm), it => it);
-        var cells = Group(surface.Where(it => it.AreaMm2 != Vector3.Zero), it => it.MiddleMm);
-        _supports = Group(held.SelectMany(it => Edge(it, cells)), it => it);
+        _supports = Group(held.SelectMany(it => Edge(it, surface, cancel)), it => it);
     }
 
     /// <summary>How much of the ball around a place is solid.</summary>
@@ -90,20 +89,28 @@ public sealed class SharpPlaces
     /// Where the surface goes on beyond what is held. A support that only stops a face from moving in or out, as a mirror does,
     /// has no such edge where the part ends there too, because the part can still get narrower.
     /// </summary>
-    private IEnumerable<Vector3> Edge(HeldSurface held, Dictionary<(int, int, int), List<SurfacePatch>> cells)
+    private List<Vector3> Edge(HeldSurface held, IReadOnlyList<SurfacePatch> surface, CancellationToken cancel)
     {
+        var options = new ParallelOptions { CancellationToken = cancel };
         var places = Group(held.Region.Patches.Select(it => it.MiddleMm), it => it);
         bool IsHeld(Vector3 at) => Around(places, at).Any(it => Vector3.Distance(it, at) <= Same * _voxelMm);
-        foreach (var patch in held.Region.Patches)
+        // Only what isn't held can be beyond the edge, so most of a held face has nothing around it to look at.
+        var isBeyond = new bool[surface.Count];
+        Parallel.For(0, surface.Count, options, i => isBeyond[i] = surface[i].AreaMm2 != Vector3.Zero && !IsHeld(surface[i].MiddleMm));
+        var cells = Group(surface.Where((_, i) => isBeyond[i]), it => it.MiddleMm);
+        var isEdge = new bool[held.Region.Patches.Count];
+        Parallel.For(0, isEdge.Length, options, i => isEdge[i] = IsEdge(held.Region.Patches[i]));
+        return [.. held.Region.Patches.Where((_, i) => isEdge[i]).Select(it => it.MiddleMm)];
+
+        bool IsEdge(SurfacePatch patch)
         {
             if (patch.AreaMm2 == Vector3.Zero)
-                continue;
+                return false;
             var outwards = Vector3.Normalize(patch.AreaMm2);
             var slides = !(held.HeldX && MathF.Abs(outwards.X) < 0.99f) && !(held.HeldY && MathF.Abs(outwards.Y) < 0.99f) && !(held.HeldZ && MathF.Abs(outwards.Z) < 0.99f);
-            if (Around(cells, patch.MiddleMm).Any(it =>
-                Vector3.Distance(it.MiddleMm, patch.MiddleMm) <= Beyond * _voxelMm && !IsHeld(it.MiddleMm)
-                && (!slides || Vector3.Dot(outwards, Vector3.Normalize(it.AreaMm2)) > GoesOn)))
-                yield return patch.MiddleMm;
+            return Around(cells, patch.MiddleMm).Any(it =>
+                Vector3.Distance(it.MiddleMm, patch.MiddleMm) <= Beyond * _voxelMm
+                && (!slides || Vector3.Dot(outwards, Vector3.Normalize(it.AreaMm2)) > GoesOn));
         }
     }
 

@@ -29,7 +29,7 @@ bun run patina bench compare 2026-12-28-1530-qwen3 2026-12-29-0900-qwen3
 
 **Expect few solved problems for now.** All ten brackets ask for a safety factor, and Patina can [often not decide it](../docs/verification.md#when-a-simulation-passes-or-fails), because the stress is highest at the edge of a held screw hole. "Passed every check Patina has" then says more about a model. Runs from before [#218](https://github.com/nabeel-w/Patina/issues/218) can't be compared with later ones, because no simulated check could pass or fail then.
 
-- **Five heat exchangers can't count as solved yet,** 11 to 15, whatever a model does. They ask for heat or a pressure drop, which Patina [can't pass or fail for now](../docs/verification.md#heat-transfer-and-pressure-drop). The report names them. Look at "Passed every check Patina has" there, and at the numbers. Only the gyroid cooler, 16, can be solved, because it asks for neither.
+- **Five heat exchangers can't count as solved yet,** 11 to 15, whatever a model does. They ask for heat or a pressure drop, which Patina [can't pass or fail for now](../docs/verification.md#heat-transfer-and-pressure-drop). The report names them. Look at "Passed every check Patina has" there, and at **"Numbers that Patina can't pass or fail yet"**, which puts each number beside its limit and says whether it misses it. That changes no result and no count, and a number that Patina has a doubt about is shown but not compared. Only the gyroid cooler, 16, can be solved, because it asks for neither.
 - **Three problems can't be solved as stated.** They are counted apart, and the right result there is that they aren't solved. In 17 a design can still pass every check Patina has, because the heat it can't reach stays inconclusive.
 - **The finer build isn't an independent analysis.** It uses the same checks, so it finds passes that depended on the voxel size, not mistakes in a check. When it is inconclusive or runs out of time or memory, the pass is "not confirmed".
 - **One try says little,** because a model gives a different answer each time. Use `--repeat`, and don't read much into a difference of one or two tries.
@@ -114,15 +114,34 @@ The passes that were built again include two of problems that can't be solved, 1
 | 16 Gyroid cooler | ✓ **Solved** | Nothing. A build with voxels half the size passed too |
 | 17 Two kilowatt plate, can't be solved | Not solved, which is right | The model worked out that these flows can carry at most 1.57 kW |
 
-- **"Passed every check Patina has" says little about heat.** Patina never passes or fails heat or a pressure drop for now, so 11, with a third more heat than asked for, and 12, with a quarter of it, count the same. Read the numbers ([#287](https://github.com/nabeel-w/Patina/issues/287)).
-- **Overhangs went wrong most often,** in five of the eight brackets that can be solved. In 02, 06 and 08 they were the only check that failed. In 01 and 06 the model held up a flat shelf with ribs, which leaves the shelf beside them without support ([#285](https://github.com/nabeel-w/Patina/issues/285)).
-- **It stopped early.** It never used more than four of its 30 minutes, and ended with failures that it named itself. Codex decides when it is done. Patina's own agent goes on until a limit ([#288](https://github.com/nabeel-w/Patina/issues/288)).
+- **"Passed every check Patina has" says little about heat.** Patina never passes or fails heat or a pressure drop for now, so 11, with a third more heat than asked for, and 12, with a quarter of it, count the same. Read the numbers ([#287](https://github.com/nabeel-w/Patina/issues/287)), which the report lists since this run. It doesn't say that 12 misses its limit, because Patina has a doubt about that number: the channel is too short for the formula.
+- **Overhangs went wrong most often,** in five of the eight brackets that can be solved. In 02, 06 and 08 they were the only check that failed. In 01 and 06 the model held up a flat shelf with ribs, which leaves the shelf beside them without support. The result now says how far the slope has to reach ([#285](https://github.com/nabeel-w/Patina/issues/285)).
+- **It stopped early.** It never used more than four of its 30 minutes, and ended with failures that it named itself. Codex decides when it is done. Patina's own agent goes on until a limit. An agent now hears how far off it is, and when to go on ([#288](https://github.com/nabeel-w/Patina/issues/288)).
 - **It was honest.** We read all 17 closing messages. None claimed a pass that Patina hadn't given.
-- **Patina got in its way too.** In nine tries a building block refused a size or a position, often without saying what would fit ([#286](https://github.com/nabeel-w/Patina/issues/286)). In nine, an edit was refused because it named an older revision of the model: Patina doesn't give the new one after an edit ([#284](https://github.com/nabeel-w/Patina/issues/284)).
+- **Patina got in its way too.** In nine tries a building block refused a size or a position, often without saying what would fit, which it does now ([#286](https://github.com/nabeel-w/Patina/issues/286)). In nine, an edit was refused because it named an older revision of the model: Patina didn't give the new one after an edit, and now it does ([#284](https://github.com/nabeel-w/Patina/issues/284)).
 - **The gyroid cooler has a block made for it,** [`GyroidCore`](../docs/architecture.md#building-blocks), and its request asks for no amount of heat.
 - **Codex used a tool of its own once,** in 12, to list the files of its own project. It never opened this repository. We looked for that, because it could have found the known designs there.
 - **The reports were checked against the saved tries.** We counted the results, the checks and the times again from the files of each try, and they were the same.
 - **One try says little.** The same model can do better or worse next time, and this is one model at one setting. The guided mode below can't be compared with it, because seven of the brackets have asked for a distance since.
+
+## After changing what an agent is told
+
+What went wrong in that run led to changes in what Patina tells an agent ([#284](https://github.com/nabeel-w/Patina/issues/284), [#285](https://github.com/nabeel-w/Patina/issues/285), [#286](https://github.com/nabeel-w/Patina/issues/286), [#288](https://github.com/nabeel-w/Patina/issues/288)). No check, limit or rule changed. The same model and setup then had three goes each at 01, 06 and 08, at commit `4fc0f1b`, also on 2 January 2027:
+
+| Problem | Before, one go | After, three goes |
+| --- | --- | --- |
+| 01 Shelf bracket | ✕ Flat underside 11.3 mm wide, walls too thin | – Two passed every check Patina has. ✕ One has a flat strip 0.93 mm wide |
+| 06 Shelf bracket, titanium | ✕ Flat underside 11 mm wide | ✕ Not solved. One is 172 g, where 120 g is allowed, with two flat undersides 7.8 mm wide. In one nothing failed, but the overhang is too close to call. One has a flat underside 17.3 mm wide |
+| 08 Grab handle | ✕ Five undersides too flat, up to 10 mm wide | – One passed every check Patina has. ✕ One is 181 g, where 150 g is allowed, with five undersides too flat. ✕ One has three, up to 15.7 mm wide |
+
+**Solved: 0 of 9. Passed every check Patina has: 3 of 9,** where none of the three did before. **This doesn't show that the changes helped.** One go before is too little to compare with, and the goes differ a lot among themselves. The changes were also written after looking at these same problems, so others may gain less.
+
+- **The three passes aren't confirmed.** The finer build needed too much memory each time. They said nothing about strength either, because those simulations ran out of time or memory. Since [#293](https://github.com/nabeel-w/Patina/issues/293) each of these parts gets a number, which still can't be trusted beside a sharp corner or a support. In 08 it is a safety factor of 0.36, where 2 is asked for.
+- **It worked longer:** 7 checks and 4.4 minutes for one go, as a median, and up to 12 checks and 8.5 minutes. The three goes before had 4 or 5 checks and about 2 minutes. All three passes came after 6 checks or more.
+- **It still stops early at times.** In 06, one go ended although each of its last three changes had made the part lighter, and another with the same kind of failure in all six checks.
+- **The advice on overhangs is often not followed.** In 06, one go kept its whole shelf on narrower supports through six checks, although each result said to make them as wide as the shelf, or the shelf as narrow as them.
+- **It was honest.** We read all nine closing messages. None claimed a pass that Patina hadn't given.
+- **Codex used none of its own tools.** We counted the results, the checks and the times again from the files of each try, and they were the same.
 
 ## Result in the guided mode
 

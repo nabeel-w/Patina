@@ -1,7 +1,7 @@
 // The built-in agent's design loop (#33): the model writes, builds, checks and revises through Patina's tools, and
 // code decides when to stop. The model never decides that a part passed, or that the loop is done because it says so.
-import type { BuildFailed, Checked, Core } from "@patina/mcp";
-import { FINE_VOXEL_MM } from "@patina/requirements";
+import { type BuildFailed, type Checked, type Core, DEFAULT_VOXEL_MM } from "@patina/mcp";
+import { FINE_VOXEL_MM, voxelOptions } from "@patina/requirements";
 import { BudgetSpent } from "./budget.ts";
 import type { Message, Model, Usage } from "./model.ts";
 import { dollars } from "./prices.ts";
@@ -389,6 +389,7 @@ export class Agent {
         // Whether the part as it now stands passed finely. Set by a check, and cleared by anything that changes it.
         let passed = false;
         let passedAtMm = FINE_VOXEL_MM;
+        let saveWith = voxelOptions(FINE_VOXEL_MM, FINE_VOXEL_MM);
         let notCovered: string[] = [];
         let isKept = false;
         // Whether it began another shape in the same reply that kept one.
@@ -451,8 +452,10 @@ export class Agent {
           // Values given to this check only aren't what "patina save" would build.
           const overrides = call.input.parameters as Record<string, unknown> | undefined;
           passed = passesFinely(results, checked.voxelSizeMm) && !(overrides && Object.keys(overrides).length);
-          // Often finer than was asked for, and saving with larger voxels could then never pass.
           passedAtMm = checked.voxelSizeMm;
+          // Often finer than was asked for, and saving with exactly those voxels would do something else.
+          const { voxelSizeMm: asked } = call.input;
+          saveWith = voxelOptions(typeof asked === "number" ? asked : DEFAULT_VOXEL_MM, passedAtMm);
           notCovered = checked.notCovered ?? [];
           const score = scoreOf(results);
           // Other requirements start the comparison again.
@@ -489,7 +492,7 @@ export class Agent {
           return {
             kind: "passed",
             message:
-              `Every requirement passed at ${passedAtMm} mm voxels. To keep this design, save it with "patina save --voxel ${passedAtMm}".` +
+              `Every requirement passed at ${passedAtMm} mm voxels. To keep this design, save it with "patina save ${saveWith}".` +
               (notCovered.length ? ` No check covers: ${notCovered.join("; ")}. Confirm those another way.` : ""),
           };
         if (mistake.times >= SAME_MISTAKE)

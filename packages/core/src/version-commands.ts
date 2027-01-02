@@ -33,9 +33,9 @@ import {
 } from "./versions.ts";
 import { PatinaError } from "./worker.ts";
 
-export const VERSION_USAGE = `       patina check [--voxel <mm>] [--param <Name=value>]
+export const VERSION_USAGE = `       patina check [--voxel <mm> [--finer]] [--param <Name=value>]
                                        Build the model and check it against requirements.yaml
-       patina save [--voxel <mm>] [--param <Name=value>] [--note <text>]
+       patina save [--voxel <mm> [--finer]] [--param <Name=value>] [--note <text>]
        patina versions                 List the saved versions
        patina compare <from> <to>      Show what changed between two versions
        patina restore <n> [--discard]  Go back to a version. --discard gives up unsaved changes
@@ -54,7 +54,7 @@ export const VERSION_USAGE = `       patina check [--voxel <mm>] [--param <Name=
 
   These work on the project in this folder. Use --project <folder> for another.
   check and save start with 0.5 mm voxels, and use smaller ones if a check needs them to be sure. With --voxel, they
-  use exactly that size`;
+  use exactly that size, or start there with --finer too`;
 
 const COMMANDS = [
   "check",
@@ -135,6 +135,7 @@ function parse(args: string[]) {
       options: {
         project: { type: "string", default: "." },
         voxel: { type: "string" },
+        finer: { type: "boolean" },
         param: { type: "string", multiple: true },
         note: { type: "string" },
         discard: { type: "boolean" },
@@ -150,8 +151,8 @@ function parse(args: string[]) {
 }
 
 const ALLOWED: Record<Command, { numbers: number; options: string[]; file?: string }> = {
-  check: { numbers: 0, options: ["voxel", "param"] },
-  save: { numbers: 0, options: ["voxel", "param", "note"] },
+  check: { numbers: 0, options: ["voxel", "finer", "param"] },
+  save: { numbers: 0, options: ["voxel", "finer", "param", "note"] },
   versions: { numbers: 0, options: [] },
   compare: { numbers: 2, options: [] },
   restore: { numbers: 1, options: ["discard"] },
@@ -199,8 +200,8 @@ export function parseVersionCommand(command: Command, args: string[]) {
     file: file ? resolve(positionals[numbers] ?? "") : "",
     copies: Number(values.copies ?? 1),
     voxelSizeMm,
-    /** A size that the user chose is used as it is. */
-    exactVoxelSize: values.voxel !== undefined,
+    /** A size that the user chose is used as it is, unless they let it go finer. */
+    exactVoxelSize: values.voxel !== undefined && !values.finer,
     parameters: parseParameters(values.param ?? []),
     note: values.note ?? "",
     discardChanges: values.discard ?? false,

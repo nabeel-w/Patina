@@ -37,8 +37,9 @@ public sealed class GyroidBlock(Vector3 min, Vector3 max, float cell, float wall
             throw new ArgumentException("A gyroid block needs a cell, wall, rim and drain above 0 mm, and a drain axis of 0, 1 or 2.");
         if (!(Math.Min(inside.X, Math.Min(inside.Y, inside.Z)) >= cell))
             throw new ArgumentException($"A gyroid block needs room for one {cell} mm cell inside its rim in every direction. Make it larger, or the cell smaller.");
-        if (Math.Min(wall, Rim) < LeastVoxelsAcross * lib.fVoxelSize)
-            throw new ArgumentException($"The walls and the rim of a gyroid block need to be at least {LeastVoxelsAcross * lib.fVoxelSize:0.##} mm thick with {lib.fVoxelSize:0.###} mm voxels. Make them thicker, or use smaller voxels.");
+        // As Solid.NeedThickness does it: three times 0.3 is a little more than 0.9 here, and 0.3 is what the message names for it.
+        if (Math.Min(wall, Rim) < LeastVoxelsAcross * lib.fVoxelSize * 0.9999f)
+            throw new ArgumentException($"The walls and the rim of a gyroid block need to be at least {LeastVoxelsAcross * lib.fVoxelSize:0.##} mm thick with {lib.fVoxelSize:0.###} mm voxels, not {Math.Min(wall, Rim):0.##} mm. Make them thicker{Solid.OrVoxelsFor(Math.Min(wall, Rim))}.");
         var real = Math.Min(RealCell(inside.X, cell), Math.Min(RealCell(inside.Y, cell), RealCell(inside.Z, cell)));
         if (wall > MostWall * real)
             throw new ArgumentException($"Half cells have to fit this block exactly, which makes them {real:0.##} mm. That needs walls of at most {MostWall * real:0.##} mm, or its channels close.");

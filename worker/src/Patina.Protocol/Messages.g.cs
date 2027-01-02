@@ -511,6 +511,10 @@ public sealed record BuildParams
     [JsonPropertyName("alwaysSimulate")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? AlwaysSimulate { get; init; }
+
+    [JsonPropertyName("largestSimulationVoxelMm")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? LargestSimulationVoxelMm { get; init; }
 }
 
 /// <summary>The box around a part, in mm.</summary>

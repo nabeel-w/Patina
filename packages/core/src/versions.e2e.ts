@@ -157,6 +157,42 @@ test("passes a good teardrop hole without being told a voxel size", async () => 
   expect(code).toBe(0);
 }, 90_000);
 
+test("a teardrop hole that needs smaller voxels still gets a stress, on larger voxels of the same part", async () => {
+  const project = join(temporary, "loaded-teardrop");
+  const model = TEARDROP.replace(
+    "    public Voxels Build",
+    "    public Regions Regions { get; } = new();\n\n    public Voxels Build",
+  ).replace(
+    "        var part = new Plate(new(0, 0, 0), new(20, 12, 20)).Build(lib);",
+    `        var block = new Plate(new(0, 0, 0), new(20, 12, 20));
+        Regions.Mark("foot", block.Face(lib, -Vector3.UnitZ));
+        Regions.Mark("top", block.Face(lib, Vector3.UnitZ));
+        var part = block.Build(lib);`,
+  );
+  await Bun.write(join(project, "model/Teardrop.cs"), model);
+  await approve(
+    project,
+    "material: ti-6al-4v-lpbf-as-built\nloads:\n  - { name: press, region: top, force: [0, 0, -500], unit: N }\nsupports:\n  - { region: foot, fixed: all }\n" +
+      "requirements:\n  - { check: overhang_angle, min: 45, unit: deg }\n  - { check: deflection, max: 1, unit: mm, load: press }\n",
+  );
+
+  const { errors, code } = await patina("save", "--project", project);
+  expect(errors).toMatch(
+    /Building again with 0\.1 mm voxels, because 0\.2 mm is too large to be sure of overhang_angle, near \(/,
+  );
+  expect(code).toBe(0);
+  const { voxelSizeMm, largestSimulationVoxelMm, checks, simulations } = await Bun.file(
+    join(project, "versions/0001/results.json"),
+  ).json();
+  expect({ voxelSizeMm, largestSimulationVoxelMm }).toEqual({ voxelSizeMm: 0.1, largestSimulationVoxelMm: 0.25 });
+  expect(checks).toMatchObject([
+    { outcome: "pass", voxelSizeMm: 0.1 },
+    { outcome: "pass", voxelSizeMm: 0.2 },
+  ]);
+  expect(simulations).toMatchObject([{ load: "press", voxelSizeMm: 0.2, comparedWithMm: 0.4 }]);
+  expect((await patina("rebuild", "1", "--project", project)).output).toContain("is identical");
+}, 180_000);
+
 // A solid block, so that only the voxel size can leave the wall check unsure. 1.2 mm needs voxels of 0.4 mm or less.
 const BLOCK = `using System.Numerics;
 using Patina.Sdk;

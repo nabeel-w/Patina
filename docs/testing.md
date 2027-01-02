@@ -51,9 +51,9 @@ These start from a PicoGK model and end at the result that a person sees. They a
 
 | File | What it proves |
 | --- | --- |
-| `Patina.Worker.Tests/ValidationTests.cs` | A plate with a hole has the handbook's stress, and a thick pipe that of Lamé's formulas |
+| `Patina.Worker.Tests/ValidationTests.cs` | A plate with a hole has the handbook's stress, and a thick pipe that of Lamé's formulas, also on voxels that were joined for the simulation |
 | `SimulationTests.cs` | On real parts, the supports push back with the whole load, and a part that isn't held says so |
-| `SimulatedCheckTests.cs` | A cantilever passes and fails as beam theory says. A part that would bend for good or move very far doesn't pass. A missing material value is never guessed |
+| `SimulatedCheckTests.cs` | A cantilever passes and fails as beam theory says. A part that would bend for good or move very far doesn't pass. A missing material value is never guessed. A part that was built again with smaller voxels is simulated on larger ones, unless its walls or gaps are too thin for them |
 | `SimulationChecksTests.cs` | The [rules for passing and failing](verification.md#when-a-simulation-passes-or-fails): a doubt never passes, whatever the number |
 | `WholeAreaTests.cs` | A pressure gets the area of the whole face, for flat faces, fillets, bosses, holes and edges |
 | `RegionLockTests.cs` | A load or a support that shrank or moved gives no result |

@@ -9,7 +9,7 @@ import { loadProblems, type Problem, pickProblems } from "./problems.ts";
 import { type Judged, type Run, RunStore, spentOn, type Try } from "./record.ts";
 import { compareRuns, differences, report, table } from "./report.ts";
 import { ABOUT_FLUIDS, type BenchAgent, INSTRUCTIONS, type Judge, promptFor, runBench, type Worked } from "./run.ts";
-import { countTries, describeTry, median, scoreTry } from "./score.ts";
+import { countTries, describeTry, median, openNumbers, scoreTry } from "./score.ts";
 
 const REAL = join(import.meta.dir, "../../../bench/problems");
 const real = await loadProblems(REAL);
@@ -174,6 +174,66 @@ describe("the report", () => {
     const text = report(aRun({ note: "x\n# Fake" }), [attempt({ judged })]);
     expect(text).not.toMatch(/^## Solved|^# Fake/m);
     expect(text).not.toContain("\u001b");
+  });
+  describe("numbers that Patina can't pass or fail yet", () => {
+    const heat = (watts: number, more: Partial<RequirementResult> = {}): RequirementResult => ({
+      ...result("heat_transfer", "inconclusive"),
+      requirement: { check: "heat_transfer", min: [180] },
+      values: [watts],
+      unit: "W",
+      because: "undecided",
+      ...more,
+    });
+    const drop = (pascals: number): RequirementResult => ({
+      ...result("pressure_drop", "inconclusive"),
+      requirement: { check: "pressure_drop", max: [500], fluid: "cold" },
+      values: [pascals],
+      unit: "Pa",
+      because: "undecided",
+    });
+    const withNumbers = (...numbers: RequirementResult[]) =>
+      attempt({ judged: built({ checks: [result("mass", "pass"), ...numbers] }) });
+    const shown = (...numbers: RequirementResult[]) => report(aRun(), [withNumbers(...numbers)]);
+
+    test("says which are on the wrong side of their limit", () => {
+      const text = shown(heat(45.8), drop(238.11));
+      expect(text).toMatch(
+        /\| 01-a +\| heat_transfer +\| 45\.8 W +\| at least 180 W +\| ✕ Misses its limit, but not a fail/,
+      );
+      expect(text).toMatch(
+        /\| 01-a +\| pressure_drop of "cold" +\| 238 Pa +\| at most 500 Pa +\| Within its limit, but not a pass/,
+      );
+      expect(shown(heat(319.36))).toMatch(/\| 319 W +\| at least 180 W +\| Within its limit/);
+    });
+    test("tells try 11 and try 12 of the first cloud model apart, without using a number with a doubt", () => {
+      // What Patina found in that run. In 12 the channel was too short for the formula.
+      const eleven = shown(heat(319.36324153979905, { requirement: { check: "heat_transfer", min: [240] } }));
+      const twelve = shown(heat(45.775787324887474, { because: undefined }));
+      expect(eleven).toMatch(/\| 319 W +\| at least 240 W +\| Within its limit/);
+      expect(twelve).toMatch(
+        /\| 45\.8 W +\| at least 180 W +\| \? Not compared, because Patina has a doubt about this number/,
+      );
+      expect(twelve).not.toContain("✕ Misses");
+    });
+    test("changes no result and no count", () => {
+      const [missing, enough] = [withNumbers(heat(45.8)), withNumbers(heat(319))];
+      expect(scoreTry(missing, true)).toEqual(scoreTry(enough, true));
+      expect(describeTry(missing)).toBe(describeTry(enough));
+      const before = (text: string) => text.slice(0, text.indexOf("## Numbers that"));
+      expect(before(report(aRun(), [missing]))).toBe(before(report(aRun(), [enough])));
+    });
+    test("rounding never moves a number across its limit", () => {
+      expect(openNumbers(withNumbers(heat(179.9996)))[0]?.value).toBe("179.9996 W");
+      expect(openNumbers(withNumbers(drop(1360.98)))[0]?.value).toBe("1361 Pa");
+    });
+    test("leaves out everything that Patina can decide, and the section without any", () => {
+      const strength = {
+        ...result("safety_factor", "inconclusive"),
+        requirement: { check: "safety_factor", min: [2] },
+      };
+      for (const text of [shown(), shown({ ...strength, values: [0.9] }), shown(heat(0, { values: [] }))])
+        expect(text).not.toContain("## Numbers that");
+    });
   });
   test("says which problems weren't run", () => {
     expect(report(aRun(), [attempt()])).toMatch(/\| 02-b \(can't be solved\) +\| not run yet /);

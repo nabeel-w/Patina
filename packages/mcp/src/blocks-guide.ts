@@ -3,7 +3,7 @@
 
 export const BLOCKS_GUIDE = `Building blocks for models. Use these before writing your own shapes: their sizes are tested, and they know their own faces.
 Each is in Patina.Sdk, needs no "using" beyond "using Patina.Sdk;", and gives a Voxels when you call Build(lib). Sizes are in mm.
-Walls need at least 3 voxels, so 1.5 mm at 0.5 mm voxels. A size outside the valid range stops the build and says what to change.
+Walls need at least 3 voxels, so 1.5 mm at 0.5 mm voxels. For a wall of 1 mm, build and check with voxelSizeMm 0.33 or less. A size outside the valid range stops the build and says what to change.
 
 - new Plate(Vector3 min, Vector3 max) { CornerRadius = 0 }
   A box. CornerRadius rounds the four corners of its two largest faces, up to half the shorter side.
@@ -18,7 +18,12 @@ Walls need at least 3 voxels, so 1.5 mm at 0.5 mm voxels. A size outside the val
   End(lib): its flat end. Side(lib): its round outside.
 - new Rib(Vector3 corner, Vector3 first, Vector3 second, float thickness) { Root = 1 }
   A triangle between two square faces. first and second go from the corner to its two ends, and corner is in the middle of
-  its thickness. For a shelf printed level, make the sloping edge at least as steep as the overhang limit.
+  its thickness. For a shelf printed level, make the sloping edge a little steeper than the overhang limit, and the rib as wide
+  as the shelf: beside a thin rib the shelf still hangs, and fails overhang_angle. If that is too heavy, make the shelf as narrow
+  as the rib, not the rib thinner. This one prints without supports, with a slope of 49° under all of the shelf:
+    var wall = new Plate(new(0, 0, 0), new(4, 24, 40));
+    var shelf = new Plate(new(3, 6, 36), new(30, 18, 40));
+    var rib = new Rib(new(4, 12, 36), new(26, 0, 0), new(0, 0, -30), 12);
   Edge(lib): the sloping face.
 - new Fillet(Vector3 start, Vector3 edge, Vector3 first, Vector3 second, float radius) { Root = 1 }
   Rounds an inside edge. edge runs from start to the other end. first and second point away from it along the two faces.
